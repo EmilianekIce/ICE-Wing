@@ -4,18 +4,19 @@ Play X-Wing 2.5 online with a friend. ICE-Wing connects two players over a peer-
 
 [Download for Windows x64](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-windows-x86_64.exe) · [Download for Linux x86-64](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-linux-x86_64) · [All releases](https://github.com/EmilianekIce/ICE-Wing/releases)
 
-> **Choose the same build and card data as your opponent.** The current downloads and the development branch use different network protocols and save formats.
+> **Choose the same build and card data as your opponent.** Version 0.2.0 brings the local OBS observer, replays and updated rules checks. It uses a new network protocol and save format.
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Portable release 0.2.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.0) | `icewing/27` | 24 | Yes |
 | [Portable release 0.1.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.1.0) | `icewing/26` | 23 | No |
 | [Build from source](#build-from-source) on `main` | `icewing/27` | 24 | Yes |
 
-Keep your old executable to finish matches saved with an earlier version. ICE-Wing is a fan-made project in testing. Some card combinations, remotes and reserve interactions still need playtesting.
+To finish a match from 0.1.0, both players should start that version with `--offline`. The automatic updater keeps it in a folder ending in `.previous-0.1.0` next to the executable. Multiplayer still works with that flag. ICE-Wing is a fan-made project in testing. Some card combinations, remotes and reserve interactions still need playtesting.
 
 ## Start a match
 
-1. **Download one file** for your system and put it in a writable folder. The portable builds include the cards, models and other game assets. Allow about 550 MB of extra space for the first launch.
+1. **Download one file** for your system and put it in a writable folder. The portable builds include the cards, models and other game assets. Allow about 600 MB of extra space for extraction on first launch. Keep extra room for updates and previous versions.
 2. **Launch the game.** On Windows, open `ICE-Wing-windows-x86_64.exe`. On Linux, use the commands below from the download directory. You need a graphical desktop with Vulkan, windowing libraries, ALSA and udev.
 3. **Connect.** One player chooses **Host a game** and privately shares the invitation code. The other chooses **Join a game** and pastes it. Keep the default connection settings so the game can use a relay if direct UDP traffic is blocked.
 4. **Import both squads** from XWS. Pick a mission, roll for first player and set up the table. You can play a practice match with squad warnings. A successful import does not certify a tournament list.
@@ -27,13 +28,13 @@ chmod +x ICE-Wing-linux-x86_64
 
 ## Stream or record with OBS
 
-In a match on `main`, open **Esc → Observer · OBS → Open observer window**. Either player can do this. In OBS, add **Window Capture**, choose **ICE-Wing Observer** and require an exact window title match. Disable cursor capture. This keeps the player's private controls out of the recording.
+In a match on 0.2.0 or later, open **Esc → Observer · OBS → Open observer window**. Either player can do this. In OBS, add **Window Capture**, choose **ICE-Wing Observer** and require an exact window title match. Disable cursor capture. This keeps the player's private controls out of the recording.
 
 The observer shows both squads, the score, recent maneuvers, actions, attack targets, weapon, range, dice and damage. Click a ship to follow it. Press **Tab** for controls, **R** to replay recent plays and **End** to return to live play. Use **Replay** next to a saved match to watch it offline.
 
 [Observer and OBS guide](docs/watch.md) · [Two-player playtest guide](docs/playtest.md)
 
-## Play a round on the development build
+## Play a round
 
 - **Planning** — Set a hidden dial for each ship that needs one. Once both sides are ready, roll for first player.
 - **System** — Resolve effects and use any optional abilities you want to trigger. Click the relevant card to start its ability.

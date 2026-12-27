@@ -317,6 +317,8 @@ Akcja `PlaceSatellite` i stan misji zapisują także kąt znacznika w milistopni
 
 Zwykła sesja stosuje `rules::validate_live` przed reducerem, także dla intencji drugiej strony, odtwarzania i synchronizacji. Ustawianie pozycji testowej wymaga lokalnej konfiguracji `SessionConfig::scripted`. Skrypt może włączyć reguły partii przez `LiveRules(true)`. Flaga diagnostyczna nie jest poleceniem sieciowym.
 
+Wydanie 0.2.0 rozdziela nazwy autozapisów gościa według formatu. To samo dotyczy powiązanych plików sekretów i nicków. Starsze wpisy z formatu 23 pozostają pod poprzednimi nazwami.
+
 Nicki z Hello pozostają poza stanem deterministycznym. Aplikacja zapisuje je lokalnie obok zapisu partii w pliku .iceplayers. [ICE-Wing Observer](watch.md) otrzymuje jawne klatki przez lokalny jednokierunkowy potok. Nie jest uczestnikiem sesji iroh, nie otrzymuje biletu ani surowego dziennika. Powtórka z pliku odtwarza dziennik lokalnie i wyświetla ten sam publiczny widok.
 
 ### Wspólny stan w wersji 20
@@ -437,7 +439,7 @@ działania hosta.
   `host.key` i `guest.key` (osobne, żeby host i gość na jednym komputerze miały różne
   `EndpointId`); bez stałego `guest.key` host nie przyjąłby gościa po restarcie.
 - Autozapisy: `saves\host-<game_id 8 B hex>.icesave` (lista "Load" na ekranie startowym) i
-  `saves\guest-<EndpointId hosta>.icesave`: dołączenie z ticketu tego samego hosta wczytuje
+  `saves\guest-v24-<EndpointId hosta>.icesave`: dołączenie z ticketu tego samego hosta wczytuje
   zapis gościa, więc po restarcie host odpowiada `LogTail`, a nie `Snapshot`. Obok `*.icesecret`.
 - Wersja danych w `Hello` (`data_hash`, `base_hash`, `yasb_sha`) pochodzi z wersji aktywnej
   magazynu (`icewing-update`; paczka z `manifest.json` jest wersją `bundled`); bez paczki

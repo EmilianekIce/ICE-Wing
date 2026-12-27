@@ -40,6 +40,8 @@ A regular build without the `portable` feature looks for a separate `pack` direc
 ### Windows x64, PowerShell
 
 ```powershell
+$env:CARGO_PROFILE_RELEASE_STRIP = "symbols"
+$env:CARGO_PROFILE_RELEASE_OPT_LEVEL = "2"
 $env:RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=/build/user --remap-path-prefix=$PWD=/build/src"
 cargo rustc --locked --release -p icewing-app --features portable,self-update --bin icewing -- -C target-feature=+crt-static -C link-arg=/NODEFAULTLIB:MSVCRT
 python docs/scripts/portable.py target/release/icewing.exe scratch/release-pack dist/ICE-Wing-windows-x86_64.exe --rust-notices scratch/Rust-dependencies.txt
@@ -50,6 +52,8 @@ If any paths contain spaces, use `CARGO_ENCODED_RUSTFLAGS` with ASCII character 
 ### Linux x86-64
 
 ```sh
+export CARGO_PROFILE_RELEASE_STRIP=symbols
+export CARGO_PROFILE_RELEASE_OPT_LEVEL=2
 export RUSTFLAGS="--remap-path-prefix=$HOME=/build/user --remap-path-prefix=$PWD=/build/src"
 cargo build --locked --release -p icewing-app --features portable,self-update
 python3 docs/scripts/portable.py target/release/icewing scratch/release-pack dist/ICE-Wing-linux-x86_64 --rust-notices scratch/Rust-dependencies.txt

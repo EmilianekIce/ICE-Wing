@@ -339,14 +339,12 @@ pub fn start_guest(
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    let load = if path.is_file() {
-        match read_save(&path) {
-            Ok(s) => Some(s),
-            Err(e) => {
-                warn!("guest save ignored: {e}");
-                None
-            }
-        }
+    // Preserve a damaged or unreadable save instead of silently replacing it.
+    let load = if path
+        .try_exists()
+        .map_err(|e| format!("{}: {e}", path.display()))?
+    {
+        Some(read_save(&path)?)
     } else {
         None
     };

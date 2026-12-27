@@ -7,14 +7,14 @@
 //!   tylko `EndpointId` pierwszego gościa). Osobne pliki dla ról, żeby host i gość na jednym
 //!   komputerze miały różne `EndpointId`.
 //! - `saves\host-<game_id>.icesave`: autozapis partii hosta (wczytywany z ekranu startowego).
-//! - `saves\guest-<id hosta>.icesave`: autozapis gościa; dołączenie z ticketu tego samego
+//! - `saves\guest-v<format>-<id hosta>.icesave`: autozapis gościa; dołączenie z ticketu tego samego
 //!   hosta wczytuje go, więc gość po restarcie dostaje tylko brakujące wpisy (`LogTail`).
 //! - `*.icesecret` obok każdego zapisu: własne nonce tarcz i ziarna rzutów.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use icewing_core::state::GameId;
+use icewing_core::{save::SAVE_FORMAT, state::GameId};
 use icewing_net::random_bytes;
 
 /// Rola, dla której trzymamy klucz endpointu.
@@ -109,7 +109,10 @@ impl Profile {
             .filter(|c| c.is_ascii_alphanumeric())
             .take(32)
             .collect();
-        self.saves_dir().join(format!("guest-{safe}.icesave"))
+        // The same endpoint can host incompatible releases. Keep the save,
+        // its private sidecar and the observer names separate across upgrades.
+        self.saves_dir()
+            .join(format!("guest-v{SAVE_FORMAT}-{safe}.icesave"))
     }
 
     /// Zapisy partii hosta, od najnowszego.
@@ -159,14 +162,33 @@ mod tests {
     }
 
     #[test]
+    fn guest_does_not_replace_pre_upgrade_files_for_the_same_host() {
+        let directory =
+            std::env::temp_dir().join(format!("icewing-upgrade-{}", hex(&random_bytes::<8>())));
+        let p = Profile::new(Some(&directory));
+        std::fs::create_dir_all(p.saves_dir()).unwrap();
+        let old = p.saves_dir().join("guest-a1b2c3.icesave");
+        let current = p.guest_save("a1b2c3");
+        for extension in ["icesave", "icesecret", "iceplayers"] {
+            let previous = old.with_extension(extension);
+            std::fs::write(&previous, b"old").unwrap();
+            std::fs::write(current.with_extension(extension), b"new").unwrap();
+            assert_eq!(std::fs::read(previous).unwrap(), b"old");
+            assert_eq!(
+                std::fs::read(p.guest_save("a1b2c3").with_extension(extension)).unwrap(),
+                b"new"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
     fn save_names() {
         let p = Profile::new(Some(Path::new("x")));
         let s = p.host_save(GameId([0xab; 16]));
         assert!(s.ends_with("saves/host-abababababababab.icesave"));
-        assert!(
-            p.guest_save("a1b2/c3")
-                .ends_with("saves/guest-a1b2c3.icesave")
-        );
+        let guest = p.guest_save("a1b2/c3");
+        assert!(guest.ends_with(format!("saves/guest-v{SAVE_FORMAT}-a1b2c3.icesave")));
         assert_eq!(
             secrets_path(&s).extension().and_then(|e| e.to_str()),
             Some("icesecret")

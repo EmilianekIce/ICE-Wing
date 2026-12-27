@@ -1,6 +1,6 @@
 # Stream or record a match with ICE-Wing Observer
 
-> **Availability** — This guide covers builds from source using protocol 27. Release 0.1.0 uses protocol 26 and does not include the observer.
+> **Availability** — ICE-Wing Observer is available in [0.2.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.0) and later. Use the same version as your opponent. Replays require a compatible save format.
 
 Either player can open **ICE-Wing Observer**, a separate, read-only window for live matches and replays. The observer runs on the same computer as the game and takes no player slot. Opening it does not start a broadcast, open a spectator port or create a viewing link. Use OBS Studio to record the window or stream it to your audience.
 
