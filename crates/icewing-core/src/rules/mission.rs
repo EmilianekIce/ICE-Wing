@@ -154,8 +154,9 @@ impl Award {
 
 /// Identyfikator statku nie wraca do obiegu po zdjęciu. Brak na stole daje pełną wartość.
 /// Tylko pierwsze zejście do połowy wymaga pamięci (np. regeneracja osłon).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Participant {
+    name: String,
     owner: PlayerId,
     value: u16,
     half: bool,
@@ -168,11 +169,12 @@ pub struct Mission {
     caches: Caches,
     roster: BTreeMap<ObjectId, Participant>,
     rounds: [[Award; 2]; LAST_ROUND as usize],
+    history: BTreeMap<u16, Standings>,
     ended: Option<u64>,
     lost: [u16; 2],
 }
 
-#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Score {
     pub destroyed: u16,
     pub half: u16,
@@ -194,7 +196,74 @@ impl Score {
     }
 }
 
+/// Stan po rozliczeniu rundy. Przechowujemy wyłącznie statki, które dały
+/// punkty, razem z flagą pełnej wartości, również po zdjęciu statku z maty.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Standings {
+    scores: [Score; 2],
+    losses: BTreeMap<ObjectId, bool>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ShipPoints {
+    pub ship: ObjectId,
+    pub name: String,
+    pub full: bool,
+    pub points: i32,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct RoundScore {
+    pub earned: i32,
+    pub objectives: i32,
+    pub deficit: i32,
+    pub withheld: i32,
+    pub reclaimed: i32,
+    pub ships: Vec<ShipPoints>,
+}
+
 impl Mission {
+    /// Różnica do poprzedniego wyniku. Statek usunięty po zdobyciu
+    /// połowy punktów daje w tej rundzie tylko pozostałą część.
+    pub fn round_score(&self, round: u16, player: PlayerId) -> Option<RoundScore> {
+        let row = self.history.get(&round)?;
+        let prev = self.history.range(..round).next_back().map(|(_, v)| v);
+        let side = usize::from(player.index());
+        let delta = |f: fn(Score) -> u16| {
+            i32::from(f(row.scores[side])) - i32::from(prev.map_or(0, |p| f(p.scores[side])))
+        };
+        let ships = self
+            .roster
+            .iter()
+            .filter_map(|(&ship, p)| {
+                if p.owner == player {
+                    return None;
+                }
+                let value = |loss: Option<&bool>| match loss {
+                    Some(true) => i32::from(p.value),
+                    Some(false) => i32::from(p.value / 2),
+                    None => 0,
+                };
+                let current = row.losses.get(&ship);
+                let points = value(current) - value(prev.and_then(|v| v.losses.get(&ship)));
+                (points != 0).then(|| ShipPoints {
+                    ship,
+                    name: p.name.clone(),
+                    full: current == Some(&true),
+                    points,
+                })
+            })
+            .collect();
+        Some(RoundScore {
+            earned: delta(Score::total),
+            objectives: delta(|s| s.objectives),
+            deficit: delta(|s| s.deficit),
+            withheld: delta(|s| s.withheld),
+            reclaimed: delta(|s| s.reclaimed),
+            ships,
+        })
+    }
+
     /// Stan znaczników do renderowania. Bez wpisów logu przypisanych do
     /// punktów, roszczeń, ustawień i końca gry. Nie jest migawką do wznowienia.
     pub fn public_board(&self) -> Self {
@@ -275,10 +344,11 @@ impl Mission {
             .map_or(0, |row| row[usize::from(player.index())].points)
     }
 
-    pub(crate) fn register(&mut self, ship: ObjectId, owner: PlayerId, value: u16) {
+    pub(crate) fn register(&mut self, ship: ObjectId, owner: PlayerId, value: u16, name: &str) {
         self.roster.insert(
             ship,
             Participant {
+                name: name.to_owned(),
                 owner,
                 value,
                 half: false,
@@ -307,6 +377,7 @@ impl Mission {
             && self.roster.iter().all(|(&id, p)| {
                 id > 0
                     && id < state.next_id
+                    && p.name.len() <= crate::action::MAX_NAME_LEN
                     && state.player(p.owner).squad.is_some()
                     && state.squad_ship(id).is_none_or(|s| {
                         s.owner == p.owner && s.card.as_ref().is_some_and(|c| c.points == p.value)
@@ -316,6 +387,11 @@ impl Mission {
                 .ships
                 .iter()
                 .all(|(id, s)| s.card.is_none() || self.roster.contains_key(id))
+            && self.history.iter().all(|(&round, row)| {
+                (1..=LAST_ROUND).contains(&round)
+                    && (round < state.round || (round == state.round && state.phase == Phase::End))
+                    && row.losses.keys().all(|ship| self.roster.contains_key(ship))
+            })
             && self.rounds.iter().enumerate().all(|(i, row)| {
                 let active = i > 0
                     && (i + 1 < usize::from(state.round)
@@ -335,6 +411,12 @@ impl Mission {
     }
 }
 
+fn alive_for_score(state: &GameState, id: ObjectId) -> bool {
+    state.squad_ship(id).is_some_and(|ship| {
+        state.phase == Phase::Setup || !destroyed(ship) || super::tel::unresolved(state, id)
+    })
+}
+
 /// Zestawienie dla gracza. Koszt liczymy z kart, a nie z deklarowanej sumy XWS.
 pub fn score(state: &GameState, player: PlayerId) -> Score {
     let mut total = 0u16;
@@ -348,9 +430,7 @@ pub fn score(state: &GameState, player: PlayerId) -> Score {
         ..Score::default()
     };
     for (&id, p) in &state.mission.roster {
-        let alive = state.squad_ship(id).is_some_and(|ship| {
-            state.phase == Phase::Setup || !destroyed(ship) || super::tel::unresolved(state, id)
-        });
+        let alive = alive_for_score(state, id);
         if p.owner == player {
             s.remaining = s.remaining.saturating_add(u16::from(alive));
             continue;
@@ -724,8 +804,30 @@ pub(crate) fn update(state: &mut GameState, ops: &mut Vec<UndoOp>) {
             }
         }
     }
-    for p in PlayerId::ALL {
-        state.players[usize::from(p.index())].score = score(state, p).total();
+    let scores = PlayerId::ALL.map(|p| score(state, p));
+    for (p, score) in state.players.iter_mut().zip(scores) {
+        p.score = score.total();
+    }
+    // Projekcja po efektach i po Undo. Wyjście wstecz z End usuwa podsumowanie,
+    // a ponowne rozliczenie tej samej rundy zastępuje cały jej wiersz.
+    state
+        .mission
+        .history
+        .retain(|&round, _| round < state.round);
+    if state.phase == Phase::End && (1..=LAST_ROUND).contains(&state.round) {
+        let losses = state
+            .mission
+            .roster
+            .iter()
+            .filter_map(|(&id, p)| {
+                let full = !alive_for_score(state, id);
+                (full || p.half).then_some((id, full))
+            })
+            .collect();
+        state
+            .mission
+            .history
+            .insert(state.round, Standings { scores, losses });
     }
 }
 

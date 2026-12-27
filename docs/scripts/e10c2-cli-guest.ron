@@ -1,6 +1,6 @@
 // Krok 10c.2: runda z automatami w dwóch procesach icewing-cli (gość); patrz e10c2-cli-host.ron.
 // icewing-cli join <ticket> --no-pack --script docs\scripts\e10c2-cli-guest.ron
-//     --save scratch\e10c2\guest.icesave --no-relay --bind 127.0.0.1:0
+//    --save scratch\e10c2\guest.icesave --no-relay --bind 127.0.0.1:0
 [
     WaitShips(1),
     Act(SpawnSquad(player: Guest, squad: (name: "", faction: "rebelalliance", points_set: "XWA", points: 4, ships: [
@@ -15,10 +15,12 @@
     WaitSeq(4),                              // planowanie, tarcza hosta
     Dial(ship: 2, code: "bl2"),              // 5
     WaitSeq(10),                             // aktywacja
+    WaitTurn(2),
     Reveal(ship: 2),
     Move(ship: 2, code: "bl2"),              // fioletowy: Moc 1 -> 0
-    WaitSeq(19),                             // walka, atak hosta
-    Act(Pass(ship: 2)),                      // 20
+    WaitPhase(Engagement),
+    WaitTurn(2),
+    Act(Pass(ship: 2)),
     WaitSeq(22),                             // runda 2
     Chat("gg"),                              // 23
 ]

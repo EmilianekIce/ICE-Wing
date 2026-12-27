@@ -1469,6 +1469,7 @@
                 Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
                 Do(Guest, EndDiceStep),
                 Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, AbilityInput(input: Dice([1]))),
             ],
             expect: [Faces(1, [Focus, Focus, Blank])],
         ),

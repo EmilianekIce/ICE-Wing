@@ -108,7 +108,15 @@ impl Match {
             SaveFile::from_bytes(&bytes).unwrap()
         };
         let save = read("host.icesave");
-        assert_eq!(save, read("guest.icesave"));
+        // Zegary odmierzają milisekundy lokalnie pomiędzy synchronizacjami.
+        let guest_save = read("guest.icesave");
+        assert_eq!(save.snapshot, guest_save.snapshot);
+        assert_eq!(save.log_since_snapshot, guest_save.log_since_snapshot);
+        assert_eq!(save.data_hash, guest_save.data_hash);
+        assert_eq!(
+            save.checked_restore().unwrap(),
+            guest_save.checked_restore().unwrap()
+        );
         if let Some(old) = &self.last {
             assert_eq!(save.snapshot, old.snapshot);
             assert!(save.log_since_snapshot.starts_with(&old.log_since_snapshot));
@@ -241,17 +249,19 @@ fn guest_at(y: i32) -> String {
 #[test]
 fn restart_at_the_swarm_owners_choice_after_the_opponents_move() {
     let mut game = Match::new();
+    // W aktywacji ostatni musi być statek wpadający w rój. Wyższa
+    // inicjatywa gościa daje tę kolejność niezależnie od rzutu.
+    let guest = guest_at(240700).replace("initiative: 1,", "initiative: 2,");
     let pending = game.run(
         20,
         r#"WaitSeq(4), Act(SetPhase(phase: Engagement, round: 1)),
-        UseCard(ship: 1, card: Upgrade(2), ability: 0), Act(Pass(ship: 1)), WaitSeq(8),
+        UseCard(ship: 1, card: Upgrade(2), ability: 0), WaitSeq(7), Act(Pass(ship: 1)),
         Act(NextPhase), Act(NextPhase), Dial(ship: 1, code: "s1"), WaitSeq(12),
         FirstPlayer, Act(NextPhase), Act(NextPhase), Act(Pass(ship: 1)),"#,
         &format!(
-            r#"{}
-        WaitSeq(7), Act(Pass(ship: 2)), WaitSeq(11), Dial(ship: 2, code: "s1"),
-        WaitSeq(18), Reveal(ship: 2), Move(ship: 2, code: "s1"),"#,
-            guest_at(240700)
+            r#"{guest}
+        WaitSeq(6), Act(Pass(ship: 2)), WaitSeq(11), Dial(ship: 2, code: "s1"),
+        WaitSeq(18), Reveal(ship: 2), Move(ship: 2, code: "s1"),"#
         ),
     );
     assert_eq!(pending.abilities.waiting(), Some((2, PlayerId::Host)));

@@ -59,13 +59,13 @@
             when: Window(ModifyAttackDice), mode: Must,
             cond: All([Is(This, Attacker), Attack(weapon: ThisCard), Any([HasDie(Hit), HasDie(Focus)])]),
             steps: [If(Not(HasDie(Focus)), [
-                DiceChange(from: Hit, to: Crit, count: N(1)),
+                DiceChangeFirst(from: Hit, to: Crit),
             ], [If(Not(HasDie(Hit)), [
                 DiceChange(from: Focus, to: Crit, count: N(1)),
             ], [
                 Choose([
                     (label: "Focus to crit", steps: [DiceChange(from: Focus, to: Crit, count: N(1))]),
-                    (label: "Hit to crit", steps: [DiceChange(from: Hit, to: Crit, count: N(1))]),
+                    (label: "Hit to crit", steps: [DiceChangeFirst(from: Hit, to: Crit)]),
                 ]),
             ])])],
         )])),

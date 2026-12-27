@@ -327,11 +327,19 @@ fn two_squads() -> (G, [ObjectId; 4]) {
 
 /// `two_squads` doprowadzone do aktywacji (tarcze s2, pierwszy gracz = host).
 fn in_activation() -> (G, [ObjectId; 4]) {
+    in_activation_with_first(HOST)
+}
+
+fn in_activation_with_first(first: PlayerId) -> (G, [ObjectId; 4]) {
     let (mut g, ids) = two_squads();
     for id in ids {
         g.dial(id, Maneuver::straight(2));
     }
-    g.first_player(GUEST);
+    // Stałe ziarna dla obu wyników, z pełnym odtworzeniem rzutu.
+    if first == HOST {
+        g.n += 1;
+    }
+    assert_eq!(g.first_player(GUEST), first);
     g.next();
     g.next();
     assert_eq!(g.s.phase, Phase::Activation);
@@ -372,40 +380,34 @@ fn rules_full_round() {
     // Aktywacja rosnąco: najpierw inicjatywa 2 obu graczy.
     let q: Vec<ObjectId> = rules::queue(&g.s).iter().map(|q| q.ship).collect();
     assert_eq!(q, [pair(h2, g2), pair(h5, g5)].concat());
-    assert_eq!(g.current(), pair(h2, g2));
-    g.activate(h2);
-    g.activate(g2);
-    assert_eq!(g.current(), pair(h5, g5));
-    g.activate(g5);
-    g.activate(h5);
+    for id in q {
+        assert_eq!(g.current(), [id]);
+        g.activate(id);
+    }
     g.next(); // Engagement
     // Walka malejąco.
     let q: Vec<ObjectId> = rules::queue(&g.s).iter().map(|q| q.ship).collect();
     assert_eq!(q, [pair(h5, g5), pair(h2, g2)].concat());
-    assert_eq!(g.current(), pair(h5, g5));
-    let ev = g.ok(
-        GUEST,
-        Action::Engage {
-            ship: g5,
-            target: h2,
-            weapon: Weapon::default(),
-        },
-    );
-    assert!(matches!(ev[..], [Event::Engaged { ship, target, .. }] if ship == g5 && target == h2));
-    // Krok 12b.2: atak krok po kroku trzeba dokończyć przed kolejnym krokiem kolejki.
-    g.resolve_attack(true);
-    g.ok(HOST, Action::Pass { ship: h5 });
-    assert_eq!(g.current(), vec![g2, h2]);
-    g.ok(
-        HOST,
-        Action::Engage {
-            ship: h2,
-            target: g5,
-            weapon: Weapon::default(),
-        },
-    );
-    g.resolve_attack(true);
-    g.ok(GUEST, Action::Pass { ship: g2 });
+    for id in q {
+        assert_eq!(g.current(), [id]);
+        if id == g5 || id == h2 {
+            let target = if id == g5 { h2 } else { g5 };
+            let ev = g.ok(
+                g.owner(id),
+                Action::Engage {
+                    ship: id,
+                    target,
+                    weapon: Weapon::default(),
+                },
+            );
+            assert!(
+                matches!(ev[..], [Event::Engaged { ship, target:t, .. }] if ship == id && target == t)
+            );
+            g.resolve_attack(true);
+        } else {
+            g.ok(g.owner(id), Action::Pass { ship: id });
+        }
+    }
     assert!(g.current().is_empty());
     g.next(); // End
     assert_eq!(g.s.phase, Phase::End);
@@ -487,7 +489,7 @@ fn rules_every_block_has_its_error() {
     );
     // Rzut o pierwszego gracza w toku u gościa: drugi naraz nie wejdzie, a wyjście z
     // planowania czeka na wynik.
-    let seed = secret(77);
+    let seed = secret(1006);
     let roll = g.s.next_roll;
     let commit = g.sec[1].commit_roll(RollSpec::FirstPlayer, seed);
     g.ok(GUEST, commit);
@@ -497,9 +499,9 @@ fn rules_every_block_has_its_error() {
         g.rule(HOST, Action::NextPhase),
         RuleError::FirstPlayerMissing
     );
-    g.ok(HOST, contribute(roll, secret(79)));
+    g.ok(HOST, contribute(roll, secret(2006)));
     g.ok(GUEST, Action::RollReveal { roll, seed_a: seed });
-    assert!(g.s.first_player.is_some());
+    assert_eq!(g.s.first_player, Some(HOST));
     let third = g.sec[0].commit_roll(RollSpec::FirstPlayer, secret(80));
     assert_eq!(g.rule(HOST, third), RuleError::FirstPlayerDecided);
     g.next();
@@ -633,25 +635,61 @@ fn rules_every_block_has_its_error() {
 }
 
 #[test]
-fn user_queue_has_no_player_order() {
-    // Decyzja użytkownika: w kroku kolejki działają wszystkie statki tej inicjatywy, obu
-    // graczy, w dowolnej kolejności; następny krok dopiero po wszystkich.
-    for first in [HOST, GUEST] {
-        let (mut g, [h2, h5, g2, g5]) = in_activation();
-        g.s.first_player = Some(first);
-        assert_eq!(g.current().len(), 2);
-        assert!(g.current().contains(&h2) && g.current().contains(&g2));
-        // Gość rusza się przed hostem, nawet gdy host jest pierwszym graczem.
-        g.activate(g2);
-        assert_eq!(g.current(), vec![h2]);
-        assert_eq!(
-            g.rule(GUEST, Action::Pass { ship: g5 }),
-            RuleError::NotYourTurn { ship: g5 }
-        );
-        g.activate(h2);
-        assert_eq!(g.current().len(), 2);
-        g.activate(h5);
-        g.activate(g5);
+fn xwa_player_order_within_initiative() {
+    for starter in [HOST, GUEST] {
+        let mut g = G::new();
+        let a = g.squad(starter, &[3, 3]);
+        let b = g.squad(starter.opponent(), &[3, 3]);
+        g.face_off(220);
+        g.next();
+        for &id in a.iter().chain(&b) {
+            g.dial(id, Maneuver::straight(1));
+        }
+        let first = g.first_player(starter);
+        let (a, b) = if first == starter { (a, b) } else { (b, a) };
+        let second = first.opponent();
+        g.next();
+        g.next();
+        assert_eq!(g.current(), a);
+        for id in [a[1], a[0]] {
+            let reveal = g.reveal_action(b[0]);
+            assert_eq!(
+                g.rule(second, reveal),
+                RuleError::NotYourTurn { ship: b[0] }
+            );
+            g.activate(id);
+        }
+        assert_eq!(g.current(), b);
+        g.activate(b[1]);
+        g.activate(b[0]);
+        g.next();
+        assert_eq!(g.current(), a);
+        for &id in &a {
+            for action in [
+                Action::Pass { ship: b[0] },
+                Action::Engage {
+                    ship: b[0],
+                    target: id,
+                    weapon: Weapon::default(),
+                },
+            ] {
+                assert_eq!(
+                    g.rule(second, action),
+                    RuleError::NotYourTurn { ship: b[0] }
+                );
+            }
+            g.ok(first, Action::Pass { ship: id });
+        }
+        assert_eq!(g.current(), b);
+        assert!(g.undo(first));
+        assert_eq!(g.current(), [a[1]]);
+        g.ok(first, Action::Pass { ship: a[1] });
+        for id in b {
+            g.ok(second, Action::Pass { ship: id });
+        }
+        assert!(g.current().is_empty());
+        g.next();
+        g.s.validate().unwrap();
     }
 }
 
@@ -691,7 +729,7 @@ fn norm(s: &GameState) -> GameState {
 #[test]
 fn rules_undo_restores_round_and_activation() {
     let (mut g, [h2, h5, g2, g5]) = in_engagement();
-    for (p, ship) in [(GUEST, g5), (HOST, h5), (HOST, h2), (GUEST, g2)] {
+    for (p, ship) in [(HOST, h5), (GUEST, g5), (HOST, h2), (GUEST, g2)] {
         g.ok(p, Action::Pass { ship });
     }
     g.next();
@@ -725,7 +763,7 @@ fn rules_undo_restores_round_and_activation() {
 #[test]
 fn rules_undo_is_never_blocked() {
     // W każdej fazie i w cudzej kolejce: `Undo` przechodzi `validate`.
-    let (mut g, [_, h5, g2, _]) = in_activation();
+    let (mut g, [_, h5, g2, _]) = in_activation_with_first(GUEST);
     // Gość cofa swoje odsłonięcie w trakcie aktywacji (tarcza znów zakryta).
     g.reveal(g2);
     assert!(g.undo(GUEST));
@@ -898,10 +936,10 @@ fn rules_replay_full_round_with_undo_and_save() {
     assert!(g.undo(HOST)); // 1
     g.activate(h2);
     g.activate(g2);
+    g.activate(h5);
     g.ok(GUEST, Action::Pass { ship: g5 });
     assert!(g.undo(GUEST)); // 2
     g.activate(g5);
-    g.activate(h5);
     g.next();
     for (p, ship, t) in [(HOST, h5, g5), (GUEST, g5, h5), (HOST, h2, g2)] {
         g.ok(
@@ -1282,12 +1320,17 @@ fn xwa_first_player_rolled_each_round() {
     // Pełna runda (same pasy), potem nowa runda: pierwszy gracz od nowa.
     g.next();
     g.next();
-    for id in [ids[0], ids[2], ids[1], ids[3]] {
+    let [a, b, c, d] = if w1 == HOST {
+        ids
+    } else {
+        [ids[2], ids[3], ids[0], ids[1]]
+    };
+    for id in [a, c, b, d] {
         let p = g.owner(id);
         g.ok(p, Action::Pass { ship: id });
     }
     g.next();
-    for id in [ids[1], ids[3], ids[0], ids[2]] {
+    for id in [b, d, a, c] {
         let p = g.owner(id);
         g.ok(p, Action::Pass { ship: id });
     }
@@ -1417,32 +1460,25 @@ fn xwa_setup_roll_does_not_decide_round_one() {
 }
 
 #[test]
-fn user_queue_has_no_player_order_in_engagement() {
-    // FlyCasual: SubPhases\CombatSubPhase.cs:43-112, 151-170 (PH-13). USER U3: statki obu
-    // graczy tej samej inicjatywy atakują w dowolnym przeplocie; niższa inicjatywa czeka.
+fn xwa_player_order_resets_at_each_initiative_in_engagement() {
     for first in [HOST, GUEST] {
         let (mut g, [h2, h5, g2, g5]) = in_engagement();
         g.s.first_player = Some(first);
-        let mut now = g.current();
-        now.sort_unstable();
-        assert_eq!(now, vec![h5, g5]);
-        assert_eq!(
-            g.rule(GUEST, Action::Pass { ship: g2 }),
-            RuleError::NotYourTurn { ship: g2 }
-        );
-        // Drugi gracz przed pierwszym.
-        let second = first.opponent();
-        let (a, b) = if second == HOST { (h5, g5) } else { (g5, h5) };
-        g.ok(second, Action::Pass { ship: a });
-        assert_eq!(g.current(), vec![b]);
-        assert_eq!(
-            g.rule(HOST, Action::Pass { ship: h2 }),
-            RuleError::NotYourTurn { ship: h2 }
-        );
-        g.ok(first, Action::Pass { ship: b });
-        let mut now = g.current();
-        now.sort_unstable();
-        assert_eq!(now, vec![h2, g2]);
+        for (h, other) in [(h5, g5), (h2, g2)] {
+            let (a, b) = if first == HOST {
+                (h, other)
+            } else {
+                (other, h)
+            };
+            assert_eq!(g.current(), [a]);
+            assert_eq!(
+                g.rule(first.opponent(), Action::Pass { ship: b }),
+                RuleError::NotYourTurn { ship: b }
+            );
+            g.ok(first, Action::Pass { ship: a });
+            assert_eq!(g.current(), [b]);
+            g.ok(first.opponent(), Action::Pass { ship: b });
+        }
     }
 }
 
@@ -1544,12 +1580,12 @@ fn pending_blocks_next_initiative_only() {
     g.activate(h2);
     g.s.pending.push(pending(HOST, h2));
     g.activate(g2);
-    assert_eq!(g.current().len(), 2);
+    assert_eq!(g.current(), [h5]);
     let reveal = g.reveal_action(h5);
     assert_eq!(g.rule(HOST, reveal), RuleError::Pending { ship: h2 });
     assert_eq!(
         g.rule(GUEST, Action::Pass { ship: g5 }),
-        RuleError::Pending { ship: h2 }
+        RuleError::NotYourTurn { ship: g5 }
     );
     // Ruch statku już aktywowanego i `Undo` są wolne.
     g.ok(
@@ -1562,7 +1598,7 @@ fn pending_blocks_next_initiative_only() {
     // Zobowiązanie statku, którego nie ma na stole, wstrzymuje każdy krok kolejki.
     g.s.pending = vec![pending(HOST, 99)];
     assert_eq!(
-        g.rule(GUEST, Action::Pass { ship: g5 }),
+        g.rule(HOST, Action::Pass { ship: h5 }),
         RuleError::Pending { ship: 99 }
     );
     g.s.pending.clear();
@@ -1629,8 +1665,8 @@ fn rules_replay_with_pending_snapshot_and_save() {
     g.s.pending.push(pending(GUEST, g2));
     let snapshot = g.s.clone();
     let from = g.log.len();
-    g.activate(g2);
     g.activate(h2);
+    g.activate(g2);
     assert!(g.undo(HOST));
     g.activate(h2);
     assert_eq!(
@@ -1904,13 +1940,12 @@ fn duel_activation(
 
 /// Z aktywacji (`duel_activation`) do wejścia w fazę końcową: aktywacje, pasy w walce.
 fn to_end(g: &mut G, ships: &[ObjectId]) -> Vec<Event> {
-    for &s in ships {
-        if !g.s.ship(s).unwrap().activated {
-            g.activate(s);
-        }
+    while let Some(&s) = g.current().first() {
+        assert!(ships.contains(&s));
+        g.activate(s);
     }
     g.next();
-    for &s in ships {
+    while let Some(&s) = g.current().first() {
         g.ok(g.owner(s), Action::Pass { ship: s });
     }
     let ev = g.ok(HOST, Action::NextPhase);
@@ -1950,6 +1985,7 @@ fn fc_red_maneuver_gives_stress_and_undo_restores() {
     assert_eq!(g.s.ship(h), before.ship(h));
     assert_eq!(g.s.dials[&h], before.dials[&h]);
     // STR-4: biały bez zmian stresu.
+    g.ok(HOST, Action::Pass { ship: h });
     g.reveal(x);
     let ev = g.maneuver(x, Maneuver::straight(2));
     assert_eq!(run_of(&ev).difficulty, Difficulty::White);

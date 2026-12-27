@@ -20,18 +20,22 @@
     FirstPlayer,                             // 8-10: rzut o pierwszego gracza (wkład gościa)
     Act(NextPhase),                          // 11: System
     Act(NextPhase),                          // 12: Activation, inicjatywa 2: statki 1 i 3
+    WaitTurn(1),
     Reveal(ship: 1),
     Move(ship: 1, code: "s2"),
     Act(Undo),                               // cofnięcie manewru: statek 1 znów na kolejce
     Move(ship: 1, code: "s2"),
     WaitSeq(19),                             // inicjatywa 5: statki 2 i 4
+    WaitTurn(2),
     Reveal(ship: 2),
     Move(ship: 2, code: "s2"),
     WaitSeq(23),
     Act(NextPhase),                          // 24: Engagement, inicjatywa 5
+    WaitTurn(2),
     Act(Pass(ship: 2)),                      // (etap 11: Engage wymaga celu w łuku i zasięgu, a tu statki są daleko)
     Roll(color: Red, count: 3),
     WaitSeq(32),                             // inicjatywa 2
+    WaitTurn(1),
     Act(Pass(ship: 1)),
     WaitSeq(34),
     Act(NextPhase),                          // 35: End

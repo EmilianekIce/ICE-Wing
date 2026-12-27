@@ -536,6 +536,9 @@ impl Runner {
                     }
                 }
                 Do::WaitSeq(n) => self.wait(&format!("seq {n}"), |s| s.state().seq >= n)?,
+                Do::WaitTurn(id) => self.wait(&format!("kolejka statku {id}"), |s| {
+                    icewing_core::rules::is_current(s.state(), id)
+                })?,
                 Do::WaitShips(n) => self.wait(&format!("{n} statków"), |s| {
                     s.state().ships.len() >= usize::try_from(n).unwrap_or(usize::MAX)
                 })?,

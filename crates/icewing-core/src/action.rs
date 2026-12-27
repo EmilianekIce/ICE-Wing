@@ -292,8 +292,8 @@ pub enum Action {
     /// Klik w żeton albo plakietkę Mocy własnego statku w oknie modyfikacji kości bieżącego
     /// ataku (krok 12b.3, PLAN.md 12b R3; wysyła gracz, którego jest okno): silnik sam zmienia
     /// kości i pobiera koszt ([`crate::rules::can_modify`]); odrzucenie
-    /// `RuleError::CannotModify` z powodem. `dice` puste = kości wybiera silnik; niepuste =
-    /// zaznaczone przez gracza (skupienie zmienia zawsze wszystkie). Przerzut z namierzenia idzie
+    /// `RuleError::CannotModify` z powodem. `dice` wskazuje wybraną kość. Skupienie zmienia
+    /// wszystkie oczy, jeśli karta nie ogranicza ich liczby. Przerzut z namierzenia idzie
     /// rzutem `RollSpec::ModReroll`, nie tą akcją.
     ModifyDice {
         source: ModSource,
@@ -438,6 +438,8 @@ pub enum AbilityInput {
     DevicePosition(crate::geometry::Pose),
     /// Płatność żetonem innego statku w momencie wyboru kosztu.
     SharedToken(ObjectId, Token),
+    /// Indeksy kości bieżącego rzutu wybrane do zmiany, anulowania lub wydania wyniku.
+    Dice(Vec<u8>),
 }
 
 /// Powód odmowy zdolności karty (`ActionError::AbilityDenied`; interfejs pokazuje toast).

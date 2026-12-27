@@ -1,0 +1,12 @@
+{
+  "name": "Onyx Squadron",
+  "faction": "galacticempire",
+  "ruleset": "xwa",
+  "points": 0,
+  "version": "50P-2.1.1",
+  "pilots": [
+    {"id": "onyxsquadronscout", "ship": "tieagaggressor", "points": 0, "upgrades": {"missile": ["xx23sthreadtracers"]}},
+    {"id": "onyxsquadronscout", "ship": "tieagaggressor", "points": 0, "upgrades": {}},
+    {"id": "onyxsquadronscout", "ship": "tieagaggressor", "points": 0, "upgrades": {}}
+  ]
+}

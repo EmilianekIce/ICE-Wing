@@ -537,6 +537,29 @@ pub(crate) fn exec(state: &mut GameState, fx: &mut Effects, i: usize, s: &Step) 
                 _ => Flow::Wait(ship.owner, Wait::Option(options)),
             }
         }
+        Step::PinpointTractorArray => {
+            let id = f.src.ship;
+            let first = !state.abilities.tractored_this_round.contains(&id)
+                && state
+                    .ship(id)
+                    .is_some_and(|s| !super::super::tokens::tractored(s));
+            give(state, f.owner, id, Token::Tractor, fx);
+            // Holowanie w Salvage wyklucza beczkę i dopalacz, ale nie obrót.
+            let move_after = first
+                && state.ship(id).is_some_and(super::super::tokens::tractored)
+                && state.mission.towing(id).is_none();
+            Flow::Wait(
+                f.owner,
+                Wait::Action {
+                    ship: id,
+                    kinds: Some(vec![crate::squad::BarKind::RotateArc]),
+                    color: Some(crate::squad::Difficulty::White),
+                    even_stressed: false,
+                    gain_on_attempt: None,
+                    grant: super::Grant::Pinpoint { move_after },
+                },
+            )
+        }
         Step::Gain(who, tt, n) => {
             let (Some(id), Some(token)) = (env.ship(*who), token_of(*tt)) else {
                 return Flow::Next;
@@ -737,16 +760,9 @@ pub(crate) fn exec(state: &mut GameState, fx: &mut Effects, i: usize, s: &Step) 
             }
             Flow::Next
         }
-        Step::SharedToken(kind, from) => match token_of(*kind).and_then(|token| {
-            super::super::combat::modify_shared(state, f.owner, f.src.ship, token, *from).ok()
-        }) {
-            Some(delta) => {
-                fx.ops.extend(delta.ops);
-                fx.events.extend(delta.events);
-                Flow::Next
-            }
-            None => Flow::Abort,
-        },
+        Step::SharedToken(kind, from) => {
+            super::steps_dice::shared(state, fx, &f, *kind, *from, None)
+        }
         Step::MatchAgilityToManeuver => {
             // Po SLAM w tej samej rundzie możliwe są dwa różne manewry.
             let mut speeds = Vec::new();
@@ -1133,6 +1149,7 @@ pub(crate) fn exec(state: &mut GameState, fx: &mut Effects, i: usize, s: &Step) 
             }
         }
         Step::DiceChange { .. }
+        | Step::DiceChangeFirst { .. }
         | Step::DiceAdd(_)
         | Step::DiceReroll { .. }
         | Step::RerollRequired { .. }

@@ -4,16 +4,19 @@ Play X-Wing 2.5 online with a friend. ICE-Wing connects two players over a peer-
 
 [Download for Windows x64](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-windows-x86_64.exe) · [Download for Linux x86-64](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-linux-x86_64) · [All releases](https://github.com/EmilianekIce/ICE-Wing/releases)
 
-> **Choose the same build and card data as your opponent.** Version 0.2.1 adds placement guides, aligns the observer table with the squad panels and shows progress during application updates. It uses the same network protocol, save format and asset pack as 0.2.0.
+> **Choose the same build and card data as your opponent.** Version 0.3.0 changes the turn order, card data, network protocol and save format. To finish a match started in 0.2.1, both players should run 0.2.1 with `--offline`.
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Portable release 0.3.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.3.0) | `icewing/28` | 25 | Yes |
 | [Portable release 0.2.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.1) | `icewing/27` | 24 | Yes |
 | [Portable release 0.2.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.0) | `icewing/27` | 24 | Yes |
 | [Portable release 0.1.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.1.0) | `icewing/26` | 23 | No |
-| [Build from source](#build-from-source) on `main` | `icewing/27` | 24 | Yes |
+| [Build from source](#build-from-source) (0.3.0) | `icewing/28` | 25 | Yes |
 
-To finish a match from 0.1.0, both players should start that version with `--offline`. The automatic updater keeps it in a folder ending in `.previous-0.1.0` next to the executable. Multiplayer still works with that flag. ICE-Wing is a fan-made project in testing. Some card combinations, remotes and reserve interactions still need playtesting.
+To finish an older match or watch a replay, open the matching version with `--offline`. Multiplayer still works with that flag. When you update from 0.2.1, the automatic updater keeps the old executable in a folder ending in `.previous-0.2.1` next to the new executable.
+
+ICE-Wing is a fan-made project in testing. Some card combinations, remotes and reserve interactions still need playtesting.
 
 ## Start a match
 
@@ -31,17 +34,23 @@ chmod +x ICE-Wing-linux-x86_64
 
 In a match on 0.2.0 or later, open **Esc → Observer · OBS → Open observer window**. Either player can do this. In OBS, add **Window Capture**, choose **ICE-Wing Observer** and require an exact window title match. Disable cursor capture. This keeps the player's private controls out of the recording.
 
-The observer shows both squads, the score, recent maneuvers, actions, attack targets, weapon, range, dice and damage. In 0.2.1, the host starts on the left and the guest on the right. Press **F** to swap the table and panels together. Click a ship to follow it. Press **Tab** for controls, **R** to replay recent plays and **End** to return to live play. Use **Replay** next to a saved match to watch it offline.
+The observer shows both squads, the score, recent maneuvers, actions, attack targets, weapon, range, dice and damage. Since 0.2.1, the host starts on the left and the guest on the right. Press **F** to swap the table and panels together. Click a ship to follow it. Press **Tab** for controls, **R** to replay recent plays and **End** to return to live play. Use **Replay** next to a saved match to watch it offline.
 
 [Observer and OBS guide](docs/watch.md) · [Two-player playtest guide](docs/playtest.md)
 
 ## Play a round
 
+Both players click **Next phase** or press **Enter** to advance. The first click marks one player ready. A move, an undo or a disconnection clears both confirmations. Chat leaves them in place.
+
+The 75-minute clock starts in the first Planning phase. It pauses on disconnect and shows **TIME UP** at zero. Finish the current round together. The clock does not force a phase change.
+
+The **FIRST** marker identifies the first player. At equal initiative, that player finishes all their ships before the opponent acts, in both Activation and Engagement. You choose the order of your own ships within that group. Hover over a token to identify its owner or see both ships involved in a lock.
+
 - **Planning** — Set a hidden dial for each ship that needs one. Once both sides are ready, roll for first player.
 - **System** — Resolve effects and use any optional abilities you want to trigger. Click the relevant card to start its ability.
 - **Activation** — Reveal and execute a maneuver, then choose an action. An illegal attempt leaves the game state unchanged and explains why it was rejected.
-- **Engagement** — Select a weapon and a defender. Use **Roll** on your turn. Select dice before a reroll and spend tokens or Force when appropriate. Click **Done** in each modification window, even if you pass. The defender applies damage at the end of the sequence.
-- **End** — Resolve end-of-round effects and check the score. In the 50-point missions, the game checks for elimination, the score threshold and the 12-round limit.
+- **Engagement** — Use **Attack** for a primary weapon. Click the upgrade card to fire a missile, torpedo or other special weapon. Choose a defender and use **Roll** on your turn. Click individual dice for a lock reroll or a single-result modification. Focus changes all eligible focus results. Proton Torpedoes and Adv. Proton Torpedoes automatically turn the first hit into a critical hit once per attack. Click **Done** in each modification window, even if you pass. The defender applies damage at the end of the sequence.
+- **End** — Both players see the points earned this round, including objectives and the points awarded for each damaged or lost ship. Click the score to review earlier rounds. Resolve any pending end-of-round effects. In the 50-point missions, the game checks for elimination, the score threshold and the 12-round limit.
 
 <details>
 <summary>Mission objectives and scoring</summary>
@@ -50,7 +59,7 @@ The host chooses **Mission** during setup. In manual mode each player enters the
 
 | Scenario | Objective |
 | --- | --- |
-| Chance Engagement | Stay within range 0–2 of the central satellite. |
+| Chance Engagement | At the start of the End phase, measure from the nearest base edge to the satellite. Within range 0–2 (up to 200 mm), score 4 if alone or 2 each if both players are in range. |
 | Assault at the Satellite Array | Place four more satellites. Medium and large ships count twice for control at range 0–1. |
 | Scramble the Transmissions | Use **Scramble** to take control of a satellite until another ship captures it. |
 | Salvage Mission | Use **Tow** to carry a crate. Your opponent places it when you drop it. |

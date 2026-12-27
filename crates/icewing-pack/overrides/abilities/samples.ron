@@ -995,14 +995,14 @@
         // --- Krok P.13.3: broń i najczęstsze zmiany i przerzuty kości (dawne 12b.9). ---
 
         // Adv. Proton Torpedoes: Attack ([Lock]): Spend 1 [Charge]. Change 1 [Hit] result to a
-        // [Critical Hit] result. (Nagłówek ataku i koszt w `CardAttack`; zmiana jak modyfikacja
-        // atakującego, FlyCasual: `ProtonTorpedoes.cs`.)
+        // [Critical Hit] result. (Nagłówek ataku i koszt w `CardAttack`; obowiązkowa zmiana w oknie
+        // atakującego, również gdy pierwsze trafienie pojawi się po przerzucie.)
         "advprotontorpedoes": Program((
             abilities: [(
                 label: "Hit to crit",
-                when: Window(ModifyAttackDice),
-                cond: All([Is(Attacker, This), Attack(weapon: ThisCard)]),
-                steps: [DiceChange(from: Hit, to: Crit, count: N(1))],
+                when: Window(ModifyAttackDice), mode: Must,
+                cond: All([Is(Attacker, This), Attack(weapon: ThisCard), HasDie(Hit)]),
+                steps: [DiceChangeFirst(from: Hit, to: Crit)],
             )],
         )),
         // Proton Torpedoes: ten sam tekst.

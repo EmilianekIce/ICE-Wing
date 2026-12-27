@@ -344,6 +344,7 @@ impl Role {
 struct Row<'a> {
     id: ObjectId,
     ship: &'a Ship,
+    frame: &'a Frame,
     role: Role,
     initiative: u8,
 }
@@ -380,6 +381,7 @@ fn rows(frame: &Frame, player: PlayerId) -> Vec<Row<'_>> {
             Row {
                 id,
                 ship,
+                frame,
                 role,
                 initiative,
             }
@@ -436,17 +438,44 @@ fn resources(ship: &Ship) -> Vec<w::UnitGroup> {
 
 /// Na pasku sumujemy identyczne glify,
 /// zachowując oddzielny licznik odkrytych uszkodzeń.
-fn token_counts(ship: &Ship) -> Vec<(Sym, u16)> {
+fn token_counts(row: &Row<'_>) -> Vec<(Sym, u16)> {
     let mut groups = std::collections::BTreeMap::<Sym, u16>::new();
-    for (token, n) in &ship.tokens {
+    for (token, n) in &row.ship.tokens {
         let entry = groups.entry(Sym::token(token)).or_default();
         *entry = entry.saturating_add(*n);
     }
-    let crits = ship.damage.iter().filter(|c| c.faceup).count() as u16;
+    let incoming = row.frame.state.ships.values().fold(0u16, |n, source| {
+        n.saturating_add(source.token_count(icewing_core::state::Token::Lock { target: row.id }))
+    });
+    if incoming > 0 {
+        groups.insert(Sym::TokenLocked, incoming);
+    }
+    let crits = row.ship.damage.iter().filter(|c| c.faceup).count() as u16;
     if crits > 0 {
         groups.insert(Sym::TokenCrit, crits);
     }
     groups.into_iter().collect()
+}
+
+fn token_tooltip(ui: &mut egui::Ui, row: &Row<'_>, sym: Sym) {
+    let mut names = text::PlayerNames::default();
+    for player in PlayerId::ALL {
+        names.set(player, &row.frame.names[usize::from(player.index())]);
+    }
+    if sym == Sym::TokenCrit || !row.frame.state.ships.contains_key(&row.id) {
+        ui.label(format!(
+            "{} · #{} {}",
+            names.get(row.ship.owner),
+            row.id,
+            row.ship.name
+        ));
+        return;
+    }
+    for (token, count, label) in console::token_syms(row.id, &row.frame.state, &names) {
+        if token == sym {
+            ui.label(format!("{count} × {label}"));
+        }
+    }
 }
 
 impl Wing {
@@ -454,7 +483,7 @@ impl Wing {
     fn counters(&self, row: &Row<'_>, key: Id, y: f32, h: f32) -> f32 {
         let width = self.width() - 46.;
         let groups = resources(row.ship);
-        let tokens = token_counts(row.ship);
+        let tokens = token_counts(row);
         let roomy = h > 204.;
         let stats_h = if roomy {
             40.
@@ -522,7 +551,7 @@ impl Wing {
             let r = self.area(x + (token_w - s) * 0.5, token_y + (token_h - s) * 0.5, s, s);
             let flash = anim::flash(
                 self.p.ctx(),
-                key.with(("token", token.glyph().0)),
+                key.with(("token", token.glyph().0, token == Sym::TokenLocked)),
                 i64::from(n),
             );
             let color = w::token_color(th, token);
@@ -533,9 +562,25 @@ impl Wing {
                 color.lerp_to_gamma(WHITE, flash.strength),
             );
             if n > 1 {
-                let badge = self.area(x + token_w - 14., token_y + token_h - 14., 15., 15.);
+                let badge = self.area(x + token_w - 15., token_y + token_h - 15., 15., 15.);
                 self.p.rect_filled(badge, 3., BASE);
                 self.center(badge, &n.to_string(), 13., WHITE);
+            }
+            let cell = self.area(x, token_y, token_w, token_h);
+            if self
+                .p
+                .ctx()
+                .pointer_hover_pos()
+                .is_some_and(|p| cell.contains(p))
+            {
+                egui::Tooltip::always_open(
+                    self.p.ctx().clone(),
+                    self.p.layer_id(),
+                    key.with(("token_tip", i)),
+                    egui::PopupAnchor::Pointer,
+                )
+                .gap(12.)
+                .show(|ui| token_tooltip(ui, row, token));
             }
         }
         let used = stats_h + if own_line { token_h + 2. } else { 0. };

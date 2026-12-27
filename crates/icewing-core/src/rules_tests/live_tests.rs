@@ -225,3 +225,236 @@ fn dial_color_comes_from_card_effect_not_maneuver_override() {
     assert_eq!(g.cnt(1, Counter::Force), 0);
     assert_eq!(g.tok(1, Token::Stress), 0);
 }
+
+const PINPOINT: Action = Action::UseCardAbility {
+    ship: 1,
+    card: CardSlot::ShipAbility,
+    ability: 0,
+};
+
+fn nantex() -> ShipCard {
+    let mut c = ship(2, &[ActionKind::Focus, ActionKind::Evade]);
+    c.attacks[0].arc = "Single Turret Arc".into();
+    c.ship_program = ron::from_str(
+        r#"(passives: [(hook: NoRearTurret)], abilities: [(
+            label: "Pinpoint Tractor Array", when: Event(ManeuverExecuted, This),
+            cond: Maneuver(full: true), steps: [PinpointTractorArray],
+        )])"#,
+    )
+    .unwrap();
+    c
+}
+
+fn tractor_choice(choice: u8) -> Action {
+    Action::AbilityInput {
+        input: crate::action::AbilityInput::Option(choice),
+    }
+}
+
+#[test]
+fn xwa_pinpoint_pays_then_rotates_then_moves_before_other_effects() {
+    use rules::TurretFacing::{Front, Left, Rear};
+    let mut c = nantex();
+    // Obowiązek wyzwolony kosztem karty musi poczekać także na ruch.
+    c.program = ron::from_str(
+        r#"(abilities: [(
+        label: "After tractor", mode: Must, when: Event(TokenGained, This),
+        cond: EvToken(Kind(Tractor)), steps: [Gain(This, Calculate, N(1))],
+    )])"#,
+    )
+    .unwrap();
+    let mut g = fixture(vec![c]);
+    refused(&g, PINPOINT);
+    g.activate(1);
+    let before = g.s.clone();
+    let ev = legal(&mut g, PINPOINT);
+    assert!(matches!(
+        ev.as_slice(),
+        [
+            Event::AbilityStarted { .. },
+            Event::TokenAdded {
+                token: Token::Tractor,
+                count: 1,
+                ..
+            },
+            Event::AbilityWaiting { .. },
+            ..
+        ]
+    ));
+    assert_eq!(g.tok(1, Token::Tractor), 1);
+    assert_eq!(g.s.ships[&1].turret, Front);
+    assert!(g.s.ships[&1].actions.is_empty());
+    legal(&mut g, Action::Undo);
+    assert_eq!(norm(&g.s), norm(&before));
+    legal(&mut g, PINPOINT);
+    refused(&g, perform(1, ShipAction::Focus));
+    refused(&g, perform(1, ShipAction::RotateArc(Front)));
+    refused(&g, perform(1, ShipAction::RotateArc(Rear)));
+    refused(&g, tractor_choice(1));
+    let ev = legal(&mut g, perform(1, ShipAction::RotateArc(Left)));
+    assert!(ev.iter().any(|e| matches!(
+        e,
+        Event::ActionPerformed {
+            action: ShipAction::RotateArc(Left),
+            difficulty: Difficulty::White,
+            ..
+        }
+    )));
+    assert_eq!(g.tok(1, Token::Tractor), 1);
+    assert_eq!(g.tok(1, Token::Calculate), 0);
+    assert_eq!(g.s.ships[&1].turret, Left);
+    assert_eq!(g.s.ships[&1].pose, before.ships[&1].pose);
+    refused(&g, perform(1, ShipAction::Focus));
+    refused(&g, tractor_choice(8));
+    let waiting = g.s.clone();
+    let split = g.log.len();
+    // Stay, prosto, po trzy wyrównania beczki w lewo i w prawo.
+    for (i, (x, y)) in [
+        (0, -80),
+        (0, 0),
+        (-80, -70),
+        (80, -70),
+        (-80, -80),
+        (80, -80),
+        (-80, -90),
+        (80, -90),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let ev = legal(&mut g, tractor_choice(i as u8));
+        assert_eq!(g.s.ships[&1].pose, Pose::new(x * 1000, y * 1000, 0));
+        assert_eq!(g.tok(1, Token::Calculate), 1);
+        assert_eq!(g.tok(1, Token::Tractor), 1);
+        assert_eq!(g.s.abilities.waiting(), None);
+        assert!(
+            !ev.iter()
+                .any(|e| matches!(e, Event::ActionPerformed { .. }))
+        );
+        assert_eq!(g.s.ships[&1].actions.len(), 1);
+        assert!(g.s.ships[&1].actions.contains(&ActionKind::RotateArc));
+        legal(&mut g, Action::Undo);
+        assert_eq!(norm(&g.s), norm(&waiting));
+    }
+    let save = SaveFile::new(waiting, g.log[split..].to_vec());
+    assert_eq!(
+        SaveFile::from_bytes(&save.to_bytes())
+            .unwrap()
+            .checked_restore()
+            .unwrap(),
+        g.s
+    );
+    legal(&mut g, tractor_choice(4));
+    legal(&mut g, perform(1, ShipAction::Focus));
+    assert_eq!(g.tok(1, Token::Focus), 1);
+    assert_eq!(replay(GameState::new(GAME), &g.log).unwrap(), g.s);
+}
+
+#[test]
+fn xwa_pinpoint_remembers_an_earlier_tractor_even_after_removal() {
+    let mut g = fixture(vec![nantex()]);
+    g.give(1, Token::Tractor, 1);
+    g.ok(
+        HOST,
+        Action::RemoveToken {
+            ship: 1,
+            token: Token::Tractor,
+        },
+    );
+    g.activate(1);
+    legal(&mut g, PINPOINT);
+    legal(
+        &mut g,
+        perform(1, ShipAction::RotateArc(rules::TurretFacing::Left)),
+    );
+    assert_eq!(g.tok(1, Token::Tractor), 1);
+    assert_eq!(g.s.abilities.waiting(), None);
+    refused(&g, tractor_choice(1));
+}
+
+#[test]
+fn xwa_pinpoint_boost_cannot_cross_an_asteroid() {
+    let mut g = G::new();
+    g.squad_of(HOST, vec![nantex()]);
+    g.squad(GUEST, &[5]);
+    g.face_off(160);
+    g.setup_obstacles("coreasteroid0", Pose::default());
+    g.ok(
+        HOST,
+        Action::SetPhase {
+            phase: Phase::Activation,
+            round: 1,
+        },
+    );
+    g.dial(1, STRAIGHT);
+    g.activate(1);
+    legal(&mut g, PINPOINT);
+    legal(
+        &mut g,
+        perform(1, ShipAction::RotateArc(rules::TurretFacing::Left)),
+    );
+    let previous = g.s.ships[&1].pose;
+    let ev = legal(&mut g, tractor_choice(1));
+    assert!(ev.iter().any(|e| matches!(
+        e,
+        Event::Moved {
+            kind: crate::geometry::MoveKind::Blocked,
+            ..
+        }
+    )));
+    assert_eq!(g.s.ships[&1].pose, previous);
+    assert_eq!(g.tok(1, Token::Tractor), 1);
+    assert_eq!(g.s.abilities.waiting(), None);
+    legal(&mut g, perform(1, ShipAction::Focus));
+}
+
+#[test]
+fn xwa_pinpoint_new_round_allows_movement_unless_towing() {
+    use rules::TurretFacing::{Left, Right};
+    for tow in [false, true] {
+        let mut g = super::mission_tests::markers(rules::mission::Scenario::Salvage);
+        g.squad_of(HOST, vec![nantex()]);
+        g.squad(GUEST, &[5]);
+        g.face_off(150);
+        g.ok(
+            HOST,
+            Action::SetPhase {
+                phase: Phase::Activation,
+                round: 2,
+            },
+        );
+        g.dial(1, STRAIGHT);
+        g.dial(2, STRAIGHT);
+        g.activate(1);
+        legal(&mut g, PINPOINT);
+        legal(&mut g, perform(1, ShipAction::RotateArc(Left)));
+        legal(&mut g, tractor_choice(0));
+        if tow {
+            legal(&mut g, Action::Tow { ship: 1, cache: 0 });
+            assert_eq!(g.s.mission.towing(1), Some(0));
+        }
+        g.activate(2);
+        g.next();
+        while let Some(&ship) = g.current().first() {
+            g.ok(g.owner(ship), Action::Pass { ship });
+        }
+        g.next();
+        g.next();
+        assert_eq!(g.tok(1, Token::Tractor), 0);
+        g.dial(1, STRAIGHT);
+        g.dial(2, STRAIGHT);
+        g.first_player(HOST);
+        g.next();
+        g.next();
+        g.activate(1);
+        legal(&mut g, PINPOINT);
+        legal(&mut g, perform(1, ShipAction::RotateArc(Right)));
+        assert_eq!(g.tok(1, Token::Tractor), 1);
+        if tow {
+            refused(&g, tractor_choice(4));
+        } else {
+            legal(&mut g, tractor_choice(4));
+        }
+        assert_eq!(g.s.abilities.waiting(), None);
+    }
+}

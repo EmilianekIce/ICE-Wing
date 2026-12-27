@@ -108,14 +108,36 @@ fn header(p: &Painter, r: R, f: &Frame, view: &Director) {
             if n < f.state.round { GOLD } else { LINE },
         );
     }
+    // Never mix the current wall clock with historical frames or saved games.
+    let (phase_start, scenario_start) = if let Some(clock) = view.clock.filter(|_| live == "LIVE") {
+        let area = band(r, 0.37, 0.49);
+        let color = clock.color(WHITE, GOLD, RED);
+        fit(
+            p,
+            area.translate(vec2(0., -12. * u)),
+            clock.caption(),
+            13. * u,
+            color,
+        );
+        fit(
+            p,
+            area.translate(vec2(0., 10. * u)),
+            &clock.digits(),
+            21. * u,
+            color,
+        );
+        (0.50, 0.71)
+    } else {
+        (0.36, 0.62)
+    };
     fit(
         p,
-        band(r, 0.37, 0.61),
+        band(r, phase_start + 0.01, scenario_start - 0.01),
         &text::phase_name(f.state.phase).to_uppercase(),
         21. * u,
         GOLD,
     );
-    let mission = band(r, 0.64, 0.985);
+    let mission = band(r, scenario_start + 0.015, 0.985);
     fit(
         p,
         mission.translate(vec2(0., -12. * u)),
@@ -130,7 +152,11 @@ fn header(p: &Painter, r: R, f: &Frame, view: &Director) {
         18. * u,
         WHITE,
     );
-    for x in [0.157, 0.36, 0.62] {
+    let clock_divider = (phase_start > 0.36).then_some(phase_start);
+    for x in [0.157, 0.36, scenario_start]
+        .into_iter()
+        .chain(clock_divider)
+    {
         let at = r.left() + x * r.width();
         p.vline(
             at,

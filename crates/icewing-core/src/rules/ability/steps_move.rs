@@ -337,6 +337,70 @@ pub(super) fn choose(state: &GameState, f: &Frame, kind: ActionKind) -> Flow {
     Flow::Wait(f.owner, Wait::Option(options))
 }
 
+/// RR TRACTOR: wyłącznie prosta 1, również dla statków mających specjalne
+/// szablony akcji. Pierwszą opcją jest pozostawienie statku na miejscu.
+fn tractor_templates() -> Vec<(String, Option<ActionMove>)> {
+    let mut list = vec![
+        ("Stay".to_owned(), None),
+        (
+            "Boost 1".to_owned(),
+            Some(ActionMove::Boost {
+                direction: None,
+                bearing: Bearing::Straight,
+                speed: 1,
+            }),
+        ),
+    ];
+    for (offset, level) in [
+        (RollOffset::Forward, "fwd"),
+        (RollOffset::Center, "center"),
+        (RollOffset::Backward, "back"),
+    ] {
+        for direction in [Direction::Left, Direction::Right] {
+            list.push((
+                format!("{direction:?} {level}"),
+                Some(ActionMove::BarrelRoll {
+                    direction,
+                    offset,
+                    length: 1,
+                }),
+            ));
+        }
+    }
+    list
+}
+
+pub(super) fn tractor_choices() -> Wait {
+    Wait::Option(
+        tractor_templates()
+            .into_iter()
+            .map(|(label, _)| Opt {
+                label,
+                cost: Vec::new(),
+                steps: Vec::new(),
+            })
+            .collect(),
+    )
+}
+
+pub(super) fn tractor_move(
+    state: &mut GameState,
+    fx: &mut Effects,
+    f: &Frame,
+    choice: u8,
+) -> Result<(), ActionError> {
+    let (_, mv) = tractor_templates()
+        .into_iter()
+        .nth(usize::from(choice))
+        .ok_or(ActionError::AbilityDenied {
+            reason: crate::action::AbilityDeny::BadInput,
+        })?;
+    if let Some(mv) = mv {
+        move_ship(state, fx, f, mv, false)?;
+    }
+    Ok(())
+}
+
 pub(super) fn reposition(
     state: &mut GameState,
     fx: &mut Effects,
@@ -354,8 +418,19 @@ pub(super) fn reposition(
     if kind != ActionKind::Cloak {
         pay_template(state, id, mv, false, fx)?;
     }
+    move_ship(state, fx, f, mv, kind == ActionKind::Cloak)
+}
+
+fn move_ship(
+    state: &mut GameState,
+    fx: &mut Effects,
+    f: &Frame,
+    mv: ActionMove,
+    decloak: bool,
+) -> Result<(), ActionError> {
+    let id = f.src.ship;
     let (events, ops) = crate::reducer::execute_move(state, id, mv.into(), None, false)?;
-    if kind == ActionKind::Cloak {
+    if decloak {
         // Sensor Scramblers: nieudana próba też usuwa maskowanie.
         if !events.iter().any(|e| matches!(e, Event::Decloaked { .. }))
             && let Some(s) = state.ships.get_mut(&id)

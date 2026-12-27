@@ -1,6 +1,6 @@
 # Third-party assets in ICE-Wing
 
-ICE-Wing is an unofficial fan project. The pack for ICE-Wing 0.2.0 (protocol 27) includes card images, ship models, playmats, tokens and other materials from the projects listed below. The portable edition embeds the pack in the game executable. After launching the game, players can find the asset index in `pack/media/index.json` and the data source versions in `pack/manifest.json`.
+ICE-Wing is an unofficial fan project. The pack for ICE-Wing 0.3.0 (protocol 28) includes card images, ship models, playmats, tokens and other materials from the projects listed below. The portable edition embeds the pack in the game executable. After launching the game, players can find the asset index in `pack/media/index.json` and the data source versions in `pack/manifest.json`.
 
 **License scope.** [GPL-3.0-only](../LICENSE) covers the ICE-Wing code. The rights to the Star Wars brand, the X-Wing game, illustrations, card text, symbols, ship designs and models remain with their respective owners, including Lucasfilm Ltd., Disney, Fantasy Flight Games, Atomic Mass Games and the individual creators. This project operates independently of those parties.
 
@@ -22,6 +22,8 @@ We attributed the Goldenrod images by comparing the filenames in both sources wi
 We also obtained ship and equipment data and movement geometry from the mod. The `icewing-pack` tool converts OBJ models to GLB, resizes some textures and saves images as PNG or JPEG. The movement tables come from `MoveLUT.lua` and were originally generated using [xwing_traj](https://github.com/tjakubo2/xwing_traj). The [license in the TTS_xwing code directory](https://github.com/JohnnyCheese/TTS_X-Wing2.0/blob/8a0fccbc6a804ae700951b9fcce958cf5926e290/TTS_xwing/LICENSE) contains the same GPL v3 text as [LICENSE](../LICENSE). We found no confirmation that it covers all files in the separate `assets` directory.
 
 ### Changes since 0.1.0
+
+Version 0.3.0 updates the card programs and retains the media files from 0.2.1.
 
 The protocol 26 pack contained 2626 media assets. Version 0.2.0 retains them and adds 81 files from the same revision of the X-Wing mod for Tabletop Simulator by JohnnyCheese and contributors. The additions are included in the counts above.
 

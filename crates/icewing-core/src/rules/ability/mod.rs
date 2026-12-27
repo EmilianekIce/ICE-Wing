@@ -194,6 +194,14 @@ pub struct RunCtx {
     pub destroyed: Option<ObjectId>,
 }
 
+/// Zwykłą przyznaną akcję można pominąć. Przy Pinpoint Tractor Array gracz
+/// zapłacił już koszt i musi dokończyć obrót przed ewentualnym ruchem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Grant {
+    Optional,
+    Pinpoint { move_after: bool },
+}
+
 /// Na co czeka przebieg.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Wait {
@@ -229,6 +237,7 @@ pub enum Wait {
         color: Option<Difficulty>,
         even_stressed: bool,
         gain_on_attempt: Option<TokenType>,
+        grant: Grant,
     },
     /// Rzut z karty: `RollCommit(RollSpec::Ability)` właściciela karty; `roll` = rzut w toku.
     Roll {
@@ -324,6 +333,11 @@ pub enum Wait {
     Recommit {
         ship: ObjectId,
     },
+    /// Karta dotyczy tylko części pasujących kości. Gracz wskazuje ich indeksy.
+    Dice {
+        face: crate::state::DieFace,
+        count: u8,
+    },
 }
 
 /// Ramka stosu przebiegów: płaska lista kosztów i kroków z licznikiem (P-D14 pkt 4). Listy
@@ -380,6 +394,9 @@ pub struct AbilityRuntime {
     pub damage_review: Option<super::review::Review>,
     /// (runda, faza), w której obowiązki końca fazy już ruszyły (raz na przejście).
     pub phase_end_done: Option<(u16, Phase)>,
+    /// RR TRACTOR: liczy się pierwsze osiągnięcie progu w rundzie, nawet
+    /// jeżeli żeton został później zdjęty albo przekazany.
+    pub(crate) tractored_this_round: std::collections::BTreeSet<ObjectId>,
 }
 
 /// Obowiązek w kolejce: zdolność, właściciel, kontekst z chwili zdarzenia; `steps` = skutek
@@ -956,6 +973,7 @@ fn steps_ok(v: &[Step]) -> bool {
         | Step::SetTurret(..)
         | Step::FaceTurret(..) => true,
         Step::Reposition(ActionKind::Boost | ActionKind::BarrelRoll | ActionKind::Cloak)
+        | Step::PinpointTractorArray
         | Step::MirrorDial => true,
         Step::Destroy(_)
         | Step::ChangeDial(..)
@@ -1046,6 +1064,7 @@ fn steps_ok(v: &[Step]) -> bool {
         | Step::RemoveRedOrOrange(_)
         | Step::PreventRecovery(_)
         | Step::DiceChangeAny(_)
+        | Step::DiceChangeFirst { .. }
         | Step::RerollRequired { .. }
         | Step::DiceAdd(_)
         | Step::AttackFlag(_)
@@ -1187,6 +1206,7 @@ fn modifies_dice(cost: &[Cost], steps: &[Step]) -> bool {
             | Step::RerollMatching(..)
             | Step::DiceChangeAny(_)
             | Step::DiceChange { .. }
+            | Step::DiceChangeFirst { .. }
             | Step::DiceAdd(_)
             | Step::DiceReroll { .. }
             | Step::RerollRequired { .. } => true,
@@ -1324,6 +1344,11 @@ pub(crate) fn use_card(
     if a.targets.is_empty() && !env.can_pay(&a.cost) {
         return Err(deny(AbilityDeny::CannotPay));
     }
+    if a.steps == [Step::PinpointTractorArray]
+        && state.ships[&ship].token_count(Token::Tractor) == u16::MAX
+    {
+        return Err(deny(AbilityDeny::CannotPay));
+    }
     // Zastąpienie albo przełożenie żetonu momentu wymaga, żeby statek nadal go miał.
     if uses_ev_token(&a.steps)
         && !ctx
@@ -1361,6 +1386,11 @@ pub(crate) fn use_card(
     }
     run::push_root(state, src, actor, &a, ctx);
     run::drive(state, fx);
+    if a.steps == [Step::PinpointTractorArray] {
+        // Sprawdzamy już z uprawnieniem do białego obrotu. Jeśli obrót jest
+        // niemożliwy, reducer odrzuca cały klik razem z kosztem i limitem.
+        super::actions::check_pinpoint(state, actor, ship)?;
+    }
     Ok(())
 }
 

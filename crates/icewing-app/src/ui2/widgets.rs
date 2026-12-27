@@ -258,6 +258,16 @@ pub fn paint_sym(painter: &egui::Painter, rect: Rect, sym: Sym, color: Color32) 
     let th = theme::get();
     let (ch, fallback) = sym.glyph();
     if theme::symbols_ready(painter.ctx()) {
+        // Celownik jest szerszy niż pozostałe glify. Środkuj sam rysunek,
+        // aby obie połówki miały ten sam środek i odstęp od sąsiadów.
+        if matches!(sym, Sym::TokenLock | Sym::TokenLocked) {
+            let size = rect.height().min(rect.width()) * 0.92;
+            let g = painter.layout_no_wrap(ch.to_string(), theme::symbol_font(size), color);
+            if g.mesh_bounds.is_positive() {
+                painter.galley(rect.center() - g.mesh_bounds.center().to_vec2(), g, color);
+                return;
+            }
+        }
         painter.text(
             rect.center(),
             Align2::CENTER_CENTER,
@@ -287,10 +297,10 @@ pub fn token_color(th: &Theme, sym: Sym) -> Color32 {
         Sym::TokenStress
         | Sym::TokenStrain
         | Sym::TokenDeplete
-        | Sym::TokenLock
+        | Sym::TokenLocked
         | Sym::TokenCrit => th.col.danger,
         Sym::TokenIon | Sym::TokenJam | Sym::TokenTractor | Sym::TokenDisarm => th.col.orange_token,
-        Sym::TokenCloak => th.col.info,
+        Sym::TokenCloak | Sym::TokenLock => th.col.info,
         _ => th.col.text,
     }
 }
@@ -2138,6 +2148,25 @@ fn token_slots(width: f32, count: usize, glyphs: bool) -> (usize, f32) {
     (slots.saturating_sub(usize::from(slots < count)), size)
 }
 
+/// Indeks widocznego żetonu. Pole krytyków i licznik +N pozostają przy
+/// pełnym opisie statku, również po przejściu na tekst zastępczy.
+pub(super) fn status_token_at(
+    rect: Rect,
+    point: egui::Pos2,
+    tokens: usize,
+    crits: u8,
+    glyphs: bool,
+) -> Option<usize> {
+    let row = status_rows(rect).tokens;
+    if !row.contains(point) || row.width() <= 0. {
+        return None;
+    }
+    let skip = usize::from(crits > 0);
+    let (shown, slot) = token_slots(row.width(), tokens + skip, glyphs);
+    let index = ((point.x - row.left()) / slot) as usize;
+    (index < shown).then_some(index)?.checked_sub(skip)
+}
+
 /// Plakietka stanu statku: inicjatywa, nazwa, kadłub, tarcze i Moc/ładunki ikonami w jednym
 /// rzędzie albo liczbami (P-D3; liczby zawsze w podpowiedzi), żetony i krytyki symbolami.
 /// Cała eskadra przeciwnika widoczna naraz, bez klikania; najechanie pokazuje kartę (robi to
@@ -2379,6 +2408,23 @@ mod tests {
         n as f32 * size
             + (n as f32 - 1.0).max(0.0) * th.size.unit_gap
             + non_empty.saturating_sub(1) as f32 * th.size.unit_group_gap
+    }
+
+    #[test]
+    fn token_hover_skips_crits_and_the_overflow_cell() {
+        let rect = Rect::from_min_size(egui::Pos2::ZERO, vec2(116., SHIP_STATUS_H));
+        let row = status_rows(rect).tokens;
+        for glyphs in [true, false] {
+            let (shown, slot) = token_slots(row.width(), 8, glyphs);
+            let at = |i: usize, crits| {
+                let point = pos2(row.left() + slot * (i as f32 + 0.5), row.center().y);
+                status_token_at(rect, point, 7, crits, glyphs)
+            };
+            assert_eq!(at(0, 0), Some(0));
+            assert_eq!(at(0, 1), None);
+            assert_eq!(at(1, 1), Some(0));
+            assert_eq!(at(shown, 1), None);
+        }
     }
 
     #[test]

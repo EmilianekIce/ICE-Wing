@@ -436,12 +436,11 @@ fn geometry_resolve_partial_is_last_free_part() {
     assert!(!at(part).overlaps(&blockers[0].shape));
     assert!(at(part + 1).overlaps(&blockers[0].shape));
     // Segnor częściowy nie obraca o 180.
-    assert_eq!(
-        r.pose.heading,
-        pose_along(ORIGIN, code("br2"), SMALL, part)
-            .unwrap()
-            .heading
-    );
+    let heading = |p| pose_along(ORIGIN, code("br2"), SMALL, p).unwrap().heading;
+    assert!((heading(part)..=heading(part + 1)).contains(&r.pose.heading));
+    let stopped = ship_shape(r.pose, SMALL);
+    assert!(!stopped.overlaps(&blockers[0].shape));
+    assert!(stopped.distance_um(&blockers[0].shape) <= 2);
     assert_eq!(r.bumped, vec![9]);
 }
 

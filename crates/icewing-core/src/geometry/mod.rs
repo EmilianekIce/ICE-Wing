@@ -29,6 +29,7 @@ pub use moves::{
     RollOffset, Slant, allows_partial, final_pose, pose_along, template_shape, trajectory,
 };
 pub use pose::{FULL_TURN, Pose};
+pub(crate) use shape::ships_touch;
 pub use shape::{Convex, Shape, Vec2, ship_shape};
 
 /// Identyfikator obiektu na macie (nadawany przez reducer w etapie 4).

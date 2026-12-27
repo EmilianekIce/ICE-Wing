@@ -18,7 +18,7 @@ use crate::{
     pack::Pack,
     profile::Profile,
     text::PlayerNames,
-    ui2::{anim::UiClock, icons::SymbolFont},
+    ui2::{anim::UiClock, icons::SymbolFont, topbar::clock::MatchClock},
 };
 use bevy::{prelude::*, window::PrimaryWindow};
 use bevy_egui::{EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass};
@@ -59,11 +59,19 @@ impl Lens {
 #[derive(Component)]
 pub struct ObserverCamera;
 
+/// Wall-clock time is live metadata and must not create replay steps.
+#[derive(serde::Serialize, serde::Deserialize)]
+enum LiveUpdate {
+    Frames(Vec<Packet>),
+    Clock(MatchClock),
+}
+
 #[derive(Resource)]
-struct InputPipe(Mutex<mpsc::Receiver<Vec<Packet>>>);
+struct InputPipe(Mutex<mpsc::Receiver<LiveUpdate>>);
 
 #[derive(Resource, Default)]
 struct Director {
+    clock: Option<MatchClock>,
     history: VecDeque<Arc<Packet>>,
     cursor: usize,
     // Set on any discontinuity. Never fly through an unseen position on seek.
@@ -402,7 +410,8 @@ fn ingest(
     // Give each confirmed action a chance to appear, even in a short burst.
     for _ in 0..8 {
         match rx.try_recv() {
-            Ok(updates) => {
+            Ok(LiveUpdate::Clock(clock)) => viewer.clock = Some(clock),
+            Ok(LiveUpdate::Frames(updates)) => {
                 let highlight = updates.len() > 1
                     || updates
                         .iter()
@@ -455,11 +464,11 @@ pub fn run(mut app: App, args: &Args, pack_dir: Option<PathBuf>, profile: Profil
             let Ok(initial) = bridge::read_initial(&mut input) else {
                 return;
             };
-            if tx.send(initial).is_err() {
+            if tx.send(LiveUpdate::Frames(initial)).is_err() {
                 return;
             }
-            while let Ok(packet) = bridge::read_packet(&mut input) {
-                if tx.send(vec![packet]).is_err() {
+            while let Ok(update) = bridge::read_live(&mut input) {
+                if tx.send(update).is_err() {
                     break;
                 }
             }

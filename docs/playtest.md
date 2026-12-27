@@ -1,6 +1,6 @@
 # Play a match and check synchronization
 
-Use two copies of the same ICE-Wing build with **protocol 27** and **save format 24**. Both players need the same base pack. For a match saved with the previous format, keep the corresponding older executable and start it with `--offline`. See the [network protocol](protocol.md) for version history.
+Use two copies of the same ICE-Wing build with **protocol 28** and **save format 25**. Both players need the same base pack. For a match saved with the previous format, keep the corresponding older executable and start it with `--offline`. See the [network protocol](protocol.md) for version history.
 
 [Connect](#connect-two-players) · [Set up the table](#set-up-a-mission-with-obstacles) · [Play a round](#play-a-round) · [Check combat](#resolve-an-attack) · [Reconnect](#reconnect-and-resume) · [Run the scripts](#automated-interface-and-save-checks)
 
@@ -58,6 +58,12 @@ A shared pointer should disappear after a few seconds without changing `seq` or 
 
 ## Play a round
 
+- Both players must choose **Next phase**. Have one player click twice, then send a chat message. Check that the phase waits for the other player. Move a ship during setup to check that both confirmations clear.
+- Enter the End phase together. Check the breakdown on both screens. A ship worth 11 points that first awards 5 points should award the remaining 6 when lost in a later round. Check the total again after undoing and re-entering the phase. Click the score during planning to inspect earlier rounds. Use `uip-round-points.ron` to check the panel on a contested satellite.
+- After setup, compare the 75-minute clock on both screens. Disconnect, wait and reconnect. Check that the clock paused and resumes from the host's time. At zero, finish the current round manually.
+- Check **FIRST** against the dice result. At equal initiative, activate all of that player's ships before the opponent activates theirs. Check the same order during Engagement, including passes. Ships destroyed at that initiative retain simultaneous fire.
+- Hover over overlapping groups of tokens. Check their owners, the ship holding each lock and the locked object. Watch the observer window as the ships move.
+
 Players decide when to use optional effects. Click a pilot or upgrade card to try its ability. The game checks the attempt, resolves mandatory effects and pauses for required decisions or rolls. An icon on an action bar does not guarantee that the action is legal.
 
 | Phase | What to do | What to verify |
@@ -65,7 +71,7 @@ Players decide when to use optional effects. Click a pilot or upgrade card to tr
 | Planning | Select a maneuver for each ship that needs a dial. Change one choice, then click **Roll first player** once all dials are set. | The opponent sees that a dial is set, without seeing the maneuver. A normal dial change after the roll is refused. |
 | System | Use any chosen card effects and resolve required device or remote steps. Click **Next phase** when finished. | Required choices go to the right player. Optional abilities do not appear as recommendations. |
 | Activation | Work from low to high initiative. Select **Reveal**, then **Execute**. Use the ship's action bar or a card at the appropriate step. | Check stress, Force, linked action costs and partial movement after a collision. A maneuver cannot be skipped by passing. Test an action outside its window and a repeat of an action already performed. |
-| Engagement | Work from high to low initiative. Choose a weapon and **Attack**, or **Pass**. | Check the target, range, obstruction and dice on both clients. Follow the [attack sequence](#resolve-an-attack). |
+| Engagement | Work from high to low initiative. Use **Attack** for a primary attack, click an upgrade card to fire a special weapon, or **Pass**. | Check the target, range, obstruction and dice on both clients. Follow the [attack sequence](#resolve-an-attack). |
 | End | Resolve outstanding effects and compare mission scores. Advance to the next round if the game continues. | Check token cleanup, recurring charges and Force recovery. The next Planning phase calls for new dials and a new first-player roll. |
 
 The free **Measure** tab is available during setup. In a round, check that the relevant range or arc overlay closes when the targeting step ends. A barrel roll offers alignment choices without a preview of the ship's final position.
@@ -73,9 +79,13 @@ The free **Measure** tab is available during setup. In a round, check that the r
 ### Resolve an attack
 
 1. Try an out-of-arc or out-of-range target first. The game should explain the refusal. Choose a legal target and compare the weapon, range and dice counts. When equally short lines differ in obstruction, use `Shift` while clicking to choose the obstructed line.
-2. The attacker clicks **Roll** for the red dice. The defender modifies attack dice first, then the attacker.
+   After a partial maneuver, check that ships touching at the guides have range 0. A two-die primary attack should still roll two dice.
+2. The attacker clicks **Roll** for the red dice. The defender modifies attack dice first, then the attacker. Check the pilots and IDs in the top bar against the red attacker and green defender on the table. The arrow appears when there is space between them.
+   With **Proton Torpedoes** or **Adv. Proton Torpedoes**, the first hit automatically becomes a critical hit in the attacker's window. With multiple hits, check that only one changes and the game skips die selection. Repeat with no initial hits and use a lock or focus to get one. Check that the conversion happens once, including on the last charge. The attacker still clicks **Done**.
+   With **Proton Cannons**, reroll blanks into a focus and a hit. Check that you can choose which result to turn into a critical hit.
+   With **XX-23 S-Thread Tracers**, check that each question identifies the ship taking the lock and the target. The script `uip-thread-tracers.ron` stops on the second of three identical pilots.
 3. The defender rolls the green dice. The attacker modifies defense dice first, then the defender.
-4. In each modification window, the player shown chooses any effects and clicks **Done**, even when making no changes. For a card that grants a reroll, select the dice and use **Reroll selected dice**.
+4. In each modification window, the player shown chooses any effects and clicks **Done**, even when making no changes. Select a die for Force, calculate or evade. Focus changes all eligible focus results unless a card limits the effect. To spend a lock, select the exact dice and click the lock. For a card that grants a reroll, select the dice and use **Reroll selected dice**.
 5. Follow the windows before and after neutralization, with the attacker first in each pair. The defender handles neutralization. Follow **Done** or **Apply damage** as displayed. Compare hits, critical hits, shields lost and damage dealt. The dice trays and journal should agree on both clients.
 
 Check that a player cannot skip the other player's window, edit a die face, hand out arbitrary tokens or freely adjust hull and shields. During the round, turning a turret requires a rotate action or a card effect. An invalid attempt should leave the confirmed state unchanged.

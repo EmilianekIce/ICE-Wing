@@ -54,6 +54,30 @@ impl Selection {
             self.dice.clear();
         }
     }
+
+    fn toggle(&mut self, die: u8) {
+        match self.dice.binary_search(&die) {
+            Ok(i) => {
+                self.dice.remove(i);
+            }
+            Err(i) => self.dice.insert(i, die),
+        }
+    }
+}
+
+fn may_select(st: &GameState, me: PlayerId, roll: RollId) -> bool {
+    use rules::ability::Wait;
+    if !rules::dice_target(st).is_some_and(|(r, _)| r == roll) {
+        return false;
+    }
+    match st.abilities.runs.last().and_then(|f| f.wait.as_ref()) {
+        Some((who, Wait::Dice { .. } | Wait::Reroll { roll: None, .. })) => *who == me,
+        Some((_, Wait::Attack { .. })) | None => {
+            st.attack.as_ref().is_some_and(|a| a.step.is_modify())
+                && rules::step_player(st) == Some(me)
+        }
+        _ => false,
+    }
 }
 
 pub fn modification(
@@ -62,17 +86,23 @@ pub fn modification(
     source: ModSource,
     dice: &[u8],
 ) -> std::result::Result<GameCmd, &'static str> {
-    if matches!(
-        source,
-        ModSource::Token(Token::Lock { .. }) | ModSource::Card { .. }
-    ) {
-        let dice = rules::reroll_dice(st, me, source, dice).map_err(t::mod_denied)?;
-        Ok(GameCmd::Roll(vec![RollSpec::ModReroll { source, dice }]))
-    } else {
-        Ok(GameCmd::Propose(Action::ModifyDice {
+    match source {
+        ModSource::Token(Token::Lock { .. }) | ModSource::Card { .. } => {
+            let dice = rules::reroll_dice(st, me, source, dice).map_err(t::mod_denied)?;
+            Ok(GameCmd::Roll(vec![RollSpec::ModReroll { source, dice }]))
+        }
+        ModSource::Token(Token::Evade | Token::Calculate)
+        | ModSource::Force
+        | ModSource::AncientKnowledge
+        | ModSource::Commando
+            if dice.len() != 1 =>
+        {
+            Err(t::mod_denied(rules::ModDenied::SelectOneDie))
+        }
+        _ => Ok(GameCmd::Propose(Action::ModifyDice {
             source,
             dice: dice.to_vec(),
-        }))
+        })),
     }
 }
 
@@ -235,7 +265,15 @@ impl Panel<'_> {
                 .rect_filled(segment(i as f32), 2., th.col.border);
         }
         ui.painter().rect_filled(segment(at), 2., th.col.accent);
-        w::caption(ui, &t::combat_range(a.range));
+        w::caption(
+            ui,
+            &format!(
+                "#{} → #{}  ·  {}",
+                a.attacker,
+                a.defender,
+                t::combat_range(a.range)
+            ),
+        );
         ui.label(RichText::new(t::combat_step(a.step)).font(th.font_strong(14.)));
         if rules::ability::blocks_attack(self.st).is_some() {
             return;
@@ -397,7 +435,11 @@ impl Panel<'_> {
             a.attacker
         };
         let mine = owner == self.me;
-        let modify = mine && self.ready && active == id && a.step.is_modify();
+        let modify = mine
+            && self.ready
+            && active == id
+            && a.step.is_modify()
+            && rules::ability::blocks_attack(self.st).is_none();
         ui.horizontal_top(|ui| {
             let tray_width = (ui.available_width() * 0.50).clamp(66.0, 138.0);
             let size = vec2(tray_width, tray_width * VIEW_H / VIEW_W);
@@ -423,10 +465,7 @@ impl Panel<'_> {
             if let (Some(roll), Some(faces)) = (roll, faces)
                 && self.table.settled(roll)
             {
-                let can_pick = self.ready
-                    && a.step.is_modify()
-                    && rules::step_player(self.st) == Some(self.me)
-                    && rules::dice_target(self.st).is_some_and(|(r, _)| r == roll);
+                let can_pick = self.ready && may_select(self.st, self.me, roll);
                 let width = ui.available_width().max(58.0);
                 ui.vertical(|ui| {
                     ui.set_width(width);
@@ -488,15 +527,28 @@ impl Panel<'_> {
                                 ui.painter().circle_stroke(rect.center(), 5., (1.5, color));
                             }
                             if can_pick && r.clicked() {
-                                if selected {
-                                    self.selection.dice.retain(|d| *d != die);
-                                } else {
-                                    self.selection.dice.push(die);
-                                }
+                                self.selection.toggle(die);
                             }
-                            r.on_hover_text(t::face_short(face));
+                            let rerolled = i < 16 && a.rerolled[usize::from(!red)] & (1 << i) != 0;
+                            if rerolled {
+                                ui.painter().circle_filled(
+                                    rect.right_bottom() - vec2(4., 4.),
+                                    2.,
+                                    th.col.text,
+                                );
+                            }
+                            let status = if rerolled { " · rerolled" } else { "" };
+                            r.on_hover_text(format!("#{} · {}{status}", i + 1, t::face(face)));
                         }
                     });
+                    if can_pick {
+                        let label = if self.selection.dice.is_empty() {
+                            "Select dice".into()
+                        } else {
+                            format!("{} selected", self.selection.dice.len())
+                        };
+                        ui.label(RichText::new(label).font(th.small()).color(th.col.accent));
+                    }
                 });
             }
         });
@@ -508,6 +560,12 @@ impl Panel<'_> {
                         Ok(cmd) => self.cmd = Some(cmd),
                         Err(msg) => self.error = Some(msg),
                     }
+                } else if mine {
+                    self.error = Some(if self.ready {
+                        t::mod_denied(rules::ModDenied::WrongStep)
+                    } else {
+                        t::DICE_BUSY
+                    });
                 }
             };
             let Some(ship) = self.st.ship(id) else {
@@ -545,10 +603,7 @@ impl Panel<'_> {
                     ModSource::Token(*tok),
                     Sym::token(tok),
                     n,
-                    match tok {
-                        Token::Lock { target } => t::lock_on(self.names, self.st, *target),
-                        _ => t::token_name(tok),
-                    },
+                    t::token_tip(self.names, self.st, id, *tok),
                 );
             }
             if crate::abilities_ui::has_force(ship) {
@@ -678,18 +733,34 @@ mod tests {
         assert!(pick.dice.is_empty());
     }
     #[test]
-    fn knowledge_click_keeps_the_players_selection() {
+    fn single_die_modifiers_require_exactly_one_selection_and_keep_it() {
         let st = attack();
-        let source = ModSource::AncientKnowledge;
-        for dice in [&[][..], &[2][..], &[0, 1][..]] {
+        for source in [
+            ModSource::AncientKnowledge,
+            ModSource::Force,
+            ModSource::Commando,
+            ModSource::Token(Token::Calculate),
+            ModSource::Token(Token::Evade),
+        ] {
+            assert!(modification(&st, PlayerId::Host, source, &[]).is_err());
+            assert!(modification(&st, PlayerId::Host, source, &[0, 1]).is_err());
             assert!(matches!(
-                modification(&st, PlayerId::Host, source, dice),
+                modification(&st, PlayerId::Host, source, &[2]),
                 Ok(GameCmd::Propose(Action::ModifyDice {
-                    source: ModSource::AncientKnowledge,
-                    dice: selected,
-                })) if selected == dice
+                    source: got, dice,
+                })) if got == source && dice == [2]
             ));
         }
+        assert!(modification(&st, PlayerId::Host, ModSource::Token(Token::Focus), &[]).is_ok());
+    }
+
+    #[test]
+    fn individual_dice_can_be_selected_in_any_order_and_deselected() {
+        let mut pick = Selection::default();
+        for die in [3, 0, 2, 1, 2] {
+            pick.toggle(die);
+        }
+        assert_eq!(pick.dice, [0, 1, 3]);
     }
 
     #[test]
@@ -697,14 +768,14 @@ mod tests {
         let mut st = attack();
         st.attack.as_mut().unwrap().step = AttackerModifiesAttack;
         assert!(matches!(
-            crate::abilities_ui::force_action(&st, 1),
+            crate::abilities_ui::force_action(&st, 1, &[2]),
             Action::ModifyDice {
                 source: ModSource::Force,
-                ..
-            }
+                dice,
+            } if dice == [2]
         ));
         assert!(matches!(
-            crate::abilities_ui::force_action(&st, 2),
+            crate::abilities_ui::force_action(&st, 2, &[]),
             Action::UseAbility { ship: 2, .. }
         ));
     }

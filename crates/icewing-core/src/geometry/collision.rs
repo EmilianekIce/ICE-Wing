@@ -124,7 +124,22 @@ pub(crate) fn resolve_move_with(
                 Some(part) => {
                     // RR OVERLAP rozlicza statki pod pełną pozycją, a nie te,
                     // przy których zatrzymaliśmy się po cofnięciu po szablonie.
-                    (part_pose(part), MoveKind::Partial { part }, full_hits)
+                    // Siatka promili zostawiała nawet kilkaset µm przerwy.
+                    // Zawężamy ostatni krok poniżej rozdzielczości pozycji.
+                    let mut lo = f64::from(part);
+                    let mut hi = f64::from((part + 1).min(PART_MAX));
+                    let mut stop = part_pose(part);
+                    for _ in 0..12 {
+                        let mid = (lo + hi) / 2.;
+                        let pose = apply(start, spec.fractional_offset(mid));
+                        if collides(pose) {
+                            hi = mid;
+                        } else {
+                            lo = mid;
+                            stop = pose;
+                        }
+                    }
+                    (stop, MoveKind::Partial { part }, full_hits)
                 }
                 None => (start, MoveKind::Blocked, full_hits),
             }

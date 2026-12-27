@@ -142,11 +142,11 @@ fn next_round(g: &mut G, ships: &[ObjectId]) {
     g.first_player(HOST);
     g.next();
     g.next();
-    for &s in ships {
+    while let Some(&s) = g.current().first() {
         g.activate(s);
     }
     g.next();
-    for &s in ships {
+    while let Some(&s) = g.current().first() {
         g.ok(g.owner(s), Action::Pass { ship: s });
     }
     g.next();
@@ -591,15 +591,15 @@ fn xwa_ion_maneuver_from_dial_then_ions_removed() {
     assert!(g.undo(HOST));
     assert!(g.undo(HOST));
     assert_eq!(norm(&g.s), norm(&before));
+    g.activate(h);
+    g.activate(h2);
     // Statek niezjonizowany wykonuje swój manewr normalnie.
     g.activate(x);
     assert!(!g.s.ship(x).unwrap().ion_maneuver);
     // Znacznik schodzi z końcem rundy.
-    g.activate(h);
     g.activate(far);
-    g.activate(h2);
     g.next();
-    for s in [h, x, far, h2] {
+    for s in [h, h2, x, far] {
         g.ok(g.owner(s), Action::Pass { ship: s });
     }
     g.next();

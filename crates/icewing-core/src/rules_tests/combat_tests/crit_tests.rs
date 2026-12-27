@@ -417,7 +417,7 @@ fn xwa_crit_blinded_pilot() {
     assert_eq!(g.denied(HOST, modify(CALC, &[])), blind);
     assert_eq!(g.denied(HOST, reroll(lock(x), &[1])), blind);
     assert_eq!(rules::can_modify(&g.s, HOST, lock(x), &[1]), Err(blind));
-    g.modify(HOST, FORCE, &[]);
+    g.modify(HOST, FORCE, &[0]);
     assert_eq!(g.faces(roll), [Hit, Blank, Focus]);
     assert_eq!(g.tok(h, Token::Focus), 1);
     // Obrona: obrońca z Blinded Pilot wydaje skupienie (karta dotyczy tylko ataku).

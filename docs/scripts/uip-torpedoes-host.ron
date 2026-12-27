@@ -1,0 +1,14 @@
+// Defender. Wait until the attacker has set the four faces before passing the window.
+(host: true, steps: [
+    Squad("uip-ability-guest.json"),
+    WaitShips(3),
+    Act(SetPose(object: 1, pose: (x: 0, y: -90000, heading: 0))),
+    WaitSeq(7),
+    Act(SetPhase(phase: Engagement, round: 1)),
+    OpenMenu(1),
+    WaitSeq(16),
+    ExpectAttackDice(4),
+    CombatNext,
+    WaitSeq(21),
+    PrintHash,
+])

@@ -522,7 +522,7 @@ pub fn ship_arcs(ship: &StateShip) -> Vec<ArcKind> {
     out
 }
 
-/// Broń ataku na `target`: wybrana przez gracza (`chosen`), a bez wyboru pierwsza broń statku,
+/// Broń ataku na `target`: wybrana przez gracza (`chosen`), a bez wyboru pierwsza broń główna,
 /// która ma cel w łuku i zasięgu (rdzeń sprawdza ją jeszcze raz; bez takiej broni pierwszy łuk
 /// broni głównej, żeby odrzucenie podało powód).
 pub fn pick_weapon(
@@ -541,6 +541,7 @@ pub fn pick_weapon(
     rules::weapons(s)
         .into_iter()
         .map(|(w, _)| w)
+        .filter(|w| matches!(w, Weapon::Primary { .. }))
         .find(|w| rules::declare(state, ship, target, *w).is_ok())
         .unwrap_or_default()
 }
@@ -614,10 +615,13 @@ pub fn pick_window(st: &GameState, me: PlayerId, pick: Pick) -> bool {
         return false;
     }
     let probe = match pick {
-        Pick::Attack(ship) => Action::Engage {
+        Pick::Attack(ship) | Pick::CardAttack { ship, .. } => Action::Engage {
             ship,
             target: ship,
-            weapon: Weapon::default(),
+            weapon: match pick {
+                Pick::CardAttack { card, .. } => Weapon::Card { card },
+                _ => Weapon::default(),
+            },
         },
         Pick::Action {
             ship,
@@ -641,7 +645,7 @@ pub fn pick_window(st: &GameState, me: PlayerId, pick: Pick) -> bool {
         }
     };
     rules::validate_live(st, me, &probe).is_ok()
-        && (!matches!(pick, Pick::Attack(_)) || rules::validate(st, me, &probe).is_ok())
+        && (matches!(pick, Pick::Action { .. }) || rules::validate(st, me, &probe).is_ok())
 }
 
 pub fn session_overlay(session: &icewing_net::Session, cs: &ConsoleState) -> Option<AutoOverlay> {
@@ -704,20 +708,34 @@ pub fn auto_overlay(state: &GameState, cs: &ConsoleState) -> Option<AutoOverlay>
     }
     if let Some(a) = &state.attack {
         let attacker = state.ship(a.attacker)?;
-        let arc = rules::weapon(attacker, a.weapon).map_or(ArcKind::Front, |w| w.arc);
+        let weapon = rules::weapon(attacker, a.weapon);
+        let arc = weapon.map_or(ArcKind::Front, |w| w.arc);
         return Some(AutoOverlay::Bands {
             ship: a.attacker,
             sectors: arc.sectors(attacker.turret),
-            range: (1, 3),
+            range: weapon.map_or((1, 3), |w| (w.min_range, w.max_range)),
         });
     }
     match cs.pick? {
+        Pick::CardAttack { ship, card } => {
+            let s = state.ship(ship)?;
+            let w = rules::weapon(s, Weapon::Card { card })?;
+            Some(AutoOverlay::Bands {
+                ship,
+                sectors: w.arc.sectors(s.turret),
+                range: (w.min_range, w.max_range),
+            })
+        }
         Pick::Attack(ship) => {
             let s = state.ship(ship)?;
             let arc = cs
                 .weapon
                 .and_then(|w| rules::weapon(s, w))
-                .or_else(|| rules::weapons(s).first().map(|(_, st)| *st))
+                .or_else(|| {
+                    rules::weapons(s)
+                        .into_iter()
+                        .find_map(|(w, st)| matches!(w, Weapon::Primary { .. }).then_some(st))
+                })
                 .map_or(ArcKind::Front, |w| w.arc);
             Some(AutoOverlay::Bands {
                 ship,

@@ -235,8 +235,7 @@ fn random_action(
             },
             1 => {
                 let source = ModSource::Token(lock);
-                let dice = crate::rules::reroll_dice(state, actor, source, &[])
-                    .unwrap_or_else(|_| vec![rng.below(4) as u8]);
+                let dice = vec![rng.below(4) as u8];
                 let seed = rng.bytes32();
                 mine.commit_roll(RollSpec::ModReroll { source, dice }, seed)
             }
@@ -257,7 +256,7 @@ fn random_action(
         };
     }
     // Atak w toku: zwykle krok naprzód (krok ataku albo dokończenie rzutu), żeby ataki
-    // kończyły się w 200 akcjach.
+    // kończyły się w 300 akcjach.
     if state.attack.is_some() && rng.below(3) != 0 {
         if let Some(m) = attack_move.clone() {
             return match m {
@@ -646,6 +645,11 @@ fn random_ability(rng: &mut Rng, state: &GameState, actor: PlayerId, mine: &mut 
                 };
             }
             // Krok P.13.3: przerzut z karty (czasem zła kość) i atak dodatkowy.
+            Wait::Dice { count, .. } => {
+                return Action::AbilityInput {
+                    input: AbilityInput::Dice((0..*count).collect()),
+                };
+            }
             Wait::Reroll { roll: None, .. } => Some(RollSpec::ModReroll {
                 source: ModSource::Card {
                     card: f.src.card,
@@ -794,7 +798,7 @@ struct Run {
     token_hits: u32,
 }
 
-/// Wykonuje 200 losowych akcji jak host; błędne akcje nie trafiają do logu i nie zmieniają hasha.
+/// Wykonuje 300 losowych akcji jak host; błędne akcje nie trafiają do logu i nie zmieniają hasha.
 fn run_random(seed: u64) -> Run {
     run_random_from(seed, GameState::new(GAME))
 }
@@ -814,8 +818,16 @@ fn run_random_from(seed: u64, initial: GameState) -> Run {
     let (mut mods, mut mods_undone) = (0, 0);
     let (mut card_attacks, mut token_hits) = (0, 0);
     let mut secrets = [Secrets::new(GAME), Secrets::new(GAME)];
-    for _ in 0..200 {
-        let actor = rng.pick(&PlayerId::ALL);
+    for _ in 0..300 {
+        // Część prób prowadzimy graczem z aktualnej grupy inicjatywy.
+        let mut actor = rng.pick(&PlayerId::ALL);
+        if matches!(live.phase, Phase::Activation | Phase::Engagement)
+            && live.attack.is_none()
+            && rng.below(2) == 0
+            && let Some(item) = crate::rules::queue(&live).iter().find(|q| q.current)
+        {
+            actor = item.owner;
+        }
         let action = random_action(&mut rng, &live, actor, &mut secrets, &man, &act);
         let before = state_hash(&live);
         match execute(&mut live, actor, action) {
@@ -917,7 +929,7 @@ fn run_random_from(seed: u64, initial: GameState) -> Run {
 }
 
 #[test]
-fn state_replay_200_random_actions() {
+fn state_replay_300_random_actions() {
     let run = run_random(0x1CE_0001);
     assert!(run.log.len() > 100, "zastosowano tylko {}", run.log.len());
     assert!(run.rejected > 10, "odrzucono tylko {}", run.rejected);
@@ -2760,7 +2772,7 @@ fn undo_save_keeps_stacks_and_rejects_format_4() {
     assert_eq!(state_hash(&restored), state_hash(&g.s));
     assert_eq!((g.stack(HOST), g.stack(GUEST)), (2, 0));
 
-    assert_eq!(SAVE_FORMAT, 24);
+    assert_eq!(SAVE_FORMAT, 25);
     let old = SaveFile {
         format: 12,
         ..save.clone()

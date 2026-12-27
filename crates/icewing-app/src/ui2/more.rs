@@ -38,8 +38,9 @@ fn engagement_step(cx: &Ctx, id: ObjectId) -> bool {
 
 /// `Attack` (przycisk albo `A`): uzbraja wybór celu na stole; drugi raz rozbraja. Gdy zasady
 /// przebiegu nie pozwalają (faza, kolejka, rozbrojenie), toast.
-pub fn arm_attack(cx: &mut Ctx, id: ObjectId) {
-    if cx.cs.pick == Some(Pick::Attack(id)) {
+pub fn arm_weapon(cx: &mut Ctx, pick: Pick) {
+    let id = pick.ship();
+    if cx.cs.pick == Some(pick) {
         cx.cs.pick = None;
         return;
     }
@@ -51,7 +52,10 @@ pub fn arm_attack(cx: &mut Ctx, id: ObjectId) {
     let probe = Action::Engage {
         ship: id,
         target: id,
-        weapon: Weapon::default(),
+        weapon: match pick {
+            Pick::CardAttack { card, .. } => Weapon::Card { card },
+            _ => Weapon::default(),
+        },
     };
     if s.is_live_game()
         && let Err(e) = rules::validate_live(st, s.me(), &probe)
@@ -60,7 +64,7 @@ pub fn arm_attack(cx: &mut Ctx, id: ObjectId) {
         return;
     }
     match rules::validate(st, s.me(), &probe) {
-        Ok(()) => cx.cs.pick = Some(Pick::Attack(id)),
+        Ok(()) => cx.cs.pick = Some(pick),
         Err(e) => cx.toast(t::rejected_action(st, &probe, &ActionError::Rule(e))),
     }
 }
@@ -77,7 +81,8 @@ fn attack_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
     let Some(ship) = st.ship(id) else {
         return;
     };
-    let weapons = rules::weapons(ship);
+    let mut weapons = rules::weapons(ship);
+    weapons.retain(|(weapon, _)| matches!(weapon, Weapon::Primary { .. }));
     let bonus = rules::ability::attack_grant(st, id).is_some();
     let step = bonus || engagement_step(cx, id);
     ui.spacing_mut().item_spacing.y = th.sp.sm;
@@ -94,7 +99,7 @@ fn attack_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
                 .add(w::button(kind, t::ATTACK).key("A").selected(armed))
                 .clicked()
             {
-                arm_attack(cx, id);
+                arm_weapon(cx, Pick::Attack(id));
             }
             if !bonus
                 && ui.add(w::button(Kind::Secondary, t::PASS)).clicked()
@@ -128,6 +133,9 @@ fn attack_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
                 .clicked()
             {
                 cx.cs.weapon = None;
+                if matches!(cx.cs.pick, Some(Pick::CardAttack { .. })) {
+                    cx.cs.pick = Some(Pick::Attack(id));
+                }
             }
             for (wp, _) in &weapons {
                 let label = t::weapon_label(st, id, *wp);
@@ -140,6 +148,9 @@ fn attack_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
                     .clicked()
                 {
                     cx.cs.weapon = Some(*wp);
+                    if matches!(cx.cs.pick, Some(Pick::CardAttack { .. })) {
+                        cx.cs.pick = Some(Pick::Attack(id));
+                    }
                 }
             }
         } else {

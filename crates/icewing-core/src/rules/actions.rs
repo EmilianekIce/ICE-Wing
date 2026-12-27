@@ -439,6 +439,31 @@ pub(super) fn stress_blocks(
         .is_none()
 }
 
+/// Koszt Pinpoint Tractor Array wolno przyjąć tylko wtedy, gdy istnieje
+/// inny dozwolony łuk i statek może wykonać samą akcję (XWA FAQ, s. 39).
+pub(super) fn check_pinpoint(
+    state: &GameState,
+    actor: PlayerId,
+    ship: ObjectId,
+) -> Result<(), RuleError> {
+    let mut error = RuleError::TurretRestricted { ship };
+    for facing in super::TurretFacing::ALL {
+        if facing == state.ships[&ship].turret {
+            continue;
+        }
+        let rotate = Action::PerformAction {
+            ship,
+            action: ShipAction::RotateArc(facing),
+            difficulty: Difficulty::White,
+        };
+        match validate(state, actor, &rotate) {
+            Ok(()) => return Ok(()),
+            Err(e) => error = e,
+        }
+    }
+    Err(error)
+}
+
 /// Blokady akcji statku (klasa (b)); wołane z [`super::validate`]. Statek nieistniejący, cudzy
 /// i zły cel przechodzą: błąd formalny zgłasza [`perform`].
 pub(super) fn validate(

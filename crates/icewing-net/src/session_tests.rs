@@ -180,7 +180,11 @@ impl Duo {
         let (h, g) = (&self.host, &self.guest);
         assert_eq!(state_hash(h.state()), state_hash(g.state()), "różne hashe");
         assert_eq!(h.state(), g.state());
-        assert_eq!(h.save_file(), g.save_file(), "różne logi");
+        // Zegary mierzą lokalny czas pomiędzy synchronizacjami.
+        let mut guest_save = g.save_file();
+        let host_save = h.save_file();
+        guest_save.elapsed_ms = host_save.elapsed_ms;
+        assert_eq!(host_save, guest_save, "różne logi");
         for (ev, who) in [(&self.hev, "host"), (&self.gev, "gość")] {
             for e in ev {
                 if let SessionEvent::Rejected { error, action } = e {
@@ -1234,6 +1238,13 @@ fn duelist(initiative: u8, hull: u16, shields: u16) -> Squad {
 impl Duo {
     fn act(&mut self, who: PlayerId, a: Action) {
         self.session(who).propose(a.clone());
+        if a == Action::NextPhase && self.session(who).phase_ready(who) {
+            self.session(who.opponent()).propose(a.clone());
+            self.pump_until("wspólna zmiana fazy", |h, g| {
+                !h.phase_ready(PlayerId::Host) && !g.phase_ready(PlayerId::Guest) && settled(h, g)
+            });
+            return;
+        }
         self.settle(&format!("{who:?} {a:?}"));
     }
 
@@ -1267,6 +1278,11 @@ impl Duo {
 const TURN_BACK: Maneuver = Maneuver::straight(4).with_extra(ManeuverExtra::Koiogran);
 
 fn mission_setup(duo: &mut Duo, scenario: Scenario) {
+    mission_deploy(duo, scenario);
+    duo.act(PlayerId::Host, Action::NextPhase);
+}
+
+fn mission_deploy(duo: &mut Duo, scenario: Scenario) {
     use PlayerId::{Guest, Host};
     duo.act(Host, Action::SetScenario { scenario });
     for (player, initiative) in [(Host, 3), (Guest, 2)] {
@@ -1294,7 +1310,6 @@ fn mission_setup(duo: &mut Duo, scenario: Scenario) {
     ] {
         duo.act(player, Action::SetPose { object, pose });
     }
-    duo.act(Host, Action::NextPhase);
 }
 
 fn mission_objects(duo: &mut Duo, scenario: Scenario) {
@@ -1748,6 +1763,102 @@ fn session_live_turns_actions_and_combat_reject_manual_changes() {
         duo.guest.save_file().checked_live_restore().unwrap(),
         *duo.host.state()
     );
+}
+
+#[test]
+fn session_both_players_confirm_same_position_and_share_clock() {
+    use PlayerId::{Guest, Host};
+    let dir = TempDir::new("ready");
+    let mut duo = live_duo(&dir);
+    mission_deploy(&mut duo, Scenario::ChanceEngagement);
+    let seq = duo.host.state().seq;
+    assert_eq!(duo.host.match_time_left(), MATCH_TIME);
+    duo.guest.propose(Action::NextPhase);
+    duo.guest.propose(Action::NextPhase);
+    duo.pump_until("guest ready", |h, g| {
+        h.phase_ready(Guest) && g.phase_ready(Guest)
+    });
+    assert_eq!(duo.host.state().seq, seq);
+    duo.act(Host, Action::Chat { text: "ok".into() });
+    assert!(duo.host.phase_ready(Guest));
+    duo.guest.set_online(false);
+    duo.pump_until("rozłączenie po pierwszym potwierdzeniu", |h, g| {
+        h.link_state() == LinkState::Offline && g.link_state() == LinkState::Offline
+    });
+    duo.guest.set_online(true);
+    duo.settle("powrót po pierwszym potwierdzeniu");
+    assert!(!duo.host.phase_ready(Guest) && !duo.guest.phase_ready(Guest));
+    duo.guest.propose(Action::NextPhase);
+    duo.pump_until("guest ready again", |h, g| {
+        h.phase_ready(Guest) && g.phase_ready(Guest)
+    });
+    duo.act(
+        Host,
+        Action::SetPose {
+            object: 1,
+            pose: Pose::new(1_000, -400_000, 0),
+        },
+    );
+    assert!(!duo.host.phase_ready(Guest));
+    assert!(!duo.guest.phase_ready(Guest));
+    duo.host.on_frame(Frame::PhaseReady { seq });
+    assert!(!duo.host.phase_ready(Guest));
+    duo.host.propose(Action::NextPhase);
+    duo.host.propose(Action::NextPhase);
+    duo.pump_until("host ready", |h, g| {
+        h.phase_ready(Host) && g.phase_ready(Host)
+    });
+    assert_eq!(duo.host.state().phase, Phase::Setup);
+    let seq = duo.host.state().seq;
+    duo.guest.propose(Action::NextPhase);
+    duo.pump_until("planning", |h, g| {
+        h.state().phase == Phase::Planning && settled(h, g)
+    });
+    assert_eq!(duo.host.state().seq, seq + 1);
+    duo.assert_same();
+    assert!(!duo.host.phase_ready(Host));
+    assert!(!duo.guest.phase_ready(Guest));
+    // Symulujemy upływ minuty u gospodarza, bez czekania w teście.
+    duo.host.clock.set(60_000);
+    duo.pump_until("clock", |_, g| {
+        g.match_time_left() <= MATCH_TIME - Duration::from_secs(60)
+    });
+    assert!(
+        duo.host
+            .match_time_left()
+            .abs_diff(duo.guest.match_time_left())
+            < Duration::from_secs(1)
+    );
+    let save = duo.host.save_file();
+    assert!(save.elapsed_ms >= 60_000);
+    assert_eq!(*duo.host.state(), save.checked_live_restore().unwrap());
+    duo.guest.set_online(false);
+    duo.pump_until("pauza zegara", |h, g| !h.is_live() && !g.is_live());
+    let left = duo.host.match_time_left();
+    assert!(duo.host.clock.started.is_none());
+    assert_eq!(duo.host.match_time_left(), left);
+    duo.guest.set_online(true);
+    duo.settle("powrót z zegarem");
+    assert!(duo.host.clock.started.is_some());
+    assert!(duo.host.match_time_left() <= left);
+    assert_eq!(duo.host.state().seq, seq + 1);
+}
+
+#[test]
+fn match_clock_pauses_and_clamps_at_zero() {
+    let mut clock = MatchClock::default();
+    clock.set(5_000);
+    clock.tick(true);
+    clock.started = Some(Instant::now() - Duration::from_secs(1));
+    assert!(clock.tick(false));
+    let paused = clock.elapsed();
+    assert!(paused >= Duration::from_secs(6));
+    assert!(!clock.tick(false));
+    assert_eq!(clock.elapsed(), paused);
+    clock.set(u32::MAX);
+    clock.tick(true);
+    assert_eq!(clock.elapsed(), MATCH_TIME);
+    assert!(clock.started.is_none());
 }
 
 #[test]

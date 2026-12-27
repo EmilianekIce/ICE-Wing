@@ -352,6 +352,9 @@ pub struct Session {
     auto_accept_snapshot: bool,
     auto_rolls: bool,
     scripted: bool,
+    /// Ulotna zgoda dla bieżącej pozycji, oddzielnie dla hosta i gościa.
+    phase_ready: [bool; 2],
+    clock: MatchClock,
     squad_verifier: Option<SquadVerifier>,
 
     /// Migawka, od której zaczyna się `log` (początek partii albo wczytana migawka).
@@ -388,9 +391,49 @@ pub struct Session {
     signal_in: RateLimit,
 }
 
+const MATCH_TIME: Duration = Duration::from_secs(75 * 60);
+
+/// Czas monotoniczny nie wchodzi do reduktora. Po wznowieniu decyduje zegar hosta.
+#[derive(Default)]
+struct MatchClock {
+    played: Duration,
+    started: Option<Instant>,
+    sent: Option<Instant>,
+}
+
+impl MatchClock {
+    fn elapsed(&self) -> Duration {
+        (self.played + self.started.map_or(Duration::ZERO, |t| t.elapsed())).min(MATCH_TIME)
+    }
+
+    fn set(&mut self, ms: u32) {
+        self.played = Duration::from_millis(u64::from(ms)).min(MATCH_TIME);
+        self.started = None;
+        self.sent = None;
+    }
+
+    fn tick(&mut self, running: bool) -> bool {
+        if running && self.elapsed() < MATCH_TIME {
+            self.started.get_or_insert_with(Instant::now);
+            false
+        } else if self.started.is_some() {
+            self.played = self.elapsed();
+            self.started = None;
+            self.sent = None;
+            true
+        } else {
+            false
+        }
+    }
+}
+
 impl Session {
     /// Uruchamia sieć i sesję. Błąd: zły zapis, zły plik sekretów albo brak sieci.
     pub fn start(config: SessionConfig) -> Result<Session, SessionError> {
+        let mut clock = MatchClock::default();
+        if let Some(save) = &config.load {
+            clock.set(save.elapsed_ms);
+        }
         let me = match config.role {
             Role::Host => PlayerId::Host,
             Role::Join(_) => PlayerId::Guest,
@@ -475,6 +518,8 @@ impl Session {
             auto_accept_snapshot: config.auto_accept_snapshot,
             auto_rolls: config.auto_rolls,
             scripted: config.scripted,
+            phase_ready: [false; 2],
+            clock,
             squad_verifier: config.squad_verifier,
             base_hash: state_hash(&base),
             base,
@@ -519,7 +564,40 @@ impl Session {
 
     /// Zawartość autozapisu: migawka, log od niej i bieżący `data_hash`.
     pub fn save_file(&self) -> SaveFile {
-        SaveFile::new(self.base.clone(), self.log.clone()).with_data_hash(self.data.data_hash)
+        let mut save =
+            SaveFile::new(self.base.clone(), self.log.clone()).with_data_hash(self.data.data_hash);
+        save.elapsed_ms = self.clock.elapsed().as_millis() as u32;
+        save
+    }
+
+    pub fn match_time_left(&self) -> Duration {
+        MATCH_TIME.saturating_sub(self.clock.elapsed())
+    }
+
+    fn tick_clock(&mut self) {
+        let running = self.is_live()
+            && self.state.phase != icewing_core::state::Phase::Setup
+            && !self.state.mission.finished();
+        let stopped = self.clock.tick(running);
+        if self.me != PlayerId::Host {
+            return;
+        }
+        let periodic = self
+            .clock
+            .sent
+            .is_some_and(|t| t.elapsed() >= Duration::from_secs(15));
+        if let Link::Live { conn } = self.link
+            && (stopped || (running && (self.clock.sent.is_none() || periodic)))
+        {
+            let frame = Frame::MatchClock {
+                elapsed_ms: self.clock.elapsed().as_millis() as u32,
+            };
+            self.net.send(NetCommand::SendOn { conn, frame });
+            self.clock.sent = Some(Instant::now());
+        }
+        if stopped || (running && periodic && self.clock.started.is_some()) {
+            self.autosave();
+        }
     }
 
     pub fn link_state(&self) -> LinkState {
@@ -579,6 +657,9 @@ impl Session {
     /// W trybie skryptu wolno przygotować sztuczną pozycję do testu.
     /// Wyłączenie tej flagi przywraca pełną kontrolę bez restartu sesji.
     pub fn set_scripted(&mut self, scripted: bool) {
+        if self.scripted != scripted {
+            self.phase_ready = [false; 2];
+        }
         self.scripted = scripted;
     }
 
@@ -618,8 +699,74 @@ impl Session {
     /// Proponuje akcję. Host stosuje ją od razu, gość wysyła do hosta (albo kolejkuje do
     /// połączenia). Wynik przychodzi jako `Applied` albo `Rejected` z [`Session::poll`].
     pub fn propose(&mut self, action: Action) {
+        if action == Action::NextPhase && self.is_live_game() {
+            self.confirm_phase();
+            return;
+        }
         self.submit(action);
         self.automate();
+    }
+
+    pub fn phase_ready(&self, player: PlayerId) -> bool {
+        self.phase_ready[usize::from(player.index())]
+    }
+
+    // Czat nie cofa zgody. Ruch, cofnięcie i każda zmiana fazy mają nowy numer.
+    fn position_seq(&self) -> u64 {
+        self.log
+            .iter()
+            .rev()
+            .find(|e| !matches!(e.action, Action::Chat { .. }))
+            .map_or(self.base.seq, |e| e.seq)
+    }
+
+    fn confirm_phase(&mut self) {
+        let next = Action::NextPhase;
+        let check = self.validate_intent(self.me, &next).and_then(|()| {
+            icewing_core::rules::validate(&self.state, self.me, &next).map_err(Into::into)
+        });
+        if let Err(error) = check {
+            self.emit(SessionEvent::Rejected {
+                action: next,
+                error,
+            });
+            return;
+        }
+        let Link::Live { conn } = self.link else {
+            return;
+        };
+        if self.phase_ready(self.me) || !self.outbox.is_empty() {
+            return;
+        }
+        let frame = Frame::PhaseReady {
+            seq: self.position_seq(),
+        };
+        self.net.send(NetCommand::SendOn { conn, frame });
+        self.record_ready(self.me);
+        self.automate();
+    }
+
+    fn record_ready(&mut self, player: PlayerId) {
+        self.phase_ready[usize::from(player.index())] = true;
+        if self.me != PlayerId::Host || self.phase_ready != [true; 2] {
+            return;
+        }
+        // Jedynym wpisem logu jest przejście. Także gdy zamknięcie fazy
+        // otworzy wybór z karty, kolejna próba wymaga dwóch nowych zgód.
+        self.phase_ready = [false; 2];
+        match self.sequence(player, Action::NextPhase) {
+            Ok((entry, events)) => self.host_commit(entry, events, None),
+            Err(error) => {
+                if let Link::Live { conn } = self.link {
+                    let frame = Frame::PhaseRejected(error);
+                    self.net.send(NetCommand::SendOn { conn, frame });
+                }
+                self.emit(SessionEvent::Rejected {
+                    action: Action::NextPhase,
+                    error,
+                });
+            }
+        }
     }
 
     /// Rzut: losuje `seed_a`, zapisuje go w `*.icesecret` (przed wysłaniem) i proponuje
@@ -834,6 +981,7 @@ impl Session {
         while let Some(ev) = self.net.try_recv() {
             self.on_net(ev);
         }
+        self.tick_clock();
         std::mem::take(&mut self.events)
     }
 
@@ -858,6 +1006,7 @@ impl Session {
                 self.emit(SessionEvent::Reconnecting { attempt, delay })
             }
             NetEvent::Connected { conn, peer } => {
+                self.phase_ready = [false; 2];
                 if self.link == Link::Stopped {
                     return;
                 }
@@ -904,6 +1053,7 @@ impl Session {
                 }
             }
             NetEvent::Disconnected { reason } => {
+                self.phase_ready = [false; 2];
                 if self.link != Link::Stopped {
                     self.link = Link::Offline;
                 }
@@ -932,6 +1082,23 @@ impl Session {
 
     fn on_frame(&mut self, frame: Frame) {
         match (self.me, frame) {
+            (PlayerId::Guest, Frame::MatchClock { elapsed_ms }) => {
+                if self.is_live() {
+                    self.clock.set(elapsed_ms);
+                }
+            }
+            (_, Frame::PhaseReady { seq }) => {
+                if self.is_live_game() && self.is_live() && seq == self.position_seq() {
+                    self.record_ready(self.me.opponent());
+                }
+            }
+            (PlayerId::Guest, Frame::PhaseRejected(error)) => {
+                self.phase_ready = [false; 2];
+                self.emit(SessionEvent::Rejected {
+                    action: Action::NextPhase,
+                    error,
+                });
+            }
             // Gość z inną wersją danych nie wysyła propozycji; gdyby wysłał, to bez skutku.
             (PlayerId::Host, Frame::Propose { .. })
                 if matches!(self.link, Link::AwaitingData { .. }) => {}
@@ -996,6 +1163,8 @@ impl Session {
     /// Odpowiedź na resync: `LogTail`, gdy gość ma zgodny początek naszej historii,
     /// inaczej `Snapshot` (inna partia, inny hash albo gość z przodu).
     fn answer_sync(&mut self, conn: u64, game_id: GameId, seq: u64, hash: Digest) {
+        self.phase_ready = [false; 2];
+        self.clock.sent = None;
         let consistent = game_id == self.state.game_id && self.hash_at(seq) == Some(hash);
         let (frame, how) = if consistent {
             let start = usize::try_from(seq - self.base.seq).expect("seq w zakresie logu");
@@ -1034,7 +1203,13 @@ impl Session {
             return;
         }
         self.last_pid = pid;
-        match self.sequence(PlayerId::Guest, action) {
+        // Propozycja starego typu nie może ominąć zgody gospodarza.
+        let result = if self.is_live_game() && action == Action::NextPhase {
+            Err(icewing_core::rules::RuleError::UseNextPhase.into())
+        } else {
+            self.sequence(PlayerId::Guest, action)
+        };
+        match result {
             Ok((entry, events)) => self.host_commit(entry, events, Some(pid)),
             Err(error) => {
                 if let Link::Live { conn } = self.link {
@@ -1046,6 +1221,9 @@ impl Session {
     }
 
     fn host_commit(&mut self, entry: LogEntry, events: Vec<Event>, ack: Option<u64>) {
+        if !matches!(entry.action, Action::Chat { .. }) {
+            self.phase_ready = [false; 2];
+        }
         self.log.push(entry.clone());
         if let Link::Live { conn } = self.link {
             let frame = Frame::Commit {
@@ -1071,8 +1249,16 @@ impl Session {
             }
             return;
         }
+        if self.is_live_game() && entry.action == Action::NextPhase && self.phase_ready != [true; 2]
+        {
+            self.reject_history("zmiana fazy bez potwierdzenia obu graczy".into());
+            return;
+        }
         match self.receive_entry(&entry) {
             Ok(events) => {
+                if !matches!(entry.action, Action::Chat { .. }) {
+                    self.phase_ready = [false; 2];
+                }
                 self.log.push(entry.clone());
                 if let Some(pid) = ack {
                     self.ack_until(pid);
@@ -1212,6 +1398,7 @@ impl Session {
         if self.state.seq > 0 && self.state.game_id != state.game_id {
             self.outbox.clear();
         }
+        self.clock.set(save.elapsed_ms);
         self.base_hash = state_hash(&save.snapshot);
         self.base = save.snapshot;
         self.log = save.log_since_snapshot;
@@ -1247,6 +1434,7 @@ impl Session {
     }
 
     fn request_sync(&mut self, conn: u64) {
+        self.phase_ready = [false; 2];
         self.link = Link::Syncing { conn };
         let frame = Frame::SyncRequest {
             game_id: self.state.game_id,
@@ -1418,6 +1606,9 @@ fn frame_name(f: &Frame) -> &'static str {
         Frame::Snapshot { .. } => "Snapshot",
         Frame::SyncRequest { .. } => "SyncRequest",
         Frame::Signal(_) => "Signal",
+        Frame::PhaseReady { .. } => "PhaseReady",
+        Frame::PhaseRejected(_) => "PhaseRejected",
+        Frame::MatchClock { .. } => "MatchClock",
     }
 }
 

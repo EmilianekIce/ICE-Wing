@@ -610,7 +610,7 @@ pub fn spawn_plate(
             .entry(key.to_string())
             .or_insert_with(|| load_icon(ctx.pack, key));
     }
-    let overlay_img = overlay_image(ctx.plates, spec, hx, hz, z0);
+    let overlay_img = overlay_image(ctx.plates, spec, hx, hz, z0, textured);
     let img = ctx.images.add(overlay_img);
     let overlay_mat = ctx.materials.add(StandardMaterial {
         base_color_texture: Some(img),
@@ -771,17 +771,17 @@ impl Canvas {
 
     /// Tekst wyśrodkowany w (`cx`, `cy`) px; `em` = rozmiar czcionki w px, zmniejszany, gdy
     /// tekst jest szerszy niż `max_w`.
-    #[allow(clippy::too_many_arguments)]
     fn text(
         &mut self,
         font: &FontArc,
         s: &str,
         em: f32,
-        cx: f32,
-        cy: f32,
-        max_w: f32,
+        center: (f32, f32),
+        limits: Vec2,
         rgb: [u8; 3],
     ) {
+        let (cx, cy) = center;
+        let max_w = limits.x;
         let width = |em: f32| {
             let f = font.as_scaled(PxScale::from(em));
             let mut w = 0.0;
@@ -801,9 +801,29 @@ impl Canvas {
         if w0 > max_w && w0 > 0.0 {
             em *= max_w / w0;
         }
+        // W wąskim polu pilota wyśrodkuj rzeczywisty obrys (np. cyfry
+        // w 0-66 i dolne wydłużenia w Aurra Sing mają różne środki).
+        let mut baseline_offset = None;
+        {
+            let max_h = limits.y;
+            let f = font.as_scaled(PxScale::from(em));
+            let (top, bottom) = s
+                .chars()
+                .filter_map(|ch| font.outline_glyph(f.scaled_glyph(ch)))
+                .map(|glyph| glyph.px_bounds())
+                .fold(
+                    (f32::INFINITY, f32::NEG_INFINITY),
+                    |(top, bottom), bounds| (top.min(bounds.min.y), bottom.max(bounds.max.y)),
+                );
+            if bottom > top {
+                let scale = (max_h / (bottom - top)).min(1.0);
+                em *= scale;
+                baseline_offset = Some(-0.5 * (top + bottom) * scale);
+            }
+        }
         let f = font.as_scaled(PxScale::from(em));
         let w = width(em);
-        let baseline = cy + (f.ascent() + f.descent()) / 2.0;
+        let baseline = cy + baseline_offset.unwrap_or_else(|| (f.ascent() + f.descent()) / 2.0);
         let mut x = cx - w / 2.0;
         let mut prev = None;
         let col = rgb.map(|c| c as f32 / 255.0);
@@ -855,22 +875,39 @@ impl Canvas {
 /// Nakładka z napisami: tylna część płyty od `z0` (mm od środka) do tylnej krawędzi `hz`.
 /// Układ jak `CompositeBase.xml` modu: inicjatywa z lewej, sylwetka z prawej (obie w polach
 /// grafiki podstawki), nazwa z kropkami unikalności w ciemnym pasku przy tylnej krawędzi.
-fn overlay_image(plates: &Plates, spec: &PlateSpec, hx: f32, hz: f32, z0: f32) -> Image {
+fn overlay_image(
+    plates: &Plates,
+    spec: &PlateSpec,
+    hx: f32,
+    hz: f32,
+    z0: f32,
+    textured: bool,
+) -> Image {
     let w = (2.0 * hx * PX_PER_MM).round() as usize;
     let h = ((hz - z0) * PX_PER_MM).round() as usize;
     let mut c = Canvas::new(w, h, [0.0; 4]);
     // Współrzędne płyty (mm, x w prawo, z do tyłu) -> piksele nakładki.
     let at = |x: f32, z: f32| ((x + hx) * PX_PER_MM, (z - z0) * PX_PER_MM);
     let s = hz / 20.0;
+    // Boczne pola inicjatywy i sylwetki są bliżej tylnego brzegu na
+    // średnich i dużych podstawkach. Wymiary z tekstury po rzutowaniu UV.
+    let (side_x, side_z, side_w, side_em) = if textured {
+        match base_size(hz * 2.) {
+            BaseSize::Small => (13.0, 8.45, 6.0, 7.0),
+            BaseSize::Medium => (22.4, 18.95, 7.0, 9.5),
+            BaseSize::Large => (30.4, 26.9, 8.0, 11.6),
+        }
+    } else {
+        (0.78 * hx, 0.41 * hz, 0.36 * hx, 7.0 * s)
+    };
     if let Some(i) = spec.initiative {
-        let (x, y) = at(-0.78 * hx, 0.41 * hz);
+        let (x, y) = at(-side_x, side_z);
         c.text(
             &plates.text,
             &i.to_string(),
-            7.0 * s * PX_PER_MM,
-            x,
-            y,
-            0.36 * hx * PX_PER_MM,
+            side_em * PX_PER_MM,
+            (x, y),
+            Vec2::splat(side_w * PX_PER_MM),
             INIT_RGB,
         );
     }
@@ -878,14 +915,13 @@ fn overlay_image(plates: &Plates, spec: &PlateSpec, hx: f32, hz: f32, z0: f32) -
         plates.ships.as_ref(),
         spec.ship.as_deref().and_then(ship_glyph),
     ) {
-        let (x, y) = at(0.78 * hx, 0.41 * hz);
+        let (x, y) = at(side_x, side_z);
         c.text(
             font,
             &g.to_string(),
-            6.5 * s * PX_PER_MM,
-            x,
-            y,
-            0.40 * hx * PX_PER_MM,
+            side_em * PX_PER_MM,
+            (x, y),
+            Vec2::splat(side_w * PX_PER_MM),
             ICON_RGB,
         );
     } else if let Some(icon) = spec
@@ -895,12 +931,8 @@ fn overlay_image(plates: &Plates, spec: &PlateSpec, hx: f32, hz: f32, z0: f32) -
         .and_then(|key| plates.icons.get(key))
         .and_then(Option::as_ref)
     {
-        let (x, y) = at(0.78 * hx, 0.41 * hz);
-        c.silhouette(
-            icon,
-            Vec2::new(x, y),
-            Vec2::new(0.40 * hx, 6.5 * s) * PX_PER_MM,
-        );
+        let (x, y) = at(side_x, side_z);
+        c.silhouette(icon, Vec2::new(x, y), Vec2::splat(side_w) * PX_PER_MM);
     }
     let mut name = String::new();
     for _ in 0..spec.limited {
@@ -910,14 +942,25 @@ fn overlay_image(plates: &Plates, spec: &PlateSpec, hx: f32, hz: f32, z0: f32) -
         name.push(' ');
     }
     name.push_str(&spec.name);
-    let (x, y) = at(0.0, 0.80 * hz);
+    // Środek pola za podziałką, szerokość pomiędzy skosami i rozmiar
+    // czcionki w mm, zmierzone na UV poszczególnych płyt. Wygenerowana
+    // płytka ma odrębny, proporcjonalny pas od 0,7 do 0,9 połowy boku.
+    let (z, width, em, height) = if textured {
+        match base_size(hz * 2.) {
+            BaseSize::Small => (14.96, 27., 4.3, 4.0),
+            BaseSize::Medium => (25.40, 31., 4.5, 4.0),
+            BaseSize::Large => (34.75, 43., 5.6, 4.3),
+        }
+    } else {
+        (0.80 * hz, 1.62 * hx, 3.4 * s, 0.16 * hz)
+    };
+    let (x, y) = at(0.0, z);
     c.text(
         &plates.text,
         &name,
-        3.4 * s * PX_PER_MM,
-        x,
-        y,
-        1.62 * hx * PX_PER_MM,
+        em * PX_PER_MM,
+        (x, y),
+        Vec2::new(width, height) * PX_PER_MM,
         NAME_RGB,
     );
     c.into_image()
@@ -1136,6 +1179,70 @@ mod tests {
     }
 
     #[test]
+    fn pilot_names_stay_in_the_strip_below_the_ruler() {
+        let plates = Plates::new(&Pack::default());
+        // Granice pola w pikselach tekstury oraz mapowanie v(z) zmierzone na GLB.
+        for (size, hz, start, end, rows, origin, slope) in [
+            (
+                BaseSize::Small,
+                20.,
+                826.,
+                947.,
+                1024.,
+                0.500463,
+                0.02442426,
+            ),
+            (
+                BaseSize::Medium,
+                30.,
+                868.,
+                944.,
+                1024.,
+                0.4987776,
+                0.01520286,
+            ),
+            (BaseSize::Large, 40., 577., 619., 659., 0.498245, 0.01179816),
+        ] {
+            for name in [
+                "0-66",
+                "Aurra Sing",
+                "Stalgasin Hive Guard",
+                "Élite Squadron",
+            ] {
+                let spec = PlateSpec {
+                    name: name.into(),
+                    limited: 1,
+                    ..default()
+                };
+                let z0 = OVERLAY_FROM * hz;
+                let image = overlay_image(&plates, &spec, geom(size).ratio * hz, hz, z0, true);
+                let width = image.texture_descriptor.size.width as usize;
+                let height = image.texture_descriptor.size.height as usize;
+                let mut ink = 0;
+                for (i, pixel) in image
+                    .data
+                    .as_ref()
+                    .unwrap()
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .take(width * height)
+                    .enumerate()
+                {
+                    if pixel[3] < 64 {
+                        continue;
+                    }
+                    let z = z0 + ((i / width) as f32 + 0.5) / PX_PER_MM;
+                    let row = (origin + slope * z) * rows;
+                    assert!((start..end).contains(&row), "{size:?} {name} row={row}");
+                    ink += 1;
+                }
+                assert!(ink > 100);
+            }
+        }
+    }
+
+    #[test]
     fn overlay_draws_text_inside_the_image() {
         let pack = Pack::default();
         let plates = Plates::new(&pack);
@@ -1145,7 +1252,7 @@ mod tests {
             name: "Luke Skywalker".into(),
             ..default()
         };
-        let img = overlay_image(&plates, &spec, 16.6, 20.0, OVERLAY_FROM * 20.0);
+        let img = overlay_image(&plates, &spec, 16.6, 20.0, OVERLAY_FROM * 20.0, false);
         let data = img.data.as_ref().unwrap();
         let n = (img.texture_descriptor.size.width * img.texture_descriptor.size.height) as usize;
         let opaque = data[..n * 4].chunks(4).filter(|p| p[3] > 128).count();

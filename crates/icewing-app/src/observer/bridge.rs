@@ -15,7 +15,7 @@ use icewing_core::{
 use icewing_net::Session;
 
 use super::{
-    Packet,
+    LiveUpdate, MatchClock, Packet,
     public::{self, Frame},
 };
 use crate::{
@@ -161,7 +161,7 @@ impl Projection {
 }
 
 const MAX_PACKET: usize = 8 * 1024 * 1024;
-fn write_packet(to: &mut impl Write, packet: &Packet) -> io::Result<()> {
+fn write_packet(to: &mut impl Write, packet: &impl serde::Serialize) -> io::Result<()> {
     let data = postcard::to_allocvec(packet).map_err(io::Error::other)?;
     if data.len() > MAX_PACKET {
         return Err(io::Error::other("Oversized public frame"));
@@ -170,7 +170,7 @@ fn write_packet(to: &mut impl Write, packet: &Packet) -> io::Result<()> {
     to.write_all(&data)?;
     to.flush()
 }
-pub(super) fn read_packet(from: &mut impl Read) -> io::Result<Packet> {
+fn read_message<T: serde::de::DeserializeOwned>(from: &mut impl Read) -> io::Result<T> {
     let mut bytes = [0u8; 4];
     from.read_exact(&mut bytes)?;
     let len = u32::from_le_bytes(bytes) as usize;
@@ -184,6 +184,14 @@ pub(super) fn read_packet(from: &mut impl Read) -> io::Result<Packet> {
         return Err(io::Error::other("Trailing frame bytes"));
     }
     Ok(packet)
+}
+
+fn read_packet(from: &mut impl Read) -> io::Result<Packet> {
+    read_message(from)
+}
+
+pub(super) fn read_live(from: &mut impl Read) -> io::Result<LiveUpdate> {
+    read_message(from)
 }
 
 // The length counts only the public frames, never raw log entries. Read this
@@ -208,6 +216,7 @@ pub(super) fn read_initial(from: &mut impl Read) -> io::Result<Vec<Packet>> {
 struct Batch {
     entries: Vec<LogEntry>,
     names: PlayerNames,
+    clock: Option<MatchClock>,
 }
 
 struct Running {
@@ -216,6 +225,7 @@ struct Running {
     count: usize,
     last_hash: Option<icewing_core::state::Digest>,
     names: PlayerNames,
+    clock: MatchClock,
     tx: SyncSender<Batch>,
 }
 impl Drop for Running {
@@ -308,12 +318,14 @@ impl WindowFeed {
             .take()
             .ok_or_else(|| io::Error::other("Pipe unavailable"))?;
         let (tx, rx) = mpsc::sync_channel::<Batch>(128);
+        let clock = MatchClock::from_session(s);
         let running = Running {
             child,
             id: s.state().game_id,
             count: s.log().len(),
             last_hash: s.log().last().map(|e| e.hash_after),
             names: names.clone(),
+            clock,
             tx,
         };
         let initial = s.save_file();
@@ -325,17 +337,21 @@ impl WindowFeed {
                     Projection::history(initial, &initial_names, super::MAX_HISTORY)?;
                 write_initial(&mut pipe, &frames)?;
                 drop(frames);
+                write_packet(&mut pipe, &LiveUpdate::Clock(clock))?;
                 for batch in rx {
+                    if let Some(clock) = batch.clock {
+                        write_packet(&mut pipe, &LiveUpdate::Clock(clock))?;
+                    }
                     for entry in batch.entries {
                         if let Some(update) = view.step(&entry, &batch.names)? {
-                            write_packet(&mut pipe, &update)?;
+                            write_packet(&mut pipe, &LiveUpdate::Frames(vec![update]))?;
                         }
                     }
                     let names =
                         icewing_core::PlayerId::ALL.map(|id| batch.names.get(id).to_owned());
                     if names != view.last.names {
                         view.last.names = names;
-                        write_packet(&mut pipe, &view.current())?;
+                        write_packet(&mut pipe, &LiveUpdate::Frames(vec![view.current()]))?;
                     }
                 }
                 Ok(())
@@ -414,12 +430,14 @@ pub fn publish(game: Res<Game>, pack: Res<Pack>, mut feed: ResMut<WindowFeed>) {
         Ok(None) => {}
     }
     let entries = &s.log()[active.count..];
-    if entries.is_empty() && active.names == game.names {
+    let clock = MatchClock::from_session(s);
+    if entries.is_empty() && active.names == game.names && active.clock == clock {
         return;
     }
     let batch = Batch {
         entries: entries.to_vec(),
         names: game.names.clone(),
+        clock: (active.clock != clock).then_some(clock),
     };
     if active.tx.try_send(batch).is_err() {
         feed.stop();
@@ -429,6 +447,7 @@ pub fn publish(game: Res<Game>, pack: Res<Pack>, mut feed: ResMut<WindowFeed>) {
         active.count = s.log().len();
         active.last_hash = s.log().last().map(|e| e.hash_after);
         active.names = game.names.clone();
+        active.clock = clock;
     }
 }
 
@@ -436,6 +455,22 @@ pub fn publish(game: Res<Game>, pack: Res<Pack>, mut feed: ResMut<WindowFeed>) {
 mod tests {
     use super::*;
     use icewing_core::{action::Action, log::execute, state::PlayerId};
+
+    #[test]
+    fn observer_clock_does_not_add_frames_to_public_history() {
+        let view = Projection::new(GameState::new(Default::default()), &PlayerNames::default());
+        let clock = MatchClock::new(std::time::Duration::from_secs(31), true);
+        let mut buf = vec![];
+        write_initial(&mut buf, &VecDeque::from([view.current()])).unwrap();
+        write_packet(&mut buf, &LiveUpdate::Clock(clock)).unwrap();
+        write_packet(&mut buf, &LiveUpdate::Frames(vec![view.current()])).unwrap();
+        let mut input = &buf[..];
+        assert_eq!(read_initial(&mut input).unwrap().len(), 1);
+        assert!(matches!(read_live(&mut input).unwrap(), LiveUpdate::Clock(c) if c == clock));
+        assert!(matches!(read_live(&mut input).unwrap(), LiveUpdate::Frames(f) if f.len() == 1));
+        assert!(input.is_empty());
+    }
+
     #[test]
     fn pipe_contains_only_the_public_projection() {
         let mut st = GameState::new(Default::default());
@@ -547,7 +582,13 @@ mod tests {
         let writer = thread::spawn(move || {
             let initial = packets[..count - 1].iter().cloned().collect();
             write_initial(&mut to, &initial).unwrap();
-            write_packet(&mut to, &packets[count - 1]).unwrap();
+            let clock = MatchClock::new(std::time::Duration::from_secs(227), false);
+            write_packet(&mut to, &LiveUpdate::Clock(clock)).unwrap();
+            write_packet(
+                &mut to,
+                &LiveUpdate::Frames(vec![packets[count - 1].clone()]),
+            )
+            .unwrap();
             to
         });
         let start = std::time::Instant::now();

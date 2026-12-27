@@ -259,6 +259,7 @@
                 Roll(Host, Attack(count: 3)),
                 Do(Guest, EndDiceStep),
                 Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, AbilityInput(input: Dice([1]))),
             ],
             expect: [Faces(1, [Focus, Crit, Hit]), Counter(1, UpgradeCharges(0), 2), Waiting(None)],
         ),

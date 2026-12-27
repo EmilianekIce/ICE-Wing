@@ -207,6 +207,75 @@ struct Label {
     mark: Option<(String, Color32)>,
 }
 
+/// Odcinek od krawędzi do krawędzi. W zwarciu zostają ramki i oznaczenia
+/// obu statków, bez strzałki odwróconej przez nachodzące na siebie prostokąty.
+fn shot_segment(from: Rect, to: Rect) -> Option<(Pos2, Pos2)> {
+    let dir = (to.center() - from.center()).normalized();
+    let edge = |r: Rect| {
+        let dx = r.width() / dir.x.abs().max(0.001);
+        let dy = r.height() / dir.y.abs().max(0.001);
+        dx.min(dy) * 0.5 + 7.
+    };
+    let start = from.center() + dir * edge(from);
+    let end = to.center() - dir * edge(to);
+    ((end - start).dot(dir) >= 16.).then_some((start, end))
+}
+
+/// Przy strzale w górę ekranu plakietka celu leży między statkami. Skracamy
+/// odcinek z obu stron tak, żeby zmieścić także grot i nie zasłaniać liczb.
+fn clear_shot(mut start: Pos2, mut end: Pos2, badges: &[Rect]) -> Option<(Pos2, Pos2)> {
+    let dir = (end - start).normalized();
+    let covered = |p| badges.iter().any(|b| b.expand(4.).contains(p));
+    while (end - start).dot(dir) >= 16. {
+        if covered(end) || covered(end - dir * 6.) || covered(end - dir * 11.) {
+            end -= dir * 3.;
+        } else if covered(start) {
+            start += dir * 3.;
+        } else {
+            return Some((start, end));
+        }
+    }
+    None
+}
+
+fn paint_shot(
+    p: &egui::Painter,
+    labels: &[Label],
+    attack: &icewing_core::state::Attack,
+    badges: &[Rect],
+) {
+    let th = theme::get();
+    let frame = |id, color| {
+        let body = labels.iter().find(|l| l.id == id)?.body;
+        p.rect_stroke(
+            body.expand(3.),
+            CornerRadius::same(th.r.small),
+            Stroke::new(2., color),
+            StrokeKind::Outside,
+        );
+        Some(body)
+    };
+    let from = frame(attack.attacker, th.col.danger);
+    let to = frame(attack.defender, th.col.success);
+    if let (Some(from), Some(to)) = (from, to)
+        && let Some((start, end)) =
+            shot_segment(from, to).and_then(|(a, b)| clear_shot(a, b, badges))
+    {
+        let dir = (end - start).normalized();
+        let base = end - dir * 11.;
+        p.line_segment(
+            [start, base],
+            Stroke::new(5., th.col.panel.gamma_multiply(0.8)),
+        );
+        p.line_segment([start, base], Stroke::new(2., th.col.accent));
+        p.add(egui::Shape::convex_polygon(
+            vec![end, base + dir.rot90() * 5., base - dir.rot90() * 5.],
+            th.col.accent,
+            Stroke::new(1., th.col.panel),
+        ));
+    }
+}
+
 /// Plakietka inicjatywy, kadłub/tarcze i znacznik tarczy pod każdym statkiem gry.
 #[allow(clippy::too_many_arguments)] // parametry systemu Bevy
 fn ship_labels(
@@ -214,6 +283,7 @@ fn ship_labels(
     game: Res<Game>,
     layout: Res<Layout>,
     objectives: Res<ObjectiveBounds>,
+    tokens: Res<crate::tokens_ui::TokenDiscs>,
     pack: Res<crate::pack::Pack>,
     window: Single<&Window>,
     camera: Single<(&Camera, &GlobalTransform), With<crate::camera::OrbitCamera>>,
@@ -230,6 +300,10 @@ fn ship_labels(
     let th = theme::get();
     let (camera, cam_t) = *camera;
     let (scale, ppp) = (window.scale_factor(), ctx.pixels_per_point());
+    let lock_offer = game
+        .session
+        .as_ref()
+        .and_then(|session| crate::ui2::ability::lock_offer(st, session.me()));
     let mut labels = Vec::new();
     for (ship, gt, children) in &ships {
         let Some(id) = ship.game else { continue };
@@ -294,7 +368,17 @@ fn ship_labels(
                 s.counter(Counter::Shields),
             ),
             integrity: i64::from(s.counter(Counter::Hull)) + i64::from(s.counter(Counter::Shields)),
-            mark,
+            mark: match lock_offer {
+                Some((ship, _)) if ship == id => Some((format!("#{id}"), th.col.accent)),
+                Some((_, target)) if target == id => Some((format!("#{id}"), th.col.text)),
+                _ if st.attack.as_ref().is_some_and(|a| a.attacker == id) => {
+                    Some((format!("#{id}"), th.col.danger))
+                }
+                _ if st.attack.as_ref().is_some_and(|a| a.defender == id) => {
+                    Some((format!("#{id}"), th.col.success))
+                }
+                _ => mark,
+            },
         });
     }
     // Kolejność niezależna od kolejności zapytania i ruchu kamery.
@@ -303,6 +387,16 @@ fn ship_labels(
         egui::Order::Background,
         egui::Id::new("ship_labels"),
     ));
+    if let Some((ship, _)) = lock_offer
+        && let Some(label) = labels.iter().find(|l| l.id == ship)
+    {
+        painter.rect_stroke(
+            label.body.expand(3.),
+            CornerRadius::same(th.r.small),
+            Stroke::new(2., th.col.accent),
+            StrokeKind::Outside,
+        );
+    }
     // Pomiar: plakietka, liczby, znacznik tarczy.
     let symbols = theme::symbols_ready(&ctx);
     let built: Vec<_> = labels
@@ -331,8 +425,17 @@ fn ship_labels(
     let wanted: Vec<Rect> = built.iter().map(|b| b.0).collect();
     let mut blocked = layout.blocking().to_vec();
     blocked.extend_from_slice(&objectives.0);
+    tokens.overlay(&ctx, &game, &window, (camera, cam_t), &mut blocked);
     let bodies: Vec<_> = labels.iter().map(|l| l.body).collect();
     let places = place_labels(&wanted, &blocked, layout.screen, &bodies);
+    if let Some(a) = &st.attack {
+        let badges: Vec<_> = wanted
+            .iter()
+            .zip(&places)
+            .filter_map(|(r, at)| at.map(|p| Rect::from_min_size(p, r.size())))
+            .collect();
+        paint_shot(&painter, &labels, a, &badges);
+    }
     for (l, (rect, at)) in labels.iter().zip(wanted.iter().zip(&places)) {
         if let Some(at) = at
             && *at != rect.min
@@ -447,6 +550,23 @@ pub(crate) fn undo_state(s: &Session, names: &t::PlayerNames) -> (Option<String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shot_always_points_to_the_defender_and_stops_before_contact() {
+        let base = |x| Rect::from_center_size(egui::pos2(x, 100.), vec2(40., 48.));
+        for (a, b) in [(0., 160.), (160., 0.)] {
+            let (start, end) = shot_segment(base(a), base(b)).unwrap();
+            assert!((end.x - start.x) * (b - a) > 0.);
+            assert!(!base(a).contains(start) && !base(b).contains(end));
+        }
+        assert!(shot_segment(base(0.), base(40.)).is_none());
+        assert!(shot_segment(base(0.), base(0.)).is_none());
+        let badge = Rect::from_center_size(egui::pos2(640., 339.), vec2(107., 19.));
+        let p = |y| egui::pos2(640., y);
+        let (start, end) = clear_shot(p(378.), p(333.), &[badge]).unwrap();
+        assert!(start.y > end.y && end.y > badge.bottom());
+        assert!(clear_shot(p(355.), p(333.), &[badge]).is_none());
+    }
 
     #[test]
     fn labels_use_card_symbols_and_keep_towing_or_knowledge() {

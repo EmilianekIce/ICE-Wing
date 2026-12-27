@@ -599,6 +599,86 @@ fn xwa_half_once_across_repairs_removal_and_undo() {
 }
 
 #[test]
+fn xwa_round_score_splits_an_odd_cost_across_rounds_and_rewinds_end() {
+    let mut g = match_50(2, false);
+    let name = g.s.ship(1).unwrap().name.clone();
+    g.set(1, Counter::Shields, 0);
+    g.set(1, Counter::Hull, 2);
+    assert_eq!(g.s.player(GUEST).score, 5);
+    assert!(g.s.mission.round_score(2, GUEST).is_none());
+    end(&mut g);
+
+    let check_half = |g: &G, objectives| {
+        let score = g.s.mission.round_score(2, GUEST).unwrap();
+        assert_eq!(score.earned, 5 + objectives);
+        assert_eq!(score.objectives, objectives);
+        assert_eq!(score.deficit, 0);
+        assert_eq!(score.ships.len(), 1);
+        let half = &score.ships[0];
+        assert_eq!((half.ship, half.points, half.full), (1, 5, false));
+        assert_eq!(half.name, name);
+    };
+    check_half(&g, 0);
+    g.ok(GUEST, Action::SetObjectives { points: 4 });
+    check_half(&g, 4);
+    assert_eq!(g.s.mission.round_score(2, HOST).unwrap().earned, 0);
+    assert!(g.s.mission.round_score(3, GUEST).is_none());
+    g.next();
+    assert_eq!((g.s.phase, g.s.round), (Phase::Planning, 3));
+    check_half(&g, 4);
+    for ship in g.current() {
+        g.dial(ship, Maneuver::straight(2));
+    }
+    g.first_player(HOST);
+    g.next();
+    g.next();
+    while let Some(&id) = g.current().first() {
+        g.activate(id);
+    }
+    g.next();
+    g.set(1, Counter::Hull, 0);
+    assert_eq!(g.s.player(GUEST).score, 15);
+    assert!(g.s.mission.round_score(3, GUEST).is_none());
+    end(&mut g);
+
+    // Po pięciu punktach w poprzedniej rundzie za zniszczenie zostaje sześć.
+    let check_full = |g: &G, objectives| {
+        check_half(g, 4);
+        let score = g.s.mission.round_score(3, GUEST).unwrap();
+        assert_eq!(score.earned, 6 + objectives);
+        assert_eq!(score.objectives, objectives);
+        assert_eq!(score.deficit, 0);
+        assert_eq!(score.ships.len(), 1);
+        let full = &score.ships[0];
+        assert_eq!((full.ship, full.points, full.full), (1, 6, true));
+        assert_eq!(full.name, name);
+        assert_eq!(i32::from(g.s.player(GUEST).score), 9 + score.earned);
+    };
+    check_full(&g, 0);
+    g.ok(GUEST, Action::SetObjectives { points: 2 });
+    check_full(&g, 2);
+    assert!(g.undo(GUEST));
+    check_full(&g, 0);
+    g.ok(GUEST, Action::SetObjectives { points: 4 });
+    check_full(&g, 4);
+    assert!(g.undo(HOST)); // wejście do End wraz z wpisem gościa o celach
+    assert_eq!(g.s.phase, Phase::Engagement);
+    for player in PlayerId::ALL {
+        assert!(g.s.mission.round_score(3, player).is_none());
+    }
+    check_half(&g, 4);
+    assert_eq!(g.s.player(GUEST).score, 15);
+    check_replay(&g);
+    g.next();
+    check_full(&g, 0);
+    g.ok(GUEST, Action::SetObjectives { points: 2 });
+    g.next();
+    check_full(&g, 2);
+    assert!(g.s.mission.round_score(4, GUEST).is_none());
+    check_replay(&g);
+}
+
+#[test]
 fn xwa_deficit_only_on_elimination_and_game_over_is_reversible() {
     let mut g = match_50(3, false);
     for ship in [1, 2] {
@@ -614,6 +694,10 @@ fn xwa_deficit_only_on_elimination_and_game_over_is_reversible() {
     g.set(3, Counter::Hull, 0);
     end(&mut g);
     g.ok(GUEST, Action::SetObjectives { points: 2 });
+    let score = g.s.mission.round_score(3, GUEST).unwrap();
+    assert_eq!((score.earned, score.objectives, score.deficit), (52, 2, 2));
+    assert_eq!(score.ships.iter().map(|s| s.points).sum::<i32>(), 48);
+    assert!(score.ships.iter().all(|s| s.full));
     assert!(matches!(
         g.ok(HOST, Action::NextPhase).as_slice(),
         [Event::GameEnded {
@@ -706,6 +790,46 @@ fn xwa_chance_scores_from_edge_only_once_after_first_round() {
         assert_eq!(g.s.player(HOST).score, 0);
         g.next();
         assert_eq!(g.s.player(HOST).score, expected);
+        check_replay(&g);
+    }
+}
+
+#[test]
+fn xwa_chance_counts_presence_only_and_scores_zero_if_both_outside() {
+    for (near, expected) in [(true, 2), (false, 0)] {
+        let mut g = G::new();
+        g.ok(
+            HOST,
+            Action::SetScenario {
+                scenario: Scenario::ChanceEngagement,
+            },
+        );
+        g.squad(HOST, &[4, 4]);
+        g.squad(GUEST, &[3]);
+        let y = if near { 130_000 } else { 300_000 };
+        for (ship, pose) in [
+            (1, Pose::new(-70_000, -y, 0)),
+            (2, Pose::new(70_000, -y, 0)),
+            (3, Pose::new(0, y, 180_000)),
+        ] {
+            g.place(ship, pose);
+        }
+        g.ok(
+            HOST,
+            Action::SetPhase {
+                phase: Phase::Engagement,
+                round: 2,
+            },
+        );
+        end(&mut g);
+        for p in PlayerId::ALL {
+            assert_eq!(g.s.mission.objectives(2, p), expected);
+            assert_eq!(mission::score(&g.s, p).objectives, u16::from(expected));
+            let score = g.s.mission.round_score(2, p).unwrap();
+            assert_eq!(score.objectives, i32::from(expected));
+            assert_eq!(score.earned, score.objectives);
+            assert!(score.ships.is_empty());
+        }
         check_replay(&g);
     }
 }

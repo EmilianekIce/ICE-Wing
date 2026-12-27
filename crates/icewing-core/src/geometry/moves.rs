@@ -480,6 +480,10 @@ impl Spec {
 
     /// Przesunięcie dla części ruchu (`MoveData.DecodePartMove`).
     pub fn part_offset(&self, part: u16) -> Offset {
+        self.fractional_offset(f64::from(part))
+    }
+
+    pub(super) fn fractional_offset(&self, part: f64) -> Offset {
         let lut = self.part_lut.or(self.full_lut);
         let raw = lut.map_or(Offset::default(), |l| construct(l, part));
         self.basic(raw)
@@ -489,7 +493,7 @@ impl Spec {
     pub fn full_offset(&self) -> Offset {
         let raw = self
             .full_lut
-            .map_or(Offset::default(), |l| construct(l, PART_MAX));
+            .map_or(Offset::default(), |l| construct(l, f64::from(PART_MAX)));
         let mut out = self.basic(raw);
         match self.final_rot {
             FinalRot::None => {}
@@ -520,10 +524,10 @@ impl Spec {
 }
 
 /// Interpolacja liniowa po LUT jak `MoveData.LUT.ConstructData` (indeksy 1..=dataNum).
-pub(crate) fn construct(lut: &Lut, part: u16) -> Offset {
-    let part = part.min(PART_MAX);
+fn construct(lut: &Lut, part: f64) -> Offset {
+    let part = part.min(f64::from(PART_MAX));
     let n = f64::from(lut.data_num);
-    let mut idx = f64::from(part) / f64::from(PART_MAX) * n;
+    let mut idx = part / f64::from(PART_MAX) * n;
     if idx < 1.0 {
         idx = 1.0;
     }

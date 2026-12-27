@@ -93,6 +93,8 @@ Pierwsze sprawdzenie 29 listopada 2026. Aktualizacja 26 grudnia 2026 obejmuje ko
 - Liczą się statki nachodzące na pełną pozycję końcową. Jeśli wśród nich jest własny, gracz rzuca jedną czerwoną kością. Zarówno trafienie, jak i krytyk dają jedno zwykłe obrażenie. Pozostałe statki napotkane przy cofaniu zmieniają pozycję, nie rodzaj skutku. Wylot po manewrze rozliczamy według FLEE, próbę SLAM poza matą według FAIL.
 - Źródło: RR, OVERLAP, MANEUVER (Check Difficulty).
 
+Wersja 0.3.0 wyznacza miejsce zatrzymania w ostatnim promilu ruchu częściowego z dokładnością do siatki pozycji i kątów. W pomiarze statek–statek styk obejmuje prowadnice i tolerancję kwantyzacji 2 µm. Lista statków pod pełną pozycją manewru służy do skutków najechania. Po wycofaniu fizyczny styk może dotyczyć innego statku. Przy zwykłych pomiarach zasięgu oraz przy liczeniu celów misji nadal używamy samej płytki.
+
 ## 8. Walka: kroki ataku (RR, hasło ATTACK, s. 5)
 
 - Statek angażuje się raz w fazie walki i wykonuje najwyżej jeden atak standardowy ("Each ship may perform one standard attack"). Kroki po kolei:
@@ -116,6 +118,7 @@ Pierwsze sprawdzenie 29 listopada 2026. Aktualizacja 26 grudnia 2026 obejmuje ko
 - **Skupienie** (focus, zielony okrągły): atak: wydaj żeton, zmień WSZYSTKIE skupienia na trafienia; obrona: wszystkie skupienia na uniki. Jeden żeton, całe skupienie.
 - **Unik** (evade, zielony okrągły), tylko obrona: wydaj jeden albo więcej żetonów; każdy zmienia jedną kość PUSTĄ **albo SKUPIENIE** na unik (RR EVADE: "change that many of its blank or [focus] results to [evade]"). Gracz wybiera, które kości (nie ma wymogu "najpierw puste"). FlyCasual MOD-2 ("puste, a gdy ich brak, skupienie") to uproszczenie: **zmienić na wolny wybór kości przez gracza**.
 - **Kalkulacja** (calculate, zielony okrągły): wydaj jeden albo więcej żetonów; każdy zmienia jedno skupienie na trafienie (atak) albo na unik (obrona). Nie wydaje się żetonu, gdy brak skupień. Zgodne z MOD-3.
+- **Proton Torpedoes i Adv. Proton Torpedoes** w danych XWA 50P-2.2 wymagają zamiany jednego trafienia w trafienie krytyczne. Zgodnie z decyzją użytkownika z 27 grudnia 2026 silnik po oknie obrońcy automatycznie zmienia pierwsze trafienie w kolejności kości. Gdy nie ma trafień, ponawia sprawdzenie po modyfikacjach, w tym po przerzucie z namierzenia. Zamiana działa raz na atak i pozostawia otwarte okno atakującego. Proton Cannons zachowują wybór między okiem i trafieniem, gdy dostępne są oba wyniki.
 - **Namierzenie** (lock, czerwony rombowy): w kroku modyfikacji kości ataku atakujący może wydać swoje namierzenie na obrońcy, żeby przerzucić jedną albo więcej kości ataku ("to reroll one or more of its attack dice"). RR nie wymaga, by kości były niepuste: puste też można przerzucić. Statek utrzymuje tylko jedno namierzenie; nowe zdejmuje poprzednie. Zasięg namierzenia 0-3. MOD-4 zgodne, z wyjątkiem warunku "kości niepuste" (usunąć).
 - **Moc** (Force, ładunek na karcie statku): w ataku i obronie wydaj dowolną liczbę Mocy; każda zmienia jedno skupienie na trafienie (atak) albo na unik (obrona). Zgodne z MOD-5.
 - Zasady zmieniające liczbę kości (zasięg, strain, deplete, tractor): liczone w kroku "Roll ... Dice" (p. 8); to nie są modyfikacje kości.

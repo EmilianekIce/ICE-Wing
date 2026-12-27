@@ -14,7 +14,7 @@
 //! daje momentu), akcja, żeton zdobyty/wydany/zdjęty (wydanie = `Event::TokenSpent`, a jego
 //! `TokenRemoved` nie jest osobnym momentem), koniec ataku i obrony, obrażenia.
 
-use crate::ability::{AbilitySpec, Ev, Limit, Mode, PhaseAt, Subject, Until, When, Window};
+use crate::ability::{AbilitySpec, Ev, Limit, Mode, PhaseAt, Step, Subject, Until, When, Window};
 use crate::action::{AbilityDeny, Action, ActionError, Event, ShipAction};
 use crate::geometry::{MoveKind, ObjectId};
 use crate::squad::Difficulty;
@@ -573,6 +573,17 @@ pub(crate) fn record(
         .collect();
     let mut ids = Vec::new();
     for e in events {
+        if let Event::TokenAdded {
+            ship,
+            token: Token::Tractor,
+            count,
+        } = e
+            && state
+                .ship(*ship)
+                .is_some_and(|s| *count >= super::super::tokens::ion_threshold(s.size))
+        {
+            state.abilities.tractored_this_round.insert(*ship);
+        }
         if let Event::DamageRepaired {
             ship,
             card,
@@ -1523,14 +1534,49 @@ pub(super) fn resume_maneuver(
     }
 }
 
+/// Karty zapisane w logu definiują też moment ponownego sprawdzenia.
+/// Dawne programy sprawdzały tylko pojedyncze DiceChange. Nowe mogą
+/// przewidywać automatyczną zamianę także w jednej z gałęzi wyboru.
+fn recheck_weapon_change(steps: &[Step]) -> bool {
+    fn automatic(steps: &[Step]) -> bool {
+        match steps {
+            [Step::DiceChangeFirst { .. }] => true,
+            [Step::If(_, yes, no)] => automatic(yes) || automatic(no),
+            [Step::Choose(options)] => options.iter().any(|o| automatic(&o.steps)),
+            _ => false,
+        }
+    }
+    matches!(steps, [Step::DiceChange { .. }]) || automatic(steps)
+}
+
 /// Obowiązki okien ataku (krok P.13.3): przy wejściu ataku w nowy krok każde okno, które się
 /// otworzyło dla karty (`window_open`), uruchamia jej `Must` z tym oknem.
-fn attack_musts(state: &GameState) -> Vec<Start> {
+/// W trwającym oknie ponawiamy sprawdzenie obowiązkowej zmiany wyników broni,
+/// gdy np. pierwsze trafienie uzyskano dopiero przez skupienie lub przerzut.
+fn attack_musts(state: &GameState, entering: bool) -> Vec<Start> {
     let mut out = Vec::new();
     each_must(state, |src, owner, a| {
         let When::Window(w) = a.when else {
             return;
         };
+        if !entering {
+            let Some(attack) = state.attack.as_ref() else {
+                return;
+            };
+            let super::super::Weapon::Card { card } = attack.weapon else {
+                return;
+            };
+            if src.ship != attack.attacker
+                || src.card != crate::signal::CardSlot::Upgrade(card)
+                || w != Window::ModifyAttackDice
+                || a.limit != Limit::PerMoment
+                || !recheck_weapon_change(&a.steps)
+                || state.abilities.queue.iter().any(|q| q.src == src)
+                || state.abilities.runs.iter().any(|f| f.src == src)
+            {
+                return;
+            }
+        }
         if !attack_window(&a.when) || !window_open(state, src.ship, w) {
             return;
         }
@@ -1731,6 +1777,7 @@ pub(crate) fn after(
         expire_timed(state, until);
         if p == Phase::Planning {
             prune_used(state);
+            state.abilities.tractored_this_round.clear();
         }
     }
     for _ in 0..32 {
@@ -1824,6 +1871,15 @@ pub(crate) fn after(
                     .retain(|rule| rule.until != Until::ManeuverExecuted || rule.ship != *ship);
             }
         }
+        let dice_changed = state.attack.as_ref().is_some_and(|a| {
+            a.step == crate::state::AttackStep::AttackerModifiesAttack
+                && fx.events[idx..].iter().any(|event| match event {
+                    Event::DiceModified { roll, .. }
+                    | Event::DiceRerolled { of: roll, .. }
+                    | Event::DieFaceSet { roll, .. } => Some(*roll) == a.attack_roll,
+                    _ => false,
+                })
+        });
         idx = fx.events.len();
         // Krok P.13.3: przebieg czekający na koniec swojego ataku dodatkowego idzie dalej, a
         // obrażenia z kart odłożone w trakcie ataku idą do kolejki (przed obowiązkami po ataku).
@@ -1838,8 +1894,9 @@ pub(crate) fn after(
             musts.extend(phase_musts(state, p, part));
             enqueue_delayed(state, p, part);
         }
-        if core::mem::take(&mut window_moved) {
-            musts.extend(attack_musts(state));
+        let entering = core::mem::take(&mut window_moved);
+        if entering || dice_changed {
+            musts.extend(attack_musts(state, entering));
         }
         for id in ids {
             // Atak rozliczamy po ostatecznej decyzji o zniszczeniu obrońcy.

@@ -11,10 +11,8 @@
 //!   więcej skupień, potem więcej trafień; pełny remis = rzut od nowa (docs/rules-notes.md
 //!   p. 2, RR p. 16; zgodne z modem TTS, `DiceControl.lua`, `first_player_scores`: Crit 100,
 //!   Eye 10, Hit 1). W rozstawieniu ten sam rzut ustala kolejność rozstawiania.
-//! - USER (U3, PH-9, PH-13): w kroku kolejki działają wszystkie statki bieżącej inicjatywy obu
-//!   graczy, w dowolnej kolejności, a następna inicjatywa przychodzi, gdy wszystkie się ruszą
-//!   albo zaatakują (FlyCasual i RR: najpierw wszystkie statki pierwszego gracza). Pierwszy
-//!   gracz decyduje tylko o kolejności wyświetlania.
+//! - XWA (PH-9, PH-13): w remisie najpierw działają wszystkie statki pierwszego gracza,
+//!   następnie drugiego. Zdjęcie zniszczonych czeka do końca całego kroku inicjatywy.
 //! - USER (U1, PH-7): faza System nie ma kolejki (zdolności klika gracz).
 
 use core::cmp::Ordering;
@@ -92,8 +90,8 @@ fn done_in(state: &GameState, id: ObjectId, ship: &Ship) -> bool {
 ///
 /// Kolejność: aktywacja (i planowanie, tylko do wyświetlania) inicjatywą rosnąco, walka
 /// malejąco; przy tej samej inicjatywie najpierw statki pierwszego gracza, w obrębie gracza
-/// rosnąco po identyfikatorze (tylko do wyświetlania). `current` mają wszystkie niezrobione
-/// statki bieżącej inicjatywy, obu graczy (kolejność wśród nich wybierają gracze).
+/// rosnąco po identyfikatorze (tylko do wyświetlania). W obrębie swojej inicjatywy
+/// każdy wybiera kolejność własnych statków.
 pub fn queue(state: &GameState) -> Vec<QueueItem> {
     queue_excluding(state, &[])
 }
@@ -148,9 +146,12 @@ fn queue_excluding(state: &GameState, leaving: &[ObjectId]) -> Vec<QueueItem> {
         }
         return items;
     }
-    if let Some(step) = items.iter().find(|q| !q.done).map(|q| q.initiative) {
+    if let Some(next) = items.iter().find(|q| !q.done).copied() {
         for q in &mut items {
-            q.current = !q.done && q.initiative == step;
+            // Tylko sztuczne pozycje testowe mogą nie mieć ustalonego pierwszego gracza.
+            q.current = !q.done
+                && q.initiative == next.initiative
+                && (state.first_player.is_none() || q.owner == next.owner);
         }
     }
     items

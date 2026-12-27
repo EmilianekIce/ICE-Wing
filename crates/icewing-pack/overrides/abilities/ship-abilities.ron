@@ -435,7 +435,7 @@
             abilities: [(
                 label: "Gain tractor and rotate arc", when: Event(ManeuverExecuted, This),
                 cond: Maneuver(full: true),
-                steps: [GrantAction(who: This, filter: Kinds([RotateArc]), color: Some(White), gain_on_attempt: Some(Tractor))],
+                steps: [PinpointTractorArray],
             )],
         )),
         // Networked Aim. No ordinary lock reroll. Instead reroll up to the

@@ -8,12 +8,39 @@ use super::{
 };
 use crate::{game::GameCmd, text as t};
 use bevy_egui::egui;
-use icewing_core::ability::RepairSel;
+use icewing_core::ability::{LockOp, RepairSel, ShipRef, Step};
 use icewing_core::action::{AbilityInput as Input, Action};
 use icewing_core::geometry::ObjectId;
-use icewing_core::rules::ability::Wait;
+use icewing_core::rules::TurretFacing;
+use icewing_core::rules::ability::{Grant, Wait};
 use icewing_core::signal::CardSlot;
-use icewing_core::state::{GameState, ModSource, RollSpec};
+use icewing_core::state::{GameState, ModSource, PlayerId, RollSpec};
+
+/// Przebieg karty należy do strzelca. W pętli XX-23 pytanie dotyczy
+/// bieżącego sojusznika, również gdy ma taką samą nazwę jak poprzedni.
+pub(crate) fn lock_offer(st: &GameState, me: PlayerId) -> Option<(ObjectId, ObjectId)> {
+    let frame = st.abilities.runs.last()?;
+    let (player, Wait::YesNo(steps)) = frame.wait.as_ref()? else {
+        return None;
+    };
+    if *player != me
+        || !matches!(
+            steps.as_slice(),
+            [Step::Lock(LockOp::Acquire {
+                who: ShipRef::Each,
+                on: ShipRef::Defender
+            })]
+        )
+    {
+        return None;
+    }
+    let target = frame
+        .ctx
+        .attack
+        .map(|(_, defender)| defender)
+        .or_else(|| st.attack.as_ref().map(|attack| attack.defender))?;
+    Some((frame.ctx.each?, target))
+}
 
 #[derive(Default, Debug)]
 pub(crate) struct Picking {
@@ -328,6 +355,8 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
         return;
     }
     let mut answer = None;
+    let mut dice_error = None;
+    let mut rotate = None;
     let mut confirm_targets = false;
     if pick.seq != st.seq {
         clicks.clear();
@@ -509,14 +538,56 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
                                     cx.out.push(GameCmd::Reveal(*ship));
                                 }
                             }
+                            Wait::Option(opts)
+                                if f.steps
+                                    == [icewing_core::ability::Step::PinpointTractorArray] =>
+                            {
+                                ui.label("Tractor move");
+                                for (row, pair) in opts.chunks(2).enumerate() {
+                                    if row == 1 {
+                                        ui.label("Barrel roll");
+                                    }
+                                    ui.columns(2, |cols| {
+                                        for (i, o) in pair.iter().enumerate() {
+                                            choose(
+                                                &mut cols[i],
+                                                &o.label,
+                                                Input::Option((2 * row + i) as u8),
+                                            );
+                                        }
+                                    });
+                                }
+                            }
                             Wait::Option(opts) => {
                                 for (i, o) in opts.iter().enumerate() {
                                     choose(ui, &o.label, Input::Option(i as u8));
                                 }
                             }
                             Wait::YesNo(_) => {
-                                choose(ui, t::CARD_YES, Input::Yes);
-                                choose(ui, t::CARD_NO, Input::No);
+                                let offer = lock_offer(st, cx.s.me());
+                                if let Some((ship, target)) = offer {
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(t::ship_label(st, ship))
+                                                .font(th.body_strong())
+                                                .color(th.col.accent),
+                                        )
+                                        .wrap(),
+                                    );
+                                    ui.add(
+                                        egui::Label::new(format!(
+                                            "Acquire a lock on {}?",
+                                            t::ship_label(st, target)
+                                        ))
+                                        .wrap(),
+                                    );
+                                } else if let Some(ship) = f.ctx.each {
+                                    ui.strong(t::ship_label(st, ship));
+                                }
+                                ui.push_id((f.ctx.each, offer), |ui| {
+                                    choose(ui, t::CARD_YES, Input::Yes);
+                                    choose(ui, t::CARD_NO, Input::No);
+                                });
                             }
                             Wait::Number(n) => {
                                 ui.add(egui::Slider::new(&mut pick.number, 0..=*n));
@@ -591,6 +662,29 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
                                     }
                                 }
                             }
+                            Wait::Action {
+                                ship,
+                                grant: Grant::Pinpoint { .. },
+                                ..
+                            } => {
+                                ui.label("Tractor token gained. Rotate your turret.");
+                                for facing in
+                                    [TurretFacing::Left, TurretFacing::Front, TurretFacing::Right]
+                                {
+                                    if st.ship(*ship).is_some_and(|s| s.turret != facing)
+                                        && choice_button(ui, &t::capitalize(t::turret_name(facing)))
+                                            .clicked()
+                                    {
+                                        rotate = Some(Action::PerformAction {
+                                            ship: *ship,
+                                            action: icewing_core::action::ShipAction::RotateArc(
+                                                facing,
+                                            ),
+                                            difficulty: icewing_core::squad::Difficulty::White,
+                                        });
+                                    }
+                                }
+                            }
                             Wait::Attack { ship, .. } | Wait::Action { ship, .. } => {
                                 ui.label(t::ship_label(st, *ship));
                                 ui.label(if matches!(wait, Wait::Attack { .. }) {
@@ -600,13 +694,29 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
                                 });
                                 choose(ui, t::COMBAT_DONE, Input::Done);
                             }
+                            Wait::Dice { face, count } => {
+                                ui.label(format!(
+                                    "Select {count} × {} in the dice tray.",
+                                    t::face(*face)
+                                ));
+                                let label = format!("Confirm ({} / {count})", dice.len());
+                                if ui.add(button(Kind::Primary, &label)).clicked() {
+                                    if dice.len() == usize::from(*count) {
+                                        answer = Some(Input::Dice(dice.to_vec()));
+                                    } else {
+                                        dice_error = Some("Select the indicated number of dice.");
+                                    }
+                                }
+                            }
                             Wait::Reroll { min, max, .. } => {
                                 if ui
-                                    .add(button(Kind::Primary, &t::card_reroll(*max)))
+                                    .add(button(Kind::Primary, &t::card_reroll(*min, *max)))
                                     .clicked()
-                                    && let Some(spec) = reroll(st, *who, dice)
                                 {
-                                    cx.out.push(GameCmd::Roll(vec![spec]));
+                                    match reroll(st, *who, dice) {
+                                        Ok(spec) => cx.out.push(GameCmd::Roll(vec![spec])),
+                                        Err(msg) => dice_error = Some(msg),
+                                    }
                                 }
                                 if *min == 0 {
                                     choose(ui, t::COMBAT_DONE, Input::Done);
@@ -671,7 +781,11 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
                 }
             });
         });
-    if let Some(input) = answer {
+    if let Some(msg) = dice_error {
+        cx.toast(msg);
+    } else if let Some(action) = rotate {
+        cx.propose(action);
+    } else if let Some(input) = answer {
         cx.out
             .push(GameCmd::Propose(Action::AbilityInput { input }));
     }
@@ -685,23 +799,66 @@ pub fn reroll(
     st: &icewing_core::state::GameState,
     me: icewing_core::state::PlayerId,
     dice: &[u8],
-) -> Option<RollSpec> {
-    let f = st.abilities.runs.last()?;
-    let (who, Wait::Reroll { roll: None, .. }) = f.wait.as_ref()? else {
-        return None;
+) -> std::result::Result<RollSpec, &'static str> {
+    let f = st.abilities.runs.last().ok_or("no card reroll")?;
+    let source = ModSource::Card {
+        card: f.src.card,
+        ability: f.src.ability,
     };
-    (*who == me).then(|| RollSpec::ModReroll {
-        source: ModSource::Card {
-            card: f.src.card,
-            ability: f.src.ability,
-        },
-        dice: dice.to_vec(),
+    Ok(RollSpec::ModReroll {
+        source,
+        dice: icewing_core::rules::reroll_dice(st, me, source, dice).map_err(t::mod_denied)?,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tracers_identifies_each_ship_separately_and_keeps_the_defender() {
+        use icewing_core::rules::ability::{AbilityRef, Frame, RunCtx};
+        use icewing_core::state::GameId;
+        let mut st = GameState::new(GameId([7; 16]));
+        let me = PlayerId::Guest;
+        let mut ctx = RunCtx::default();
+        ctx.attack = Some((1, 9));
+        ctx.each = Some(1);
+        st.abilities.runs.push(Frame {
+            src: AbilityRef {
+                ship: 1,
+                card: CardSlot::Upgrade(0),
+                ability: 0,
+            },
+            owner: me,
+            root: false,
+            mode: Default::default(),
+            ctx,
+            targets: vec![],
+            started: true,
+            cost: vec![],
+            steps: vec![],
+            pc: 0,
+            each: vec![2],
+            wait: Some((
+                me,
+                Wait::YesNo(vec![Step::Lock(LockOp::Acquire {
+                    who: ShipRef::Each,
+                    on: ShipRef::Defender,
+                })]),
+            )),
+        });
+        assert_eq!(lock_offer(&st, me), Some((1, 9)));
+        assert_eq!(lock_offer(&st, me.opponent()), None);
+        st.abilities.runs[0].ctx.each = Some(2);
+        assert_eq!(lock_offer(&st, me), Some((2, 9)));
+        assert_eq!(
+            t::rule_reason(&st, &icewing_core::rules::RuleError::Pending { ship: 1 }),
+            "#2 · decision pending"
+        );
+        st.abilities.runs[0].wait = Some((me, Wait::YesNo(vec![])));
+        assert_eq!(lock_offer(&st, me), None);
+    }
+
     #[test]
     fn repair_buttons_submit_damage_index_or_draw_the_hidden_group() {
         use icewing_core::geometry::{BaseSize, Pose};

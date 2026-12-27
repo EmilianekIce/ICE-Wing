@@ -180,6 +180,8 @@ impl ConsoleExt for App {
 pub enum Pick {
     /// `Attack`: klik w statek lub obiekt zdalny przeciwnika deklaruje atak.
     Attack(ObjectId),
+    /// Klik w kartę broni wiąże ją z pojedynczą deklaracją, także ataku dodatkowego.
+    CardAttack { ship: ObjectId, card: u8 },
     /// Akcja z celem (namierzenie, zagłuszenie, koordynacja).
     Action {
         ship: ObjectId,
@@ -191,7 +193,7 @@ pub enum Pick {
 impl Pick {
     pub fn ship(self) -> ObjectId {
         match self {
-            Pick::Attack(s) | Pick::Action { ship: s, .. } => s,
+            Pick::Attack(s) | Pick::CardAttack { ship: s, .. } | Pick::Action { ship: s, .. } => s,
         }
     }
 }
@@ -252,7 +254,9 @@ pub struct ConsoleState {
     /// Rozwinięcie sekcji `All moves` i `Other maneuver` ze skryptu (`ExpandMenu`).
     pub more_request: Option<(bool, bool)>,
     pub pick: Option<Pick>,
-    /// Broń ataku wybrana w konsoli; `None` = pierwsza z celem w łuku i zasięgu.
+    /// Klik w kartę obsługiwany razem z klawiszem A po odświeżeniu widoku.
+    pub arm_card: Option<(ObjectId, u8)>,
+    /// Łuk broni głównej wybrany w konsoli; `None` = pierwszy z celem w łuku i zasięgu.
     pub weapon: Option<Weapon>,
     /// Kolor w `Other maneuver` (`None`: z tarczy).
     pub other_color: Option<Difficulty>,
@@ -302,7 +306,7 @@ impl ConsoleState {
     }
 
     fn attacking(&self) -> bool {
-        !self.ability.active && matches!(self.pick, Some(Pick::Attack(_)))
+        !self.ability.active && matches!(self.pick, Some(Pick::Attack(_) | Pick::CardAttack { .. }))
     }
 
     pub fn target_exists(&self, st: &GameState, id: ObjectId) -> bool {
@@ -595,7 +599,12 @@ pub fn console_ui(world: &mut World) {
     let selected = table_selection(world);
     let pending_select = world.resource::<SelectGameShip>().0.is_some();
     let layout = *world.resource::<Layout>();
-    let dice = world.resource::<super::combat::Selection>().dice.clone();
+    let dice = world.resource_scope(|world, mut selection: Mut<super::combat::Selection>| {
+        if let Some(st) = world.resource::<Game>().state() {
+            selection.sync(st);
+        }
+        selection.dice.clone()
+    });
     let Some(sc) = with_ctx(world, |cx| {
         super::ability::show(&ctx, cx, &dice, layout.center);
         target_overlap(&ctx, cx);
@@ -715,9 +724,15 @@ fn prepare(cx: &mut Ctx, selected: Option<ObjectId>, pending_select: bool) -> Op
     }
     if st.attack.is_some() {
         cx.cs.pick = None;
+        cx.cs.arm_card = None;
         cx.cs.target_clicks.clear();
         cx.cs.keys.clear();
         return None;
+    }
+    if let Some((id, card)) = cx.cs.arm_card.take()
+        && (ship == Some(id) || pending_select)
+    {
+        super::more::arm_weapon(cx, Pick::CardAttack { ship: id, card });
     }
     for target in std::mem::take(&mut cx.cs.target_clicks) {
         target_click(cx, target);
@@ -731,7 +746,7 @@ fn prepare(cx: &mut Ctx, selected: Option<ObjectId>, pending_select: bool) -> Op
             }
             UiCmd::ArmAttack => {
                 if let Some(id) = ship {
-                    super::more::arm_attack(cx, id);
+                    super::more::arm_weapon(cx, Pick::Attack(id));
                 }
             }
             UiCmd::Cancel => {
@@ -811,12 +826,16 @@ fn target_click(cx: &mut Ctx, click: TargetClick) {
         return;
     }
     match pick {
-        Pick::Attack(attacker) => {
+        Pick::Attack(attacker) | Pick::CardAttack { ship: attacker, .. } => {
             if st.unit_owner(target) == Some(me) && !rules::friendly_attack(st, attacker, target) {
                 cx.cs.pick = None;
                 return;
             }
-            let weapon = crate::measure::pick_weapon(st, attacker, target, cx.cs.weapon);
+            let weapon = if let Pick::CardAttack { card, .. } = pick {
+                Weapon::Card { card }
+            } else {
+                crate::measure::pick_weapon(st, attacker, target, cx.cs.weapon)
+            };
             if cx.propose(click.attack(attacker, weapon)) {
                 cx.cs.pick = None;
             }
@@ -954,20 +973,14 @@ pub fn stats(ship: &StateShip) -> Stats {
 }
 
 /// Żetony statku do pokazania symbolami: symbol, liczba, nazwa.
-pub fn token_syms(
-    ship: &StateShip,
-    st: &GameState,
-    names: &t::PlayerNames,
-) -> Vec<(Sym, u16, String)> {
-    let mut out: Vec<(Sym, u16, String)> = Vec::new();
-    for (tok, n) in &ship.tokens {
-        let name = match tok {
-            icewing_core::state::Token::Lock { target } => t::lock_on(names, st, *target),
-            other => t::token_name(other),
-        };
-        out.push((Sym::token(tok), *n, name));
-    }
-    out
+pub fn token_syms(id: ObjectId, st: &GameState, names: &t::PlayerNames) -> Vec<(Sym, u16, String)> {
+    crate::tokens_ui::chips(st, id)
+        .into_iter()
+        .map(|chip| {
+            let sym = chip.token.as_ref().map_or(Sym::TokenLocked, Sym::token);
+            (sym, chip.count, chip.tip(names, st, id))
+        })
+        .collect()
 }
 
 /// Wartości z karty. Modyfikatory konkretnego strzału uwzględnia dopiero rzut.
@@ -1098,12 +1111,13 @@ fn identity(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
             }
         });
     }
-    status_tokens(ui, ship, st, cx.names);
+    status_tokens(ui, sc.ship, st, cx.names);
 }
 
 /// Żetony do odczytu.
-fn status_tokens(ui: &mut Ui, ship: &StateShip, st: &GameState, names: &t::PlayerNames) {
-    let toks = token_syms(ship, st, names);
+fn status_tokens(ui: &mut Ui, id: ObjectId, st: &GameState, names: &t::PlayerNames) {
+    let Some(ship) = st.ship(id) else { return };
+    let toks = token_syms(id, st, names);
     if !toks.is_empty() || !ship.damage.is_empty() {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
@@ -1114,7 +1128,16 @@ fn status_tokens(ui: &mut Ui, ship: &StateShip, st: &GameState, names: &t::Playe
                 let up = ship.damage.iter().filter(|c| c.faceup).count();
                 for (sym, count) in [(Sym::Hit, ship.damage.len() - up), (Sym::TokenCrit, up)] {
                     if count > 0 {
-                        token_icon(ui, sym, count as u16, 22.0);
+                        let kind = if sym == Sym::Hit {
+                            "Damage"
+                        } else {
+                            "Critical damage"
+                        };
+                        token_icon(ui, sym, count as u16, 22.0).on_hover_text(format!(
+                            "{kind}\n{} · {}",
+                            names.get(ship.owner),
+                            t::ship_label(st, id)
+                        ));
                     }
                 }
             }
@@ -1129,18 +1152,16 @@ pub fn token_glyph(ui: &mut Ui, sym: Sym, n: u16, name: &str, side: f32) -> egui
 
 fn token_icon(ui: &mut Ui, sym: Sym, n: u16, side: f32) -> egui::Response {
     let th = theme::of(ui);
-    let extra = if n > 1 { 9.0 } else { 0.0 };
+    let count = (n > 1).then(|| {
+        ui.painter()
+            .layout_no_wrap(n.to_string(), th.font_strong(10.), th.col.text)
+    });
+    let extra = count.as_ref().map_or(0., |g| g.size().x + 2.);
     let (rect, resp) = ui.allocate_exact_size(vec2(side + extra, side), egui::Sense::hover());
     let r = egui::Rect::from_min_size(rect.min, egui::Vec2::splat(side));
     w::paint_sym(ui.painter(), r, sym, w::token_color(th, sym));
-    if n > 1 {
-        ui.painter().text(
-            egui::pos2(r.max.x - 1.0, rect.max.y - 5.0),
-            egui::Align2::LEFT_CENTER,
-            n.to_string(),
-            th.font_strong(10.0),
-            th.col.text,
-        );
+    if let Some(g) = count {
+        ui.painter().galley(rect.max - g.size(), g, th.col.text);
     }
     resp
 }
@@ -1356,7 +1377,7 @@ mod tests {
                     offset = stats_scroll(1, 80.0)
                         .show(ui, |ui| {
                             combat_stats(ui, ship);
-                            status_tokens(ui, ship, &st, &t::PlayerNames::default());
+                            status_tokens(ui, 1, &st, &t::PlayerNames::default());
                         })
                         .state
                         .offset

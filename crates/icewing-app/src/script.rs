@@ -610,7 +610,7 @@ impl Plugin for ScriptPlugin {
 /// Sesja gotowa na kolejny krok: bez propozycji w drodze i bez własnego rzutu w toku; gość
 /// dodatkowo zgodny z hostem (host działa także bez gościa, jak w grze).
 fn idle(s: &Session) -> bool {
-    (s.is_live() || s.me() == PlayerId::Host) && Game::can_roll(s)
+    (s.is_live() || s.me() == PlayerId::Host) && !s.phase_ready(s.me()) && Game::can_roll(s)
 }
 
 /// Kod ruchu z wyrównaniem -> ruch do podglądu (inne kody: błąd skryptu).
@@ -1038,10 +1038,11 @@ fn exec(
         }
         Step::CardReroll => {
             cx.dice.sync(s.state());
-            s.roll(
-                crate::ui2::ability::reroll(s.state(), s.me(), &cx.dice.dice)
-                    .ok_or("no card reroll")?,
-            );
+            s.roll(crate::ui2::ability::reroll(
+                s.state(),
+                s.me(),
+                &cx.dice.dice,
+            )?);
         }
         Step::AbilityRoll => {
             let (who, _, spec) =
@@ -1335,6 +1336,12 @@ fn exec(
                 card_dock::card_click_for(s.state(), cx.pack, s.me(), key),
                 pick,
             ) {
+                (CardClick::Attack(card), None) => {
+                    if !cx.echo {
+                        return Err("ClickCard: weapon targeting needs a local player".into());
+                    }
+                    cx.console.arm_card = Some((*ship, card));
+                }
                 (CardClick::Use(b), None) => {
                     info!("script: ClickCard {key:?} -> {}", b.label);
                     s.propose(abilities_ui::use_action(*ship, *slot, &b));
@@ -1350,7 +1357,7 @@ fn exec(
                 (CardClick::Menu(_), None) => {
                     return Err("ClickCard: the guest needs `pick` (no menu on screen)".into());
                 }
-                (CardClick::Use(_) | CardClick::Nothing, Some(_)) => {
+                (CardClick::Attack(_) | CardClick::Use(_) | CardClick::Nothing, Some(_)) => {
                     return Err(format!("ClickCard: {key:?} has no ability menu"));
                 }
                 (CardClick::Nothing, None) => info!("script: ClickCard {key:?}: nothing"),
@@ -1370,6 +1377,7 @@ fn exec(
         Step::SelectDice(indices) => {
             cx.dice.sync(s.state());
             cx.dice.dice.clone_from(indices);
+            cx.dice.dice.sort_unstable();
         }
         Step::SetFace { die, face } => {
             let roll = rules::mod_reroll_target(s.state()).ok_or("SetFace: no dice")?;
@@ -1429,7 +1437,8 @@ fn exec(
                 cx.select.0 = Some(*ship);
                 cx.cards.menu = None;
             }
-            s.propose(abilities_ui::force_action(s.state(), *ship));
+            cx.dice.sync(s.state());
+            s.propose(abilities_ui::force_action(s.state(), *ship, &cx.dice.dice));
         }
         _ => {}
     }
@@ -1658,6 +1667,17 @@ fn run_game_steps(
                     return;
                 }
                 None => {}
+            }
+        }
+        // Skrypt z botem steruje obiema stronami, także przy Enter.
+        if let (Some(host), Some(bot)) = (&g.session, &g.bot) {
+            if host.phase_ready(PlayerId::Guest) && !host.phase_ready(PlayerId::Host) {
+                g.session.as_mut().unwrap().propose(Action::NextPhase);
+                return;
+            }
+            if bot.phase_ready(PlayerId::Host) && !bot.phase_ready(PlayerId::Guest) {
+                g.bot.as_mut().unwrap().propose(Action::NextPhase);
+                return;
             }
         }
         let other_busy = if guest {

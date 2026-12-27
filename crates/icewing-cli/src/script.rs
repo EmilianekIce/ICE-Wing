@@ -72,6 +72,8 @@ pub enum Step {
     Chat(String),
     /// Czekaj, aż `seq` stanu osiągnie wartość.
     WaitSeq(u64),
+    /// Pierwszy gracz może być inny w każdej rundzie.
+    WaitTurn(ObjectId),
     /// Czekaj, aż na macie będzie co najmniej tyle statków.
     WaitShips(u32),
     /// Pauza w milisekundach (sesja dalej działa).
@@ -92,7 +94,8 @@ pub enum Step {
     DefenseRoll,
     /// "Done" w oknie modyfikacji kości (`Action::EndDiceStep`).
     EndDice,
-    /// Modyfikacja kości żetonem albo Mocą (`Action::ModifyDice`; `dice` puste = wybór silnika).
+    /// Modyfikacja kości żetonem albo Mocą. Podaj indeks jednej kości albo pustą listę
+    /// dla żetonu skupienia zmieniającego wszystkie oczy.
     Modify {
         source: ModSource,
         dice: Vec<u8>,
@@ -148,6 +151,7 @@ pub enum Do {
     Dial(ObjectId, icewing_core::geometry::Maneuver),
     Reveal(ObjectId),
     WaitSeq(u64),
+    WaitTurn(ObjectId),
     WaitShips(u32),
     Sleep(u64),
     Signal(Signal),
@@ -196,6 +200,7 @@ impl Step {
             Step::FirstPlayer => Do::Roll(RollSpec::FirstPlayer),
             Step::Chat(text) => Do::Propose(Action::Chat { text: text.clone() }),
             Step::WaitSeq(n) => Do::WaitSeq(*n),
+            Step::WaitTurn(id) => Do::WaitTurn(*id),
             Step::WaitShips(n) => Do::WaitShips(*n),
             Step::Sleep(ms) => Do::Sleep(*ms),
             Step::Signal(s) => Do::Signal(*s),

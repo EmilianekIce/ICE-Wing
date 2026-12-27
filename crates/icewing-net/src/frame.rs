@@ -1,4 +1,4 @@
-//! Ramki protokołu `icewing/27`: postcard z prefiksem długości `u32` (big-endian).
+//! Ramki protokołu `icewing/28`: postcard z prefiksem długości `u32` (big-endian).
 
 use std::io;
 
@@ -46,7 +46,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 /// 25: rezerwa, dokowanie i rozszerzone programy kart (SAVE_FORMAT 22).
 /// 26: dodatkowe akcje kart i wymiana informacji o tarczach (SAVE_FORMAT 23).
 /// 27: orientacja celów misji i ścisła kontrola akcji w grze (SAVE_FORMAT 24).
-pub const PROTO_VERSION: u32 = 27;
+/// 28: wspólne przejście fazy, zegar, kolejność i wybór kości (SAVE_FORMAT 25).
+pub const PROTO_VERSION: u32 = 28;
 
 /// Największa dozwolona długość ładunku ramki (bez prefiksu). Zapas na `Snapshot`.
 pub const MAX_FRAME_LEN: u32 = 16 * 1024 * 1024;
@@ -141,6 +142,16 @@ pub enum Frame {
     /// W obie strony: wskazanie przeciwnikowi (ulotne). Poza sekwencerem i logiem: nie
     /// zmienia stanu, nie jest ponawiane ani buforowane. Limity: `session.rs`.
     Signal(Signal),
+    /// Zgoda na przejście fazy dla bieżącej pozycji. Nie trafia do kolejki po rozłączeniu.
+    PhaseReady {
+        seq: u64,
+    },
+    /// Host nie mógł wykonać wspólnie potwierdzonego przejścia.
+    PhaseRejected(ActionError),
+    /// Zegar gospodarza, poza historią akcji.
+    MatchClock {
+        elapsed_ms: u32,
+    },
 }
 
 /// Koduje ramkę razem z prefiksem długości.
@@ -379,6 +390,8 @@ mod tests {
                 9,
             ),
             (Frame::Signal(Signal::Ship { ship: 0 }), 10),
+            (Frame::PhaseReady { seq: 42 }, 11),
+            (Frame::MatchClock { elapsed_ms: 1 }, 13),
         ];
         for (f, idx) in &all {
             assert_eq!(encode(f).unwrap()[4], *idx, "{f:?}");

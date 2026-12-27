@@ -278,6 +278,7 @@ pub(crate) fn exec(state: &mut GameState, fx: &mut Effects, f: &Frame, s: &Step)
                             color: None,
                             even_stressed,
                             gain_on_attempt: None,
+                            grant: super::Grant::Optional,
                         },
                     )
                 }
@@ -410,6 +411,7 @@ pub(crate) fn exec(state: &mut GameState, fx: &mut Effects, f: &Frame, s: &Step)
                     color: action_color,
                     even_stressed: action_stressed,
                     gain_on_attempt: attempt,
+                    grant: super::Grant::Optional,
                 },
             )
         }

@@ -221,7 +221,7 @@ pub fn charge_action(ship: ObjectId, slot: CardSlot) -> Action {
 /// Klik w glif Mocy statku: wydanie 1 Mocy (zapis w logu przy karcie pilota). Jedno miejsce dla
 /// doku, konsoli i skryptu (`ClickForce`): w czasie walki zwraca `ModifyDice { Force }` w trakcie
 /// ataku w kroku kości tego gracza.
-pub fn force_action(state: &GameState, ship: ObjectId) -> Action {
+pub fn force_action(state: &GameState, ship: ObjectId, dice: &[u8]) -> Action {
     if let Some(a) = &state.attack
         && a.step.is_modify()
         && ship
@@ -233,7 +233,7 @@ pub fn force_action(state: &GameState, ship: ObjectId) -> Action {
     {
         return Action::ModifyDice {
             source: icewing_core::state::ModSource::Force,
-            dice: Vec::new(),
+            dice: dice.to_vec(),
         };
     }
     Action::UseAbility {

@@ -1557,6 +1557,13 @@ pub enum Step {
     InspectDial(ShipRef),
     GuessDial(ShipRef),
     ResetOnMatch(ShipRef),
+    /// Nantex: żeton jako koszt obrotu, dopiero po akcji opcjonalny ruch za tractor.
+    PinpointTractorArray,
+    /// Automatyczna zamiana jednej kości według kolejności w rzucie, bez pytania o indeks.
+    DiceChangeFirst {
+        from: DieFace,
+        to: DieFace,
+    },
 }
 
 /// Rodzaj karty dodatkowej eskadry.
@@ -2245,7 +2252,11 @@ impl Ctx<'_> {
             }
             Step::LaunchSwarm(_) if depth != 1 => bad("wystrzelenie roju poza listą główną"),
             Step::LaunchSwarm(_) | Step::AlignSwarm(_) => Ok(()),
+            Step::PinpointTractorArray if depth != 1 => {
+                bad("Pinpoint Tractor Array poza listą główną")
+            }
             Step::Reposition(ActionKind::BarrelRoll | ActionKind::Boost | ActionKind::Cloak)
+            | Step::PinpointTractorArray
             | Step::StashIllicit
             | Step::RevealIllicit
             | Step::StoreCard
@@ -2371,9 +2382,11 @@ impl Ctx<'_> {
             | Step::DiceCancel { count: n, .. }
             | Step::AttackDiceMod(n)
             | Step::DefenseDiceMod(n) => self.num(n, 1),
-            Step::DiceChangeAny(_) | Step::DiceAdd(_) | Step::AttackFlag(_) | Step::Special(_) => {
-                Ok(())
-            }
+            Step::DiceChangeFirst { .. }
+            | Step::DiceChangeAny(_)
+            | Step::DiceAdd(_)
+            | Step::AttackFlag(_)
+            | Step::Special(_) => Ok(()),
             Step::CardToken(_, t, n) => {
                 self.tokens(t, 1)?;
                 self.num(n, 1)
@@ -2449,6 +2462,15 @@ impl AbilitySpec {
             .iter()
             .try_for_each(|c| ctx.cost(c, 1))
             .map_err(wrap)?;
+        if self.steps.contains(&Step::PinpointTractorArray)
+            && (self.steps.len() != 1
+                || self.mode != Mode::May
+                || !self.cost.is_empty()
+                || !self.targets.is_empty()
+                || self.when != When::Event(Ev::ManeuverExecuted, Subject::This))
+        {
+            return bad("Pinpoint Tractor Array wymaga samodzielnej opcji po manewrze");
+        }
         // Wystawienie wielu żetonów za jednym razem jest wyjątkiem
         // dla zestawu min (jeden Drop) i pary detonatorów (dwa szablony).
         if self

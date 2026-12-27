@@ -185,6 +185,7 @@ fn toasts(
     mut contexts: EguiContexts,
     mut game: ResMut<Game>,
     layout: Res<Layout>,
+    overlays: Res<super::game_menu::Overlays>,
     settings: Res<AppSettings>,
     mut feed: ResMut<ToastFeed>,
 ) -> Result {
@@ -208,7 +209,18 @@ fn toasts(
     let th = theme::get();
     let now = anim::now(&ctx);
     let instant = anim::clock(&ctx).instant();
-    let region = layout.toasts;
+    let mut region = layout.toasts;
+    // Przy rozliczaniu rundy poprzednie wpisy dziennika nadal są widoczne.
+    // Zmieść je obok podsumowania, na wąskim ekranie daj pierwszeństwo oknu.
+    if overlays.mission
+        && let Some(score) = ctx.memory(|m| m.area_rect(Id::new("mission_score")))
+        && region.intersects(score)
+    {
+        let edge = score.left() - th.sp.sm;
+        if edge - region.left() >= 160. {
+            region.max.x = edge;
+        }
+    }
     // Wiek i wygasanie.
     for it in &mut feed.items {
         it.born.get_or_insert(now);
@@ -245,7 +257,11 @@ fn toasts(
             .fixed_pos(pos)
             .constrain(false)
             .interactable(false)
-            .order(egui::Order::Foreground)
+            .order(if overlays.mission {
+                egui::Order::Middle
+            } else {
+                egui::Order::Foreground
+            })
             .show(&ctx, |ui| {
                 w::toast(ui, it.kind, &it.title, &it.body, width, alpha)
             });

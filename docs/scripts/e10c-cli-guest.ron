@@ -16,16 +16,20 @@
     Dial(ship: 3, code: "s2"),
     Dial(ship: 4, code: "s2"),
     WaitSeq(12),                             // aktywacja, inicjatywa 2
+    WaitTurn(3),
     Reveal(ship: 3),
     Move(ship: 3, code: "s2"),
     Move(ship: 3, code: "s1"),               // statek już aktywowany: dodatkowy ruch wolny
     WaitSeq(19),                             // inicjatywa 5
+    WaitTurn(4),
     Reveal(ship: 4),
     Move(ship: 4, code: "s2"),
     WaitSeq(24),                             // walka, inicjatywa 5
+    WaitTurn(4),
     Act(Pass(ship: 4)),                      // (etap 11: Engage wymaga celu w łuku i zasięgu, a tu statki są daleko)
     Roll(color: Green, count: 2),
     WaitSeq(32),                             // inicjatywa 2
+    WaitTurn(3),
     Act(Pass(ship: 3)),
     WaitSeq(36),                             // runda 2
     Chat("gg"),                              // 37

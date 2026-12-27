@@ -201,6 +201,7 @@
                 Do(Host, SetDieFace(roll: 2, die: 1, face: Focus)),
                 Do(Host, SetDieFace(roll: 2, die: 2, face: Hit)),
                 Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, AbilityInput(input: Dice([0]))),
             ],
             expect: [Faces(2, [Crit, Focus, Hit])],
         ),

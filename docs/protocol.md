@@ -1,6 +1,12 @@
-# Protokół sieci ICE-Wing (`icewing/27`)
+# Protokół sieci ICE-Wing (`icewing/28`)
 
-Obie strony używają wersji 27 i formatu zapisu 24. Wersja 26 wymaga zapisu 23. Wersja 25 wymaga zapisu 22. Wersja 24 wymaga zapisu 21. Wersja 23 wymaga zapisu 20. Wersja 22 wymaga zapisu 19. Wersja 21 wymaga zapisu 18. Wersja 20 z przeszkodami używała zapisu 17, a wersja 19 z misjami zapisu 16. Do odtworzenia starszej partii zachowaj odpowiadający jej program.
+Obie strony używają wersji 28 i formatu zapisu 25. Wersja 27 wymaga zapisu 24. Wersja 26 wymaga zapisu 23. Wersja 25 wymaga zapisu 22. Wersja 24 wymaga zapisu 21. Wersja 23 wymaga zapisu 20. Wersja 22 wymaga zapisu 19. Wersja 21 wymaga zapisu 18. Wersja 20 z przeszkodami używała zapisu 17, a wersja 19 z misjami zapisu 16. Do odtworzenia starszej partii zachowaj odpowiadający jej program.
+
+## Zgoda na zmianę fazy i zegar
+
+W partii z regułami obaj gracze wysyłają `PhaseReady` ze wspólnym numerem ostatniej akcji innej niż czat. Host sekwencjonuje pojedynczy wpis `NextPhase` po drugiej zgodzie. Zmiana pozycji, cofnięcie, ponowna synchronizacja lub zerwanie połączenia kasują zgody. Powtórzenie przycisku i czat nie zastępują drugiej zgody. Zgody są przejściowe, poza stanem gry i logiem. Odtworzenie stosuje tylko rozliczoną akcję. Skrypty techniczne bez reguł zachowują pojedynczy krok.
+
+Host synchronizuje czas po połączeniu i co 15 sekund przez `MatchClock`. Obaj gracze odmierzają czas monotoniczny od pierwszego planowania z pauzą na rozłączenie. Limit 75 minut jest informacyjny. Zapis przechowuje `elapsed_ms` poza stanem i hashem, więc porównujemy historie i stan odtworzony z zapisów, nie bajty całych plików.
 
 ## Tarcze i wyposażenie
 
@@ -50,7 +56,7 @@ Do odczytu zapisów z wersji 13 użyj starszego buildu. Rozwojowe wersje 11 prot
 ## Transport
 
 - Biblioteka: `iroh 1.5.0` (QUIC w implementacji `noq 1.5`, TLS przez `rustls` + `ring`).
-- ALPN: `icewing/27`. Niezgodna zmiana formatu ramek = nowy ALPN (etap 1 miał `icewing/1`,
+- ALPN: `icewing/28`. Niezgodna zmiana formatu ramek = nowy ALPN (etap 1 miał `icewing/1`,
   etap 6 `icewing/2`, krok 8b.4 `icewing/3`, 10b.2 `icewing/4`, 10c.1 `icewing/5`, 10c.1b `icewing/6`: zobowiązania w stanie, 10c.2 `icewing/7`: automaty manewrów, `UseAbility`, odnawianie, 10c.4 `icewing/8`: ładunki strony B kart dwustronnych, etap 11 `icewing/9`: broń w `Engage`, `RotateTurret`, wieżyczka w stanie, broń specjalna w kartach, razem z krokiem 12a: akcje statku `PerformAction`, zagłuszenie `ResolveJam`, 12b `icewing/10`: atak w stanie, nowe akcje i rzuty, patrz "Atak i rzuty 12b", P.13.1 `icewing/11`: silnik zdolności kart, patrz "Zdolności kart P.13.1"). Program z innym ALPN nie przejdzie TLS (iroh
   odrzuca połączenie przed `Hello`); kod zamknięcia 2 dostaje peer z tym samym ALPN i innym
   `Hello.proto`.
@@ -78,9 +84,12 @@ enum Frame {                                   // indeks wariantu = varint postc
     Snapshot { save: Vec<u8>, last_pid: u64 },               // 8  host -> gość, save = SaveFile::to_bytes()
     SyncRequest { game_id: GameId, seq: u64, state_hash: [u8; 32] },   // 9  gość -> host
     Signal(Signal),                                          // 10 w obie strony, poza logiem (protokół 4)
+    PhaseReady { seq: u64 },                                 // 11 obie strony
+    PhaseRejected(ActionError),                              // 12 host -> gość
+    MatchClock { elapsed_ms: u32 },                          // 13 host -> gość
 }
 struct Hello {
-    proto: u32,            // PROTO_VERSION = 25 (25: rezerwa, dokowanie i okna kart, 24: komandosi i decyzje z kart, 23: zdalne, naprawy i liczba skutków zdarzenia, 22: kolejność urządzeń i pola kart, 21: urządzenia, 20: przeszkody i rozstawienie, 19: misje XWA 50P, aktywacja i karty przed neutralizacją, 18: neutralizacja, 17: akcje warunkowe, 16: inicjatywa i tarcza, 15: reguły walki, 14: pasek akcji i OnBarOf, 13: reguły P.13.4, 12: integracja P.13, SAVE_FORMAT 13; 11: silnik zdolności kart P.13.1, SAVE_FORMAT 12; 10: atak, rzuty ataku i obrażeń, krok 12b, SAVE_FORMAT 11; 3: krok 8b.4; 4: ramka Signal, Action::Undo bez pól; 5: zasady 10c.1, SAVE_FORMAT 6; 6: zobowiązania 10c.1b; 7: automaty 10c.2, SAVE_FORMAT 8; 8: strona B kart 10c.4, SAVE_FORMAT 9; 9: łuki i broń, etap 11, oraz akcje statku 12a, SAVE_FORMAT 10)
+    proto: u32,            // PROTO_VERSION = 28 (28: zgody, zegar, wybór kości, 27: obrót celów, 26: akcje kart i tarcze, 25: rezerwa, dokowanie i okna kart, 24: komandosi i decyzje z kart, 23: zdalne, naprawy i liczba skutków zdarzenia, 22: kolejność urządzeń i pola kart, 21: urządzenia, 20: przeszkody i rozstawienie, 19: misje XWA 50P, aktywacja i karty przed neutralizacją, 18: neutralizacja, 17: akcje warunkowe, 16: inicjatywa i tarcza, 15: reguły walki, 14: pasek akcji i OnBarOf, 13: reguły P.13.4, 12: integracja P.13, SAVE_FORMAT 13; 11: silnik zdolności kart P.13.1, SAVE_FORMAT 12; 10: atak, rzuty ataku i obrażeń, krok 12b, SAVE_FORMAT 11; 3: krok 8b.4; 4: ramka Signal, Action::Undo bez pól; 5: zasady 10c.1, SAVE_FORMAT 6; 6: zobowiązania 10c.1b; 7: automaty 10c.2, SAVE_FORMAT 8; 8: strona B kart 10c.4, SAVE_FORMAT 9; 9: łuki i broń, etap 11, oraz akcje statku 12a, SAVE_FORMAT 10)
     app_version: String,
     data_hash: [u8; 32],   // skrót danych efektywnych kart; zera = bez paczki (statki testowe)
     base_hash: [u8; 32],   // skrót warstwy bazowej paczki (bez YASB); zera = brak
@@ -439,7 +448,7 @@ działania hosta.
   `host.key` i `guest.key` (osobne, żeby host i gość na jednym komputerze miały różne
   `EndpointId`); bez stałego `guest.key` host nie przyjąłby gościa po restarcie.
 - Autozapisy: `saves\host-<game_id 8 B hex>.icesave` (lista "Load" na ekranie startowym) i
-  `saves\guest-v24-<EndpointId hosta>.icesave`: dołączenie z ticketu tego samego hosta wczytuje
+  `saves\guest-v25-<EndpointId hosta>.icesave`: dołączenie z ticketu tego samego hosta wczytuje
   zapis gościa, więc po restarcie host odpowiada `LogTail`, a nie `Snapshot`. Obok `*.icesecret`.
 - Wersja danych w `Hello` (`data_hash`, `base_hash`, `yasb_sha`) pochodzi z wersji aktywnej
   magazynu (`icewing-update`; paczka z `manifest.json` jest wersją `bundled`); bez paczki

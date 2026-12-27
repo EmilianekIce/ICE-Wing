@@ -20,16 +20,19 @@ use crate::pack::Pack;
 use crate::table::Ship;
 use crate::text as t;
 use crate::ui2::console::{self, ConsoleExt, Ctx, Section, SectionCx, Tab};
-use crate::ui2::icons::Sym;
 use crate::ui2::theme;
 use crate::ui2::widgets as w;
+
+mod layout;
+use layout::{Footprint, Placement};
 
 pub struct TokensUiPlugin;
 
 impl Plugin for TokensUiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, disc_assets)
-            .add_systems(Update, sync_discs)
+        app.init_resource::<TokenDiscs>()
+            .add_systems(Startup, disc_assets)
+            .add_systems(PostUpdate, sync_discs.before(TransformSystems::Propagate))
             .add_systems(EguiPrimaryContextPass, jam_window)
             // Zakładka `Tokens` konsoli statku (krok UI.4).
             .add_console_section(Section {
@@ -122,30 +125,11 @@ pub fn actions_for(
     }
 }
 
-/// Skrót żetonu na ikonie i krążku.
-pub fn token_abbrev(token: Token) -> String {
-    match token {
-        Token::Focus => "FOC".into(),
-        Token::Evade => "EVD".into(),
-        Token::Stress => "STR".into(),
-        Token::Strain => "STN".into(),
-        Token::Deplete => "DEP".into(),
-        Token::Calculate => "CALC".into(),
-        Token::Ion => "ION".into(),
-        Token::Jam => "JAM".into(),
-        Token::Tractor => "TRAC".into(),
-        Token::Disarm => "DIS".into(),
-        Token::Cloak => "CLK".into(),
-        Token::ReinforceFore => "RF-F".into(),
-        Token::ReinforceAft => "RF-A".into(),
-        Token::Lock { target } => format!("LK>#{target}"),
-    }
-}
-
 /// Żeton do pokazania przy statku.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Chip {
-    pub label: String,
+    /// Statek, który ma żeton w stanie gry. Dla czerwonej połówki jest to namierzający.
+    pub owner: ObjectId,
     pub color: TokenColor,
     pub shape: TokenShape,
     pub count: u16,
@@ -154,14 +138,25 @@ pub struct Chip {
     pub token: Option<Token>,
 }
 
-/// Żetony statku oraz namierzenia na statek lub przeszkodę (czerwone, `LK<#n`).
+impl Chip {
+    pub fn tip(&self, names: &t::PlayerNames, state: &GameState, at: ObjectId) -> String {
+        t::token_tip(
+            names,
+            state,
+            self.owner,
+            self.token.unwrap_or(Token::Lock { target: at }),
+        )
+    }
+}
+
+/// Żetony statku oraz namierzenia na statek, przeszkodę lub urządzenie.
 pub fn chips(state: &GameState, id: ObjectId) -> Vec<Chip> {
     let mut out: Vec<Chip> = state
         .ship(id)
         .into_iter()
         .flat_map(|ship| &ship.tokens)
         .map(|(tok, n)| Chip {
-            label: token_abbrev(*tok),
+            owner: id,
             color: rules::token_color(*tok),
             shape: rules::token_shape(*tok),
             count: *n,
@@ -172,7 +167,7 @@ pub fn chips(state: &GameState, id: ObjectId) -> Vec<Chip> {
         let n = s.token_count(Token::Lock { target: id });
         if n > 0 {
             out.push(Chip {
-                label: format!("LK<#{other}"),
+                owner: other,
                 color: TokenColor::Red,
                 shape: TokenShape::Square,
                 count: n,
@@ -223,41 +218,18 @@ fn console_tokens(ui: &mut egui::Ui, cx: &mut Ctx, sc: &SectionCx) {
     let id = sc.ship;
     let s = cx.s;
     let st = s.state();
-    let Some(ship) = st.ship(id) else {
-        return;
-    };
+    let tokens = console::token_syms(id, st, cx.names);
     ui.spacing_mut().item_spacing.y = th.sp.xs;
     ui.label(w::caption_text(ui, t::TOKENS_ON_SHIP));
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(th.sp.sm, th.sp.xs);
-        for (tok, n) in &ship.tokens {
-            let sym = Sym::token(tok);
-            let name = match tok {
-                Token::Lock { target } => t::lock_on(cx.names, st, *target),
-                other => t::token_name(other),
-            };
-            console::token_glyph(ui, sym, *n, &name, 30.0);
-        }
-        for (&other, x) in &st.ships {
-            let n = x.token_count(Token::Lock { target: id });
-            if n > 0 {
-                super_glyph(ui, n, &t::locked_by(st, other));
-            }
-        }
-        if ship.tokens.is_empty()
-            && !st
-                .ships
-                .values()
-                .any(|x| x.token_count(Token::Lock { target: id }) > 0)
-        {
+        if tokens.is_empty() {
             w::muted(ui, t::NO_TOKENS);
         }
+        for (sym, n, tip) in tokens {
+            console::token_glyph(ui, sym, n, &tip, 30.);
+        }
     });
-}
-
-/// Namierzenie innego statku na ten (czerwona połówka, do odczytu).
-fn super_glyph(ui: &mut egui::Ui, n: u16, name: &str) {
-    crate::ui2::console::token_glyph(ui, Sym::TokenLock, n, name, 30.0);
 }
 
 // --- Okno wyboru po zagłuszeniu --------------------------------------------------------------
@@ -301,7 +273,11 @@ fn jam_window(mut contexts: EguiContexts, game: Res<Game>, mut inbox: ResMut<Gam
                 for token in options {
                     let text = egui::RichText::new(t::token_label(&game.names, st, &token))
                         .color(egui_token(rules::token_color(token)));
-                    if ui.button(text).clicked() {
+                    if ui
+                        .button(text)
+                        .on_hover_text(t::token_tip(&game.names, st, id, token))
+                        .clicked()
+                    {
                         out.push(GameCmd::Propose(Action::ResolveJam {
                             ship: id,
                             token: Some(token),
@@ -331,20 +307,19 @@ struct DiscAssets {
 /// Materiał wierzchu żetonu z grafiki paczki; mipmapy dochodzą po wczytaniu obrazu.
 struct TopTexture {
     path: &'static str,
+    color: TokenColor,
     material: Handle<StandardMaterial>,
     image: Handle<Image>,
     mipped: bool,
 }
 
-/// Wygląd stosu krążków: żeton (`None`: czerwona połówka cudzego namierzenia), kolor,
-/// kształt, liczba.
-type Stack = (Option<Token>, TokenColor, TokenShape, u16);
-
-/// Krążki statku i ich opis (przebudowa tylko po zmianie).
-#[derive(Component, Default)]
-struct TokenDiscs {
-    sig: Vec<Stack>,
-    discs: Vec<Entity>,
+/// Jeden wspólny układ żetonów. Nawet ruch statku bez żetonów może zająć
+/// dotychczasowe miejsce żetonu innego statku.
+#[derive(Resource, Default)]
+pub(crate) struct TokenDiscs {
+    frame: Option<(icewing_core::GameId, u64)>,
+    ships: Vec<(ObjectId, Footprint)>,
+    drawn: Vec<(Entity, Placement)>,
 }
 
 /// Grafika żetonu w paczce (`media\tokens`, jak w modzie); bez paczki krążek ma sam kolor.
@@ -366,10 +341,10 @@ fn texture_path(token: Option<Token>) -> &'static str {
     }
 }
 
-/// Grubość jednego krążka (mm) i najwięcej krążków w stosie.
+/// Grubość krążka (mm) i dotychczasowy limit egzemplarzy jednego rodzaju.
 const DISC_H: f32 = 1.6;
-const MAX_STACK: u16 = 5;
-/// Krok między stosami wzdłuż boku bazy (mm).
+const MAX_COPIES: u16 = 5;
+/// Krok między żetonami wzdłuż boku bazy (mm).
 const DISC_STEP: f32 = 20.0;
 /// Średnica okrągłego żetonu i bok kwadratowego (mm).
 const ROUND_D: f32 = 19.0;
@@ -414,134 +389,189 @@ fn disc_assets(
     });
 }
 
-/// Położenie `i`-tego stosu przy bazie o boku `base_mm` (lokalnie względem statku): wzdłuż
-/// prawego boku od przodu, potem wzdłuż lewego.
-fn stack_offset(i: usize, base_mm: f32) -> Vec2 {
-    let per_side = ((base_mm / DISC_STEP).floor() as usize).max(1);
-    let side = if (i / per_side).is_multiple_of(2) {
-        1.0
-    } else {
-        -1.0
+/// TL.png to atlas. Wierzch TL.glb ma środek w UV (0,41815, 0,41815).
+/// Pozostałe pole po prawej i na dole jest przeznaczone na boki modelu.
+fn face_material(image: Handle<Image>, lock: bool, color: TokenColor) -> StandardMaterial {
+    let mut m = StandardMaterial {
+        base_color_texture: Some(image),
+        unlit: true,
+        ..default()
     };
-    // Po zapełnieniu obu boków kolejna kolumna dalej od bazy.
-    let column = (i / (2 * per_side)) as f32;
-    let row = (i % per_side) as f32;
-    let x = side * (base_mm / 2.0 + DISC_STEP / 2.0 + 1.0 + column * DISC_STEP);
-    let z = -base_mm / 2.0 + DISC_STEP / 2.0 + row * DISC_STEP;
-    Vec2::new(x, z)
+    if lock {
+        m.uv_transform = bevy::math::Affine2::from_scale(Vec2::splat(2. * 0.41815));
+        m.base_color = match color {
+            TokenColor::Blue => Color::srgb(0.35, 0.79, 1.),
+            _ => Color::srgb(1., 0.38, 0.35),
+        };
+    }
+    m
 }
 
 #[allow(clippy::too_many_arguments)] // parametry systemu Bevy
 fn sync_discs(
     mut commands: Commands,
     game: Res<Game>,
-    assets: Option<Res<DiscAssets>>,
+    assets: Res<DiscAssets>,
     pack: Res<Pack>,
     server: Res<AssetServer>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut textured: Local<Vec<TopTexture>>,
-    ships: Query<(Entity, &Ship)>,
-    obstacles: Query<(Entity, &crate::measure::obstacles::Placed)>,
-    devices: Query<(Entity, &crate::measure::devices::Placed)>,
-    mut layouts: Query<&mut TokenDiscs>,
+    ships: Query<(&Ship, &Transform)>,
+    devices: Query<&crate::measure::devices::Placed>,
+    mut board: ResMut<TokenDiscs>,
+    mut current: Local<Vec<(ObjectId, Footprint)>>,
 ) {
-    // Mipmapy po wczytaniu obrazu (asynchronicznie), tą samą funkcją co tekstury statków.
     for t in textured.iter_mut().filter(|t| !t.mipped) {
         if let Some(mut img) = images.get_mut(&t.image) {
             add_mipmaps(&mut img);
             t.mipped = true;
         }
     }
-    let (Some(state), Some(assets)) = (game.state(), assets) else {
+    let Some(state) = game.state() else {
+        if board.frame.take().is_some() {
+            for (e, _) in board.drawn.drain(..) {
+                commands.entity(e).try_despawn();
+            }
+            board.ships.clear();
+        }
         return;
     };
-    let objects = ships
-        .iter()
-        .filter_map(|(e, ship)| Some((e, ship.game?, ship.base_mm)))
-        .chain(obstacles.iter().map(|(e, t)| (e, t.id, 60.)))
-        .chain(devices.iter().map(|(e, t)| (e, t.id, t.width)));
-    for (entity, id, base_mm) in objects {
-        let sig: Vec<Stack> = chips(state, id)
-            .iter()
-            .map(|c| (c.token, c.color, c.shape, c.count))
-            .collect();
-        let old = match layouts.get_mut(entity) {
-            Ok(mut d) => {
-                if d.sig == sig {
-                    continue;
+    current.clear();
+    current.extend(ships.iter().filter_map(|(ship, tr)| {
+        Some((
+            ship.game?,
+            Footprint::new(tr, Vec2::splat(ship.base_mm * 0.5)),
+        ))
+    }));
+    current.sort_by_key(|(id, _)| *id);
+    let frame = Some((state.game_id, state.seq));
+    if board.frame == frame && board.ships == *current {
+        return;
+    }
+    board.frame = frame;
+    std::mem::swap(&mut board.ships, &mut current);
+    let placements = layout::arrange(state, &board.ships, devices.iter().map(|t| (t.id, t.half)));
+    // Żetony w przestrzeni stołu nie dziedziczą skali ani obrotu modeli GLB.
+    // Przy zwykłym przesunięciu wystarczy zmienić transformację.
+    let mut old = std::mem::take(&mut board.drawn).into_iter();
+    for placement in placements {
+        let tr = placement
+            .footprint
+            .transform(crate::scene::MAT_SURFACE_Y + DISC_H * 0.5);
+        let chip = &placement.chip;
+        let path = texture_path(chip.token);
+        if let Some((entity, prev)) = old.next() {
+            if texture_path(prev.chip.token) == path && prev.chip.color == chip.color {
+                if prev.footprint != placement.footprint {
+                    commands.entity(entity).try_insert(tr);
                 }
-                std::mem::take(&mut d.discs)
+                board.drawn.push((entity, placement));
+                continue;
             }
-            Err(_) if sig.is_empty() => continue,
-            Err(_) => Vec::new(),
-        };
-        for e in old {
-            if let Ok(mut ec) = commands.get_entity(e) {
-                ec.try_despawn();
-            }
+            commands.entity(entity).try_despawn();
         }
-        let mut spawned = Vec::new();
-        for (i, (token, color, shape, count)) in sig.iter().enumerate() {
-            let at = stack_offset(i, base_mm);
-            let mesh = match shape {
-                TokenShape::Circular => assets.round.clone(),
-                TokenShape::Square => assets.square.clone(),
-            };
-            // Wierzch z grafiki paczki (jeden materiał na plik); bez paczki sam kolor bryły.
-            let path = texture_path(*token);
-            let top = match textured.iter().find(|t| t.path == path) {
-                Some(t) => Some(t.material.clone()),
-                None if pack.file_exists(path) => {
-                    let image = server.load(path);
-                    let m = materials.add(StandardMaterial {
-                        base_color_texture: Some(image.clone()),
-                        unlit: true,
-                        ..default()
-                    });
-                    textured.push(TopTexture {
-                        path,
-                        material: m.clone(),
-                        image,
-                        mipped: false,
-                    });
-                    Some(m)
+        let (body, face) = match chip.shape {
+            TokenShape::Circular => (&assets.round, &assets.round_top),
+            TokenShape::Square => (&assets.square, &assets.square_top),
+        };
+        let entity = commands
+            .spawn((
+                Name::new("Żeton"),
+                Mesh3d(body.clone()),
+                MeshMaterial3d(assets.materials[color_index(chip.color)].clone()),
+                tr,
+            ))
+            .id();
+        let top = textured
+            .iter()
+            .find(|t| t.path == path && t.color == chip.color)
+            .map(|t| t.material.clone())
+            .or_else(|| {
+                if !pack.file_exists(path) {
+                    return None;
                 }
-                None => None,
-            };
-            let top_mesh = match shape {
-                TokenShape::Circular => assets.round_top.clone(),
-                TokenShape::Square => assets.square_top.clone(),
-            };
-            let side = assets.materials[color_index(*color)].clone();
-            for k in 0..(*count).min(MAX_STACK) {
-                let y = DISC_H / 2.0 + f32::from(k) * (DISC_H + 0.3);
-                let e = commands
-                    .spawn((
-                        Name::new("Żeton"),
-                        Mesh3d(mesh.clone()),
-                        MeshMaterial3d(side.clone()),
-                        Transform::from_xyz(at.x, y, at.y),
-                        ChildOf(entity),
-                    ))
-                    .id();
-                if let Some(top) = &top {
-                    commands.spawn((
-                        Name::new("Wierzch żetonu"),
-                        Mesh3d(top_mesh.clone()),
-                        MeshMaterial3d(top.clone()),
-                        Transform::from_xyz(0.0, DISC_H / 2.0 + TOP_LIFT, 0.0)
-                            .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
-                        ChildOf(e),
+                let image = server.load(path);
+                let lock = matches!(chip.token, None | Some(Token::Lock { .. }));
+                let material = materials.add(face_material(image.clone(), lock, chip.color));
+                textured.push(TopTexture {
+                    path,
+                    color: chip.color,
+                    material: material.clone(),
+                    image,
+                    mipped: false,
+                });
+                Some(material)
+            });
+        if let Some(top) = top {
+            commands.spawn((
+                Name::new("Wierzch żetonu"),
+                Mesh3d(face.clone()),
+                MeshMaterial3d(top),
+                Transform::from_xyz(0.0, DISC_H / 2.0 + TOP_LIFT, 0.0)
+                    .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
+                ChildOf(entity),
+            ));
+        }
+        board.drawn.push((entity, placement));
+    }
+    for (entity, _) in old {
+        commands.entity(entity).try_despawn();
+    }
+}
+
+impl TokenDiscs {
+    /// Rzut tego samego obrysu co na stole. Etykiety statków omijają żetony.
+    /// Promień kursora trafia w rzeczywistą płaszczyznę wierzchu, a sam opis
+    /// nie wprowadza klikalnego obszaru nad stołem.
+    pub(crate) fn overlay(
+        &self,
+        ctx: &egui::Context,
+        game: &Game,
+        window: &Window,
+        camera: (&Camera, &GlobalTransform),
+        blocked: &mut Vec<egui::Rect>,
+    ) {
+        let Some(st) = game.state() else { return };
+        let (camera, cam) = camera;
+        let h = crate::scene::MAT_SURFACE_Y + DISC_H + TOP_LIFT;
+        let cursor = window
+            .cursor_position()
+            .filter(|_| !ctx.is_pointer_over_egui())
+            .and_then(|pos| camera.viewport_to_world(cam, pos).ok())
+            .and_then(|ray| {
+                ray.plane_intersection_point(Vec3::Y * h, InfinitePlane3d::new(Vec3::Y))
+            })
+            .map(|p| p.xz());
+        for (entity, placement) in &self.drawn {
+            let footprint = placement.footprint;
+            let mut r = egui::Rect::NOTHING;
+            for corner in footprint.corners() {
+                if let Ok(p) = camera.world_to_viewport(cam, Vec3::new(corner.x, h, corner.y)) {
+                    r.extend_with(crate::coords::viewport_to_egui(
+                        p,
+                        window.scale_factor(),
+                        ctx.pixels_per_point(),
                     ));
                 }
-                spawned.push(e);
+            }
+            if r.is_positive() {
+                blocked.push(r.expand(1.));
+            }
+            if cursor.is_some_and(|p| footprint.contains(p)) {
+                egui::Tooltip::always_open(
+                    ctx.clone(),
+                    egui::LayerId::background(),
+                    egui::Id::new(("disc", entity)),
+                    egui::PopupAnchor::Pointer,
+                )
+                .gap(12.)
+                .show(|ui| {
+                    let tip = placement.chip.tip(&game.names, st, placement.at);
+                    ui.label(tip);
+                });
             }
         }
-        commands.entity(entity).insert(TokenDiscs {
-            sig,
-            discs: spawned,
-        });
     }
 }
 
@@ -551,7 +581,7 @@ mod tests {
     use icewing_core::geometry::{BaseSize, Pose};
     use icewing_core::state::{GameId, PlayerId};
 
-    fn ship(owner: PlayerId) -> StateShip {
+    pub(super) fn ship(owner: PlayerId) -> StateShip {
         StateShip {
             owner,
             name: "t".into(),
@@ -585,16 +615,15 @@ mod tests {
         st.ships.insert(2, b);
         let c1 = chips(&st, 1);
         assert_eq!(c1.len(), 2);
-        assert_eq!(c1[0].label, "FOC");
+        assert_eq!(c1[0].token, Some(Token::Focus));
         assert_eq!(c1[0].count, 2);
         assert_eq!(c1[0].shape, TokenShape::Circular);
-        assert_eq!(c1[1].label, "LK>#2");
+        assert_eq!(c1[1].token, Some(Token::Lock { target: 2 }));
         assert_eq!(c1[1].color, TokenColor::Blue);
         let c2 = chips(&st, 2);
-        assert_eq!(
-            c2.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(),
-            ["ION", "LK<#1"]
-        );
+        assert_eq!(c2.len(), 2);
+        assert_eq!(c2[0].token, Some(Token::Ion));
+        assert_eq!(c2[1].owner, 1);
         assert_eq!(c2[1].token, None);
         assert_eq!(c2[1].color, TokenColor::Red);
     }
@@ -647,7 +676,9 @@ mod tests {
             t::lock_on(&t::PlayerNames::default(), &st, target),
             "Lock on Guest · Gas 5"
         );
-        assert_eq!(chips(&st, target)[0].label, "LK<#1");
+        let incoming = chips(&st, target)[0];
+        assert_eq!(incoming.owner, 1);
+        assert_eq!(incoming.token, None);
     }
 
     #[test]
@@ -679,14 +710,29 @@ mod tests {
     }
 
     #[test]
-    fn stacks_go_along_the_right_side_then_left() {
-        let a = stack_offset(0, 40.0);
-        let b = stack_offset(1, 40.0);
-        let c = stack_offset(3, 40.0);
-        let d = stack_offset(4, 40.0);
-        assert!(a.x > 20.0 && b.x > 20.0 && c.x < -20.0);
-        assert!(b.y > a.y);
-        // Oba boki pełne: następna kolumna dalej od bazy, bez nakładania.
-        assert!(d.x > a.x && d.y == a.y);
+    fn both_lock_halves_name_source_and_target_and_use_the_correct_atlas_center() {
+        let mut st = GameState::new(GameId([7; 16]));
+        let mut a = ship(PlayerId::Host);
+        a.name = "A".into();
+        a.tokens.insert(Token::Lock { target: 2 }, 1);
+        let mut b = ship(PlayerId::Guest);
+        b.name = "B".into();
+        b.tokens.insert(Token::Focus, 1);
+        st.ships.insert(1, a);
+        st.ships.insert(2, b);
+        let names = t::PlayerNames::default();
+        let a = chips(&st, 1);
+        let b = chips(&st, 2);
+        let from = a[0].tip(&names, &st, 1);
+        assert_eq!(from, "Lock on Guest · #2 B\nFrom Host · #1 A");
+        assert_eq!(from, b[1].tip(&names, &st, 2));
+        assert_eq!(b[0].tip(&names, &st, 2), "Focus\nGuest · #2 B");
+        for chip in [&a[0], &b[1]] {
+            let m = face_material(Handle::default(), true, chip.color);
+            assert_eq!(
+                m.uv_transform.transform_point2(Vec2::splat(0.5)),
+                Vec2::splat(0.41815)
+            );
+        }
     }
 }

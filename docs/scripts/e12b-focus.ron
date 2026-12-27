@@ -20,6 +20,8 @@
         CombatNext,
         Guest(CombatNext),
         SetFace(die: 0, face: Focus),
+        SetFace(die: 1, face: Focus),
+        SelectDice([1]),
         ClickToken(1, "Focus"),
         ExpectRejected(ClickToken(1, "Focus")),
         PrintHash,

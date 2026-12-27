@@ -542,6 +542,8 @@ fn upgrade_text_view(
 /// Skutek kliknięcia w kartę własnego statku (P-D7).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CardClick {
+    /// Broń z tej karty. Po deklaracji klik ponownie obsługuje jej zdolności.
+    Attack(u8),
     /// Ta zdolność: jedyna z `abilities.json` albo ogłoszenie karty bez wpisu (puste `ops`).
     Use(AbilityButton),
     /// Kilka zdolności z `abilities.json`: małe menu przy karcie z ich etykietami (wybór,

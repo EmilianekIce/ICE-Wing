@@ -1121,14 +1121,18 @@ fn fc_mod_calculate_one_eye() {
     g.give(h, Token::Calculate, 3);
     g.ok(HOST, engage(h, x));
     let roll = g.attacker_window(&[Focus, Focus, Blank]);
-    g.modify(HOST, CALC, &[]);
-    assert_eq!(g.faces(roll), [Hit, Focus, Blank]);
+    assert_eq!(g.denied(HOST, modify(CALC, &[])), ModDenied::SelectOneDie);
+    assert_eq!(
+        g.denied(HOST, modify(CALC, &[2, 1])),
+        ModDenied::SelectOneDie
+    );
+    g.modify(HOST, CALC, &[1]);
+    assert_eq!(g.faces(roll), [Focus, Hit, Blank]);
     assert_eq!(g.tok(h, Token::Calculate), 2);
-    // Zaznaczona kość bez skupienia jest pomijana, bierze następną zaznaczoną ze skupieniem.
-    g.modify(HOST, CALC, &[2, 1]);
+    g.modify(HOST, CALC, &[0]);
     assert_eq!(g.faces(roll), [Hit, Hit, Blank]);
     assert_eq!(g.tok(h, Token::Calculate), 1);
-    assert_eq!(g.denied(HOST, modify(CALC, &[])), ModDenied::NoMatchingDie);
+    assert_eq!(g.denied(HOST, modify(CALC, &[1])), ModDenied::NoMatchingDie);
     assert_eq!(g.tok(h, Token::Calculate), 1);
 }
 
@@ -1141,25 +1145,26 @@ fn fc_mod_force_one_eye() {
     g.set(x, Counter::Force, 2);
     g.ok(HOST, engage(h, x));
     let roll = g.attacker_window(&[Focus, Blank, Focus]);
-    let ev = g.modify(HOST, FORCE, &[]);
+    assert_eq!(g.denied(HOST, modify(FORCE, &[])), ModDenied::SelectOneDie);
+    let ev = g.modify(HOST, FORCE, &[2]);
     assert!(ev.contains(&Event::CounterChanged {
         ship: h,
         counter: Counter::Force,
         from: 1,
         to: 0
     }));
-    assert_eq!(g.faces(roll), [Hit, Blank, Focus]);
+    assert_eq!(g.faces(roll), [Focus, Blank, Hit]);
     assert_eq!(g.denied(HOST, modify(FORCE, &[])), ModDenied::NoForce);
     g.attack_step(false);
     g.attack_step(false);
     let droll = g.attack().defense_roll.unwrap();
     g.set_faces(droll, &[Blank, Focus]);
     g.attack_step(false);
-    g.modify(GUEST, FORCE, &[]);
+    g.modify(GUEST, FORCE, &[1]);
     assert_eq!(g.faces(droll), [Blank, Evade]);
     assert_eq!(g.cnt(x, Counter::Force), 1);
     assert_eq!(
-        g.denied(GUEST, modify(FORCE, &[])),
+        g.denied(GUEST, modify(FORCE, &[0])),
         ModDenied::NoMatchingDie
     );
     assert_eq!(g.cnt(x, Counter::Force), 1);
@@ -1168,20 +1173,21 @@ fn fc_mod_force_one_eye() {
 #[test]
 fn xwa_mod_evade_blank_then_focus() {
     // RR EVADE (docs/rules-notes.md p. 9), FlyCasual EvadeAction.cs:15-40 (MOD-2): unik
-    // zmienia pustą albo skupienie na unik; bez zaznaczenia najpierw pustą (USER 12b-2).
+    // zmienia wskazaną kość (pustą albo skupienie) na unik.
     let (mut g, h, x) = duel_at_range_2(pilot(5, 3, 2, 9), pilot(4, 3, 2, 9));
     g.give(x, Token::Evade, 3);
     g.ok(HOST, engage(h, x));
     g.attack_roll_with(&[Hit, Hit, Hit]);
     g.defense_roll_with(&[Focus, Blank]);
     let droll = g.attack().defense_roll.unwrap();
-    g.modify(GUEST, EVADE, &[]);
+    assert_eq!(g.denied(GUEST, modify(EVADE, &[])), ModDenied::SelectOneDie);
+    g.modify(GUEST, EVADE, &[1]);
     assert_eq!(g.faces(droll), [Focus, Evade]);
-    g.modify(GUEST, EVADE, &[]);
+    g.modify(GUEST, EVADE, &[0]);
     assert_eq!(g.faces(droll), [Evade, Evade]);
     assert_eq!(g.tok(x, Token::Evade), 1);
     assert_eq!(
-        g.denied(GUEST, modify(EVADE, &[])),
+        g.denied(GUEST, modify(EVADE, &[0])),
         ModDenied::NoMatchingDie
     );
     assert_eq!(rules::outcome(&g.s).unwrap().hits, 1);
@@ -1210,8 +1216,7 @@ fn xwa_mod_evade_chosen_die() {
 fn xwa_mod_lock_rerolls_blanks_too() {
     // RR LOCK (docs/rules-notes.md p. 9; FlyCasual TargetLockAction.cs:40-81, MOD-4 bez
     // warunku "kości niepuste"): namierzenie na obrońcę przerzuca dowolne kości ataku, także
-    // puste i trafienia; koszt przy commicie. Bez zaznaczenia (USER 12b-2) silnik bierze
-    // puste, a skupienia tylko gdy statek nie ma skupienia, kalkulacji ani Mocy.
+    // puste i trafienia; koszt przy commicie. Silnik nie dobiera kości za gracza.
     let (mut g, h, x) = duel_at_range_2(pilot(5, 3, 2, 9), pilot(4, 3, 2, 9));
     g.ok(
         HOST,
@@ -1222,11 +1227,14 @@ fn xwa_mod_lock_rerolls_blanks_too() {
     );
     g.ok(HOST, engage(h, x));
     let roll = g.attacker_window(&[Blank, Focus, Hit]);
-    assert_eq!(rules::reroll_dice(&g.s, HOST, lock(x), &[]), Ok(vec![0, 1]));
-    g.give(h, Token::Focus, 1);
-    assert_eq!(rules::reroll_dice(&g.s, HOST, lock(x), &[]), Ok(vec![0]));
     assert_eq!(
-        rules::reroll_dice(&g.s, HOST, lock(x), &[2, 0, 2]),
+        rules::reroll_dice(&g.s, HOST, lock(x), &[]),
+        Err(ModDenied::NoDice)
+    );
+    g.give(h, Token::Focus, 1);
+    assert_eq!(rules::reroll_dice(&g.s, HOST, lock(x), &[1]), Ok(vec![1]));
+    assert_eq!(
+        rules::reroll_dice(&g.s, HOST, lock(x), &[2, 0]),
         Ok(vec![0, 2])
     );
     // Puste i trafienie przerzucone; skupienie zostaje.
@@ -1248,7 +1256,7 @@ fn xwa_mod_lock_rerolls_blanks_too() {
 #[test]
 fn fc_mod_each_die_rerolled_once() {
     // FlyCasual: DiceRoll.cs:541-545 (RR DICE MODIFICATION): każda kość przerzucana najwyżej
-    // raz w ataku; domyślny wybór pomija już przerzucone.
+    // raz w ataku.
     let (mut g, h, x) = duel_at_range_2(pilot(5, 3, 2, 9), pilot(4, 3, 2, 9));
     g.give(h, Token::Lock { target: x }, 2);
     g.ok(HOST, engage(h, x));
@@ -1266,9 +1274,34 @@ fn fc_mod_each_die_rerolled_once() {
     let mut faces = g.faces(roll);
     faces[0] = Blank;
     g.set_faces(roll, &faces);
-    assert_eq!(rules::reroll_dice(&g.s, HOST, lock(x), &[]), Ok(vec![1]));
+    assert_eq!(rules::reroll_dice(&g.s, HOST, lock(x), &[1]), Ok(vec![1]));
     g.lock_reroll(HOST, x, &[1]);
     assert_eq!(g.attack().rerolled, [0b011, 0]);
+}
+
+#[test]
+fn xwa_partial_stop_at_nantex_pegs_is_range_zero_for_awing() {
+    use crate::geometry::{Blocker, MoveKind, resolve_move};
+    let small = BaseSize::Small;
+    let nantex = Pose::new(-280_956, -27_520, 340_081);
+    let result = resolve_move(
+        Pose::new(-295_938, 64_709, 180_000),
+        Maneuver::straight(2),
+        small,
+        &[Blocker::ship(4, nantex, small)],
+    )
+    .unwrap();
+    assert_eq!(result.kind, MoveKind::Partial { part: 394 });
+    let mut awing = pilot(5, 2, 3, 2);
+    awing.attacks[0].arc = "Single Turret Arc".into();
+    for (gap, range, dice) in [(0, 0, 2), (100, 1, 3)] {
+        let mut pose = result.pose;
+        pose.y += gap;
+        let (mut g, ids) = battle(&[(awing.clone(), pose)], &[(pilot(4, 3, 3, 4), nantex)]);
+        g.ok(HOST, engage(ids[0], ids[1]));
+        assert_eq!(g.attack().range, range);
+        assert_eq!(rules::attack_dice(&g.s), dice);
+    }
 }
 
 #[test]
@@ -1378,7 +1411,7 @@ fn mod_denied_already_rerolled() {
 
 #[test]
 fn mod_denied_no_dice() {
-    // Pusta lista przerzutu; domyślny wybór bez pustych (i ze skupieniem, bo statek ma Moc).
+    // Pusta lista przerzutu.
     let (mut g, h, x) = duel_at_range_2(pilot(5, 3, 2, 9), pilot(4, 3, 2, 9));
     g.give(h, Token::Lock { target: x }, 1);
     g.set(h, Counter::Force, 1);
@@ -1456,7 +1489,7 @@ fn mod_undo_restores_faces_tokens_and_rerolls() {
         )
     };
     let start = view(&g);
-    g.modify(HOST, FORCE, &[]);
+    g.modify(HOST, FORCE, &[0]);
     let after_force = view(&g);
     g.lock_reroll(HOST, x, &[1]);
     let after_reroll = view(&g);
@@ -1538,7 +1571,7 @@ fn mod_full_attack_replay_and_save() {
     g.ok(HOST, engage(h, x));
     let roll = g.attacker_window(&[Focus, Blank, Crit]);
     g.modify(HOST, FOCUS, &[]);
-    let dice = rules::reroll_dice(&g.s, HOST, lock(x), &[]).unwrap();
+    let dice = rules::reroll_dice(&g.s, HOST, lock(x), &[1]).unwrap();
     assert_eq!(dice, vec![1]);
     g.lock_reroll(HOST, x, &dice);
     g.set_faces(roll, &[Hit, Hit, Crit]);
@@ -1547,8 +1580,8 @@ fn mod_full_attack_replay_and_save() {
     let droll = g.attack().defense_roll.unwrap();
     g.set_faces(droll, &[Focus, Blank]);
     g.attack_step(false); // okno atakującego
-    g.modify(GUEST, EVADE, &[]);
-    g.modify(GUEST, FORCE, &[]);
+    g.modify(GUEST, EVADE, &[1]);
+    g.modify(GUEST, FORCE, &[0]);
     assert_eq!(g.faces(droll), [Evade, Evade]);
     let r = rules::outcome(&g.s).unwrap();
     assert_eq!((r.hits, r.crits), (0, 1));
@@ -1760,7 +1793,7 @@ fn mod_denied_bad_dice() {
     );
     assert_eq!(
         rules::reroll_dice(&g.s, HOST, lock(x), &[1, 1]),
-        Ok(vec![1])
+        Err(ModDenied::BadDice)
     );
     // Poprawne zaznaczenie dalej działa.
     g.modify(HOST, CALC, &[2]);

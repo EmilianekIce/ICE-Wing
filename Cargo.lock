@@ -3913,7 +3913,7 @@ dependencies = [
 
 [[package]]
 name = "icewing-app"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "ab_glyph",
  "bevy",
@@ -3935,7 +3935,7 @@ dependencies = [
 
 [[package]]
 name = "icewing-cli"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "icewing-core",
  "icewing-data",
@@ -3949,7 +3949,7 @@ dependencies = [
 
 [[package]]
 name = "icewing-core"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "blake3",
  "chacha20",
@@ -3962,7 +3962,7 @@ dependencies = [
 
 [[package]]
 name = "icewing-data"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "blake3",
  "icewing-core",
@@ -3973,7 +3973,7 @@ dependencies = [
 
 [[package]]
 name = "icewing-net"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "data-encoding",
  "getrandom 0.4.3",
@@ -3987,7 +3987,7 @@ dependencies = [
 
 [[package]]
 name = "icewing-pack"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "icewing-core",
  "icewing-data",
@@ -4003,7 +4003,7 @@ dependencies = [
 
 [[package]]
 name = "icewing-update"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "ed25519-dalek",
  "icewing-data",

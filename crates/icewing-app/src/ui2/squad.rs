@@ -215,7 +215,7 @@ pub fn squad_ui(
                                 } else {
                                     None
                                 };
-                                let tokens = token_syms(ship, st, &game.names);
+                                let tokens = token_syms(id, st, &game.names);
                                 let toks: Vec<(Sym, u8)> = tokens
                                     .iter()
                                     .map(|(sym, n, _)| (*sym, u8::try_from(*n).unwrap_or(u8::MAX)))
@@ -234,8 +234,22 @@ pub fn squad_ui(
                                 let crits = status.crits;
                                 let r =
                                     w::ship_status(ui, Id::new(("ui2_plate", id)), status, plate_w);
+                                let pointed = r.hover_pos().and_then(|pos| {
+                                    let i = w::status_token_at(
+                                        r.rect,
+                                        pos,
+                                        tokens.len(),
+                                        crits,
+                                        theme::symbols_ready(ui.ctx()),
+                                    )?;
+                                    tokens.get(i)
+                                });
                                 let r = r
                                     .on_hover_ui(|ui| {
+                                        if let Some((_, n, label)) = pointed {
+                                            ui.label(format!("{n} × {label}"));
+                                            return;
+                                        }
                                         ui.label(format!(
                                             "{} · {}",
                                             game.names.get(ship.owner),
@@ -255,7 +269,7 @@ pub fn squad_ui(
                                 if r.clicked() {
                                     pick = Some(id);
                                 }
-                                if r.hovered() {
+                                if r.hovered() && pointed.is_none() {
                                     hover = Some(id);
                                 }
                             }

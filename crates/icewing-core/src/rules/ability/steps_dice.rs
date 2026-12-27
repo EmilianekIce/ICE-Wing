@@ -16,10 +16,10 @@
 
 use crate::ability::{Fresh, Step, WeaponSel};
 use crate::geometry::ObjectId;
-use crate::state::{GameState, ModSource};
+use crate::state::{DieFace, GameState, ModSource};
 
 use super::super::Effects;
-use super::super::combat::{self, DiceOp};
+use super::super::combat::{self, CardDice, DiceOp};
 use super::eval::Env;
 use super::steps_basic::Flow;
 use super::{Frame, Wait};
@@ -29,18 +29,8 @@ fn n(v: i32) -> u8 {
     u8::try_from(v.clamp(0, 127)).unwrap_or(0)
 }
 
-pub(crate) fn exec(state: &mut GameState, fx: &mut Effects, f: &Frame, s: &Step) -> Flow {
-    let env = Env {
-        st: state,
-        src: f.src,
-        owner: f.owner,
-        ctx: &f.ctx,
-    };
-    let source = ModSource::Card {
-        card: f.src.card,
-        ability: f.src.ability,
-    };
-    let by = if super::spec(state, f.src).is_some_and(|a| {
+fn modifier(state: &GameState, f: &Frame) -> ObjectId {
+    if super::spec(state, f.src).is_some_and(|a| {
         matches!(
             a.when,
             crate::ability::When::Window(crate::ability::Window::AttackerChoice)
@@ -52,31 +42,144 @@ pub(crate) fn exec(state: &mut GameState, fx: &mut Effects, f: &Frame, s: &Step)
         f.ctx.ev.unwrap_or(f.src.ship)
     } else {
         f.src.ship
+    }
+}
+
+fn source(f: &Frame) -> ModSource {
+    ModSource::Card {
+        card: f.src.card,
+        ability: f.src.ability,
+    }
+}
+
+fn apply(state: &mut GameState, fx: &mut Effects, f: &Frame, by: ObjectId, op: DiceOp) -> Flow {
+    match combat::card_dice(state, by, source(f), op, None, fx) {
+        CardDice::Choose { face, count } => Flow::Wait(
+            state.unit_owner(by).unwrap_or(f.owner),
+            Wait::Dice { face, count },
+        ),
+        CardDice::Skipped if matches!(op, DiceOp::Spend { .. }) => Flow::Abort,
+        _ => Flow::Next,
+    }
+}
+
+/// Pożyczony żeton zachowuje reguły zwykłego żetonu. Rodzaj ścianki wybiera
+/// program karty, gracz rozróżnia kości o tej samej ściance.
+pub(crate) fn shared(
+    state: &mut GameState,
+    fx: &mut Effects,
+    f: &Frame,
+    kind: crate::ability::TokenType,
+    face: DieFace,
+    selected: Option<u8>,
+) -> Flow {
+    let Some(token) = super::eval::token_of(kind) else {
+        return Flow::Abort;
     };
+    let faces = combat::current_faces(state);
+    let mut matching = faces
+        .iter()
+        .zip(0u8..)
+        .filter_map(|(v, d)| (*v == face).then_some(d));
+    let Some(first) = matching.next() else {
+        return Flow::Abort;
+    };
+    let Some((_, side)) = combat::dice_target(state) else {
+        return Flow::Abort;
+    };
+    let all = token == crate::state::Token::Focus && combat::focus_limit(state, side) > 1;
+    if !all && selected.is_none() && matching.next().is_some() {
+        return Flow::Wait(f.owner, Wait::Dice { face, count: 1 });
+    }
+    let die = selected.unwrap_or(first);
+    if faces.get(usize::from(die)) != Some(&face) {
+        return Flow::Abort;
+    }
+    let Ok(delta) = combat::modify_shared(state, f.owner, f.src.ship, token, die) else {
+        return Flow::Abort;
+    };
+    fx.ops.extend(delta.ops);
+    fx.events.extend(delta.events);
+    Flow::Next
+}
+
+/// Gracz podaje jedynie indeksy. Rodzaj efektu i wynik docelowy pochodzą z karty.
+pub(crate) fn choose_dice(
+    state: &mut GameState,
+    fx: &mut Effects,
+    f: &Frame,
+    face: DieFace,
+    count: u8,
+    dice: &[u8],
+) -> bool {
+    let pc = usize::from(f.pc);
+    let (by, op) = if let Some(cost) = f.cost.get(pc) {
+        if *cost != crate::ability::Cost::DieResult(face, count) {
+            return false;
+        }
+        (f.src.ship, DiceOp::Spend { face, count })
+    } else {
+        let op = match f.steps.get(pc - f.cost.len()) {
+            Some(Step::SharedToken(kind, from)) if *from == face && count == 1 => {
+                let [die] = dice else { return false };
+                return matches!(shared(state, fx, f, *kind, face, Some(*die)), Flow::Next);
+            }
+            Some(Step::DiceChange { from, to, .. }) if *from == face => DiceOp::Change {
+                from: face,
+                to: *to,
+                count,
+            },
+            Some(Step::DiceCancel { face: from, .. }) if *from == face => {
+                DiceOp::Cancel { face, count }
+            }
+            _ => return false,
+        };
+        (modifier(state, f), op)
+    };
+    matches!(
+        combat::card_dice(state, by, source(f), op, Some(dice), fx),
+        CardDice::Applied
+    )
+}
+
+pub(crate) fn exec(state: &mut GameState, fx: &mut Effects, f: &Frame, s: &Step) -> Flow {
+    let env = Env {
+        st: state,
+        src: f.src,
+        owner: f.owner,
+        ctx: &f.ctx,
+    };
+    let by = modifier(state, f);
     match s {
+        Step::DiceChangeFirst { from, to } => {
+            if let Some(index) = combat::current_faces(state).iter().position(|v| v == from) {
+                let op = DiceOp::Change {
+                    from: *from,
+                    to: *to,
+                    count: 1,
+                };
+                combat::card_dice(state, by, source(f), op, Some(&[index as u8]), fx);
+            }
+            Flow::Next
+        }
         Step::DiceChange { from, to, count } => {
             let count = n(env.num(count));
-            combat::card_dice(
+            apply(
                 state,
+                fx,
+                f,
                 by,
-                source,
                 DiceOp::Change {
                     from: *from,
                     to: *to,
                     count,
                 },
-                fx,
-            );
-            Flow::Next
+            )
         }
-        Step::DiceAdd(face) => {
-            combat::card_dice(state, by, source, DiceOp::Add(*face), fx);
-            Flow::Next
-        }
+        Step::DiceAdd(face) => apply(state, fx, f, by, DiceOp::Add(*face)),
         Step::DiceCancel { face, count } => {
             let count = n(env.num(count));
-            combat::card_dice(state, by, source, DiceOp::Cancel { face: *face, count }, fx);
-            Flow::Next
+            apply(state, fx, f, by, DiceOp::Cancel { face: *face, count })
         }
         Step::AcceptHit(face) => {
             use crate::state::{AttackResult, AttackStep, DieFace};
@@ -217,12 +320,7 @@ pub(crate) fn pay_die(
     if combat::spendable(state, f.src.ship, face) < count {
         return Flow::Abort;
     }
-    let source = ModSource::Card {
-        card: f.src.card,
-        ability: f.src.ability,
-    };
-    combat::card_dice(state, f.src.ship, source, DiceOp::Spend { face, count }, fx);
-    Flow::Next
+    apply(state, fx, f, f.src.ship, DiceOp::Spend { face, count })
 }
 
 /// `Engage` z uprawnienia przebiegu (`Wait::Attack`): broń, cel, łuk i `fresh` zgodne z kartą

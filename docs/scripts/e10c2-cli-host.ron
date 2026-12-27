@@ -4,7 +4,7 @@
 // logu i ten sam `seq=23 hash=...` po obu stronach. Host statek 1, gość statek 2, oba
 // inicjatywa 2 (statki zostają tam, gdzie postawił je `SpawnSquad`).
 // icewing-cli host --no-pack --script docs\scripts\e10c2-cli-host.ron --save scratch\e10c2\host.icesave
-//     --ticket-file scratch\e10c2\ticket.txt --no-relay --bind 127.0.0.1:0
+//    --ticket-file scratch\e10c2\ticket.txt --no-relay --bind 127.0.0.1:0
 [
     Act(SpawnSquad(player: Host, squad: (name: "", faction: "rebelalliance", points_set: "XWA", points: 4, ships: [
         (pilot: (xws: "bluesquadronescort", name: "Blue Squadron Escort"), ship: (xws: "t65xwing", name: "T-65 X-wing"),
@@ -23,14 +23,16 @@
     FirstPlayer,                             // 6-8
     Act(NextPhase),                          // 9: System
     Act(NextPhase),                          // 10: Activation, inicjatywa 2: statki 1 i 2
-    Reveal(ship: 1),                         // 11
-    Move(ship: 1, code: "s3"),               // 12: czerwony -> 1 stres
-    Act(UseAbility(ship: 1, card: Pilot, ops: [CardCharge(-1), Token(token: Focus, delta: 1)])),   // 13
-    Act(Undo),                               // 14: ładunek i skupienie wracają jednym Undo
-    Act(UseAbility(ship: 1, card: Pilot, ops: [CardCharge(-1), Token(token: Focus, delta: 1)])),   // 15
+    WaitTurn(1),
+    Reveal(ship: 1),
+    Move(ship: 1, code: "s3"),               // czerwony -> 1 stres
+    Act(UseAbility(ship: 1, card: Pilot, ops: [CardCharge(-1), Token(token: Focus, delta: 1)])),
+    Act(Undo),                               // ładunek i skupienie wracają jednym Undo
+    Act(UseAbility(ship: 1, card: Pilot, ops: [CardCharge(-1), Token(token: Focus, delta: 1)])),
     WaitSeq(17),                             // gość: odsłonięcie i fioletowy manewr
     Act(NextPhase),                          // 18: Engagement
-    Act(Pass(ship: 1)),                      // 19 (etap 11: Engage wymaga celu w łuku i zasięgu, a tu statki są daleko)
+    WaitTurn(1),
+    Act(Pass(ship: 1)),
     WaitSeq(20),                             // gość pasuje
     Act(NextPhase),                          // 21: End: skupienie znika, ładunek 1 -> 2, Moc gościa 0 -> 1
     Act(NextPhase),                          // 22: Planning, runda 2

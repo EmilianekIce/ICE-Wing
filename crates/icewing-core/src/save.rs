@@ -55,7 +55,8 @@ use crate::state::GameState;
 /// 22: rezerwa, dokowanie i rozszerzony stan zdolności kart.
 /// 23: dodatkowe decyzje na tarczach, programy i akcje kart.
 /// 24: orientacja modeli celów przy rozstawianiu.
-pub const SAVE_FORMAT: u16 = 24;
+/// 25: zegar, kolejność przy remisie inicjatywy, styk podstawek i wybór kości.
+pub const SAVE_FORMAT: u16 = 25;
 
 /// Zawartość pliku zapisu. `format` jest pierwszym polem, a `data_hash` drugim, więc oba da
 /// się odczytać przed dekodowaniem reszty ([`SaveFile::peek_data_hash`]).
@@ -68,6 +69,8 @@ pub struct SaveFile {
     pub snapshot: GameState,
     /// Wpisy od `snapshot.seq + 1`.
     pub log_since_snapshot: Vec<LogEntry>,
+    /// Czas partii od pierwszego planowania. Metadane poza hashem i logiem.
+    pub elapsed_ms: u32,
 }
 
 /// Błąd odczytu zapisu.
@@ -102,6 +105,7 @@ impl SaveFile {
             data_hash: [0; 32],
             snapshot,
             log_since_snapshot,
+            elapsed_ms: 0,
         }
     }
 

@@ -1,0 +1,15 @@
+// Klik w torpedy uzbraja ich łuk i zasięg. Zakładka Attack oferuje tylko broń główną.
+(host: true, bot: true, steps: [
+    Squad("uip-ability-rebel.json"),
+    Guest(Squad("uip-ability-guest.json")),
+    WaitShips(3),
+    Act(SetPose(object: 1, pose: (x: 0, y: -120000, heading: 0))),
+    Act(SetPose(object: 2, pose: (x: 120000, y: -120000, heading: 0))),
+    Guest(Act(SetPose(object: 3, pose: (x: 0, y: 90000, heading: 180000)))),
+    Act(SetPhase(phase: Engagement, round: 1)),
+    OpenMenu(1),
+    Act(AddToken(ship: 1, token: Lock(target: 3))),
+    ClickCard(ship: 1, slot: Upgrade(0)),
+    ExpectOverlay("bands"),
+    PrintHash,
+])

@@ -763,7 +763,35 @@ pub fn poll_sessions(
                     });
                 }
                 for e in &events {
+                    // Przy schowanym dzienniku ruch rywala już wyświetla
+                    // ui2::toasts. Tu wyjaśniamy skutki własnego ruchu.
+                    if entry.actor == me
+                        && let Some(text) = text::movement_toast(state, e)
+                    {
+                        g.toasts.push(Toast {
+                            text,
+                            left: TOAST_SECONDS,
+                        });
+                    }
                     match e {
+                        Event::PhaseChanged {
+                            phase: icewing_core::state::Phase::Planning,
+                            round,
+                        } if *round > 1 => {
+                            let previous = *round - 1;
+                            let scores = PlayerId::ALL.map(|p| {
+                                state
+                                    .mission
+                                    .round_score(previous, p)
+                                    .map(|r| format!("{} {:+}", g.names.get(p), r.earned))
+                            });
+                            if let [Some(a), Some(b)] = scores {
+                                g.toasts.push(Toast {
+                                    text: format!("Round {previous} · {a} · {b}"),
+                                    left: TOAST_SECONDS,
+                                });
+                            }
+                        }
                         Event::Moved {
                             ship,
                             from,

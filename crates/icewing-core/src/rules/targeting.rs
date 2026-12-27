@@ -647,7 +647,7 @@ fn measure_line(
         sectors,
         obstacles,
         prefer_blocked,
-        false,
+        crate::geometry::ships_touch(from, to),
     )
 }
 

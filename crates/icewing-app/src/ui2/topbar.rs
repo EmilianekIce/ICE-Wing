@@ -32,6 +32,8 @@ use crate::hud::undo_state;
 use crate::measure::{Measure, Tool};
 use crate::text as t;
 
+pub(crate) mod clock;
+
 pub struct TopBarPlugin;
 
 impl Plugin for TopBarPlugin {
@@ -163,6 +165,11 @@ pub fn status_line(
         };
         return (StatusKind::Blocked, message);
     }
+    if let Some(a) = &state.attack {
+        let from = t::ship_label(state, a.attacker);
+        let to = t::ship_label(state, a.defender);
+        return (StatusKind::Info, format!("{from}  →  {to}"));
+    }
     match rules::can_advance(state) {
         Err(e) => (StatusKind::Blocked, t::rule_reason(state, &e)),
         Ok(()) if state.phase == Phase::Setup => (StatusKind::Info, String::new()),
@@ -232,6 +239,14 @@ fn top_bar(
     if st.phase != Phase::Setup {
         overlays.obstacles = false;
     }
+    // Podsumowanie otwiera zatwierdzona faza, a nie pierwszy głos gracza.
+    // Pozostaje dostępne pod wynikiem po przejściu do następnej rundy.
+    if let Some((phase, round)) = banner.seen
+        && (phase, round) != (st.phase, st.round)
+        && (st.phase == Phase::End || phase == Phase::End)
+    {
+        overlays.mission = st.phase == Phase::End;
+    }
     let forgetting = st.mission.must_forget() == Some(s.me());
     if (st.mission.finished() && !*was_over) || (forgetting && !*was_forgetting) {
         overlays.mission = true;
@@ -276,6 +291,7 @@ fn top_bar(
                         overlays.menu = !overlays.menu;
                     }
                     link_chip(ui, th, s, &game);
+                    clock::show(ui, s);
                     reserve_menu(ui,st,s.me(),&mut measure,&mut out);
                     let mut carriers = crate::measure::buoy_carriers(st, s.me()).peekable();
                     if carriers.peek().is_some() || st.devices.tokens.iter().any(|d| d.kind.is_remote()) {
@@ -472,7 +488,7 @@ fn top_bar(
         egui::Window::new("Mission · XWA 50P")
             .id(Id::new("mission_score"))
             .order(egui::Order::Foreground)
-            .default_pos(ctx.content_rect().center() - vec2(185.0, 190.0))
+            .default_pos(ctx.content_rect().center() - vec2(185.0, 246.0))
             .open(&mut overlays.mission)
             .resizable(false)
             .collapsible(false)
@@ -665,6 +681,73 @@ fn reserve_menu(
         });
 }
 
+fn round_breakdown(ui: &mut Ui, st: &GameState, round: u16, me: PlayerId, names: &t::PlayerNames) {
+    let th = theme::of(ui);
+    for player in PlayerId::ALL {
+        let Some(row) = st.mission.round_score(round, player) else {
+            continue;
+        };
+        let color = th.player(player.index() + 1);
+        let suffix = if player == me { " · You" } else { "" };
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(format!("{:+}", row.earned))
+                    .font(th.heading())
+                    .color(color),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new(format!("{}{suffix}", names.get(player)))
+                        .font(th.body_strong())
+                        .color(color),
+                )
+                .truncate(),
+            );
+        });
+        egui::Grid::new(("earned", round, player.index()))
+            .num_columns(2)
+            .min_col_width(32.)
+            .spacing([th.sp.sm, 3.])
+            .show(ui, |ui| {
+                let mut line = |points: i32, reason: &str| {
+                    ui.label(RichText::new(format!("{points:+}")).font(th.body_strong()));
+                    ui.add_sized([276., 18.], egui::Label::new(reason).truncate())
+                        .on_hover_text(reason);
+                    ui.end_row();
+                };
+                if round == 1 {
+                    line(0, "Objectives start in round 2");
+                } else {
+                    let scenario = t::scenario_name(st.mission.scenario);
+                    line(row.objectives, &format!("Objectives · {scenario}"));
+                }
+                for ship in &row.ships {
+                    let reason = if ship.points < 0 {
+                        "Adjustment"
+                    } else if ship.full {
+                        "Destroyed or fled"
+                    } else {
+                        "Half points"
+                    };
+                    line(
+                        ship.points,
+                        &format!("{reason} · #{} {}", ship.ship, ship.name),
+                    );
+                }
+                for (points, reason) in [
+                    (row.deficit, "Squad deficit"),
+                    (-row.withheld, "Points lost"),
+                    (row.reclaimed, "Points on cards"),
+                ] {
+                    if points != 0 {
+                        line(points, reason);
+                    }
+                }
+            });
+        ui.add_space(th.sp.xs);
+    }
+}
+
 fn mission_panel(
     ui: &mut Ui,
     st: &GameState,
@@ -720,7 +803,7 @@ fn mission_panel(
             "From round 2, each player enters their own objective points in the End Phase."
         }
         Scenario::ChanceEngagement => {
-            "From round 2, contest the central satellite at range 0–2 for 2 points, or 4 if uncontested."
+            "At the start of each End Phase from round 2, measure from the nearest base edge to the satellite. Range 0–2 (up to 200 mm) scores 2 points each if contested, 4 if uncontested."
         }
         Scenario::Assault => t::ASSAULT_SCORING,
         Scenario::Scramble => t::SCRAMBLE_SCORING,
@@ -752,63 +835,6 @@ fn mission_panel(
         );
     }
     ui.add_space(th.sp.sm);
-    let scores = PlayerId::ALL.map(|p| mission::score(st, p));
-    egui::Grid::new("mission_points")
-        .num_columns(3)
-        .spacing([th.sp.lg, th.sp.sm])
-        .show(ui, |ui| {
-            ui.label(w::caption_text(
-                ui,
-                &format!("Round {} / {}", st.round, mission::LAST_ROUND),
-            ));
-            for p in PlayerId::ALL {
-                let name = if p == me {
-                    format!("{} · You", names.get(p))
-                } else {
-                    names.get(p).to_owned()
-                };
-                ui.add_sized(
-                    [98., 20.],
-                    egui::Label::new(
-                        RichText::new(&name)
-                            .color(th.player(p.index() + 1))
-                            .font(th.body_strong()),
-                    )
-                    .truncate(),
-                )
-                .on_hover_text(&name);
-            }
-            ui.end_row();
-            for (name, values) in [
-                ("Ships remaining", scores.map(|s| s.remaining)),
-                ("Destroyed", scores.map(|s| s.destroyed)),
-                ("Half points", scores.map(|s| s.half)),
-                ("Deficit", scores.map(|s| s.deficit)),
-                ("Objectives", scores.map(|s| s.objectives)),
-                ("Points lost", scores.map(|s| s.withheld)),
-                ("Points on cards", scores.map(|s| s.reclaimed)),
-                ("Total", scores.map(|s| s.total())),
-            ] {
-                if matches!(name, "Points lost" | "Points on cards") && values == [0, 0] {
-                    continue;
-                }
-                let font = if name == "Total" {
-                    th.heading()
-                } else {
-                    th.body()
-                };
-                ui.label(RichText::new(name).font(font.clone()));
-                for n in values {
-                    ui.label(
-                        RichText::new(n.to_string())
-                            .font(font.clone())
-                            .color(th.col.text),
-                    );
-                }
-                ui.end_row();
-            }
-        });
-    ui.separator();
     if st.mission.finished() {
         ui.label("Final score · The player who ended the game can undo that step.");
     } else if st.mission.must_forget() == Some(me) {
@@ -849,9 +875,79 @@ fn mission_panel(
             "Opponent this round   +{}",
             st.mission.objectives(st.round, me.opponent())
         ));
-    } else {
-        ui.label(scoring);
     }
+    let scores = PlayerId::ALL.map(|p| mission::score(st, p));
+    if st.phase == Phase::End {
+        ui.label(RichText::new(format!("Round {} · Points earned", st.round)).font(th.heading()));
+        round_breakdown(ui, st, st.round, me, names);
+        ui.separator();
+    }
+    egui::Grid::new("mission_points")
+        .num_columns(3)
+        .spacing([th.sp.lg, 4.])
+        .show(ui, |ui| {
+            ui.label(w::caption_text(ui, "Match totals"));
+            for p in PlayerId::ALL {
+                let name = if p == me {
+                    format!("{} · You", names.get(p))
+                } else {
+                    names.get(p).to_owned()
+                };
+                ui.add_sized(
+                    [98., 20.],
+                    egui::Label::new(
+                        RichText::new(&name)
+                            .color(th.player(p.index() + 1))
+                            .font(th.body_strong()),
+                    )
+                    .truncate(),
+                )
+                .on_hover_text(&name);
+            }
+            ui.end_row();
+            for (name, values) in [
+                ("Total", scores.map(|s| s.total())),
+                ("Ships remaining", scores.map(|s| s.remaining)),
+                ("Destroyed", scores.map(|s| s.destroyed)),
+                ("Half points", scores.map(|s| s.half)),
+                ("Deficit", scores.map(|s| s.deficit)),
+                ("Objectives", scores.map(|s| s.objectives)),
+                ("Points lost", scores.map(|s| s.withheld)),
+                ("Points on cards", scores.map(|s| s.reclaimed)),
+            ] {
+                if matches!(name, "Points lost" | "Points on cards") && values == [0, 0] {
+                    continue;
+                }
+                let font = if name == "Total" {
+                    th.heading()
+                } else {
+                    th.body()
+                };
+                ui.label(RichText::new(name).font(font.clone()));
+                for n in values {
+                    ui.add_sized(
+                        [98., 18.],
+                        egui::Label::new(
+                            RichText::new(n.to_string())
+                                .font(font.clone())
+                                .color(th.col.text),
+                        ),
+                    );
+                }
+                ui.end_row();
+            }
+        });
+    if st.round > 1 {
+        for round in (1..=st.round.saturating_sub(1).min(mission::LAST_ROUND)).rev() {
+            let [Some(a), Some(b)] = PlayerId::ALL.map(|p| st.mission.round_score(round, p)) else {
+                continue;
+            };
+            let title = format!("Round {round}     {:+}   /   {:+}", a.earned, b.earned);
+            ui.collapsing(title, |ui| round_breakdown(ui, st, round, me, names));
+        }
+    }
+    ui.separator();
+    ui.label(scoring);
 }
 
 /// Plakietka połączenia: kropka stanu sieci i nazwa przeciwnika; RTT po najechaniu.
@@ -859,13 +955,15 @@ fn link_chip(ui: &mut Ui, th: &Theme, s: &Session, game: &Game) {
     let link = s.link_state();
     let note = game.net_note.as_deref().filter(|_| link != LinkState::Live);
     let names = PlayerId::ALL.map(|p| game.names.get(p));
-    let tight = ui.available_width() < 720.;
+    let tight = ui.available_width() < 786.;
+    let first = s.state().first_player;
     let tip = format!(
-        "{} · {}\n{} · {}\n{}",
+        "{} · {}\n{} · {}\n{}\n{}",
         names[0],
         t::HOST,
         names[1],
         t::GUEST,
+        game.names.first(first),
         t::link_tip(link, s.rtt().map(|d| d.as_millis()), note)
     );
     let w = if tight { 58. } else { 100. };
@@ -881,12 +979,44 @@ fn link_chip(ui: &mut Ui, th: &Theme, s: &Session, game: &Game) {
                     .color(th.col.text_faint),
             );
         }
-        let label = RichText::new(name)
-            .font(th.small_strong())
-            .color(th.player(i as u8 + 1));
-        ui.add_sized([w, 22.], egui::Label::new(label).truncate())
-            .on_hover_text(&tip);
+        player_name(ui, name, PlayerId::ALL[i], first, w).on_hover_text(&tip);
     }
+}
+
+/// Stałe miejsce na obu graczy. Znacznik nie wypiera informacji o fazie
+/// i pozostaje widoczny także przy długim nicku lub komunikacie o błędzie.
+fn player_name(
+    ui: &mut Ui,
+    name: &str,
+    player: PlayerId,
+    first: Option<PlayerId>,
+    width: f32,
+) -> egui::Response {
+    let th = theme::of(ui);
+    let ink = th.player(player.index() + 1);
+    let (r, response) = ui.allocate_exact_size(vec2(width, 36.), egui::Sense::hover());
+    let p = ui.painter();
+    let mut at = r.center();
+    if first == Some(player) {
+        p.rect(
+            r,
+            th.control_radius(),
+            ink.gamma_multiply(0.13),
+            egui::Stroke::new(1., ink),
+            egui::StrokeKind::Inside,
+        );
+        at.y -= 6.;
+        p.text(
+            r.center() + vec2(0., 8.),
+            egui::Align2::CENTER_CENTER,
+            "FIRST",
+            th.font_strong(10.),
+            th.col.text,
+        );
+    }
+    let g = w::fit_name(p, name, th.small_strong(), ink, width - 8.);
+    p.galley(at - g.size() * 0.5, g, ink);
+    response
 }
 
 fn roll_ui(
@@ -1015,7 +1145,14 @@ fn right_group(
             placing = placement_ui(ui, st, me, &game.names, measure)
         }
         None => {
+            let paired = s.is_live_game();
+            let mine = s.phase_ready(me);
+            let theirs = s.phase_ready(me.opponent());
             let reason = match rules::can_advance(st) {
+                Ok(()) if paired && !s.is_live() => {
+                    Some("Waiting for the other player to connect".to_owned())
+                }
+                Ok(()) if mine => Some("Waiting for the other player to confirm".to_owned()),
                 Err(e) => Some(t::rule_reason(st, &e)),
                 Ok(()) if waiting => Some(t::UNDO_WAIT.to_string()),
                 Ok(()) => None,
@@ -1029,8 +1166,16 @@ fn right_group(
                     },
                     if st.mission.finished() {
                         "Game over"
+                    } else if mine {
+                        "Waiting 1/2"
                     } else if mission::result(st).is_some() {
-                        "Finish game"
+                        if theirs {
+                            "Finish game 1/2"
+                        } else {
+                            "Finish game"
+                        }
+                    } else if theirs {
+                        "Next phase 1/2"
                     } else {
                         t::NEXT_PHASE
                     },
@@ -1043,6 +1188,15 @@ fn right_group(
                     resp.on_hover_text("Confirm the final score")
                 } else {
                     resp.on_hover_text(t::next_phase_hint(st.phase, st.round))
+                };
+                let resp = if paired {
+                    resp.on_hover_text(if theirs {
+                        "Your opponent is ready. Click to confirm."
+                    } else {
+                        "Both players must confirm. Changing the board clears both confirmations."
+                    })
+                } else {
+                    resp
                 };
                 if resp.clicked() {
                     out.push(GameCmd::Propose(Action::NextPhase));
@@ -1075,6 +1229,47 @@ mod tests {
     use icewing_core::state::GameId;
 
     use super::*;
+
+    #[test]
+    fn first_player_marker_follows_the_roll_without_shifting_either_name() {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(theme::fonts(None));
+        for width in [58., 100.] {
+            let mut last = None;
+            for first in [None, Some(PlayerId::Host), Some(PlayerId::Guest)] {
+                let mut rects = [egui::Rect::NOTHING; 2];
+                let mut output = ctx.run_ui(Default::default(), |ui| {
+                    ui.horizontal(|ui| {
+                        for p in PlayerId::ALL {
+                            rects[p.index() as usize] =
+                                player_name(ui, "A very long player name", p, first, width).rect;
+                        }
+                    });
+                });
+                output.textures_delta.clear();
+                if let Some(old) = last {
+                    assert_eq!(rects, old);
+                }
+                last = Some(rects);
+                let marks: Vec<_> = output
+                    .shapes
+                    .iter()
+                    .filter_map(|s| match &s.shape {
+                        egui::Shape::Text(t) if t.galley.text() == "FIRST" => {
+                            Some(t.pos + t.galley.size() * 0.5)
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                if let Some(p) = first {
+                    assert_eq!(marks.len(), 1);
+                    assert!(rects[p.index() as usize].contains(marks[0]));
+                } else {
+                    assert!(marks.is_empty());
+                }
+            }
+        }
+    }
 
     fn two_ships(phase: Phase) -> GameState {
         let mut st = GameState::new(GameId([7; 16]));

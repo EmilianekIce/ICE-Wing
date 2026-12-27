@@ -265,6 +265,16 @@ fn ship_plate(f: Frame, h: f64) -> Convex {
     )
 }
 
+/// RR RANGE. Styk uwzględnia bolce, pozostałe odległości liczymy od płytki.
+/// Tolerancja odpowiada kwantyzacji pozycji (µm) i kąta (0,001°).
+pub(crate) fn ships_touch(a: (Pose, BaseSize), b: (Pose, BaseSize)) -> bool {
+    let limit = ((a.1.mm() + b.1.mm()) * FRAC_1_SQRT_2 * 1000.).ceil() as u32 + 2;
+    if a.0.x.abs_diff(b.0.x) > limit || a.0.y.abs_diff(b.0.y) > limit {
+        return false;
+    }
+    ship_shape(a.0, a.1).distance_um(&ship_shape(b.0, b.1)) <= 2
+}
+
 /// Kształt bazy statku: kwadrat bazy i cztery bolce (ośmiokąty wpisane w okrąg bolca).
 pub fn ship_shape(pose: Pose, size: BaseSize) -> Shape {
     let f = pose.frame();

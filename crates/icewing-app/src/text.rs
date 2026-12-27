@@ -464,9 +464,13 @@ pub const ACCEPT: &str = "Accept host state";
 pub const DECLINE: &str = "Stay offline";
 
 pub fn snapshot_body(seq: u64, local_seq: u64) -> String {
+    let host = if seq == 0 {
+        "The host opened an empty table.".to_owned()
+    } else {
+        format!("The host has {seq} recorded actions.")
+    };
     format!(
-        "The host sent its game (entry {seq}). Your local game (entry {local_seq}) differs and \
-         will be replaced if you accept. Declining keeps your state and disconnects."
+        "{host} Your local save for this host has {local_seq}.\n\nJoining replaces your local save with the host's game. If you meant to resume a different match, choose Stay offline and ask the host to open it from Continue."
     )
 }
 
@@ -778,7 +782,7 @@ fn action_move(a: &ActionMove) -> String {
     }
 }
 
-fn face(f: DieFace) -> &'static str {
+pub fn face(f: DieFace) -> &'static str {
     match f {
         DieFace::Hit => "Hit",
         DieFace::Crit => "Crit",
@@ -1264,6 +1268,10 @@ pub fn describe(
                 ))
             }
             Event::CardFlipped { ship, card, side_b } => {
+                if let Some(text) = movement_toast(state, ev) {
+                    out.push((LineKind::Alert, text));
+                    continue;
+                }
                 let name = state
                     .ship(*ship)
                     .and_then(|s| s.card.as_ref())
@@ -1299,12 +1307,13 @@ pub fn describe(
                 let name = ship_label(state, *ship);
                 let what = match (action, run) {
                     (_, Some(r)) => {
-                        if let Some(why) = r.replaced {
-                            let why = match why {
-                                Replaced::RedWhileStressed => "stressed: red maneuver",
-                                Replaced::PurpleWithoutForce => "no force: purple maneuver",
-                                Replaced::Ion => "ionized: dial maneuver",
-                            };
+                        if let Some(text) = movement_toast(state, ev) {
+                            out.push((LineKind::Alert, text));
+                        } else if let Some(why) = match r.replaced {
+                            Some(Replaced::PurpleWithoutForce) => Some("no force: purple maneuver"),
+                            Some(Replaced::Ion) => Some("ionized: dial maneuver"),
+                            _ => None,
+                        } {
                             out.push((
                                 LineKind::Alert,
                                 format!(
@@ -1895,6 +1904,42 @@ pub fn rejected(state: &GameState, error: &ActionError) -> String {
     }
 }
 
+/// Zamiana za stres wynika z faktycznego wykonania, a zamknięcie podpór
+/// z obrotu karty, również po manewrze częściowym lub odroczonym wyborze.
+pub fn movement_toast(state: &GameState, event: &Event) -> Option<String> {
+    match event {
+        Event::Moved {
+            ship,
+            maneuver: Some(run),
+            ..
+        } if run.replaced == Some(Replaced::RedWhileStressed) => Some(format!(
+            "Stressed. Red replaced by {} {} · {}",
+            difficulty(run.difficulty),
+            maneuver_name(&run.maneuver),
+            ship_label(state, *ship)
+        )),
+        Event::CardFlipped {
+            ship,
+            card,
+            side_b: false,
+        } => {
+            let upgrade = state
+                .ship(*ship)?
+                .card
+                .as_ref()?
+                .upgrades
+                .get(usize::from(*card))?;
+            let name = match upgrade.card.xws.as_str() {
+                "landingstruts" => "Landing Struts",
+                "grapplingstruts" => "Grappling Struts",
+                _ => return None,
+            };
+            Some(format!("{name} closed · {}", ship_label(state, *ship)))
+        }
+        _ => None,
+    }
+}
+
 pub fn collision_toast(state: &GameState, ship: ObjectId, bumped: &[ObjectId]) -> String {
     format!(
         "Collision! {} bumped into {}",
@@ -2345,7 +2390,17 @@ pub fn rule_reason(state: &GameState, e: &RuleError) -> String {
         RuleError::UseNextPhase => "the phase changes only with Next phase".into(),
         RuleError::NoForce { ship } => format!("{} has no Force", n(ship)),
         RuleError::FirstPlayerDecided => "the first player of this round is already rolled".into(),
-        RuleError::Pending { ship } => format!("resolve the pending step of {} first", n(ship)),
+        RuleError::Pending { ship } => {
+            if let Some(frame) = state.abilities.runs.last()
+                && frame.src.ship == ship
+                && let Some((_, icewing_core::rules::ability::Wait::YesNo(_))) = &frame.wait
+                && let Some(current) = frame.ctx.each
+            {
+                format!("{} · decision pending", ship_label(state, current))
+            } else {
+                format!("resolve the pending step of {} first", n(ship))
+            }
+        }
         RuleError::NotInArc { ship, target } => {
             format!(
                 "{} is not in the arc of this weapon of {}",
@@ -2504,9 +2559,9 @@ pub fn mod_denied(r: ModDenied) -> &'static str {
         ModDenied::NoMatchingDie => "no matching dice to change",
         ModDenied::AlreadyRerolled => "each die can be rerolled only once",
         ModDenied::RangeZero => "range 0: the attacker cannot modify dice",
-        ModDenied::NoDice => "no dice to reroll",
+        ModDenied::NoDice => "select the dice to reroll",
         ModDenied::NotAModifier => "this token does not change dice",
-        ModDenied::BadDice => "selected dice are not in this roll",
+        ModDenied::BadDice => "invalid dice selection",
         ModDenied::BlindedPilot => "Blinded Pilot: attack dice only with Force",
         ModDenied::Locked => "these dice cannot be modified in this attack",
         ModDenied::NoKnowledge => "this ship does not have Ancient Knowledge",
@@ -2549,8 +2604,7 @@ pub const EDGE_RULER_PICK: &str = "Click near a mat edge (Esc cancels).";
 pub const OBSTRUCTED: &str = "obstructed";
 pub const BEYOND: &str = "beyond";
 pub const WEAPON_AUTO: &str = "Auto";
-pub const WEAPON_AUTO_HINT: &str =
-    "The weapon that has the target in arc and range (the first one if several do).";
+pub const WEAPON_AUTO_HINT: &str = "Use the first primary weapon with the target in arc and range.";
 
 /// Kierunek wieżyczki.
 pub fn turret_name(f: TurretFacing) -> &'static str {
@@ -2775,12 +2829,25 @@ pub fn target_label(names: &PlayerNames, state: &GameState, target: ObjectId) ->
 }
 
 pub fn lock_on(names: &PlayerNames, state: &GameState, target: ObjectId) -> String {
-    format!("Lock on {}", target_label(names, state, target))
+    let target = token_holder(names, state, target);
+    format!("Lock on {target}")
 }
 
-/// Namierzenie innego statku na ten statek.
-pub fn locked_by(state: &GameState, by: ObjectId) -> String {
-    format!("Locked by {}", ship_label(state, by))
+fn token_holder(names: &PlayerNames, state: &GameState, id: ObjectId) -> String {
+    let label = target_label(names, state, id);
+    match state.squad_ship(id) {
+        Some(ship) => format!("{} · {label}", names.get(ship.owner)),
+        None => label,
+    }
+}
+
+/// Obie połówki namierzenia odnoszą się do tego samego źródła i celu.
+pub fn token_tip(names: &PlayerNames, state: &GameState, owner: ObjectId, token: Token) -> String {
+    let source = token_holder(names, state, owner);
+    match token {
+        Token::Lock { target } => format!("{}\nFrom {source}", lock_on(names, state, target)),
+        _ => format!("{}\n{source}", capitalize(&token_name(&token))),
+    }
 }
 
 pub fn counter_name(c: Counter) -> &'static str {
@@ -2893,8 +2960,15 @@ pub const CARD_SECRET: &str = "Secret condition";
 pub fn card_token(st: &GameState, id: ObjectId, slot: CardSlot, t: &Token, n: u16) -> String {
     format!("{} · {} × {n}", card_name(st, id, slot), token_name(t))
 }
-pub fn card_reroll(max: u8) -> String {
-    format!("Reroll selected dice (up to {max})")
+pub fn card_reroll(min: u8, max: u8) -> String {
+    let count = if min == 0 {
+        format!("up to {max}")
+    } else if min == max {
+        max.to_string()
+    } else {
+        format!("{min}–{max}")
+    };
+    format!("Reroll selected dice ({count})")
 }
 
 #[cfg(test)]
@@ -2904,6 +2978,61 @@ mod tests {
     use icewing_core::state::GameId;
 
     use super::*;
+
+    #[test]
+    fn movement_toast_explains_struts_closing_even_after_a_partial_move() {
+        let mut st = GameState::new(GameId([0; 16]));
+        let spawn = Action::SpawnTestShip {
+            owner: PlayerId::Host,
+            size: BaseSize::Small,
+            pose: Pose::default(),
+            name: "Hyena".into(),
+        };
+        icewing_core::reducer::apply(&mut st, PlayerId::Host, &spawn).unwrap();
+        let mut card = crate::testships::test_card("Hyena", 1, &["Front Arc"]);
+        card.upgrades.push(
+            ron::from_str(
+                r#"(card: (xws: "landingstruts", name: "Landing Struts"),
+                slot: "Configuration", points: 0, charges: 0, dual: true)"#,
+            )
+            .unwrap(),
+        );
+        st.ships.get_mut(&1).unwrap().card = Some(card);
+        let flip = |side_b| Event::CardFlipped {
+            ship: 1,
+            card: 0,
+            side_b,
+        };
+        let moved = Event::Moved {
+            ship: 1,
+            from: Pose::default(),
+            to: Pose::new(0, 10_000, 0),
+            kind: MoveKind::Partial { part: 154 },
+            bumped: vec![10],
+            crossed: Vec::new(),
+            touched: vec![10001],
+            maneuver: Some(ManeuverRun {
+                maneuver: Maneuver::straight(2),
+                difficulty: Difficulty::Blue,
+                replaced: None,
+            }),
+        };
+        assert_eq!(movement_toast(&st, &moved), None);
+        assert_eq!(movement_toast(&st, &flip(true)), None);
+        let text = movement_toast(&st, &flip(false)).unwrap();
+        assert_eq!(text, "Landing Struts closed · #1 Hyena");
+        let lines = describe(
+            &PlayerNames::default(),
+            &st,
+            PlayerId::Host,
+            &Action::ExecuteManeuver {
+                ship: 1,
+                maneuver: Maneuver::straight(2),
+            },
+            &[moved, flip(false)],
+        );
+        assert!(lines.contains(&(LineKind::Alert, text)));
+    }
 
     #[test]
     fn describe_shows_replaced_maneuver_and_end_phase_summary() {
@@ -2924,8 +3053,10 @@ mod tests {
         };
         let action = Action::ExecuteManeuver {
             ship: 1,
-            maneuver: Maneuver::straight(3),
+            maneuver: Maneuver::straight(5),
         };
+        let toast = movement_toast(&state, &moved).unwrap();
+        assert_eq!(toast, "Stressed. Red replaced by white 2 straight · #1");
         let lines = describe(
             &PlayerNames::default(),
             &state,
@@ -2935,12 +3066,7 @@ mod tests {
         );
         assert_eq!(lines.len(), 2, "{lines:?}");
         assert_eq!(lines[0].0, LineKind::Alert);
-        assert!(
-            lines[0]
-                .1
-                .contains("stressed: red maneuver replaced by white s2"),
-            "{lines:?}"
-        );
+        assert_eq!(lines[0].1, toast);
         let end = [
             Event::TokensCleared {
                 ship: 1,

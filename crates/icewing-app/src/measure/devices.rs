@@ -247,7 +247,8 @@ fn ink(kind: DeviceKind) -> Color {
 #[derive(Component)]
 pub(crate) struct Placed {
     pub id: ObjectId,
-    pub width: f32,
+    /// Półwymiary w lokalnym układzie urządzenia, niezależne od skali modelu.
+    pub half: Vec2,
     kind: DeviceKind,
     pose: Pose,
     shape: Shape,
@@ -262,13 +263,13 @@ impl Placed {
             .chain(edge.first())
             .map(|p| core_mm_to_bevy(p.x as f32, p.y as f32, EDGE_Y))
             .collect();
-        let width = device::outline(d.kind, Pose::default())
+        let half = device::outline(d.kind, Pose::default())
             .iter()
-            .map(|p| p.x.abs() as f32 * 2.)
-            .fold(0., f32::max);
+            .map(|p| Vec2::new(p.x as f32, p.y as f32).abs())
+            .fold(Vec2::ZERO, Vec2::max);
         Self {
             id: d.id,
-            width,
+            half,
             kind: d.kind,
             pose: d.pose,
             shape: device::shape(d.kind, d.pose),
@@ -666,7 +667,7 @@ mod tests {
             };
             let placed = Placed::new(&d);
             assert_eq!(placed.outline.first(), placed.outline.last());
-            assert!(placed.width > 20.);
+            assert!(placed.half.x > 10. && placed.half.y > 0.);
             let m = mesh(kind);
             let Some(VertexAttributeValues::Float32x2(uvs)) = m.attribute(Mesh::ATTRIBUTE_UV_0)
             else {

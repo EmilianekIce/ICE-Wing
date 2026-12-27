@@ -241,7 +241,9 @@ pub fn apply_cmds(
                     && s.pending_proposals() == 0
                     && rules::can_advance(s.state()).is_ok()
                     && (!s.is_live_game()
-                        || rules::validate_live(s.state(), s.me(), &Action::NextPhase).is_ok())
+                        || (s.is_live()
+                            && !s.phase_ready(s.me())
+                            && rules::validate_live(s.state(), s.me(), &Action::NextPhase).is_ok()))
                 {
                     inbox.0.push(GameCmd::Propose(Action::NextPhase));
                 }

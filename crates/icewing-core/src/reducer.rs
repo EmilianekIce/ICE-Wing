@@ -2119,7 +2119,7 @@ fn spawn_squad(
     let mut ids = Vec::new();
     for (slot, (card, name)) in squad.ships.iter().zip(labels).enumerate() {
         let id = new_object_id(state)?;
-        state.mission.register(id, player, card.points);
+        state.mission.register(id, player, card.points, &name);
         let mut counters = BTreeMap::new();
         for (c, v) in [
             (Counter::Hull, card.hull),

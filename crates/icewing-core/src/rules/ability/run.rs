@@ -585,6 +585,8 @@ pub(crate) fn input(
                 flow = super::super::devices::equipment::choose(state, fx, &f, step, *k)?;
             } else if let Some(Step::Reposition(kind)) = step {
                 super::steps_move::reposition(state, fx, &f, *kind, *k)?;
+            } else if let Some(Step::PinpointTractorArray) = step {
+                super::steps_move::tractor_move(state, fx, &f, *k)?;
             } else if let Some(
                 s @ (Step::ChangeDial(..)
                 | Step::ChangeSpeed(_)
@@ -652,7 +654,14 @@ pub(crate) fn input(
         }
         (Wait::YesNo(_), AbilityInput::No | AbilityInput::Done) => {}
         // Krok P.13.2: rezygnacja z przyznanej akcji.
-        (Wait::Action { ship, .. }, AbilityInput::Done | AbilityInput::No) => {
+        (
+            Wait::Action {
+                ship,
+                grant: super::Grant::Optional,
+                ..
+            },
+            AbilityInput::Done | AbilityInput::No,
+        ) => {
             if f.steps
                 .contains(&Step::DropEquipment(crate::ability::DeviceOrder::Bomb))
                 && spec(state, f.src).is_some_and(|a| {
@@ -680,6 +689,11 @@ pub(crate) fn input(
             }
         }
         (Wait::MoveReview { .. }, AbilityInput::Done) => {}
+        (Wait::Dice { face, count }, AbilityInput::Dice(dice)) => {
+            if !super::steps_dice::choose_dice(state, fx, &f, face, count, dice) {
+                return bad();
+            }
+        }
         (
             Wait::Reroll {
                 min: 0, roll: None, ..
@@ -1304,11 +1318,25 @@ pub(crate) fn action_done(
         parent.wait = None;
         parent.pc += 1;
     }
+    let i = state.abilities.runs.len().saturating_sub(1);
     if let Some(f) = state.abilities.runs.last_mut() {
         f.ctx.granted = granted;
         f.ctx.granted_target = target;
         f.ctx.group_action.get_or_insert((ship, kind));
         f.ctx.attempted = true;
+        // XWA FAQ s. 39: najpierw cała akcja obrotu, potem ruch za
+        // pierwsze tractored, dopiero dalej inne zdolności z kolejki.
+        if let Some((
+            owner,
+            Wait::Action {
+                grant: super::Grant::Pinpoint { move_after: true },
+                ..
+            },
+        )) = f.wait
+        {
+            set_wait(state, fx, i, owner, super::steps_move::tractor_choices());
+            return;
+        }
         f.wait = None;
         f.pc += 1;
     }

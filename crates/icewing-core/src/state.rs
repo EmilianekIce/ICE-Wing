@@ -1611,6 +1611,19 @@ fn abilities_ok(rt: &AbilityRuntime, next_id: ObjectId) -> bool {
                         }),
                     Wait::PayCard { ship, cards, .. } => id(*ship) && !cards.is_empty(),
                     // Krok P.13.3.
+                    Wait::Dice { face, count } => {
+                        use crate::ability::{Cost, Step};
+                        let pc = usize::from(f.pc);
+                        (1..=MAX_DICE).contains(count) && match f.cost.get(pc) {
+                            Some(Cost::DieResult(want, n)) => face == want && count == n,
+                            Some(_) => false,
+                            None => match f.steps.get(pc - f.cost.len()) {
+                                Some(Step::DiceChange { from, .. } | Step::DiceCancel { face: from, .. }) => face == from,
+                                Some(Step::SharedToken(_, from)) => face == from && *count == 1,
+                                _ => false,
+                            },
+                        }
+                    }
                     Wait::Reroll { min, max, faces, .. } => {
                         min <= max && *max > 0 && faces.len() <= crate::ability::MAX_LIST
                     }
@@ -1633,6 +1646,7 @@ fn abilities_ok(rt: &AbilityRuntime, next_id: ObjectId) -> bool {
             .all(|q| id(q.src.ship) && q.ctx.device_reviewer.is_none_or(id))
         && crate::rules::ability::equipment::valid(rt, next_id)
         && rt.illicit.keys().all(|ship| id(*ship))
+        && rt.tractored_this_round.iter().copied().all(id)
         && rt.runs.len() <= MAX_RUNS
         && rt.damage_review.as_ref().is_none_or(|r| r.valid(next_id))
         && rt.moments.len() <= MAX_MOMENTS

@@ -44,11 +44,10 @@
 //! ([`ModDenied`]). Żetony zmieniają tylko własne kości strony okna (atakujący: kości ataku
 //! w swoim oknie; obrońca: kości obrony w swoim).
 //! - XWA (docs/rules-notes.md p. 9, wygrywa z FlyCasual): unik zmienia pustą albo skupienie
-//!   (wybór gracza: `dice`; bez wyboru najpierw pusta, potem skupienie, USER 12b-2); namierzenie
+//!   (wybór gracza: `dice`); namierzenie
 //!   przerzuca dowolne kości ataku, także puste; kalkulacja bez skupienia nie jest wydawana;
 //!   DMR-1: przy ataku bronią główną z zasięgu 0 atakujący nie modyfikuje kości ataku.
-//! - USER 12b-2: przerzut bez zaznaczenia ([`reroll_dice`]) bierze puste, a skupienia tylko
-//!   wtedy, gdy statek nie ma skupienia, kalkulacji ani Mocy.
+//! - Przerzut ([`reroll_dice`]) obejmuje wyłącznie zaznaczone kości.
 //! - Zjonizowanie i zagłuszenie nie blokują modyfikacji (to nie są akcje).
 //! - Przerzut w toku (commit bez ujawnienia) wstrzymuje okno: `EndDiceStep`, `ModifyDice`
 //!   i "Apply damage" czekają na ujawnienie (`ActionError::RollPending`), bo cel przerzutu
@@ -857,7 +856,7 @@ pub(crate) fn revealed(state: &mut GameState, roll: RollId, spec: &RollSpec, fx:
                 card: t.src.card,
                 ability: t.src.ability,
             };
-            card_dice(state, t.ship, source, DiceOp::Add(DieFace::Evade), fx);
+            card_dice(state, t.ship, source, DiceOp::Add(DieFace::Evade), None, fx);
         }
     }
 }
@@ -1045,16 +1044,20 @@ struct Change {
     after: Vec<DieFace>,
 }
 
-/// Pierwsza kość spełniająca `pred`: spośród zaznaczonych (`dice`, w podanej kolejności) albo,
-/// bez zaznaczenia, spośród wszystkich po kolei.
-fn pick(faces: &[DieFace], dice: &[u8], pred: impl Fn(DieFace) -> bool) -> Option<usize> {
-    if dice.is_empty() {
-        faces.iter().position(|f| pred(*f))
-    } else {
-        dice.iter()
-            .map(|d| usize::from(*d))
-            .find(|&i| faces.get(i).is_some_and(|f| pred(*f)))
+/// Pojedynczy wynik wskazuje gracz, również gdy pasuje kilka takich samych ścianek.
+fn pick(
+    faces: &[DieFace],
+    dice: &[u8],
+    pred: impl Fn(DieFace) -> bool,
+) -> Result<usize, ModDenied> {
+    let &[d] = dice else {
+        return Err(ModDenied::SelectOneDie);
+    };
+    let i = usize::from(d);
+    if !pred(faces[i]) {
+        return Err(ModDenied::NoMatchingDie);
     }
+    Ok(i)
 }
 
 /// Zaznaczenie kości: każdy indeks w rzucie `0..n`, bez powtórzeń (inaczej `BadDice`).
@@ -1102,7 +1105,7 @@ fn plan_change_from(
             let roll = a.attack_roll.ok_or(ModDenied::NoDice)?;
             let before = faces(state, Some(roll)).to_vec();
             check_selection(dice, before.len())?;
-            let i = pick(&before, dice, |f| f == DieFace::Focus).ok_or(ModDenied::NoMatchingDie)?;
+            let i = pick(&before, dice, |f| f == DieFace::Focus)?;
             let mut after = before.clone();
             after[i] = DieFace::Hit;
             return Ok(Change {
@@ -1180,27 +1183,27 @@ fn plan_change_from(
             if !before.iter().any(|f| is_focus(*f)) {
                 return Err(ModDenied::NoMatchingDie);
             }
-            for f in after
-                .iter_mut()
-                .filter(|f| is_focus(**f))
-                .take(usize::from(focus_limit(state, w.side)))
-            {
-                *f = to;
+            match focus_limit(state, w.side) {
+                0 => return Err(ModDenied::Locked),
+                // Padmé: gracz wybiera, który z kilku wyników wolno mu zmienić.
+                1 if count(&before, DieFace::Focus) > 1 => {
+                    after[pick(&before, dice, is_focus)?] = to;
+                }
+                _ => {
+                    for f in after.iter_mut().filter(|f| is_focus(**f)) {
+                        *f = to;
+                    }
+                }
             }
         }
-        // MOD-2 (XWA): pusta albo skupienie; bez zaznaczenia najpierw pusta (USER 12b-2).
+        // MOD-2 (XWA): pusta albo skupienie.
         ModSource::Token(Token::Evade) => {
-            let i = if dice.is_empty() {
-                pick(&before, dice, |f| f == DieFace::Blank)
-                    .or_else(|| pick(&before, dice, is_focus))
-            } else {
-                pick(&before, dice, |f| f == DieFace::Blank || is_focus(f))
-            };
-            after[i.ok_or(ModDenied::NoMatchingDie)?] = DieFace::Evade;
+            let i = pick(&before, dice, |f| f == DieFace::Blank || is_focus(f))?;
+            after[i] = DieFace::Evade;
         }
         // MOD-3, MOD-5: jedno skupienie.
         _ => {
-            let i = pick(&before, dice, is_focus).ok_or(ModDenied::NoMatchingDie)?;
+            let i = pick(&before, dice, is_focus)?;
             after[i] = to;
         }
     }
@@ -1297,52 +1300,32 @@ pub fn can_modify(
     dice: &[u8],
 ) -> Result<(), ModDenied> {
     match source {
-        ModSource::Token(Token::Lock { .. }) => plan_reroll(state, actor, source, dice),
+        ModSource::Token(Token::Lock { .. }) => {
+            plan_reroll(state, actor, source, dice)?;
+            check_selection(dice, current_faces(state).len())
+        }
         ModSource::Card { card, ability } => card_reroll_check(state, actor, card, ability, dice),
         _ => plan_change(state, actor, source, dice).map(|_| ()),
     }
 }
 
-/// Kości do przerzutu z namierzenia (decyzja użytkownika 12b-2): zaznaczone (`selected`; wynik
-/// rosnąco, bez powtórzeń; indeks spoza rzutu = `BadDice`) albo, bez zaznaczenia, wszystkie
-/// puste jeszcze nieprzerzucane, a skupienia tylko wtedy, gdy statek nie ma żetonu skupienia,
-/// kalkulacji ani Mocy. Pusta lista = `NoDice`. Wynik idzie do `RollSpec::ModReroll::dice`.
+/// Kości do przerzutu z namierzenia albo karty. Wyłącznie wskazane przez gracza, bez
+/// automatycznego doboru. Do `RollSpec::ModReroll::dice` trafiają w kolejności indeksów.
 pub fn reroll_dice(
     state: &GameState,
     actor: PlayerId,
     source: ModSource,
     selected: &[u8],
 ) -> Result<Vec<u8>, ModDenied> {
-    let (w, n) = reroll_window(state, actor, source)?;
-    let mut dice: Vec<u8> = if selected.is_empty() {
-        let mut allowed_focus = focus_limit(state, 0);
-        let focus_too = w.ship.token_count(Token::Focus) == 0
-            && w.ship.token_count(Token::Calculate) == 0
-            && super::ability::hooks::spendable_force(state, w.ship_id, w.ship) == 0;
-        faces(state, w.roll)
-            .iter()
-            .zip(0u8..)
-            .filter(|(f, d)| {
-                if rerolled(&w, *d) {
-                    return false;
-                }
-                if focus_too && **f == DieFace::Focus && allowed_focus > 0 {
-                    allowed_focus -= 1;
-                    return true;
-                }
-                **f == DieFace::Blank
-            })
-            .map(|(_, d)| d)
-            .collect()
-    } else {
-        selected.to_vec()
-    };
+    let mut dice = selected.to_vec();
     dice.sort_unstable();
-    dice.dedup();
-    if dice.iter().any(|d| usize::from(*d) >= n) {
-        return Err(ModDenied::BadDice);
+    if !matches!(
+        source,
+        ModSource::Card { .. } | ModSource::Token(Token::Lock { .. })
+    ) {
+        return Err(ModDenied::NotAModifier);
     }
-    plan_reroll(state, actor, source, &dice)?;
+    can_modify(state, actor, source, &dice)?;
     Ok(dice)
 }
 
@@ -1410,9 +1393,8 @@ pub(crate) fn modify_shared(
     actor: PlayerId,
     holder: ObjectId,
     token: Token,
-    from: DieFace,
+    die: u8,
 ) -> Result<Effects, ActionError> {
-    let die = shared_die(state, from).map_err(|reason| RuleError::CannotModify { reason })?;
     modify_from(state, actor, ModSource::Token(token), &[die], Some(holder))
 }
 
@@ -1743,7 +1725,7 @@ pub fn may_modify(state: &GameState, side: usize, by: usize) -> Result<(), ModDe
 /// Zmiana kości przez zdolność karty.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DiceOp {
-    /// Najwyżej `count` wyników `from` na `to` (kolejno od pierwszej kości).
+    /// Najwyżej `count` wyników `from` na `to`.
     Change {
         from: DieFace,
         to: DieFace,
@@ -1913,87 +1895,115 @@ pub(crate) fn spendable(state: &GameState, by_ship: ObjectId, face: DieFace) -> 
     })
 }
 
+pub(crate) enum CardDice {
+    Skipped,
+    Choose { face: DieFace, count: u8 },
+    Applied,
+}
+
 /// Zmiana kości bieżącego okna zdolnością karty statku `by_ship` (krok P.13.3): ścianki, maska
 /// przerzutów (usunięte kości), licznik modyfikacji i strona, która modyfikowała. Wpis cofania:
 /// `UndoOp::Dice` i `UndoOp::Attack`; zdarzenie `DiceModified` ze źródłem karty. Zablokowana
-/// albo pusta zmiana nic nie robi (`false`).
+/// albo pusta zmiana nic nie robi. Przy kilku możliwych zestawach kości czekamy na wybór
+/// gracza. Nawet kości z tą samą ścianką mogą różnić się prawem do przerzutu.
 pub(crate) fn card_dice(
     state: &mut GameState,
     by_ship: ObjectId,
     source: ModSource,
     op: DiceOp,
+    selected: Option<&[u8]>,
     fx: &mut Effects,
-) -> bool {
+) -> CardDice {
     if state
         .attack
         .as_ref()
         .is_some_and(|a| a.step.unpaired() || a.step.after_neutralize())
     {
-        return change_results(state, by_ship, op, fx);
+        return if selected.is_none() && change_results(state, by_ship, op, fx) {
+            CardDice::Applied
+        } else {
+            CardDice::Skipped
+        };
     }
     let Some((roll, side, color, before)) = target_faces(state) else {
-        return false;
+        return CardDice::Skipped;
     };
     let by = side_of(state, by_ship);
     let Some(a) = state.attack.as_ref() else {
-        return false;
+        return CardDice::Skipped;
     };
     let modifies = !matches!(op, DiceOp::Cancel { .. });
     if modifies
         && (may_modify(state, side, by).is_err() || !weapon_allows(state, side, by_ship, source))
     {
-        return false;
+        return CardDice::Skipped;
     }
     // Obrońca w zasięgu 0: wrogie efekty nie anulują jego wyników (rules-notes p. 8).
     if !modifies && a.range == 0 && side == 1 && by == 0 {
-        return false;
+        return CardDice::Skipped;
     }
     // Atak bronią główną z zasięgu 0: bez dodawania kości ataku.
     if matches!(op, DiceOp::Add(_)) && side == 0 && primary_range_zero(a) {
-        return false;
+        return CardDice::Skipped;
     }
     let mut faces = before.clone();
     let mut mask = a.rerolled[side];
-    match op {
+    let choice = match op {
         DiceOp::Change { from, to, count } => {
-            if !color.has_face(to) {
-                return false;
+            if !color.has_face(to) || from == to {
+                return CardDice::Skipped;
             }
             let count = if from == DieFace::Focus {
                 count.min(focus_limit(state, by))
             } else {
                 count
             };
-            for f in faces
-                .iter_mut()
-                .filter(|f| **f == from)
-                .take(usize::from(count))
-            {
-                *f = to;
-            }
+            Some((from, count, Some(to)))
         }
         DiceOp::Add(face) => {
-            if !color.has_face(face) || faces.len() >= usize::from(MAX_DICE.min(16)) {
-                return false;
+            if selected.is_some()
+                || !color.has_face(face)
+                || faces.len() >= usize::from(MAX_DICE.min(16))
+            {
+                return CardDice::Skipped;
             }
             faces.push(face);
+            None
         }
         DiceOp::Cancel { face, count } | DiceOp::Spend { face, count } => {
             if modifies && face == DieFace::Focus && count > focus_limit(state, by) {
-                return false;
+                return CardDice::Skipped;
             }
-            // Od ostatniej pasującej kości: wcześniejsze indeksy (zaznaczenia, maska) zostają.
-            for _ in 0..count {
-                let Some(i) = faces.iter().rposition(|f| *f == face) else {
-                    break;
-                };
+            Some((face, count, None))
+        }
+    };
+    if let Some((face, n, to)) = choice {
+        let available = count(&before, face);
+        if n == 0 || available == 0 {
+            return CardDice::Skipped;
+        }
+        if let Some(indices) = selected {
+            if indices.len() != usize::from(n)
+                || check_selection(indices, faces.len()).is_err()
+                || indices.iter().any(|d| before[usize::from(*d)] != face)
+            {
+                return CardDice::Skipped;
+            }
+        } else if available > n {
+            return CardDice::Choose { face, count: n };
+        }
+        // Usuwamy od końca, by indeksy i maska przerzutów odpowiadały pierwotnemu rzutowi.
+        for i in (0..before.len()).rev() {
+            if before[i] != face || selected.is_some_and(|indices| !indices.contains(&(i as u8))) {
+                continue;
+            }
+            if let Some(to) = to {
+                faces[i] = to;
+            } else {
                 faces.remove(i);
                 mask = drop_bit(mask, i);
             }
         }
-    }
-    if faces == before {
-        return false;
     }
     let attack_before = state.attack.clone();
     if let Some(r) = state.roll_results.get_mut(&roll)
@@ -2022,7 +2032,7 @@ pub(crate) fn card_dice(
         after: faces,
     });
     record(state, attack_before, effects(), fx);
-    true
+    CardDice::Applied
 }
 
 /// Zmiana bieżącego ataku przez zdolność karty (flaga, liczba kości): `f` na ataku, wpis

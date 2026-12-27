@@ -18,15 +18,17 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
 use egui::{Align2, Color32, Id, Pos2, Rect, RichText, Sense, Ui, pos2, vec2};
 use icewing_core::action::Action;
 use icewing_core::geometry::ObjectId;
+use icewing_core::rules::{self, Weapon};
 use icewing_core::signal::CardSlot;
-use icewing_core::state::{Counter, GameState, PlayerId, Ship as StateShip};
+use icewing_core::state::{Counter, GameState, Phase, PlayerId, Ship as StateShip};
 
 use super::anim;
 use super::card_view::{
     self as cv, CardClick, CardCx, CardKey, CardSlotLocal, CropMode, card_view, pulse_color,
     pulse_frame,
 };
-use super::icons::{Sym, UiImages};
+use super::console::{ConsoleState, Pick};
+use super::icons::UiImages;
 use super::layout::{self, Layout, LayoutFlags};
 use super::selection::Selected;
 use super::theme;
@@ -40,7 +42,7 @@ use crate::table::{Selection, Ship};
 use crate::testships;
 use crate::text as t;
 
-/// Szerokość kolumny ulepszeń w doku i w podglądzie (dwie kolumny + odstęp = 284).
+/// Maksymalna szerokość kolumny ulepszeń w doku i w podglądzie.
 pub const UPGRADE_W: f32 = 138.0;
 /// Odstęp kart.
 const GAP: f32 = 8.0;
@@ -222,7 +224,8 @@ fn ship_header(
     let card = ship.card.as_ref();
     let force = card.map_or(0, |c| c.force);
     let value = ship.counter(Counter::Force);
-    if force > 0 || value > 0 || !ship.tokens.is_empty() {
+    let tokens = super::console::token_syms(id, cx.state, cx.names);
+    if force > 0 || value > 0 || !tokens.is_empty() {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(th.sp.xs + 2., th.sp.xs);
             if force > 0 || value > 0 {
@@ -234,14 +237,8 @@ fn ship_header(
                 )
                 .on_hover_text(format!("Force {value}/{force}"));
             }
-            for (tok, n) in &ship.tokens {
-                super::console::token_glyph(
-                    ui,
-                    Sym::token(tok),
-                    *n,
-                    &t::token_label(cx.names, cx.state, tok),
-                    22.,
-                );
+            for (sym, n, tip) in tokens {
+                super::console::token_glyph(ui, sym, n, &tip, 22.);
             }
         });
     }
@@ -354,6 +351,23 @@ fn upgrade_rows(cx: &CardCx, ship: ObjectId, n: usize) -> Vec<Vec<u8>> {
     rows
 }
 
+/// Zostaw miejsce na uchwyt także wtedy, gdy karty jeszcze nie wymagają
+/// przewijania. Inaczej pasek zwęża i skraca karty, znika po ich zmieszczeniu
+/// i w kolejnej klatce cykl zaczyna się od nowa.
+fn dock_scroll(ui: &mut Ui, scroll_to: Option<f32>, draw: impl FnOnce(&mut Ui)) {
+    let width = (ui.available_width() - ui.spacing().scroll.allocated_width()).max(1.);
+    let mut scroll = egui::ScrollArea::vertical()
+        .id_salt("card_dock_scroll")
+        .auto_shrink([false, false]);
+    if let Some(y) = scroll_to {
+        scroll = scroll.vertical_scroll_offset(y);
+    }
+    scroll.show(ui, |ui| {
+        ui.set_width(width);
+        draw(ui);
+    });
+}
+
 /// Treść doku: nagłówek i karty statku. Zwraca narysowane karty.
 #[allow(clippy::too_many_arguments)]
 fn dock_body(
@@ -372,14 +386,7 @@ fn dock_body(
         ui_state.panel_open = false;
     }
     ui.add_space(th.sp.xs);
-    let mut scroll = egui::ScrollArea::vertical()
-        .id_salt("card_dock_scroll")
-        .auto_shrink([false, false]);
-    if let Some(y) = ui_state.scroll_to {
-        scroll = scroll.vertical_scroll_offset(y);
-    }
-    scroll.show(ui, |ui| {
-        // Po odjęciu obramowania i faktycznej szerokości paska przewijania.
+    dock_scroll(ui, ui_state.scroll_to, |ui| {
         let full_w = ui.available_width();
         let half_w = ((full_w - GAP) * 0.5).clamp(1., UPGRADE_W);
         ui.spacing_mut().item_spacing = vec2(GAP, th.sp.xs + 2.0);
@@ -913,9 +920,27 @@ pub fn core_slot(slot: CardSlotLocal) -> CardSlot {
 /// atakującego. Pokazujemy je niezależnie od stanu walki, jak dla własnych kart.
 pub fn card_click_for(st: &GameState, pack: &Pack, me: PlayerId, key: CardKey) -> CardClick {
     match st.ship(key.ship) {
-        Some(ship) if ship.owner == me && ship.card.is_some() => cv::card_click(
-            &abilities_ui::dock_buttons(st, pack, ship, core_slot(key.slot)),
-        ),
+        Some(ship) if ship.owner == me && ship.card.is_some() => {
+            // W swojej kolejce lub po przyznaniu dodatkowego ataku klik uzbraja broń.
+            // Pozostałe okna (m.in. przeładowanie, modyfikacja, po ataku) należą do
+            // zdolności karty. Nie sprawdzamy tu celu, ładunków ani wymagań broni.
+            if let CardSlotLocal::Upgrade(card) = key.slot
+                && st.attack.is_none()
+                && (rules::ability::attack_grant(st, key.ship).is_some()
+                    || (st.phase == Phase::Engagement
+                        && !ship.engaged
+                        && rules::is_current(st, key.ship)))
+                && rules::weapon(ship, Weapon::Card { card }).is_some()
+            {
+                return CardClick::Attack(card);
+            }
+            cv::card_click(&abilities_ui::dock_buttons(
+                st,
+                pack,
+                ship,
+                core_slot(key.slot),
+            ))
+        }
         Some(ship) if ship.card.is_some() => {
             use icewing_core::ability::{When, Window};
             let mut buttons = abilities_ui::dock_buttons(st, pack, ship, core_slot(key.slot));
@@ -939,9 +964,14 @@ fn click_card(
     me: PlayerId,
     key: CardKey,
     menu: &mut Option<CardKey>,
+    console: &mut ConsoleState,
     out: &mut Vec<GameCmd>,
 ) {
     match card_click_for(st, pack, me, key) {
+        CardClick::Attack(card) => {
+            *menu = None;
+            console.arm_card = Some((key.ship, card));
+        }
         CardClick::Use(b) if b.program.is_some() => {
             info!("ui: card click {key:?} -> {}", b.label);
             *menu = None;
@@ -1016,6 +1046,7 @@ fn card_overlay(
     layout: Res<Layout>,
     settings: Res<AppSettings>,
     mut ui_state: ResMut<CardsUi>,
+    mut console: ResMut<ConsoleState>,
     mut inbox: ResMut<GameInbox>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?.clone();
@@ -1130,7 +1161,17 @@ fn card_overlay(
         .filter(|k| visible && Some(k.ship) == selected);
     for d in &drawn {
         if d.resp.clicked() && !ctx.input(|i| i.modifiers.alt) {
-            click_card(st, &pack, me, d.key, &mut menu, &mut out);
+            click_card(st, &pack, me, d.key, &mut menu, &mut console, &mut out);
+        }
+        if let Some(Pick::CardAttack { ship, card }) = console.pick
+            && d.key.ship == ship
+            && d.key.slot == CardSlotLocal::Upgrade(card)
+        {
+            pulse_frame(
+                &d.resp.ctx.layer_painter(d.resp.layer_id),
+                d.resp.rect,
+                th.col.accent,
+            );
         }
     }
     if let Some(key) = menu {
@@ -1223,6 +1264,100 @@ mod tests {
     use super::*;
 
     #[test]
+    fn card_attack_uses_its_own_slot_in_regular_and_bonus_attacks() {
+        use crate::measure::{AutoOverlay, auto_overlay, pick_weapon, pick_window};
+        use crate::script::{Script, Step};
+        use PlayerId::{Guest, Host};
+        use icewing_core::{GameId, apply};
+        let pack = Pack::default();
+        let key = CardKey::upgrade(1, 1);
+        for bonus in [false, true] {
+            let mut st = GameState::new(GameId([7; 16]));
+            let script =
+                Script::parse(include_str!("../../../../docs/scripts/e12b-no-pack.ron")).unwrap();
+            for step in script.steps {
+                let (who, step) = match step {
+                    Step::Guest(inner) => (Guest, *inner),
+                    step => (Host, step),
+                };
+                let Step::Act(mut action) = step else {
+                    continue;
+                };
+                if let Action::SpawnSquad {
+                    player: Host,
+                    squad,
+                } = &mut action
+                {
+                    let card = &mut squad.ships[0];
+                    // Tylna broń główna nie ma celu. Obie bronie specjalne mają go w łuku.
+                    card.attacks[0].arc = "Rear Arc".into();
+                    card.upgrades = ron::from_str(
+                        r#"[
+                        (card: (xws: "cannon", name: "Cannon"), slot: "Cannon", points: 0,
+                         charges: 0, dual: false, attack: Some((arc: "Front Arc", value: 3,
+                         min_range: 1, max_range: 3, ordnance: false))),
+                        (card: (xws: "torpedo", name: "Torpedo"), slot: "Torpedo", points: 0,
+                         charges: 2, dual: false, attack: Some((arc: "Front Arc", value: 4,
+                         min_range: 2, max_range: 3, ordnance: true, charge_cost: 1)),
+                         program: (abilities: [(label: "Convert", when: Window(ModifyAttackDice),
+                            steps: [DiceChange(from: Hit, to: Crit, count: N(1))])])),
+                    ]"#,
+                    )
+                    .unwrap();
+                    card.program = ron::from_str(
+                        r#"(abilities: [(label: "Bonus", when: Phase(Activation, Start),
+                            steps: [BonusAttack(who: This, weapon: Slot("Torpedo"))])])"#,
+                    )
+                    .unwrap();
+                }
+                if bonus && let Action::SetPhase { phase, .. } = &mut action {
+                    *phase = Phase::Activation;
+                }
+                apply(&mut st, who, &action).unwrap();
+            }
+            if bonus {
+                apply(
+                    &mut st,
+                    Host,
+                    &Action::UseCardAbility {
+                        ship: 1,
+                        card: CardSlot::Pilot,
+                        ability: 0,
+                    },
+                )
+                .unwrap();
+                assert!(rules::ability::attack_grant(&st, 1).is_some());
+            }
+            assert_eq!(pick_weapon(&st, 1, 2, None), Weapon::Primary { arc: 0 });
+            assert_eq!(card_click_for(&st, &pack, Guest, key), CardClick::Nothing);
+            assert_eq!(card_click_for(&st, &pack, Host, key), CardClick::Attack(1));
+            let pick = Pick::CardAttack { ship: 1, card: 1 };
+            assert!(pick_window(&st, Host, pick));
+            let mut console = ConsoleState::default();
+            console.pick = Some(pick);
+            assert!(matches!(
+                auto_overlay(&st, &console),
+                Some(AutoOverlay::Bands { range: (2, 3), .. })
+            ));
+            let declare = |card| Action::Engage {
+                ship: 1,
+                target: 2,
+                weapon: Weapon::Card { card },
+            };
+            if bonus {
+                assert!(apply(&mut st, Host, &declare(0)).is_err());
+            }
+            apply(&mut st, Host, &declare(1)).unwrap();
+            assert_eq!(st.attack.as_ref().unwrap().weapon, Weapon::Card { card: 1 });
+            assert_eq!(st.ship(1).unwrap().counter(Counter::UpgradeCharges(1)), 1);
+            assert!(matches!(
+                card_click_for(&st, &pack, Host, key),
+                CardClick::Use(_)
+            ));
+        }
+    }
+
+    #[test]
     fn condition_click_uses_holder_and_stable_assignment_id() {
         use crate::script::{Script, Step};
         use PlayerId::{Guest, Host};
@@ -1268,7 +1403,15 @@ mod tests {
             CardClick::Nothing
         );
         let mut out = vec![];
-        click_card(&st, &pack, Host, key, &mut None, &mut out);
+        click_card(
+            &st,
+            &pack,
+            Host,
+            key,
+            &mut None,
+            &mut ConsoleState::default(),
+            &mut out,
+        );
         let [GameCmd::Propose(act)] = out.as_slice() else {
             panic!()
         };
@@ -1476,6 +1619,37 @@ mod tests {
             b,
         );
         assert_eq!(big.min, b.min);
+    }
+
+    #[test]
+    fn dock_card_keeps_its_width_at_the_scroll_threshold() {
+        use crate::ui2::icons::UiTex;
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, true, None);
+        // Oryginalna karta 0-66 przy 282 pkt ma wysokość 290 pkt,
+        // przy 276 pkt z uchwytem już tylko 284. W 287 mieści się co druga.
+        let frame = |height| {
+            let mut card = Rect::NOTHING;
+            let mut output = ctx.run_ui(Default::default(), |ui| {
+                ui.set_width(282.);
+                ui.set_height(height);
+                dock_scroll(ui, None, |ui| {
+                    let tex = UiTex {
+                        id: egui::TextureId::User(1),
+                        size: vec2(376., 523.),
+                    };
+                    let width = ui.available_width();
+                    card = w::card_image(ui, tex, width, w::Crop::Pilot).rect;
+                });
+            });
+            output.textures_delta.clear();
+            card
+        };
+        let initial = frame(287.);
+        assert_eq!(initial.width(), 276.);
+        for height in [287., 287., 287., 260., 260., 310., 310., 287.] {
+            assert_eq!(frame(height), initial);
+        }
     }
 
     #[test]

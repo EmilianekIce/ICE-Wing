@@ -219,7 +219,21 @@ fn abil_dice_change_in_own_window_with_undo() {
     assert_eq!(deny(&mut g, HOST, use_(a, 0)), AbilityDeny::NotNow);
     g.ok(GUEST, Action::EndDiceStep);
     let mods = g.fight_now().mods;
-    let ev = step_undo(&mut g, HOST, use_(a, 0));
+    step_undo(&mut g, HOST, use_(a, 0));
+    assert_eq!(g.dice_of(roll), [Focus, Focus, Blank]);
+    assert_eq!(g.fight_now().mods, mods);
+    g.s.validate().unwrap();
+    assert_eq!(
+        deny(&mut g, GUEST, inp(AbilityInput::Dice(vec![0]))),
+        AbilityDeny::NotYourInput
+    );
+    for dice in [vec![], vec![0, 1], vec![2], vec![3]] {
+        assert_eq!(
+            deny(&mut g, HOST, inp(AbilityInput::Dice(dice))),
+            AbilityDeny::BadInput
+        );
+    }
+    let ev = step_undo(&mut g, HOST, inp(AbilityInput::Dice(vec![1])));
     assert!(ev.iter().any(|e| matches!(
         e,
         Event::DiceModified {
@@ -227,11 +241,12 @@ fn abil_dice_change_in_own_window_with_undo() {
             ..
         }
     )));
-    assert_eq!(g.dice_of(roll), [Hit, Focus, Blank]);
+    assert_eq!(g.dice_of(roll), [Focus, Hit, Blank]);
     let f = g.fight_now();
     assert_eq!((f.mods, f.modified), (mods + 1, [1, 0]));
     // Raz na atak (limit `PerMoment` w oknie ataku).
     assert_eq!(deny(&mut g, HOST, use_(a, 0)), AbilityDeny::Limit);
+    assert_eq!(replay(GameState::new(GAME), &g.log).unwrap(), g.s);
 }
 
 #[test]
@@ -255,6 +270,7 @@ fn abil_dice_add_cancel_and_spend_result() {
     let roll = g.roll_attack(&[Hit, Focus, Hit]);
     // Anulowanie nie jest modyfikacją: licznik strony obrońcy bez zmian.
     step_undo(&mut g, GUEST, use_(d, 0));
+    step_undo(&mut g, GUEST, inp(AbilityInput::Dice(vec![2])));
     assert_eq!(g.dice_of(roll), [Hit, Focus]);
     assert_eq!(g.fight_now().modified, [0, 0]);
     g.ok(GUEST, Action::EndDiceStep);
@@ -268,6 +284,41 @@ fn abil_dice_add_cancel_and_spend_result() {
     g.undo(HOST);
     g.set_dice(roll, &[Hit, Hit, Crit]);
     assert_eq!(deny(&mut g, HOST, use_(a, 1)), AbilityDeny::CannotPay);
+}
+
+#[test]
+fn abil_dice_spend_two_selected_results_and_preserve_reroll_mask() {
+    let ha = prog(
+        r#"(abilities: [
+        (label: "Spend two", when: Window(ModifyAttackDice), cond: Is(Attacker, This),
+         cost: [DieResult(Hit, 2)], steps: [Gain(This, Calculate, N(1))]),
+    ])"#,
+    );
+    let (mut g, a, d, _) = fight(ha, CardProgram::default());
+    g.give(a, Token::Lock { target: d }, 1);
+    g.ok(HOST, engage(a, d));
+    let roll = g.roll_attack(&[Hit, Hit, Hit]);
+    g.ok(GUEST, Action::EndDiceStep);
+    g.fair_roll(
+        HOST,
+        RollSpec::ModReroll {
+            source: ModSource::Token(Token::Lock { target: d }),
+            dice: vec![1],
+        },
+    );
+    g.set_dice(roll, &[Hit, Hit, Hit]);
+    assert_eq!(g.fight_now().rerolled, [0b010, 0]);
+    step_undo(&mut g, HOST, use_(a, 0));
+    assert_eq!(g.tok(a, Token::Calculate), 0);
+    assert_eq!(
+        deny(&mut g, HOST, inp(AbilityInput::Dice(vec![0, 0]))),
+        AbilityDeny::BadInput
+    );
+    step_undo(&mut g, HOST, inp(AbilityInput::Dice(vec![2, 0])));
+    assert_eq!(g.dice_of(roll), [Hit]);
+    assert_eq!(g.fight_now().rerolled, [0b001, 0]);
+    assert_eq!(g.tok(a, Token::Calculate), 1);
+    assert_eq!(replay(GameState::new(GAME), &g.log).unwrap(), g.s);
 }
 
 #[test]
