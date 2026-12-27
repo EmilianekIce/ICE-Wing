@@ -131,6 +131,16 @@ pub struct Track {
     pub frames: Vec<(Vec3, Quat)>,
     /// Wylot z ręki (s): wcześniej kości nie widać.
     pub launch: f32,
+    /// Najmocniejsze uderzenie z danej klatki. Pomijamy drgania leżącej kości.
+    pub impacts: Vec<Impact>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Impact {
+    /// Czas od początku całego rzutu, wraz z opóźnieniem wylotu (s).
+    pub time: f32,
+    /// Prędkość zbliżania wzdłuż normalnej przed odbiciem (mm/s).
+    pub speed: f32,
 }
 
 impl Track {
@@ -242,6 +252,7 @@ struct Body {
     still: f32,
     frozen: bool,
     on_floor: bool,
+    impact: f32,
 }
 
 const MASS: f32 = 1.0;
@@ -259,6 +270,7 @@ fn contact(b: &mut Body, r: Vec3, n: Vec3, pen: f32, e: f32, mu: f32) {
     let vp = b.v + b.w.cross(r);
     let vn = vp.dot(n);
     if vn < 0.0 {
+        b.impact = b.impact.max(-vn);
         let rn = r.cross(n);
         let k = 1.0 / MASS + rn.length_squared() * inv_i;
         // Przy małych prędkościach bez odbicia (kość nie drży na wyściółce).
@@ -324,27 +336,35 @@ pub fn simulate(dice: &[Launch], fixed: &[Vec3]) -> Vec<Track> {
             still: 0.0,
             frozen: false,
             on_floor: false,
+            impact: 0.0,
         })
         .collect();
     let mut tracks: Vec<Track> = dice
         .iter()
         .map(|l| Track {
-            frames: Vec::new(),
             launch: l.delay,
+            ..Track::default()
         })
         .collect();
-    let record = |tracks: &mut Vec<Track>, bodies: &[Body]| {
+    let record = |tracks: &mut Vec<Track>, bodies: &mut [Body]| {
         for (t, b) in tracks.iter_mut().zip(bodies) {
             t.frames.push((b.p, b.q));
+            let speed = std::mem::take(&mut b.impact);
+            if speed >= 140.0 {
+                t.impacts.push(Impact {
+                    time: t.duration(),
+                    speed,
+                });
+            }
         }
     };
-    record(&mut tracks, &bodies);
+    record(&mut tracks, &mut bodies);
     let max_frames = (MAX_SECONDS * FPS) as usize;
     for _ in 0..max_frames {
         for _ in 0..SUBSTEPS {
             step(&mut bodies, fixed, dt);
         }
-        record(&mut tracks, &bodies);
+        record(&mut tracks, &mut bodies);
         if bodies.iter().all(|b| b.frozen) {
             break;
         }
@@ -469,6 +489,8 @@ fn step(bodies: &mut [Body], fixed: &[Vec3], dt: f32) {
             b.p += n * pen * wb;
             let rel = (b.v - a.v).dot(n);
             if rel < 0.0 {
+                // Jedno uderzenie pary, także gdy jedna z kości już leży.
+                a.impact = a.impact.max(-rel);
                 let j = -(1.0 + RESTITUTION_DICE) * rel / (wa + wb).max(1e-6);
                 a.v -= n * j * wa;
                 b.v += n * j * wb;
@@ -491,6 +513,7 @@ fn step(bodies: &mut [Body], fixed: &[Vec3], dt: f32) {
             a.p += n * (r2 - dist);
             let vn = a.v.dot(n);
             if vn < 0.0 {
+                a.impact = a.impact.max(-vn);
                 a.v -= n * vn * (1.0 + RESTITUTION_DICE);
             }
         }
@@ -502,12 +525,14 @@ fn step(bodies: &mut [Body], fixed: &[Vec3], dt: f32) {
         if b.p.x.abs() > lx {
             b.p.x = b.p.x.clamp(-lx, lx);
             if b.v.x * b.p.x > 0.0 {
+                b.impact = b.impact.max(b.v.x.abs());
                 b.v.x = -b.v.x * RESTITUTION_WALL;
             }
         }
         if b.p.z.abs() > lz {
             b.p.z = b.p.z.clamp(-lz, lz);
             if b.v.z * b.p.z > 0.0 {
+                b.impact = b.impact.max(b.v.z.abs());
                 b.v.z = -b.v.z * RESTITUTION_WALL;
             }
         }
@@ -779,6 +804,44 @@ mod tests {
         let c = simulate(&throw(4, &mut SimRng(1)), &[]);
         assert_eq!(a[0].frames.len(), c[0].frames.len());
         assert_eq!(a[0].end(), c[0].end());
+    }
+
+    #[test]
+    fn impacts_follow_flight_and_contacts_without_resting_noise() {
+        let drop = Launch {
+            pos: Vec3::Y * 40.,
+            vel: Vec3::ZERO,
+            rot: Quat::IDENTITY,
+            spin: Vec3::ZERO,
+            delay: 0.10,
+        };
+        let tracks = simulate(&[drop], &[]);
+        let first = tracks[0].impacts[0];
+        let fall = (2. * (drop.pos.y - SIM_RADIUS) / GRAVITY).sqrt();
+        assert!((first.time - drop.delay - fall).abs() <= 1. / FPS);
+        assert!(first.speed > 300.);
+
+        let collide = |sign: f32| Launch {
+            pos: Vec3::new(20. * sign, 35., 0.),
+            vel: Vec3::X * (-300. * sign),
+            delay: 0.,
+            ..drop
+        };
+        let tracks = simulate(&[collide(1.), collide(-1.)], &[]);
+        let hits: Vec<_> = tracks
+            .iter()
+            .flat_map(|t| &t.impacts)
+            .filter(|hit| hit.time < 0.05)
+            .collect();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].speed, 600.);
+
+        let still = Launch {
+            pos: Vec3::Y * rest_height(),
+            rot: flatten(drop.rot),
+            ..drop
+        };
+        assert!(simulate(&[still], &[])[0].impacts.is_empty());
     }
 
     #[test]

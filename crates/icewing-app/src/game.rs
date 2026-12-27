@@ -95,24 +95,354 @@ pub struct Toast {
     pub left: f32,
 }
 
+/// Styl ruchu pochodzi z wykonanej akcji, nie z kierunku przesunięcia
+/// podstawki. Ślizg i beczka mogą mieć bardzo podobne punkty końcowe.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub enum Flight {
+    #[default]
+    Cruise,
+    Roll(Direction),
+    Boost,
+    Slam,
+    Flip,
+    Decloak,
+}
+
+impl Flight {
+    pub fn from_move(action: &Action, maneuver: Option<Maneuver>, kind: MoveKind) -> Self {
+        use icewing_core::{
+            action::ShipAction,
+            geometry::{ActionMove, ManeuverExtra},
+        };
+        match action {
+            Action::PerformAction {
+                action: ShipAction::Slam(_),
+                ..
+            } => Self::Slam,
+            Action::ExecuteActionMove { action_move, .. }
+            | Action::PerformAction {
+                action: ShipAction::Reposition(action_move),
+                ..
+            } => match action_move {
+                ActionMove::BarrelRoll { direction, .. }
+                | ActionMove::ViperRoll { direction, .. }
+                | ActionMove::ViperTurnRoll { direction, .. } => Self::Roll(*direction),
+                ActionMove::Boost { .. } => Self::Boost,
+                ActionMove::Adjust { .. } => Self::Cruise,
+                _ => Self::Decloak,
+            },
+            _ if kind == MoveKind::Full
+                && maneuver.is_some_and(|m| m.extra == ManeuverExtra::Koiogran) =>
+            {
+                Self::Flip
+            }
+            _ => Self::Cruise,
+        }
+    }
+}
+
 /// Animacja statku: próbki pozy od startu do końca ruchu.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct AnimRequest {
+    pub flight: Flight,
+    pub contacts: Vec<Contact>,
     pub ship: ObjectId,
     pub samples: Vec<Pose>,
     pub seconds: f32,
     pub undo: bool,
 }
 
+/// Punkt kontaktu z potwierdzonego zdarzenia. Nigdy nie odtwarzamy
+/// hipotetycznego miejsca w którym zakończyłby się pełny manewr.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Contact {
+    pub at: f32,
+    pub pose: Pose,
+    pub other: Option<ObjectId>,
+}
+
+impl Contact {
+    pub const SECONDS: f32 = 0.46;
+}
+
+impl AnimRequest {
+    /// Profil prędkości służy też do wyznaczenia chwili przelotu przez skałę.
+    pub fn distance(&self, t: f32) -> f32 {
+        let t = t.clamp(0., 1.);
+        let bias = match self.flight {
+            Flight::Boost | Flight::Slam => 0.62,
+            Flight::Roll(_) => -0.14,
+            Flight::Flip => 0.32,
+            _ => 0.,
+        };
+        let u = t + bias * t * (1. - t);
+        u * u * (3. - 2. * u)
+    }
+
+    pub(crate) fn moved(state: &GameState, action: &Action, event: &Event) -> Option<Self> {
+        use icewing_core::geometry::obstacle::{self, ObstacleKind};
+        let Event::Moved {
+            ship,
+            from,
+            to,
+            kind,
+            bumped,
+            touched,
+            maneuver,
+            ..
+        } = event
+        else {
+            return None;
+        };
+        // Zablokowana beczka ani dopalacz nie ujawniają zamierzonego miejsca.
+        if from == to || *kind == MoveKind::Blocked {
+            return None;
+        }
+        let m = maneuver.map(|r| r.maneuver);
+        let samples = move_samples(state, action, m, *from, *to, *kind);
+        if samples.len() < 2 {
+            return None;
+        }
+        let mut req = Self {
+            ship: *ship,
+            flight: Flight::from_move(action, m, *kind),
+            seconds: flight_seconds(&samples),
+            samples,
+            undo: false,
+            contacts: vec![],
+        };
+        if matches!(kind, MoveKind::Partial { .. }) {
+            for &id in bumped {
+                if let Some(other) = state.ship(id) {
+                    req.contacts.push(Contact {
+                        at: req.seconds * 0.92,
+                        pose: other.pose,
+                        other: Some(id),
+                    });
+                }
+            }
+        }
+        for &id in touched {
+            let Some(token) = state.obstacles.token(id) else {
+                continue;
+            };
+            let Some(pose) = token.pose else { continue };
+            if !obstacle::lookup(&token.xws).is_some_and(|o| o.kind == ObstacleKind::Asteroid) {
+                continue;
+            }
+            // Odprysk pojawia się przy skale, także gdy podstawką
+            // kończymy daleko za nią. Szablon nad statkiem nie jest bumpem.
+            let (index, _) = req.samples.iter().enumerate().min_by_key(|(_, p)| {
+                let x = i64::from(p.x) - i64::from(pose.x);
+                let y = i64::from(p.y) - i64::from(pose.y);
+                x * x + y * y
+            })?;
+            let along = index as f32 / (req.samples.len() - 1) as f32;
+            let (mut lo, mut hi) = (0., 1.);
+            for _ in 0..12 {
+                let t = (lo + hi) / 2.;
+                if req.distance(t) < along {
+                    lo = t;
+                } else {
+                    hi = t;
+                }
+            }
+            req.contacts.push(Contact {
+                at: req.seconds * (hi - 0.026).clamp(0.13, 0.88),
+                pose,
+                other: None,
+            });
+        }
+        Some(req)
+    }
+}
+
 /// Dopiero potwierdzone zakończenie ataku wyzwala lokalną salwę na stole.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Shot {
+    pub weapon: String,
+    pub turret: bool,
     pub attacker: ObjectId,
     pub defender: ObjectId,
     pub hit: bool,
-    pub shield: bool,
-    pub hull: bool,
-    pub critical: bool,
+    pub shield: Impact,
+    pub hull: Impact,
+}
+
+/// Najsilniejszy potwierdzony skutek na danej warstwie. Ten sam opis
+/// trafia do stołu, miksera i lokalnego obserwatora bez danych kart.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+pub enum Impact {
+    None,
+    Hit,
+    Crit,
+}
+
+impl Impact {
+    pub fn present(self) -> bool {
+        self != Self::None
+    }
+
+    fn record(&mut self, critical: bool) {
+        *self = (*self).max(if critical { Self::Crit } else { Self::Hit });
+    }
+}
+
+/// Broń główna może mieć osobne łuki stałe i obrotowe na jednym statku.
+/// Zapamiętujemy wybór z deklaracji, zanim karta zużyje ostatni ładunek.
+#[derive(Default)]
+pub(crate) struct FiringMode {
+    xws: String,
+    turret: bool,
+}
+
+pub(crate) fn weapon_key(
+    state: &GameState,
+    ship: ObjectId,
+    weapon: icewing_core::rules::Weapon,
+) -> FiringMode {
+    use icewing_core::rules::{self, Weapon};
+    let Some(ship) = state.squad_ship(ship) else {
+        return FiringMode::default();
+    };
+    let turret = rules::weapon(ship, weapon).is_some_and(|stats| stats.arc.is_turret());
+    let xws = match weapon {
+        Weapon::Primary { .. } => String::new(),
+        Weapon::Card { card } => ship
+            .card
+            .as_ref()
+            .and_then(|c| c.upgrades.get(usize::from(card)))
+            .map_or_else(String::new, |u| u.card.xws.clone()),
+    };
+    FiringMode { xws, turret }
+}
+
+/// Plasma Torpedoes potrafią zdjąć ostatnią osłonę przed wpisem
+/// AttackFinished. Pamiętamy potwierdzoną stratę do końca tego ataku.
+#[derive(Default)]
+pub(crate) struct ShieldLoss(BTreeSet<ObjectId>);
+
+impl ShieldLoss {
+    pub(crate) fn observe(&mut self, events: &[Event]) {
+        for event in events {
+            match event {
+                Event::Engaged { .. } | Event::Undone { applied: true, .. } => self.0.clear(),
+                Event::CounterChanged {
+                    ship,
+                    counter: Counter::Shields,
+                    from,
+                    to,
+                } if to < from => {
+                    self.0.insert(*ship);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    pub(crate) fn finish(&mut self, shot: &mut Shot) {
+        let lost = self.0.contains(&shot.defender);
+        self.0.clear();
+        if lost && shot.hit && shot.weapon.starts_with("plasmatorpedoes") {
+            shot.shield.record(false);
+        }
+    }
+}
+
+impl Shot {
+    pub const PENETRATION: f32 = 0.06;
+
+    pub(crate) fn resolved(
+        attacker: ObjectId,
+        defender: ObjectId,
+        hit: bool,
+        weapon: FiringMode,
+        events: &[Event],
+    ) -> Self {
+        let mut shot = Self {
+            attacker,
+            defender,
+            hit,
+            weapon: weapon.xws,
+            turret: weapon.turret,
+            shield: Impact::None,
+            hull: Impact::None,
+        };
+        for event in events {
+            // Efekt karty może wyczerpać ostatnią osłonę przed obrażeniami.
+            if let Event::CounterChanged {
+                ship,
+                counter: Counter::Shields,
+                from,
+                to,
+            } = event
+                && *ship == defender
+                && to < from
+            {
+                shot.shield.record(false);
+            }
+            if let Event::DamageSuffered {
+                ship,
+                hits,
+                crits,
+                replaced,
+                shields_lost,
+                cards,
+                ..
+            } = event
+                && *ship == defender
+            {
+                // DamageSuffered uwzględnia już neutralizację, efekty broni
+                // i zapobieganie. Zwykłe trafienia schodzą przed krytykami.
+                // Karta może się sama zakryć, zanim gracz zobaczy animację.
+                let critical = u16::from(crits.saturating_sub(*replaced));
+                let absorbed = shields_lost.saturating_sub(u16::from(*hits)).min(critical);
+                if *shields_lost > 0 {
+                    shot.shield.record(absorbed > 0);
+                }
+                if !cards.is_empty() {
+                    shot.hull.record(critical > absorbed);
+                }
+            }
+        }
+        shot
+    }
+}
+
+/// Lokalny efekt obejmuje wyłącznie żeton i właściciela ruchu.
+/// Szczegóły cofania pozostają w silniku.
+#[derive(Clone, Copy)]
+pub enum DeviceFx {
+    Place {
+        ship: ObjectId,
+        device: icewing_core::rules::devices::Device,
+        launch: bool,
+    },
+    Detonate(icewing_core::rules::devices::Device),
+    Relocate(ObjectId),
+    Clear,
+}
+
+impl DeviceFx {
+    fn from_event(event: &Event) -> Option<Self> {
+        Some(match *event {
+            Event::DevicePlaced {
+                ship,
+                device,
+                launch,
+            } => Self::Place {
+                ship,
+                device,
+                launch,
+            },
+            Event::DeviceDetonated { device } => Self::Detonate(device),
+            Event::RemoteRelocated { device, .. } => Self::Relocate(device),
+            Event::Undone { applied: true, .. } => Self::Clear,
+            _ => return None,
+        })
+    }
 }
 
 /// Sesja i wszystko, co interfejs o niej wie.
@@ -150,6 +480,12 @@ pub struct Game {
     pub dice_events: Vec<Event>,
     pub anims: Vec<AnimRequest>,
     pub shots: Vec<Shot>,
+    /// Tylko faktyczne zdjęcie zniszczonego statku, także po ogniu jednoczesnym.
+    pub destroyed: Vec<ObjectId>,
+    pub device_fx: Vec<DeviceFx>,
+    pub sounds: Vec<crate::sound::Cue>,
+    declared: Option<(ObjectId, ObjectId, FiringMode)>,
+    shield_loss: ShieldLoss,
     /// Statki, których `SetPose` odrzucono (interfejs puszcza ich pozę z przeciągania).
     pub rejected_poses: Vec<ObjectId>,
     /// Gość: wersja danych hosta do zdobycia (po `DataNeeded`, obsługa w `data_update.rs`).
@@ -733,6 +1069,9 @@ pub fn poll_sessions(
             }
             SessionEvent::Synced { seq, how } => match how {
                 SyncKind::Snapshot => {
+                    g.declared = None;
+                    g.shield_loss = ShieldLoss::default();
+                    g.destroyed.clear();
                     need_rebuild = true;
                     push_line(
                         &mut g.journal,
@@ -752,7 +1091,11 @@ pub fn poll_sessions(
                 }
             },
             SessionEvent::Applied { entry, events } => {
+                g.shield_loss.observe(&events);
                 let state = session.state();
+                if let Some(cue) = crate::sound::tokens(&events) {
+                    g.sounds.push(cue);
+                }
                 for (kind, t) in
                     text::describe(&g.names, state, entry.actor, &entry.action, &events)
                 {
@@ -763,6 +1106,15 @@ pub fn poll_sessions(
                     });
                 }
                 for e in &events {
+                    if let Event::ShipDestroyed { ship, .. } = e {
+                        g.destroyed.push(*ship);
+                    }
+                    if let Some(effect) = DeviceFx::from_event(e) {
+                        g.device_fx.push(effect);
+                    }
+                    if let Some(cue) = crate::sound::event(e, state) {
+                        g.sounds.push(cue);
+                    }
                     // Przy schowanym dzienniku ruch rywala już wyświetla
                     // ui2::toasts. Tu wyjaśniamy skutki własnego ruchu.
                     if entry.actor == me
@@ -793,24 +1145,10 @@ pub fn poll_sessions(
                             }
                         }
                         Event::Moved {
-                            ship,
-                            from,
-                            to,
-                            kind,
-                            bumped,
-                            maneuver,
-                            ..
+                            ship, kind, bumped, ..
                         } => {
-                            let executed = maneuver.map(|r| r.maneuver);
-                            let samples =
-                                move_samples(state, &entry.action, executed, *from, *to, *kind);
-                            if samples.len() >= 2 && from != to {
-                                g.anims.push(AnimRequest {
-                                    ship: *ship,
-                                    seconds: flight_seconds(&samples),
-                                    samples,
-                                    undo: false,
-                                });
+                            if let Some(motion) = AnimRequest::moved(state, &entry.action, e) {
+                                g.anims.push(motion);
                             }
                             if !bumped.is_empty() {
                                 let t = text::collision_toast(state, *ship, bumped);
@@ -835,6 +1173,8 @@ pub fn poll_sessions(
                             ship: *ship,
                             samples: vec![*from, *to],
                             seconds: UNDO_SECONDS,
+                            contacts: vec![],
+                            flight: Flight::Cruise,
                             undo: true,
                         }),
                         Event::ShipSpawned { ship, owner } if *owner == me && entry.actor == me => {
@@ -858,39 +1198,46 @@ pub fn poll_sessions(
                         Event::DiceRolled { .. }
                         | Event::DiceRerolled { .. }
                         | Event::DieFaceSet { .. } => g.dice_events.push(e.clone()),
+                        Event::Engaged {
+                            ship,
+                            target,
+                            dice: Some(dice),
+                        } => {
+                            g.declared =
+                                Some((*ship, *target, weapon_key(state, *ship, dice.weapon)));
+                        }
                         Event::AttackFinished {
                             attacker,
                             defender,
                             result,
                         } => {
-                            let damage = events.iter().find_map(|e| match e {
-                                Event::DamageSuffered {
-                                    ship,
-                                    shields_lost,
-                                    cards,
-                                    ..
-                                } if ship == defender => Some((
-                                    *shields_lost > 0,
-                                    !cards.is_empty(),
-                                    cards.iter().any(|c| c.faceup),
-                                )),
-                                _ => None,
-                            });
-                            let (shield, hull, critical) = damage.unwrap_or_default();
-                            g.shots.push(Shot {
-                                attacker: *attacker,
-                                defender: *defender,
-                                hit: result.hit,
-                                shield,
-                                hull,
-                                critical,
-                            });
+                            // Po wznowieniu w połowie ataku deklaracja jest już w historii statku.
+                            let key = g
+                                .declared
+                                .take()
+                                .filter(|(a, d, _)| a == attacker && d == defender)
+                                .map(|(_, _, key)| key)
+                                .or_else(|| {
+                                    let record = state
+                                        .squad_ship(*attacker)?
+                                        .attacks_round
+                                        .iter()
+                                        .rev()
+                                        .find(|a| a.target == *defender)?;
+                                    Some(weapon_key(state, *attacker, record.weapon))
+                                })
+                                .unwrap_or_default();
+                            let mut shot =
+                                Shot::resolved(*attacker, *defender, result.hit, key, &events);
+                            g.shield_loss.finish(&mut shot);
+                            g.shots.push(shot);
                         }
                         _ => {}
                     }
                 }
             }
             SessionEvent::Rejected { action, error } => {
+                g.sounds.push(crate::sound::Cue::denied());
                 if is_rule_reject(&error) {
                     push_rule_reject(&mut g.rule_rejects, format!("{error}: {action:?}"));
                 }
@@ -1127,6 +1474,168 @@ mod tests {
             assert!(p.x.abs() < 457_200 - 20_000);
         }
         assert_ne!(spawn_pose(PlayerId::Host, 1), spawn_pose(PlayerId::Host, 2));
+    }
+
+    #[test]
+    fn impacts_use_effective_damage_even_when_the_crit_is_absorbed_or_repaired() {
+        use Impact::{Crit, Hit};
+        for (hits, crits, replaced, shields_lost, dealt, shield, hull) in [
+            (0, 0, 0, 0, 0, Impact::None, Impact::None),
+            (1, 0, 0, 1, 0, Hit, Impact::None),
+            (0, 1, 0, 1, 0, Crit, Impact::None),
+            (1, 0, 0, 0, 1, Impact::None, Hit),
+            (0, 1, 0, 0, 2, Impact::None, Crit),
+            (1, 1, 0, 1, 1, Hit, Crit),
+            (0, 2, 0, 1, 1, Crit, Crit),
+            (0, 1, 1, 0, 1, Impact::None, Hit),
+        ] {
+            let damage = |ship| Event::DamageSuffered {
+                ship,
+                roll: 1,
+                hits,
+                crits,
+                replaced,
+                shields_lost,
+                cards: vec![
+                    icewing_core::state::DamageCard {
+                        kind: None,
+                        faceup: false
+                    };
+                    dealt
+                ],
+            };
+            let shot = Shot::resolved(1, 2, true, FiringMode::default(), &[damage(2)]);
+            assert_eq!((shot.shield, shot.hull), (shield, hull));
+            let other = Shot::resolved(1, 2, true, FiringMode::default(), &[damage(3)]);
+            assert_eq!((other.shield, other.hull), (Impact::None, Impact::None));
+        }
+    }
+
+    #[test]
+    fn plasma_remembers_confirmed_shield_loss_across_entries_only_for_this_attack() {
+        let mut fx = ShieldLoss::default();
+        fx.observe(&[Event::CounterChanged {
+            ship: 2,
+            counter: Counter::Shields,
+            from: 1,
+            to: 0,
+        }]);
+        fx.observe(&[Event::CounterChanged {
+            ship: 3,
+            counter: Counter::Shields,
+            from: 2,
+            to: 1,
+        }]);
+        let make = || {
+            Shot::resolved(
+                1,
+                2,
+                true,
+                FiringMode {
+                    xws: "plasmatorpedoes".into(),
+                    turret: false,
+                },
+                &[],
+            )
+        };
+        let mut shot = make();
+        fx.finish(&mut shot);
+        assert_eq!((shot.shield, shot.hull), (Impact::Hit, Impact::None));
+        let mut next = make();
+        fx.finish(&mut next);
+        assert_eq!(next.shield, Impact::None);
+    }
+
+    #[test]
+    fn a_partial_k_turn_does_not_invert_the_ship() {
+        let m = Maneuver::straight(4).with_extra(icewing_core::geometry::ManeuverExtra::Koiogran);
+        let action = Action::ExecuteManeuver {
+            ship: 1,
+            maneuver: m,
+        };
+        assert_eq!(
+            Flight::from_move(&action, Some(m), MoveKind::Full),
+            Flight::Flip
+        );
+        assert_eq!(
+            Flight::from_move(&action, Some(m), MoveKind::Partial { part: 100 }),
+            Flight::Cruise
+        );
+    }
+
+    #[test]
+    fn only_a_confirmed_bump_or_asteroid_marks_the_played_path() {
+        let mut st = GameState::new(GameId::default());
+        let owner = PlayerId::Host;
+        for y in [0, 160_000] {
+            icewing_core::reducer::apply(
+                &mut st,
+                owner,
+                &Action::SpawnTestShip {
+                    owner,
+                    size: icewing_core::geometry::BaseSize::Small,
+                    pose: Pose::new(0, y, 0),
+                    name: "test".into(),
+                },
+            )
+            .unwrap();
+        }
+        let m = Maneuver::straight(3);
+        let action = Action::ExecuteManeuver {
+            ship: 1,
+            maneuver: m,
+        };
+        let moved = |kind, y, bumped, touched| Event::Moved {
+            ship: 1,
+            from: Pose::default(),
+            to: Pose::new(0, y, 0),
+            kind,
+            bumped,
+            crossed: vec![2],
+            touched,
+            maneuver: None,
+        };
+        let fly_over = moved(MoveKind::Full, 160_000, vec![], vec![]);
+        assert!(
+            AnimRequest::moved(&st, &action, &fly_over)
+                .unwrap()
+                .contacts
+                .is_empty()
+        );
+        let blocked = moved(MoveKind::Blocked, 0, vec![2], vec![]);
+        assert!(AnimRequest::moved(&st, &action, &blocked).is_none());
+        let bump = moved(
+            MoveKind::Partial { part: 750 },
+            120_000,
+            vec![2, 99],
+            vec![],
+        );
+        let req = AnimRequest::moved(&st, &action, &bump).unwrap();
+        assert_eq!(req.contacts.len(), 1);
+        assert_eq!(req.contacts[0].other, Some(2));
+        assert_eq!(req.samples.last().unwrap().y, 120_000);
+        st.obstacles
+            .tokens
+            .push(icewing_core::rules::obstacle::Token {
+                id: 10001,
+                owner,
+                placed_by: Some(owner),
+                xws: "coreasteroid1".into(),
+                pose: Some(Pose::new(0, 80_000, 0)),
+            });
+        let through = moved(MoveKind::Full, 160_000, vec![], vec![10001]);
+        let req = AnimRequest::moved(&st, &action, &through).unwrap();
+        assert_eq!(req.contacts.len(), 1);
+        assert_eq!(req.contacts[0].other, None);
+        let along = req.distance(req.contacts[0].at / req.seconds);
+        assert!((0.39..0.56).contains(&along));
+        st.obstacles.tokens[0].xws = "gascloud1".into();
+        assert!(
+            AnimRequest::moved(&st, &action, &through)
+                .unwrap()
+                .contacts
+                .is_empty()
+        );
     }
 
     #[test]

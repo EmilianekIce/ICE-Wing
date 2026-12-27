@@ -32,6 +32,7 @@ use crate::data_update::{
 };
 use crate::pack::{MatEntry, Pack};
 use crate::scene;
+use crate::sound::{Mixer, SoundGroup};
 use crate::text as t;
 
 /// Kroki skali w oknie ustawień (0 = automatycznie).
@@ -295,6 +296,12 @@ pub fn set(s: &mut AppSettings, name: &str, value: &str) -> Result<(), String> {
         }
         "hover_cards" => s.hover_cards = parse_bool(value)?,
         "animations" => s.animations = parse_bool(value)?,
+        "master_volume" => s.master_volume = parse_u16(name, value, (0, 100, 100))? as u8,
+        "table_volume" => s.set_table_volume(parse_u16(name, value, (0, 65, 100))? as u8),
+        "bomb_volume" => s.bomb_volume = Some(parse_u16(name, value, (0, 65, 100))? as u8),
+        "dice_volume" => s.dice_volume = Some(parse_u16(name, value, (0, 65, 100))? as u8),
+        "token_volume" => s.token_volume = Some(parse_u16(name, value, (0, 65, 100))? as u8),
+        "ui_volume" => s.ui_volume = parse_u16(name, value, (0, 40, 100))? as u8,
         "ui_scale_pct" => {
             s.ui_scale_pct = match value.trim() {
                 "auto" => 0,
@@ -432,6 +439,67 @@ fn setting_row(ui: &mut Ui, title: &str, hint: Option<&str>, control: impl FnOnc
     }
 }
 
+fn volume_row(
+    ui: &mut Ui,
+    title: &str,
+    volume: &mut u8,
+    test: Option<SoundGroup>,
+    mixer: &mut Mixer,
+) {
+    setting_row(ui, title, Some(t::SET_VOLUME_HINT), |ui| {
+        if let Some(group) = test
+            && ui
+                .add(
+                    button(Kind::Secondary, t::SET_TEST_AUDIO)
+                        .small()
+                        .min_width(50.),
+                )
+                .clicked()
+        {
+            mixer.preview = Some(group);
+        }
+        ui.spacing_mut().interact_size.x = 56.;
+        let width = if test.is_some() { 136. } else { 194. };
+        ui.spacing_mut().slider_width = (ui.available_width() - 64.).clamp(72., width);
+        ui.add(egui::Slider::new(volume, 0..=100).suffix("%"));
+    });
+}
+
+fn sound_section(ui: &mut Ui, s: &mut AppSettings, mixer: &mut Mixer) {
+    section_caption(ui, t::SETTINGS_AUDIO);
+    volume_row(ui, t::SET_MASTER_AUDIO, &mut s.master_volume, None, mixer);
+    let mut ships = s.table_volume;
+    volume_row(
+        ui,
+        t::SET_TABLE_AUDIO,
+        &mut ships,
+        Some(SoundGroup::Ships),
+        mixer,
+    );
+    for (title, group, level) in [
+        (t::SET_BOMB_AUDIO, SoundGroup::Bombs, &mut s.bomb_volume),
+        (t::SET_DICE_AUDIO, SoundGroup::Dice, &mut s.dice_volume),
+        (t::SET_TOKEN_AUDIO, SoundGroup::Tokens, &mut s.token_volume),
+    ] {
+        let current = level.unwrap_or(s.table_volume);
+        let mut volume = current;
+        volume_row(ui, title, &mut volume, Some(group), mixer);
+        if volume != current {
+            *level = Some(volume);
+        }
+    }
+    volume_row(
+        ui,
+        t::SET_UI_AUDIO,
+        &mut s.ui_volume,
+        Some(SoundGroup::Interface),
+        mixer,
+    );
+    if ships != s.table_volume {
+        s.set_table_volume(ships);
+    }
+}
+
 fn bool_row(ui: &mut Ui, id: &str, title: &str, hint: &str, value: &mut bool) {
     setting_row(ui, title, Some(hint), |ui| {
         switch(ui, Id::new(("ui2_set", id)), value);
@@ -456,7 +524,7 @@ fn gfx_row(ui: &mut Ui, title: &str, hint: Option<&str>, value: &mut Option<bool
 
 fn section_caption(ui: &mut Ui, text: &str) {
     let th = theme::of(ui);
-    ui.add_space(th.sp.md);
+    ui.add_space(th.sp.sm);
     ui.horizontal(|ui| {
         ui.set_height(18.);
         ui.label(w::caption_text(ui, text).color(th.col.info));
@@ -485,6 +553,7 @@ pub fn settings_window(
     mut settings: ResMut<AppSettings>,
     mut card: ResMut<CardData>,
     mut pack: ResMut<Pack>,
+    mut mixer: ResMut<Mixer>,
 ) -> Result {
     if !overlays.settings {
         return Ok(());
@@ -613,18 +682,11 @@ pub fn settings_window(
                             segmented(ui, &mut s.ui_scale_pct, &refs);
                         },
                     );
+                    sound_section(ui, &mut s, &mut mixer);
                     section_caption(ui, t::SETTINGS_DICE);
                     let red_popup = dice_row(ui, t::SET_DICE_ATTACK, &mut s.dice.attack, true);
                     let green_popup = dice_row(ui, t::SET_DICE_DEFENSE, &mut s.dice.defense, false);
                     popups.extend([red_popup, green_popup]);
-                    section_caption(ui, t::SETTINGS_ADVANCED);
-                    bool_row(
-                        ui,
-                        "advanced",
-                        t::SET_ADVANCED,
-                        t::SET_ADVANCED_HINT,
-                        &mut s.advanced,
-                    );
                     let ui = ui2;
                     section_caption(ui, t::SETTINGS_GRAPHICS);
                     let g = &mut s.graphics;
@@ -648,6 +710,14 @@ pub fn settings_window(
                     mat_popup = mat_row(ui, &mut s.mat, &pack.mats(), overlays.mat_list);
                     section_caption(ui, t::SETTINGS_LIGHT);
                     light_section(ui, &mut s.graphics);
+                    section_caption(ui, t::SETTINGS_ADVANCED);
+                    bool_row(
+                        ui,
+                        "advanced",
+                        t::SET_ADVANCED,
+                        t::SET_ADVANCED_HINT,
+                        &mut s.advanced,
+                    );
                     section_caption(ui, t::SETTINGS_DATA);
                     #[cfg(feature = "self-update")]
                     bool_row(
@@ -1033,6 +1103,90 @@ mod tests {
             assert!(!s.hover_cards);
         }
         assert!(set(&mut s, "card_view", "unknown").is_err());
+    }
+
+    #[test]
+    fn test_buttons_preview_their_own_group_without_changing_levels() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, true, None);
+        let mut settings = AppSettings::default();
+        let mut mixer = Mixer::default();
+        let mut frame = |events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..default()
+                },
+                |ui| {
+                    ui.set_width(390.);
+                    sound_section(ui, &mut settings, &mut mixer);
+                },
+            );
+            output.textures_delta.clear();
+            let buttons = output
+                .shapes
+                .iter()
+                .filter_map(|s| {
+                    let egui::Shape::Text(text) = &s.shape else {
+                        return None;
+                    };
+                    (text.galley.text() == t::SET_TEST_AUDIO)
+                        .then(|| text.pos + text.galley.size() * 0.5)
+                })
+                .collect::<Vec<_>>();
+            (buttons, mixer.preview.take())
+        };
+        let (buttons, preview) = frame(vec![]);
+        assert_eq!(buttons.len(), 5);
+        assert!(preview.is_none());
+        for (pos, group) in buttons.into_iter().zip([
+            SoundGroup::Ships,
+            SoundGroup::Bombs,
+            SoundGroup::Dice,
+            SoundGroup::Tokens,
+            SoundGroup::Interface,
+        ]) {
+            let pointer = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: default(),
+            };
+            frame(vec![egui::Event::PointerMoved(pos), pointer(true)]);
+            assert_eq!(frame(vec![pointer(false)]).1, Some(group));
+        }
+        assert_eq!(settings, AppSettings::default());
+    }
+
+    #[test]
+    fn volume_settings_accept_percentages_and_reject_invalid_values() {
+        let mut s = AppSettings::default();
+        for (key, value) in [
+            ("master_volume", "72"),
+            ("table_volume", "0"),
+            ("bomb_volume", "100"),
+            ("dice_volume", "41"),
+            ("token_volume", "12"),
+            ("ui_volume", "11"),
+        ] {
+            set(&mut s, key, value).unwrap();
+            let prev = s.clone();
+            for bad in ["-1", "101", "loud"] {
+                assert!(set(&mut s, key, bad).is_err());
+                assert_eq!(s, prev);
+            }
+        }
+        assert_eq!(
+            (
+                s.master_volume,
+                s.table_volume,
+                s.bomb_volume(),
+                s.dice_volume(),
+                s.token_volume(),
+                s.ui_volume
+            ),
+            (72, 0, 100, 41, 12, 11)
+        );
     }
 
     #[test]

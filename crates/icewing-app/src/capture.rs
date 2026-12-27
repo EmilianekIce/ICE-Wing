@@ -14,7 +14,7 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_dis
 use crate::dice3d::DiceTable;
 use crate::media::{MAX_WAIT_FRAMES, MediaReady};
 use crate::script::ScriptRunner;
-use crate::table::ShipAnim;
+use crate::table::{ShipAnim, Still};
 
 /// Kod wyjścia, gdy kroki skryptu się nie udały.
 const SCRIPT_FAILED_EXIT: u8 = 6;
@@ -43,14 +43,22 @@ pub struct CaptureConfig {
 #[derive(Resource, Default)]
 struct CaptureState {
     requested_at: Option<u32>,
+    // Opcjonalna seria diagnostyczna PNG jednego potwierdzonego zdarzenia.
+    steps: u32,
+    index: u32,
 }
 
 pub struct CapturePlugin(pub CaptureConfig);
 
 impl Plugin for CapturePlugin {
     fn build(&self, app: &mut App) {
+        let steps = std::env::var("ICEWING_TABLE_STEPS")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .filter(|n| (1..=240).contains(n))
+            .unwrap_or(0);
         app.insert_resource(self.0.clone())
-            .init_resource::<CaptureState>()
+            .insert_resource(CaptureState { steps, ..default() })
             .add_systems(Last, drive_capture);
     }
 }
@@ -66,6 +74,7 @@ fn drive_capture(
     runner: Option<Res<ScriptRunner>>,
     anims: Query<(), (With<ShipAnim>, Without<crate::table::FrozenFlight>)>,
     dice: Option<Res<DiceTable>>,
+    still: Option<Res<Still>>,
 ) {
     let frame = frames.0;
     if frame < config.frame {
@@ -88,6 +97,13 @@ fn drive_capture(
         exit.write(exit_code(runner.as_deref()));
         return;
     };
+    let series = state.steps > 0 && still.is_some_and(|s| *s != Still::None);
+    let path = if series {
+        path.with_extension("frames")
+            .join(format!("{:03}.png", state.index))
+    } else {
+        path.clone()
+    };
     match state.requested_at {
         None => {
             if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty())
@@ -98,7 +114,7 @@ fn drive_capture(
                 return;
             }
             // Stary plik usuwamy, żeby po zapisie móc sprawdzić, że powstał nowy.
-            if let Err(e) = std::fs::remove_file(path)
+            if let Err(e) = std::fs::remove_file(&path)
                 && e.kind() != std::io::ErrorKind::NotFound
             {
                 error!("nie można usunąć starego {}: {e}", path.display());
@@ -107,16 +123,26 @@ fn drive_capture(
             }
             state.requested_at = Some(frame);
             let mut save = save_to_disk(path.clone());
-            let path = path.clone();
             commands.spawn(Screenshot::primary_window()).observe(
                 move |captured: On<ScreenshotCaptured>,
                       mut exit: MessageWriter<AppExit>,
-                      runner: Option<Res<ScriptRunner>>| {
+                      runner: Option<Res<ScriptRunner>>,
+                      mut state: ResMut<CaptureState>,
+                      mut still: Option<ResMut<Still>>| {
                     // `save_to_disk` zapisuje plik synchronicznie w obserwatorze
                     // i tylko loguje błąd, więc sprawdzamy wynik sami.
                     save(captured);
                     if path.is_file() {
-                        exit.write(exit_code(runner.as_deref()));
+                        if series
+                            && state.index < state.steps
+                            && let Some(s) = &mut still
+                        {
+                            state.index += 1;
+                            s.seek(state.index as f32 / state.steps as f32);
+                            state.requested_at = None;
+                        } else {
+                            exit.write(exit_code(runner.as_deref()));
+                        }
                     } else {
                         error!("zrzut nie został zapisany: {}", path.display());
                         exit.write(AppExit::from_code(5));

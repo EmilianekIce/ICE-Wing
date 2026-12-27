@@ -40,6 +40,7 @@ A regular build without the `portable` feature looks for a separate `pack` direc
 ### Windows x64, PowerShell
 
 ```powershell
+Remove-Item Env:ICEWING_SFX_DIR -ErrorAction SilentlyContinue
 $env:CARGO_PROFILE_RELEASE_STRIP = "symbols"
 $env:CARGO_PROFILE_RELEASE_OPT_LEVEL = "2"
 $env:RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=/build/user --remap-path-prefix=$PWD=/build/src"
@@ -52,6 +53,7 @@ If any paths contain spaces, use `CARGO_ENCODED_RUSTFLAGS` with ASCII character 
 ### Linux x86-64
 
 ```sh
+unset ICEWING_SFX_DIR
 export CARGO_PROFILE_RELEASE_STRIP=symbols
 export CARGO_PROFILE_RELEASE_OPT_LEVEL=2
 export RUSTFLAGS="--remap-path-prefix=$HOME=/build/user --remap-path-prefix=$PWD=/build/src"

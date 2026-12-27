@@ -1,0 +1,15 @@
+// ICEWING_TABLE_FRAME=move:0.38, dopalacz eskorty i pełna beczka Vonrega.
+// Na końcu obie pozycje wyznacza stan sesji.
+(host: true, bot: true, steps: [
+    Setting("graphics.preset","high"),
+    Setting("show_journal","true"),
+    Camera(focus: (0.0, 53.0), heading: 350.0, pitch: 45.0, distance: 340.0),
+    Squad("uip-ability-guest.json"),
+    Guest(Squad("uip-ability-fo.json")),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: -62000, y: -49000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 100000, y: 17000, heading: 0)))),
+    Move(ship: 1, code: "s1b"),
+    Guest(Move(ship: 2, code: "r1l2")),
+    WaitSeq(6), Sleep(150), Setting("show_journal","false"), PrintHash,
+])

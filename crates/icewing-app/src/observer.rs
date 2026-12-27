@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, mpsc};
 
 use crate::{
     args::Args,
-    game::{AnimRequest, Game, Shot},
+    game::{AnimRequest, DeviceFx, Game, Shot},
     pack::Pack,
     profile::Profile,
     text::PlayerNames,
@@ -32,6 +32,36 @@ pub(crate) struct Packet {
     pub(crate) frame: Frame,
     anims: Vec<AnimRequest>,
     shots: Vec<Shot>,
+    destroyed: Vec<ObjectId>,
+    devices: Vec<DeviceEffect>,
+}
+
+/// Jedynie identyfikatory widocznych żetonów. Współrzędne efektów
+/// pobieramy z sąsiednich klatek publicznych, nigdy z dziennika gracza.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+enum DeviceEffect {
+    Place(ObjectId, bool),
+    Relocate(ObjectId),
+    Detonate(ObjectId),
+}
+
+impl DeviceEffect {
+    fn event(self, before: &Frame, after: &Frame) -> Option<DeviceFx> {
+        Some(match self {
+            Self::Place(id, launch) => {
+                let device = *after.state.devices.tokens.iter().find(|d| d.id == id)?;
+                DeviceFx::Place {
+                    ship: device.ship,
+                    device,
+                    launch,
+                }
+            }
+            Self::Relocate(device) => DeviceFx::Relocate(device),
+            Self::Detonate(id) => {
+                DeviceFx::Detonate(*before.state.devices.tokens.iter().find(|d| d.id == id)?)
+            }
+        })
+    }
 }
 
 #[derive(Resource)]
@@ -175,10 +205,19 @@ impl Director {
         if forward {
             game.anims.extend(packet.anims.iter().cloned());
             game.shots.extend(packet.shots.iter().cloned());
+            game.destroyed.extend_from_slice(&packet.destroyed);
+            if f.cue.as_ref().is_some_and(|c| c.kind == public::Kind::Undo) {
+                game.device_fx.push(DeviceFx::Clear);
+            }
+            let previous = &self.history[self.cursor - 1].frame;
+            game.device_fx
+                .extend(packet.devices.iter().filter_map(|fx| fx.event(previous, f)));
         } else {
             cut.0 = true;
             game.anims.clear();
             game.shots.clear();
+            game.destroyed.clear();
+            game.device_fx.clear();
         }
         if !forward || f.cue.is_some() {
             self.previous = self

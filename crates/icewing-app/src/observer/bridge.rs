@@ -15,7 +15,7 @@ use icewing_core::{
 use icewing_net::Session;
 
 use super::{
-    LiveUpdate, MatchClock, Packet,
+    DeviceEffect, LiveUpdate, MatchClock, Packet,
     public::{self, Frame},
 };
 use crate::{
@@ -27,12 +27,17 @@ use crate::{
 pub(super) struct Projection {
     state: GameState,
     last: Frame,
+    shield_loss: game::ShieldLoss,
 }
 
 impl Projection {
     pub fn new(state: GameState, names: &PlayerNames) -> Self {
         let last = public::project(&state, names);
-        Self { state, last }
+        Self {
+            state,
+            last,
+            shield_loss: Default::default(),
+        }
     }
     /// Replay inside the player's process before opening the pipe. Keep only the
     /// most recent public changes in live mode, even when joining mid-match.
@@ -58,12 +63,15 @@ impl Projection {
             frame: self.last.clone(),
             anims: vec![],
             shots: vec![],
+            destroyed: vec![],
+            devices: vec![],
         }
     }
     pub fn step(&mut self, entry: &LogEntry, names: &PlayerNames) -> io::Result<Option<Packet>> {
         let before = self.state.clone();
         let events = apply_entry(&mut self.state, entry)
             .map_err(|_| io::Error::other("Cannot reconstruct match"))?;
+        self.shield_loss.observe(&events);
         let mut frame = public::project(&self.state, names);
         let cue = public::cue(&before, &self.state, entry, &events);
         if frame == self.last && cue.is_none() {
@@ -71,39 +79,60 @@ impl Projection {
         }
         let mut anims = Vec::new();
         let mut shots = Vec::new();
+        let mut destroyed = Vec::new();
+        let mut devices = Vec::new();
         for event in &events {
             match event {
-                Event::Moved {
-                    ship,
-                    from,
-                    to,
-                    kind,
-                    maneuver,
-                    ..
-                } if self
-                    .last
-                    .state
-                    .ships
-                    .get(ship)
-                    .is_some_and(|s| s.pose == *from)
-                    && frame.state.ships.get(ship).is_some_and(|s| s.pose == *to)
-                    && from != to =>
+                Event::ShipDestroyed { ship, .. }
+                    if self.last.state.ships.contains_key(ship)
+                        && !frame.state.ships.contains_key(ship) =>
                 {
-                    let samples = game::move_samples(
-                        &self.state,
-                        &entry.action,
-                        maneuver.map(|r| r.maneuver),
-                        *from,
-                        *to,
-                        *kind,
-                    );
-                    if samples.len() >= 2 {
-                        anims.push(AnimRequest {
-                            ship: *ship,
-                            seconds: game::flight_seconds(&samples),
-                            samples,
-                            undo: false,
+                    destroyed.push(*ship);
+                }
+                Event::DevicePlaced { device, launch, .. }
+                    if frame.state.devices.tokens.iter().any(|d| d.id == device.id) =>
+                {
+                    devices.push(DeviceEffect::Place(device.id, *launch));
+                }
+                Event::RemoteRelocated { device, .. }
+                    if frame.state.devices.remote(*device).is_some() =>
+                {
+                    devices.push(DeviceEffect::Relocate(*device));
+                }
+                Event::DeviceDetonated { device }
+                    if self
+                        .last
+                        .state
+                        .devices
+                        .tokens
+                        .iter()
+                        .any(|d| d.id == device.id) =>
+                {
+                    devices.push(DeviceEffect::Detonate(device.id));
+                }
+                Event::Moved { ship, from, to, .. }
+                    if self
+                        .last
+                        .state
+                        .ships
+                        .get(ship)
+                        .is_some_and(|s| s.pose == *from)
+                        && frame.state.ships.get(ship).is_some_and(|s| s.pose == *to) =>
+                {
+                    // Resolve contacts only against public objects in this pipe.
+                    if let Some(mut motion) = AnimRequest::moved(&frame.state, &entry.action, event)
+                    {
+                        motion.contacts.retain(|c| match c.other {
+                            Some(id) => self.last.state.ship(id).is_some(),
+                            None => self
+                                .last
+                                .state
+                                .obstacles
+                                .tokens
+                                .iter()
+                                .any(|t| t.pose == Some(c.pose)),
                         });
+                        anims.push(motion);
                     }
                 }
                 Event::Undone {
@@ -115,6 +144,8 @@ impl Projection {
                             ship: *id,
                             samples: vec![a.pose, b.pose],
                             seconds: 0.35,
+                            contacts: vec![],
+                            flight: game::Flight::Cruise,
                             undo: true,
                         });
                     }
@@ -124,28 +155,15 @@ impl Projection {
                     defender,
                     result,
                 } if self.last.attack.is_some() => {
-                    let damage = events.iter().find_map(|e| match e {
-                        Event::DamageSuffered {
-                            ship,
-                            shields_lost,
-                            cards,
-                            ..
-                        } if ship == defender => Some((
-                            *shields_lost > 0,
-                            !cards.is_empty(),
-                            cards.iter().any(|c| c.faceup),
-                        )),
-                        _ => None,
-                    });
-                    let (shield, hull, critical) = damage.unwrap_or_default();
-                    shots.push(Shot {
-                        attacker: *attacker,
-                        defender: *defender,
-                        hit: result.hit,
-                        shield,
-                        hull,
-                        critical,
-                    });
+                    let key = before
+                        .attack
+                        .as_ref()
+                        .map_or_else(game::FiringMode::default, |a| {
+                            game::weapon_key(&self.last.state, *attacker, a.weapon)
+                        });
+                    let mut shot = Shot::resolved(*attacker, *defender, result.hit, key, &events);
+                    self.shield_loss.finish(&mut shot);
+                    shots.push(shot);
                 }
                 _ => {}
             }
@@ -156,6 +174,8 @@ impl Projection {
             frame,
             anims,
             shots,
+            destroyed,
+            devices,
         }))
     }
 }

@@ -1,0 +1,9 @@
+{
+  "name": "Dorsal Turret broadside",
+  "faction": "rebelalliance",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {"id": "hortonsalm", "ship": "btla4ywing", "upgrades": {"turret": ["dorsalturret"]}}
+  ]
+}

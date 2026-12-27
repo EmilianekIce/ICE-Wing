@@ -1,0 +1,33 @@
+// Crit w kadłub eskorty T-65. ICEWING_TABLE_FRAME=shot:0.54.
+// Karta Direct Hit! zostawia 2 punkty kadłuba. Inna karta zostawia 3.
+// Oba wyniki przyznają strzelcowi połowę punktów za T-65 w XWA 50P-2.2.
+(host: true, bot: true, steps: [
+    Setting("graphics.preset","high"),
+    Setting("mat","standard-19-blue-starfield-planets"),
+    Setting("hover_cards","false"),
+    Setting("show_journal","true"),
+    Camera(focus: (-54.0, 86.0), heading: 286.0, pitch: 40.0, distance: 267.0),
+    Squad("uip-ability-crack-shot.json"),
+    Guest(Squad("uip-ability-guest.json")),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: -100000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 0, y: 110000, heading: 155000)))),
+    Guest(Act(SetCounter(ship: 2, counter: Shields, value: 0))),
+    Act(SetPhase(phase: Engagement, round: 1)),
+    WaitSeq(6),
+    ExpectCounter(ship: 2, counter: Shields, value: 0),
+    ExpectCounter(ship: 2, counter: Hull, value: 4),
+    ExpectScore(host: 0, guest: 0, finished: false),
+    LiveRules(true), OpenMenu(1), Engage(ship: 1, target: 2),
+    CombatNext, ExpectAttackDice(2), Guest(CombatNext),
+    LiveRules(false),
+    SetFace(die: 0, face: Crit), SetFace(die: 1, face: Blank),
+    CombatNext, Guest(CombatNext),
+    Guest(SetFace(die: 0, face: Blank)), Guest(SetFace(die: 1, face: Blank)),
+    CombatNext, Guest(CombatNext), CombatNext,
+    Guest(CombatNext), CombatNext, Guest(CombatNext),
+    WaitSeq(27), CloseMenu,
+    ExpectCounter(ship: 2, counter: Shields, value: 0),
+    ExpectScore(host: 4, guest: 0, finished: false),
+    Sleep(180), Setting("show_journal","false"), PrintHash,
+])

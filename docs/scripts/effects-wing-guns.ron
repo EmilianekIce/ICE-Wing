@@ -1,0 +1,22 @@
+// Zbliżenie na naprzemienną salwę czterech luf T-65.
+(host: true, bot: true, steps: [
+    Setting("graphics.preset","high"),
+    Setting("show_journal","true"),
+    Camera(focus: (-47.0, -25.0), heading: 318.0, pitch: 39.0, distance: 208.0),
+    Squad("uip-ability-guest.json"),
+    Guest(Squad("uip-ability-guest.json")),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: -100000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 0, y: 110000, heading: 180000)))),
+    Act(SetPhase(phase: Engagement, round: 1)),
+    OpenMenu(1), Engage(ship: 1, target: 2),
+    CombatNext, ExpectAttackDice(3),
+    SetFace(die: 0, face: Hit), SetFace(die: 1, face: Hit),
+    SetFace(die: 2, face: Blank), Guest(CombatNext), CombatNext, Guest(CombatNext),
+    Guest(SetFace(die: 0, face: Blank)), Guest(SetFace(die: 1, face: Blank)),
+    CombatNext, Guest(CombatNext), CombatNext,
+    Guest(CombatNext), CombatNext, Guest(CombatNext),
+    WaitSeq(27), CloseMenu,
+    ExpectCounter(ship: 2, counter: Shields, value: 0),
+    Sleep(180), Setting("show_journal","false"), PrintHash,
+])

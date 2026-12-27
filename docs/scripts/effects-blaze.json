@@ -1,0 +1,10 @@
+{
+  "name": "Blaze and cloud",
+  "faction": "galacticempire",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "obstacles": ["coreasteroid0", "coreasteroid1", "coreasteroid2"],
+  "pilots": [
+    {"id": "cutlasssquadronpilot", "ship": "tiecapunisher", "upgrades": {"device": ["blazerbomb"], "sensor": ["trajectorysimulator"]}}
+  ]
+}

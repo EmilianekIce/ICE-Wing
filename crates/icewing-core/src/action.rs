@@ -774,6 +774,8 @@ pub enum Event {
         ship: ObjectId,
         card: CardSlot,
         tokens: Vec<(Token, u16)>,
+        /// Przybył co najmniej jeden żeton lub bezpiecznik na karcie.
+        added: bool,
     },
     ScenarioSet {
         scenario: crate::rules::mission::Scenario,
@@ -834,6 +836,7 @@ pub enum Event {
     },
     FuseChanged {
         device: ObjectId,
+        from: u8,
         fuses: u8,
     },
     BombEffect {

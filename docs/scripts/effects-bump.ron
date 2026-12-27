@@ -1,0 +1,17 @@
+// T-65 kończy 3 prosto na podstawce TIE/fo i musi się cofnąć do styku.
+// ICEWING_TABLE_FRAME=move:0.69 pokazuje kontakt z iskrami.
+(host: true, bot: true, steps: [
+    Setting("graphics.preset","high"),
+    Setting("show_journal","true"),
+    Camera(focus: (-26.0, 50.0), heading: 24.0, pitch: 43.0, distance: 301.0),
+    Squad("uip-ability-guest.json"),
+    Guest(Squad("uip-ability-null.json")),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: -150000, y: 0, heading: 90000))),
+    Guest(Act(SetPose(object: 2, pose: (x: 34000, y: -3000, heading: 279000)))),
+    Act(SetPhase(phase: Activation, round: 1)),
+    Dial(ship: 1, code: "s3"), Reveal(ship: 1),
+    Setting("show_journal","false"),
+    Move(ship: 1, code: "s3"), CloseMenu,
+    PrintHash,
+])

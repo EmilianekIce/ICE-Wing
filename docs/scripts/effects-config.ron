@@ -1,0 +1,19 @@
+// ICEWING_TABLE_FRAME=config:0.5 ustawia oba mechanizmy w połowie drogi.
+// 0 i 1 wybierają odpowiednio model.glb oraz state1.glb z paczki.
+// Z --live obie karty odwracają się po załadowaniu, na stole treningowym.
+(host: true, bot: true, steps: [
+    Setting("graphics.preset","high"),
+    Setting("show_journal","true"),
+    Camera(focus: (0.0, 65.0), heading: 0.0, pitch: 35.0, distance: 258.0),
+    Squad("uip-live-wings.json"),
+    Guest(Squad("effects-config.json")),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: -33000, y: 0, heading: 154000))),
+    Guest(Act(SetPose(object: 2, pose: (x: 33000, y: 0, heading: 206000)))),
+    Sleep(1300),
+    Act(FlipCard(ship: 1, card: 0)),
+    Guest(Act(FlipCard(ship: 2, card: 0))),
+    Sleep(150),
+    Setting("show_journal","false"),
+    PrintHash,
+])

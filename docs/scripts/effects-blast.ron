@@ -1,0 +1,17 @@
+// ICEWING_TABLE_FRAME=blast:0.27 pokazuje falę i łuki po detonacji.
+// Bez zmiennej pozostaje rozliczony stan z trzema żetonami jonizacji.
+(host: true, bot: true, steps: [
+    Setting("graphics.preset", "high"),
+    Camera(focus: (-37.0, 49.0), heading: 308.0, pitch: 49.0, distance: 285.0),
+    Squad("uip-device.json"), Guest(Squad("uip-ability-fo.json")), WaitShips(4),
+    Act(SetPose(object: 1, pose: (x: -260000, y: 75500, heading: 0))),
+    Act(SetPose(object: 2, pose: (x: 260000, y: 95000, heading: 0))),
+    Act(SetPose(object: 3, pose: (x: 0, y: 75500, heading: 0))),
+    Act(SetPhase(phase: System, round: 1)),
+    ClickCard(ship: 3, slot: Upgrade(0)),
+    ExpectDevices([(IonBomb, 0)]),
+    NextPhase, Pass(1), Pass(2), Pass(3), Guest(Pass(4)), NextPhase,
+    ExpectDevices([]),
+    ExpectToken(ship: 3, token: Ion, count: 3),
+    CloseMenu, PrintHash,
+])

@@ -1039,9 +1039,11 @@ pub(crate) fn launch_bomb(
 }
 
 fn fuse(d: &mut Device, fuses: u8, fx: &mut Effects) {
+    let from = d.fuses;
     d.fuses = fuses;
     fx.events.push(Event::FuseChanged {
         device: d.id,
+        from,
         fuses,
     });
 }

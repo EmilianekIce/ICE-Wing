@@ -24,6 +24,7 @@ mod queue;
 // Krok UI.7b: światło, cienie, otoczenie, ustawienia grafiki.
 mod scene;
 mod script;
+mod sound;
 mod squad_ui;
 mod table;
 mod testships;
@@ -215,6 +216,7 @@ fn main() -> ExitCode {
         camera::OrbitCameraPlugin,
         media::MediaPlugin,
         game::GamePlugin,
+        sound::SoundPlugin,
         table::TablePlugin,
         hud::HudPlugin,
         squad_ui::SquadUiPlugin,

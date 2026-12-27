@@ -68,6 +68,11 @@ pub(crate) fn set_card_tokens(
         ship,
         card,
         tokens: after.tokens.iter().map(|(t, n)| (*t, *n)).collect(),
+        added: after.fuses > before.fuses
+            || after
+                .tokens
+                .iter()
+                .any(|(t, n)| *n > before.tokens.get(t).copied().unwrap_or(0)),
     });
     fx.ops.push(UndoOp::CardTokens {
         ship,

@@ -1,0 +1,9 @@
+{
+  "name": "Landing struts",
+  "faction": "separatistalliance",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {"id": "separatistbomber", "ship": "hyenaclassdroidbomber", "upgrades": {"configuration": ["landingstruts"]}}
+  ]
+}

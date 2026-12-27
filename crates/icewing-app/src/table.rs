@@ -32,6 +32,8 @@ use crate::ui2::theme;
 mod broadcast;
 mod configuration;
 mod effects;
+mod landing;
+pub(crate) use effects::shot_audio;
 pub(crate) mod models;
 pub(crate) mod turrets;
 
@@ -57,12 +59,22 @@ pub struct Ship {
     pub game: Option<ObjectId>,
 }
 
+impl Ship {
+    fn strut_chassis(&self) -> bool {
+        matches!(
+            self.ship.as_deref(),
+            Some("hyenaclassdroidbomber" | "vultureclassdroidfighter")
+        )
+    }
+}
+
 /// Animacja ruchu statku gry (czysto wizualna: stan zmienił się od razu).
 #[derive(Component, Debug)]
 pub struct ShipAnim {
     current: AnimRequest,
     queue: VecDeque<AnimRequest>,
     elapsed: f32,
+    sounded: bool,
 }
 
 impl ShipAnim {
@@ -70,6 +82,7 @@ impl ShipAnim {
         Self {
             current,
             queue: VecDeque::new(),
+            sounded: false,
             elapsed: 0.,
         }
     }
@@ -79,7 +92,21 @@ impl ShipAnim {
     }
 
     fn pose(&self) -> Pose {
-        sample_pose(&self.current.samples, move_ease(self.progress()))
+        sample_pose(&self.current.samples, self.distance(self.progress()))
+    }
+
+    fn distance(&self, t: f32) -> f32 {
+        self.current.distance(t)
+    }
+
+    /// Podstawka osiąga pozycję docelową w zwykłym czasie. Tylko
+    /// odbicie kadłuba i okruchy mogą jeszcze wybrzmieć po ruchu.
+    fn duration(&self) -> f32 {
+        self.current
+            .contacts
+            .iter()
+            .map(|hit| hit.at + crate::game::Contact::SECONDS)
+            .fold(self.current.seconds, f32::max)
     }
 
     /// Akcja wykonana od razu po ruchu zachowuje końcówkę poprzedniej
@@ -103,13 +130,17 @@ impl ShipAnim {
         }
     }
 
+    fn speed(&self) -> f32 {
+        1. + 0.55 * self.queue.len().min(3) as f32
+    }
+
     fn advance(&mut self, dt: f32) {
         // Po serii szybkich potwierdzeń nadrabiamy kolejkę bez gubienia
         // ułamka klatki między odcinkami.
         let mut left = dt;
         loop {
-            let speed = 1. + 0.55 * self.queue.len().min(3) as f32;
-            let end = self.current.seconds.max(0.01);
+            let speed = self.speed();
+            let end = self.duration().max(0.01);
             let remaining = (end - self.elapsed).max(0.) / speed;
             if left < remaining || self.queue.is_empty() {
                 self.elapsed = (self.elapsed + left * speed).min(end);
@@ -117,6 +148,7 @@ impl ShipAnim {
             }
             left -= remaining;
             self.current = self.queue.pop_front().unwrap();
+            self.sounded = false;
             self.elapsed = 0.;
         }
     }
@@ -125,14 +157,35 @@ impl ShipAnim {
 /// Klatka diagnostyczna tylko dla skryptowego zrzutu. Domyślne skrypty
 /// i wyłączone animacje nadal przechodzą prosto do pozy końcowej.
 #[derive(Resource, Clone, Copy, PartialEq, Debug, Default)]
-enum Still {
+pub(crate) enum Still {
     #[default]
     None,
     Move(f32),
     Shot(f32),
+    Destroy(f32),
+    Config(f32),
+    Drop(f32),
+    Blast(f32),
+    Idle(f32),
+    Turret(f32),
 }
 
 impl Still {
+    /// Próbkowanie tego samego efektu po ukończeniu kroków skryptu.
+    pub(crate) fn seek(&mut self, time: f32) {
+        match self {
+            Self::Move(t)
+            | Self::Shot(t)
+            | Self::Destroy(t)
+            | Self::Config(t)
+            | Self::Drop(t)
+            | Self::Blast(t)
+            | Self::Idle(t)
+            | Self::Turret(t) => *t = time,
+            Self::None => {}
+        }
+    }
+
     fn parse(value: &str) -> Option<Self> {
         let (kind, fraction) = value.split_once(':')?;
         let t: f32 = fraction.parse().ok()?;
@@ -142,6 +195,12 @@ impl Still {
         match kind {
             "move" => Some(Self::Move(t)),
             "shot" => Some(Self::Shot(t)),
+            "destroy" => Some(Self::Destroy(t)),
+            "config" => Some(Self::Config(t)),
+            "drop" => Some(Self::Drop(t)),
+            "blast" => Some(Self::Blast(t)),
+            "idle" => Some(Self::Idle(t)),
+            "turret" => Some(Self::Turret(t)),
             _ => None,
         }
     }
@@ -164,7 +223,9 @@ fn setup_still(
             still = frame;
             info!("ICEWING_TABLE_FRAME: {frame:?}");
         } else {
-            warn!("ICEWING_TABLE_FRAME: oczekiwano move:0..1 lub shot:0..1");
+            warn!(
+                "ICEWING_TABLE_FRAME: oczekiwano move:0..1 lub shot/destroy/config/drop/blast/idle/turret:0..1"
+            );
         }
     }
     commands.insert_resource(still);
@@ -234,6 +295,22 @@ struct SelectionMaterials {
     highlight: Handle<StandardMaterial>,
 }
 
+/// Trzpień zastępczy i wczytany z GLB to ta sama encja. Zmiana
+/// ustawienia nie przebudowuje modelu ani nadruku podstawki.
+#[derive(Component)]
+struct Peg;
+
+fn show_pegs(clock: Res<UiClock>, mut pegs: Query<&mut Visibility, With<Peg>>) {
+    let visible = if clock.enabled {
+        Visibility::Hidden
+    } else {
+        Visibility::Inherited
+    };
+    for mut peg in &mut pegs {
+        peg.set_if_neq(visible);
+    }
+}
+
 pub struct TablePlugin;
 
 /// Tylko wizualizacja publicznego stanu gry w procesie widza. Nie instaluje
@@ -274,16 +351,17 @@ impl Plugin for ObserverTablePlugin {
                 Update,
                 (
                     effects::salvos,
-                    sync_game_ships,
+                    (sync_game_ships, effects::destruction::animate).chain(),
                     spawn_pending,
                     bases::finish_stands,
                     configuration::sync,
                     effects::measure_hulls,
                     start_anims,
                     drive_game_poses,
-                    effects::bank_hulls,
-                    turrets::sync,
+                    (landing::sync, effects::bank_hulls).chain(),
+                    (turrets::sync, effects::gunnery::track).chain(),
                     models::objectives,
+                    models::scenery,
                     broadcast::frame,
                     broadcast::end_frame,
                 )
@@ -303,6 +381,13 @@ impl Plugin for ObserverTablePlugin {
 fn init_visuals(app: &mut App) {
     app.init_resource::<PendingSpawns>()
         .init_resource::<SpawnedGameShips>()
+        .init_resource::<effects::Recoil>()
+        .init_resource::<effects::Volleys>()
+        .init_resource::<landing::Landings>()
+        .add_systems(
+            PostUpdate,
+            show_pegs.before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
+        )
         .insert_resource(GlobalAmbientLight {
             brightness: 300.0,
             ..default()
@@ -334,19 +419,23 @@ impl Plugin for TablePlugin {
                 Update,
                 (
                     effects::salvos,
-                    sync_game_ships,
+                    (sync_game_ships, effects::destruction::animate).chain(),
                     spawn_pending,
                     bases::finish_stands,
                     configuration::sync,
                     effects::measure_hulls,
                     start_anims,
                     drive_game_poses,
-                    effects::bank_hulls,
+                    (landing::sync, effects::bank_hulls).chain(),
                     select_requested,
                     find_ship.in_set(HitTest).after(crate::measure::ToolInput),
                     pick_and_drag,
-                    turrets::sync,
-                    models::objectives.after(crate::measure::draw_satellites),
+                    (turrets::sync, effects::gunnery::track).chain(),
+                    (
+                        models::objectives.after(crate::measure::draw_satellites),
+                        models::scenery,
+                    )
+                        .chain(),
                     deployment_guide,
                     highlight_selection,
                     highlight_glow,
@@ -712,6 +801,7 @@ fn spawn_pending(
         let peg = commands
             .spawn((
                 Name::new("Trzpień"),
+                Peg,
                 bases::StandPart,
                 Mesh3d(meshes.add(Cylinder::new(1.5, peg_h))),
                 MeshMaterial3d(white),
@@ -775,17 +865,34 @@ fn spawn_pending(
 /// (inna partia po migawce, koniec gry), znikają.
 fn sync_game_ships(
     mut commands: Commands,
-    game: Res<Game>,
+    mut game: ResMut<Game>,
+    volleys: Res<effects::Volleys>,
     mut spawned: ResMut<SpawnedGameShips>,
     mut spawns: ResMut<PendingSpawns>,
     mut selection: Option<ResMut<Selection>>,
     ships: Query<(Entity, &Ship)>,
 ) {
+    let destroyed = std::mem::take(&mut game.destroyed);
     let state = game.state();
     for (e, ship) in &ships {
         let Some(id) = ship.game else { continue };
         if state.is_none_or(|st| !st.ships.contains_key(&id)) {
-            commands.entity(e).despawn();
+            if let Some(st) = state.filter(|_| destroyed.contains(&id)) {
+                // Model na czas wybuchu nie podlega już zaznaczaniu ani pomiarom.
+                let wreck = effects::destruction::Wreck::new(
+                    id,
+                    st.game_id,
+                    ship.base_mm,
+                    ship.ship.as_deref().unwrap_or_default(),
+                    volleys.delay(e),
+                );
+                commands
+                    .entity(e)
+                    .remove::<(Ship, ShipAnim)>()
+                    .insert(wreck);
+            } else {
+                commands.entity(e).despawn();
+            }
             spawned.0.remove(&id);
             if let Some(selection) = &mut selection
                 && selection.0 == Some(e)
@@ -862,7 +969,7 @@ fn start_anims(
         entity.remove::<HeldPose>();
         if let Still::Move(t) = *still {
             let mut last = ShipAnim::new(batch.pop().unwrap());
-            last.elapsed = t * last.current.seconds;
+            last.elapsed = t * last.duration();
             entity.insert((last, FrozenFlight));
         } else if let Some(mut anim) = current {
             for req in batch {
@@ -908,8 +1015,9 @@ fn sample_pose(samples: &[Pose], t: f32) -> Pose {
 }
 
 /// Poza statków gry: animacja, poza z przeciągania albo stan sesji.
-#[allow(clippy::type_complexity)] // zapytanie systemu Bevy
+#[allow(clippy::type_complexity, clippy::too_many_arguments)] // zapytanie systemu Bevy
 fn drive_game_poses(
+    mut passes: Local<std::collections::BTreeMap<ObjectId, usize>>,
     mut commands: Commands,
     time: Res<Time>,
     clock: TableClock,
@@ -926,6 +1034,7 @@ fn drive_game_poses(
 ) {
     let dt = time.delta_secs();
     let rejected = std::mem::take(&mut game.rejected_poses);
+    let mut cues = Vec::new();
     let pending = game.session.as_ref().map_or(0, |s| s.pending_proposals());
     let Some(state) = game.state() else {
         return;
@@ -944,9 +1053,32 @@ fn drive_game_poses(
             continue;
         }
         if let Some(mut a) = anim {
-            if matches!(*still, Still::Move(_)) {
+            if let Still::Move(t) = *still {
+                a.elapsed = t * a.duration();
                 *transform = pose_transform(a.pose());
                 continue;
+            }
+            if !a.sounded && !a.current.undo && !clock.ui.frozen && game.observer.is_none() {
+                let count = passes.entry(id).or_default();
+                cues.extend(crate::sound::flight(ship, &a.current, *count));
+                *count = count.wrapping_add(1);
+                a.sounded = true;
+            }
+            let previous = a.elapsed;
+            if !clock.ui.frozen && game.observer.is_none() && !a.current.undo {
+                let until = if clock.instant() {
+                    a.duration()
+                } else {
+                    previous + dt * a.speed()
+                };
+                for hit in &a.current.contacts {
+                    if previous < hit.at && hit.at <= until {
+                        cues.push(crate::sound::contact(
+                            hit.other.is_none(),
+                            ship.strut_chassis() && hit.at > a.current.seconds * 0.78,
+                        ));
+                    }
+                }
             }
             if clock.instant() {
                 commands.entity(e).remove::<ShipAnim>();
@@ -955,7 +1087,7 @@ fn drive_game_poses(
             }
             a.advance(dt);
             *transform = pose_transform(a.pose());
-            if a.progress() >= 1.0 {
+            if a.elapsed >= a.duration() {
                 commands.entity(e).remove::<ShipAnim>();
             }
             continue;
@@ -978,6 +1110,7 @@ fn drive_game_poses(
             *transform = want;
         }
     }
+    game.sounds.extend(cues);
 }
 
 /// Kursor i punkt stołu (Bevy, wierzch maty `scene::MAT_SURFACE_Y`) pod nim.
@@ -1012,6 +1145,7 @@ fn find_ship(
     input: Res<EguiWantsInput>,
     ships: Query<(Entity, &Transform, &Ship)>,
     hulls: Query<&ChildOf, With<scene::HullGloss>>,
+    guns: Query<&ChildOf, With<effects::gunnery::Joint>>,
     stands: Query<&ChildOf, With<bases::StandPart>>,
     pivots: Query<&ChildOf, With<effects::HullPivot>>,
     mut rays: MeshRayCast,
@@ -1029,14 +1163,16 @@ fn find_ship(
             return Some(entity);
         }
         let ray = camera.0.viewport_to_world(camera.1, cursor).ok()?;
-        let filter = |entity| hulls.contains(entity) || stands.contains(entity);
+        let filter =
+            |entity| hulls.contains(entity) || stands.contains(entity) || guns.contains(entity);
         let (body, _) = rays
             .cast_ray(ray, &MeshRayCastSettings::default().with_filter(&filter))
             .first()?;
         if let Ok(stand) = stands.get(*body) {
             return Some(stand.parent());
         }
-        let pivot = hulls.get(*body).ok()?.parent();
+        let hull = guns.get(*body).map_or(*body, ChildOf::parent);
+        let pivot = hulls.get(hull).ok()?.parent();
         let root = pivots.get(pivot).ok()?.parent();
         ships.contains(root).then_some(root)
     });
@@ -1393,7 +1529,36 @@ mod tests {
             ship: 1,
             samples: vec![Pose::new(0, start, 0), Pose::new(0, end, 0)],
             seconds: 1.,
+            contacts: vec![],
+            flight: crate::game::Flight::Cruise,
             undo,
+        }
+    }
+
+    #[test]
+    fn every_profile_advances_without_overshooting_the_last_sample() {
+        use crate::game::Flight;
+        for style in [
+            Flight::Cruise,
+            Flight::Roll(icewing_core::geometry::Direction::Left),
+            Flight::Flip,
+            Flight::Boost,
+            Flight::Slam,
+            Flight::Decloak,
+        ] {
+            let mut a = ShipAnim::new(flight(0, 100_000, false));
+            a.current.flight = style;
+            assert_eq!(a.distance(0.), 0.);
+            assert_eq!(a.distance(1.), 1.);
+            let mut previous = 0.;
+            for i in 1..=100 {
+                let p = a.distance(i as f32 / 100.);
+                assert!(p > previous && p <= 1.);
+                previous = p;
+            }
+            if style == Flight::Boost {
+                assert!(a.distance(0.5) > 0.7);
+            }
         }
     }
 
@@ -1432,8 +1597,10 @@ mod tests {
 
     #[test]
     fn screenshot_frame_is_a_bounded_fraction() {
+        assert_eq!(Still::parse("idle:0.5"), Some(Still::Idle(0.5)));
         assert_eq!(Still::parse("move:0.5"), Some(Still::Move(0.5)));
         assert_eq!(Still::parse("shot:1"), Some(Still::Shot(1.)));
+        assert_eq!(Still::parse("destroy:0.3"), Some(Still::Destroy(0.3)));
         for invalid in ["move:1.1", "shot:-1", "move:NaN", "shot:inf", "other:0.3"] {
             assert_eq!(Still::parse(invalid), None);
         }

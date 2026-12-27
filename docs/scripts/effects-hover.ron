@@ -1,0 +1,16 @@
+// ICEWING_TABLE_FRAME=idle:0 i ICEWING_TABLE_STEPS=150 dają 6 s zawisu przy 25 kl./s.
+(host: true, bot: true, steps: [
+    Setting("graphics.preset","high"),
+    Setting("mat","standard-19-blue-starfield-planets"),
+    Setting("hover_cards","false"),
+    Camera(focus: (5.0, -143.0), heading: 0.0, pitch: 31.0, distance: 411.0),
+    Ship(ship: "hyenaclassdroidbomber", pilot: "separatistbomber", player: 2, at: (-100.0, -221.0), heading: 11.0),
+    Ship(ship: "modifiedyt1300lightfreighter", pilot: "hansolo", player: 1, at: (-19.0, -222.0), heading: 7.0),
+    Ship(ship: "btla4ywing", pilot: "norrawexley-btla4ywing", player: 1, at: (60.0, -190.0), heading: -11.0),
+    Ship(ship: "rz1awing", pilot: "arvelcrynyd", player: 1, at: (106.0, -233.0), heading: -16.0),
+    Setting("show_journal","true"),
+    Squad("uip-ability-guest.json"),
+    WaitShips(1),
+    Act(SetPose(object: 1, pose: (x: -400000, y: -405000, heading: 0))),
+    Sleep(150), CloseMenu, Setting("show_journal","false"),
+])

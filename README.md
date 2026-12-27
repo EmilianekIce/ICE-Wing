@@ -4,15 +4,18 @@ Play X-Wing 2.5 online with a friend. ICE-Wing connects two players over a peer-
 
 [Download for Windows x64](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-windows-x86_64.exe) · [Download for Linux x86-64](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-linux-x86_64) · [All releases](https://github.com/EmilianekIce/ICE-Wing/releases)
 
-> **Choose the same build and card data as your opponent.** Version 0.3.0 changes the turn order, card data, network protocol and save format. To finish a match started in 0.2.1, both players should run 0.2.1 with `--offline`.
+**New in 0.3.1** — Ships bank into turns, turrets track targets and damage effects show where shots land. Open **Settings → Sound** to test and adjust ships and combat, bombs and mines, dice rolls, tokens and locks, and interface sounds. [Try the animations and sound effects](docs/playtest.md#check-flight-collisions-and-sound).
+
+> **Choose the same build and card data as your opponent.** Version 0.3.1 keeps the network protocol, card data and save format of 0.3.0. To finish a match started in 0.2.1, both players should run 0.2.1 with `--offline`.
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Portable release 0.3.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.3.1) | `icewing/28` | 25 | Yes |
 | [Portable release 0.3.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.3.0) | `icewing/28` | 25 | Yes |
 | [Portable release 0.2.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.1) | `icewing/27` | 24 | Yes |
 | [Portable release 0.2.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.0) | `icewing/27` | 24 | Yes |
 | [Portable release 0.1.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.1.0) | `icewing/26` | 23 | No |
-| [Build from source](#build-from-source) (0.3.0) | `icewing/28` | 25 | Yes |
+| [Build from source](#build-from-source) (0.3.1) | `icewing/28` | 25 | Yes |
 
 To finish an older match or watch a replay, open the matching version with `--offline`. Multiplayer still works with that flag. When you update from 0.2.1, the automatic updater keeps the old executable in a folder ending in `.previous-0.2.1` next to the new executable.
 

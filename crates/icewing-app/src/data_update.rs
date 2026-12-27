@@ -52,7 +52,7 @@ pub struct AppSettings {
     pub advanced: bool,
     /// Karty statku po najechaniu kursorem na statek (klawisz `H`).
     pub hover_cards: bool,
-    /// Animacje interfejsu (bez wpływu na ruch statków).
+    /// Animacje interfejsu i stołu, w tym lot bez trzpieni.
     pub animations: bool,
     /// Skala interfejsu w procentach; 0 = automatycznie z wysokości okna ([`auto_scale_pct`]).
     pub ui_scale_pct: u16,
@@ -74,6 +74,14 @@ pub struct AppSettings {
     pub card_view: CardView,
     /// Niezależnie od danych kart. Instalacja tylko w wydaniach z funkcją self-update.
     pub auto_update_app: bool,
+    /// Poziomy lokalne w procentach. Zero wycisza całą grupę.
+    pub table_volume: u8,
+    pub ui_volume: u8,
+    pub master_volume: u8,
+    /// Nowe grupy przejmują poziom stołu ze starszego profilu.
+    pub bomb_volume: Option<u8>,
+    pub dice_volume: Option<u8>,
+    pub token_volume: Option<u8>,
 }
 
 /// Lokalny wygląd doku. Powiększenie zawsze pokazuje całą kartę.
@@ -216,6 +224,12 @@ impl Default for AppSettings {
             dice: DiceSettings::default(),
             card_view: CardView::default(),
             auto_update_app: true,
+            table_volume: 65,
+            ui_volume: 40,
+            master_volume: 100,
+            bomb_volume: None,
+            dice_volume: None,
+            token_volume: None,
         }
     }
 }
@@ -290,6 +304,26 @@ pub fn auto_scale_pct(physical_height: u32) -> u16 {
 }
 
 impl AppSettings {
+    pub fn bomb_volume(&self) -> u8 {
+        self.bomb_volume.unwrap_or(self.table_volume)
+    }
+
+    pub fn dice_volume(&self) -> u8 {
+        self.dice_volume.unwrap_or(self.table_volume)
+    }
+
+    pub fn token_volume(&self) -> u8 {
+        self.token_volume.unwrap_or(self.table_volume)
+    }
+
+    pub fn set_table_volume(&mut self, volume: u8) {
+        // Pierwsza zmiana głośności statków nie przestawia pozostałych grup.
+        self.bomb_volume.get_or_insert(self.table_volume);
+        self.dice_volume.get_or_insert(self.table_volume);
+        self.token_volume.get_or_insert(self.table_volume);
+        self.table_volume = volume;
+    }
+
     /// Brak pliku albo błąd odczytu: wartości domyślne (błąd idzie do logu).
     pub fn load(profile_dir: &Path) -> AppSettings {
         let path = profile_dir.join(SETTINGS_FILE);
@@ -900,6 +934,12 @@ mod tests {
             },
             card_view: CardView::Names,
             auto_update_app: false,
+            table_volume: 15,
+            ui_volume: 0,
+            master_volume: 72,
+            bomb_volume: Some(23),
+            dice_volume: Some(54),
+            token_volume: Some(0),
             dice: DiceSettings {
                 attack: DiceSkin::Crystal,
                 defense: DiceSkin::Marbled,
@@ -908,6 +948,22 @@ mod tests {
         s.save(&dir).unwrap();
         assert_eq!(AppSettings::load(&dir), s);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn existing_profiles_keep_their_mix_until_each_group_is_changed() {
+        for volume in [0, 17, 100] {
+            let mut s: AppSettings =
+                ron::from_str(&format!("(table_volume: {volume}, ui_volume: 8)")).unwrap();
+            assert_eq!(s.master_volume, 100);
+            assert_eq!(s.bomb_volume(), volume);
+            s.set_table_volume(43);
+            assert_eq!(s.table_volume, 43);
+            assert_eq!(s.bomb_volume(), volume);
+            assert_eq!(s.dice_volume(), volume);
+            assert_eq!(s.token_volume(), volume);
+            assert_eq!(s.ui_volume, 8);
+        }
     }
 
     #[test]

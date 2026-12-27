@@ -1,0 +1,27 @@
+// ICEWING_TABLE_FRAME=shot:0.34 pokazuje torpedę w locie, shot:0.58 uderzenie w osłonę.
+// Garven Dreis przeciw Blue Squadron Escort. Dwa trafienia, w tym automatyczny krytyk.
+(host: true, bot: true, steps: [
+    Setting("graphics.preset","high"),
+    Camera(focus: (-56.0, -21.0), heading: 284.0, pitch: 51.0, distance: 380.0),
+    Squad("uip-ability-rebel.json"),
+    Guest(Squad("uip-ability-guest.json")),
+    WaitShips(3),
+    Act(SetPose(object: 1, pose: (x: 0, y: -100000, heading: 0))),
+    Act(SetPose(object: 2, pose: (x: 320000, y: -320000, heading: 0))),
+    Guest(Act(SetPose(object: 3, pose: (x: 0, y: 110000, heading: 180000)))),
+    Act(SetPhase(phase: Engagement, round: 1)),
+    OpenMenu(1),
+    Act(AddToken(ship: 1, token: Lock(target: 3))),
+    ClickCard(ship: 1, slot: Upgrade(0)),
+    ExpectOverlay("bands"), ClickTarget(3),
+    CombatNext, ExpectAttackDice(4),
+    SetFace(die: 0, face: Hit), SetFace(die: 1, face: Hit),
+    SetFace(die: 2, face: Blank), SetFace(die: 3, face: Blank),
+    Guest(CombatNext), CombatNext, Guest(CombatNext),
+    Guest(SetFace(die: 0, face: Blank)), Guest(SetFace(die: 1, face: Blank)),
+    CombatNext, Guest(CombatNext), CombatNext,
+    Guest(CombatNext), CombatNext, Guest(CombatNext),
+    WaitSeq(30), CloseMenu,
+    ExpectCounter(ship: 3, counter: Shields, value: 0),
+    PrintHash,
+])

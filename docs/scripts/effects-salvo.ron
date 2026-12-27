@@ -2,6 +2,7 @@
 // Ustalony wynik dla powtarzalnego zrzutu osłony. Tryb skryptowy.
 (host: true, bot: true, steps: [
     Setting("graphics.preset","high"),
+    Setting("show_journal","true"),
     Camera(focus: (0.0, 0.0), heading: 280.0, pitch: 51.0, distance: 340.0),
     Squad("uip-ability-crack-shot.json"),
     Guest(Squad("uip-ability-guest.json")),
@@ -18,5 +19,5 @@
     Guest(CombatNext), CombatNext, Guest(CombatNext),
     WaitSeq(26), CloseMenu,
     ExpectCounter(ship: 2, counter: Shields, value: 0),
-    PrintHash,
+    Sleep(180), Setting("show_journal","false"), PrintHash,
 ])

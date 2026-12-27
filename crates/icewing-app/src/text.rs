@@ -189,7 +189,17 @@ pub const SET_JOURNAL_HINT: &str = "Full game log and chat on the left (J).";
 pub const SET_HOVER: &str = "Show cards on ship hover";
 pub const SET_HOVER_HINT: &str = "Hovering a ship on the table shows its cards (H).";
 pub const SET_ANIMATIONS: &str = "Animations";
-pub const SET_ANIMATIONS_HINT: &str = "Animate ships, attacks, camera zoom, panels and buttons.";
+pub const SET_ANIMATIONS_HINT: &str =
+    "Fly ships without pegs, add 3D terrain and animate combat, camera and menus.";
+pub const SETTINGS_AUDIO: &str = "Sound";
+pub const SET_MASTER_AUDIO: &str = "Master volume";
+pub const SET_TABLE_AUDIO: &str = "Ships and combat";
+pub const SET_BOMB_AUDIO: &str = "Bombs and mines";
+pub const SET_DICE_AUDIO: &str = "Dice rolls";
+pub const SET_TOKEN_AUDIO: &str = "Tokens and locks";
+pub const SET_UI_AUDIO: &str = "Interface";
+pub const SET_TEST_AUDIO: &str = "Test";
+pub const SET_VOLUME_HINT: &str = "Set to 0% to mute.";
 pub const SET_AUTO_NEXT: &str = "Next ship after setting a dial";
 pub const SET_AUTO_NEXT_HINT: &str =
     "In the Planning phase the selection moves to your next ship without a dial.";
@@ -1146,6 +1156,7 @@ pub fn describe(
             Event::FuseChanged {
                 device,
                 fuses: count,
+                ..
             } => Some(format!(
                 "{} · {}",
                 target_label(names, state, *device),

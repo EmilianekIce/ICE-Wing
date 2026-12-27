@@ -35,6 +35,71 @@ Use **Scramble the Transmissions** for the first run. The host selects the missi
 5. **Deploy ships.** Follow the initiative order shown by the game. Drag a ship with the left mouse button and use `Q` or `E` to turn it. If it has a turret, set its initial facing under **Attack**. Check that deploying the next ship locks the previous ship's position and turret. Resolve any required card or device placements at their own steps.
 6. **Start round 1.** Choose **Next phase**. An incomplete setup should tell you what is missing. Both clients should enter Planning together.
 
+## Check flight, collisions and sound
+
+In **Settings → Interface**, turn **Animations** on for free flight, moving parts, weapon effects and 3D terrain. Turn it off to restore the pegs and flat tokens. The bases and token outlines always determine measurements.
+
+Under **Settings → Sound**, use **Master volume** to adjust the whole game. Set it to **0%** to mute everything while keeping the mix. Each player can adjust **Ships and combat**, **Bombs and mines**, **Dice rolls**, **Tokens and locks** and **Interface** independently. Click **Test** beside a group to hear a sample at the current volume. Changes take effect immediately and are saved in your profile.
+
+Try [dice and tokens](scripts/effects-dice-tokens.ron) with `--live`. Listen for a focus token landing and lifting, a target lock, and the difference between rolling one, two and four dice. **Dice rolls** also controls rerolls, dice bouncing on the tray and first player rolls. **Tokens and locks** includes spending and recovering Force and charges. Both groups start at the previous **Ships and combat** level.
+
+Try the [lock reroll](scripts/e12b-lock.ron) with **Tokens and locks** muted. You should still hear the dice. Swap the two volume levels and check that you hear the lock while the dice stay silent.
+
+**Bombs and mines** covers drops, launches and detonations. Try the [ion bomb](scripts/effects-blast.ron), [seismic charge](scripts/uip-device-seismic.ron) and [proximity mine](scripts/uip-device-mine.ron). Set the group to **0%** and verify that [torpedoes](scripts/effects-torpedo.ron) still play. In an existing profile, bombs start at the previous **Ships and combat** level.
+
+1. Fly a bank, then try a barrel roll or a boost. The hull should tilt, roll or accelerate while the base stays flat. Confirm that undo restores the same position and heading on both clients.
+2. Check a short maneuver that bumps another ship. Both hulls should recoil briefly. A template crossing a ship with a clear final position should produce no collision. Crossing an asteroid should throw off fragments near the rock.
+3. With a Hyena or Vulture equipped with the appropriate struts, finish a maneuver overlapping an asteroid or debris cloud. Click the configuration card during obstacle review. After a successful flip the droid settles onto the terrain. Test a turn in place and a straight 2 departure. The [Hyena test](scripts/effects-landing.ron) plays through opening the card and performing a calculate action.
+4. Resolve an attack, including each manual modification window. Compare a miss with a hit on shields and a hit on hull. The shot and impact should play after resolution. The impact should follow the projectile and the ship base should stay put.
+5. Check the original token under a bomb, a mine and a satellite. Rotate the camera and confirm that the token still determines placement and range. Compare this with the same scene on a client with animations turned off.
+6. Watch the [X-wing and TIE/fo](scripts/effects-engines.ron) and the [four ships in formation](scripts/effects-hover.ron) for a few seconds. Check that the ships drift independently and the exhaust follows each hull. A landed droid should stay still with its engines off. Idle motion is silent. During a maneuver, listen for a change in engine tone between ship types and a second sound during a boost or roll.
+7. Compare the [Blaze and the gas cloud](scripts/effects-blaze.ron) after detonation from above and from the side. Check that the flames and sparks clear the base as a ship moves onto the token.
+8. Watch the [YT-1300 turret rotate](scripts/effects-turret-rotate.ron). The guns and the arc indicator should turn together. Compare [the upper gun](scripts/effects-turret-yt1300.ron) with [the lower gun](scripts/effects-turret-bottom.ron). Both shoot to starboard, using opposite ends of a double arc. The guns should settle back into position after firing. Disable animations and verify that the indicator still follows the chosen arc.
+9. Compare the [Y-wing turret](scripts/effects-turret-ywing.ron) firing two pairs to starboard with the [four wingtip cannons](scripts/effects-wing-guns.ron) and the [TIE Advanced v1](scripts/effects-salvo.ron). Listen for a sound with each flash. The number of bolts is a visual effect. One attack still has one result.
+10. Compare [Hit](scripts/effects-hit.ron) and [Crit](scripts/effects-crit.ron) on an unshielded T-65. The last bolt of a critical volley causes a second burst, spinning debris and stronger recoil. Compare [Hit on shields](scripts/effects-shield-hit.ron) with [Crit on shields](scripts/effects-shield-crit.ron). Look for violet arcs that follow the shield dome and listen for the second electrical crack. [Mixed damage](scripts/effects-mixed.ron) should show the last shield absorbing an ordinary hit before the critical hull impact. For a still, use `ICEWING_TABLE_FRAME=shot:0.54`.
+11. Compare [a lethal burst](scripts/effects-destroy.ron), [simultaneous fire](scripts/effects-destroy-simfire.ron) and [damage outside combat](scripts/effects-destroy-damage.ron). The last shot should reach the T-65 before it breaks apart. A ship awaiting simultaneous fire stays on the table until the end of its initiative step. The plate stays level until the hull breaks up. Compare the sound and debris of a [large freighter](scripts/effects-destroy-yt.ron) with the T-65. Check that the explosion plays once and that Undo restores the ship. With animations off, removal is immediate.
+
+For a local demonstration, run a script in a fresh test profile. Replace the pack path if needed. The ordinary screenshot mode freezes motion and mutes playback.
+
+~~~powershell
+target/debug/icewing.exe --offline --live --data-dir scratch/flight-demo --pack pack --script docs/scripts/effects-bump.ron
+~~~
+
+Other examples include [asteroid impact](scripts/effects-crash.ron), [boost and roll](scripts/effects-boost-roll.ron), [wing mechanisms](scripts/effects-config.ron), [torpedo](scripts/effects-torpedo.ron), [drop](scripts/effects-drop.ron) and [detonation](scripts/effects-blast.ron).
+
+For repeatable screenshots of idle motion, use `--screenshot` without `--live` and set `ICEWING_TABLE_FRAME=idle:0.5` for the third second. With `ICEWING_TABLE_FRAME=idle:0` and `ICEWING_TABLE_STEPS=150`, frames 000 through 150 cover six seconds at 25 frames per second, including both endpoints.
+
+Use `ICEWING_TABLE_FRAME=turret:0.5` with the rotation script to freeze the guns halfway through the turn. Use `shot:0.32` with a combat script for a burst in flight. Set `ICEWING_TABLE_FRAME=destroy:0.51` in the lethal burst example or `destroy:0.29` for the freighter to see the pieces after breakup. To capture a sequence, set the fraction to zero and choose the number of steps with `ICEWING_TABLE_STEPS`.
+
+### Use your own sound effects
+
+Put short Ogg Vorbis files you are allowed to use in `%APPDATA%\ICE-Wing\sounds` on Windows or `~/.icewing/sounds` on Linux. With `--data-dir`, use the `sounds` subdirectory of that profile. Restart the game to hear changes. The other player keeps their own audio. Missing or invalid clips fall back to the built-in sounds. To restore a default, move the override out of the folder.
+
+Use a single mono or stereo stream, 8–96 kHz, up to 4 seconds and 512 KiB per file. For rapid fire use one bolt per recording with no leading silence. Aim for 0.2–0.35 seconds per bolt. The game controls the rhythm and varies the pitch.
+
+| Effect | File names |
+| --- | --- |
+| Lasers and rotating guns | `red-laser.ogg`, `green-laser.ogg`, `turret.ogg` |
+| Cannons, ion cannons and launches | `cannon-pulse.ogg`, `ion-pulse.ogg`, `launch.ogg` |
+| Shield contact | `shield-hit.ogg`, `shield-crit.ogg` |
+| Hull contact | `hull-hit.ogg`, `hull-crit.ogg` |
+| Ship destruction | `destroy.ogg` (main blast about 220 ms after the first spark) |
+| Engines | `plasma.ogg` (X-wing), `whine.ogg` (TIE), `racer.ogg`, `droid.ogg`, `rotor.ogg`, `pulse.ogg`, `hauler.ogg`, `fly.ogg` |
+| Actions, collisions and devices | `roll.ogg`, `boost.ogg`, `kick.ogg`, `servo.ogg`, `barrier.ogg`, `armor.ogg`, `blast.ogg`, `release.ogg` |
+| Dice, by pool size | `dice-one.ogg`, `dice-two.ogg`, `dice.ogg` (three or more), `die-tap.ogg` (single impact) |
+| Tokens and locks | `token-place.ogg`, `token-lift.ogg`, `lock.ogg` |
+| Interface | `select.ogg`, `confirm.ogg`, `deny.ogg`, `click.ogg` |
+| Alternate flybys | `tie-b.ogg`, `tie-c.ogg`, `xwing-b.ogg`, `xwing-c.ogg`, `ywing-b.ogg` |
+| YT-1300 and Firespray | `falcon-a.ogg`, `falcon-b.ogg`, `falcon-c.ogg`, `firespray-a.ogg`, `firespray-b.ogg` |
+| Special engines | `interceptor.ogg`, `shadow.ogg`, `bomber.ogg` |
+| Special weapons | `falcon-gun.ogg`, `slave-gun.ogg`, `heavy-gun.ogg`, `droid-gun.ogg`, `ion-gun.ogg`, `proton.ogg` |
+| Secondary explosions | `ion.ogg`, `seismic.ogg`, `bomb.ogg`, `mine.ogg` |
+| Ship destruction by size | `destroy-b.ogg` (small), `destroy-a.ogg` (medium), `destroy-c.ogg` (large) |
+
+The game includes 64 sound effects. These include edited recordings contributed for the project and effects created with OpenAI Sound. Ships with multiple engine recordings cycle through them on successive maneuvers. To check three flybys per ship, run [this test](scripts/effects-flybys.ron) with `--live` in a fresh profile. Verify that each ship keeps its characteristic engine tone.
+
+Developers can build a private executable with a custom mix by setting `ICEWING_SFX_DIR` to an absolute directory of prepared Ogg files for that build. Use only the effect names listed above. Files in the player's profile take priority. For a standard build leave the variable unset. Source recordings and private mixes stay outside version control.
+
 ## Player controls
 
 These shortcuts apply to the player window. Click outside chat and other text fields before testing them. Press `F1` for the in-game reference.

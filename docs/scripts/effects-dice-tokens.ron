@@ -1,0 +1,18 @@
+// Use --live with a fresh --data-dir. The guest rolls the two green dice.
+(host: true, bot: true, steps: [
+    TestShip(0), Guest(TestShip(1)), WaitShips(2),
+    Sleep(700),
+    Act(AddToken(ship: 1, token: Focus)),
+    ExpectToken(ship: 1, token: Focus, count: 1),
+    Sleep(550),
+    Roll(red: 1), Sleep(1700),
+    Act(RemoveToken(ship: 1, token: Focus)),
+    ExpectToken(ship: 1, token: Focus, count: 0),
+    Sleep(550),
+    Guest(Roll(green: 2)), Sleep(1700),
+    Act(AddToken(ship: 1, token: Lock(target: 2))),
+    ExpectToken(ship: 1, token: Lock(target: 2), count: 1),
+    Sleep(700),
+    Roll(red: 4), Sleep(2000),
+    PrintHash,
+])

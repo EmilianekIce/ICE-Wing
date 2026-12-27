@@ -1,0 +1,27 @@
+// Poza walką pojedyncze obrażenie w kadłub usuwa T-65.
+// Drugi T-65 poza kadrem zostaje w grze. Wynik zmienia się z 4 na 9.
+(host: true, bot: true, steps: [
+    Setting("graphics.preset","high"),
+    Setting("mat","standard-19-blue-starfield-planets"),
+    Setting("hover_cards","false"),
+    Setting("show_journal","true"),
+    Camera(focus: (-60.0, 102.0), heading: 286.0, pitch: 40.0, distance: 290.0),
+    Squad("uip-ability-crack-shot.json"),
+    Guest(Squad("mission-overlap.json")),
+    WaitShips(3),
+    Act(SetPose(object: 1, pose: (x: 0, y: -100000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 0, y: 110000, heading: 155000)))),
+    Guest(Act(SetPose(object: 3, pose: (x: 340000, y: -340000, heading: 180000)))),
+    Guest(Act(SetCounter(ship: 2, counter: Shields, value: 0))),
+    Guest(Act(SetCounter(ship: 2, counter: Hull, value: 1))),
+    Act(SetPhase(phase: System, round: 1)),
+    WaitSeq(8),
+    ExpectCounter(ship: 2, counter: Shields, value: 0),
+    ExpectCounter(ship: 2, counter: Hull, value: 1),
+    ExpectScore(host: 4, guest: 0, finished: false),
+    Guest(Damage(ship: 2, hits: 1, crits: 0)),
+    WaitSeq(11), CloseMenu,
+    ExpectCounter(ship: 3, counter: Hull, value: 4),
+    ExpectScore(host: 9, guest: 0, finished: false),
+    Sleep(180), Setting("show_journal","false"), PrintHash,
+])

@@ -1,0 +1,21 @@
+// Po 1 prosto Han Solo wykonuje białą akcję obrotu z paska.
+// Zbliżenie na działko grzbietowe. Podwójny wskaźnik obraca się w prawo.
+(host: true, bot: true, steps: [
+    Setting("graphics.preset","high"),
+    Setting("mat","standard-19-blue-starfield-planets"),
+    Setting("hover_cards","false"),
+    Setting("show_journal","true"),
+    Camera(focus: (-45.0, 48.0), heading: 22.0, pitch: 61.0, distance: 160.0),
+    Squad("effects-turret-yt1300.json"),
+    Guest(Squad("uip-ability-guest.json")),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: -60000, y: -120000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 216569, y: -56569, heading: 315000)))),
+    Act(SetPhase(phase: Activation, round: 1)),
+    Guest(Dial(ship: 2, code: "s1")), Guest(Reveal(ship: 2)), Guest(Move(ship: 2, code: "s1")),
+    Dial(ship: 1, code: "s1"), Reveal(ship: 1),
+    Move(ship: 1, code: "s1"), CloseMenu,
+    Sleep(1000), LiveRules(true),
+    Act(PerformAction(ship: 1, action: RotateArc(Right), difficulty: White)),
+    CloseMenu, Setting("show_journal","false"), PrintHash,
+])

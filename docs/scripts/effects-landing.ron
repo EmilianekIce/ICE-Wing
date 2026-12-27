@@ -1,0 +1,37 @@
+// Hiena kończy 4 prosto na asteroidzie 10001. Gracz otwiera podpory
+// kliknięciem karty w oknie po manewrze i wykonuje akcję kalkulacji.
+// Z --live można obejrzeć osobno dolot i rozkładanie podpór.
+(host: true, bot: true, steps: [
+    LiveRules(true),
+    Setting("graphics.preset","high"),
+    Setting("show_journal","true"),
+    Camera(focus: (-158.0, -243.0), heading: 150.0, pitch: 38.0, distance: 253.0),
+    Squad("effects-landing.json"),
+    Guest(Squad("uip-ability-fo.json")),
+    WaitShips(2),
+    Act(SetScenario(scenario: ChanceEngagement)),
+    Guest(Act(SelectObstacles(xws: ["coreasteroid3", "gascloud5", "pomdebris3"]))),
+    WaitSeq(5),
+    RollFirstPlayer,
+    PlaceObstacle(id: 10001, pose: (x: -187000, y: -193000, heading: 35000)),
+    PlaceObstacle(id: 10004, pose: (x: 0, y: -195000, heading: 310000)),
+    PlaceObstacle(id: 10002, pose: (x: 168000, y: -160000, heading: 0)),
+    PlaceObstacle(id: 10005, pose: (x: -183000, y: 92000, heading: 74000)),
+    PlaceObstacle(id: 10003, pose: (x: -10000, y: 193000, heading: 190000)),
+    PlaceObstacle(id: 10006, pose: (x: 190000, y: 84000, heading: 23000)),
+    DeployShips([
+        (1, (x: -187000, y: -393000, heading: 0)),
+        (2, (x: 180000, y: 405000, heading: 180000)),
+    ]),
+    NextPhase,
+    Dial(ship: 1, code: "s4"), Guest(Dial(ship: 2, code: "s3")),
+    RollFirstPlayer, NextPhase, NextPhase,
+    Reveal(ship: 1), Move(ship: 1, code: "s4"), CloseMenu,
+    Sleep(1300),
+    ClickCard(ship: 1, slot: Upgrade(0)), CloseMenu,
+    Sleep(1100),
+    Act(PerformAction(ship: 1, action: Calculate, difficulty: White)),
+    ExpectToken(ship: 1, token: Calculate, count: 1),
+    CloseMenu, Setting("show_journal","false"),
+    PrintHash,
+])

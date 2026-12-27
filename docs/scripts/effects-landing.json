@@ -1,0 +1,10 @@
+{
+  "name": "Hyena landing on an asteroid",
+  "faction": "separatistalliance",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "obstacles": ["coreasteroid0", "coreasteroid1", "coreasteroid2"],
+  "pilots": [
+    {"id": "separatistbomber", "ship": "hyenaclassdroidbomber", "upgrades": {"configuration": ["landingstruts"]}}
+  ]
+}

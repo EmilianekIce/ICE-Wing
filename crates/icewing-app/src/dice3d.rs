@@ -50,11 +50,12 @@ use icewing_core::action::Event;
 use icewing_core::state::{DieColor, DieFace, GameState, PlayerId, RollId, RollOutcome, RollSpec};
 
 use crate::data_update::{AppSettings, DiceSkin};
-use crate::dice_sim::{self, Track};
+use crate::dice_sim::{self, Impact, Track};
 use crate::game::{Game, GameSet};
 use crate::media::{MediaLoads, TrackedTexture, add_mipmaps};
 use crate::pack::Pack;
 use crate::scene::{ENV_INTENSITY, Gfx, SceneEnv};
+use crate::sound::{self, Cue};
 
 // --- Stałe do strojenia na bramce (czas, wysokość, rozmiar) --------------------------------
 
@@ -1123,6 +1124,8 @@ struct TrayRoll {
     owner: PlayerId,
     color: DieColor,
     dice: Vec<Die>,
+    /// Późniejsze odbicia tylko do zniknięcia lub przerzucenia tej puli.
+    taps: Vec<Impact>,
     /// Chwila początku znikania.
     fade: Option<f32>,
 }
@@ -1968,6 +1971,7 @@ fn spawn_die(commands: &mut Commands, look: &Look) -> Entity {
 #[allow(clippy::too_many_arguments)]
 fn new_roll(
     table: &mut DiceTable,
+    sounds: &mut Vec<Cue>,
     commands: &mut Commands,
     assets: &DiceAssets,
     roll: RollId,
@@ -1983,7 +1987,9 @@ fn new_roll(
     let look = assets.look(color);
     let model = assets.model(look.kind);
     info!("kości: rzut {roll} ({color:?}, {tray:?}): {faces:?}");
-    let dice = plan_throw(model, color, faces, roll, table.seed)
+    let plan = plan_throw(model, color, faces, roll, table.seed);
+    let taps = roll_sounds(sounds, table.now, plan.iter().map(|(_, _, track)| track));
+    let dice = plan
         .into_iter()
         .zip(faces)
         .map(|((slot, body, track), face)| Die {
@@ -2004,6 +2010,7 @@ fn new_roll(
         owner,
         color,
         dice,
+        taps,
         fade: None,
     });
 }
@@ -2029,10 +2036,51 @@ fn plan_throw(
         .collect()
 }
 
+/// Pierwszy kontakt całej garści rozpoczyna nagranie rzutu. Po nim zostają
+/// maksymalnie trzy silne, rozdzielone w czasie uderzenia z symulacji.
+fn roll_sounds<'a>(
+    sounds: &mut Vec<Cue>,
+    now: f32,
+    tracks: impl ExactSizeIterator<Item = &'a Track>,
+) -> Vec<Impact> {
+    let count = tracks.len();
+    if count == 0 {
+        return Vec::new();
+    }
+    let mut hits: Vec<_> = tracks
+        .flat_map(|track| track.impacts.iter().copied())
+        .collect();
+    let first = hits
+        .iter()
+        .map(|hit| hit.time)
+        .min_by(f32::total_cmp)
+        .unwrap_or(0.);
+    sounds.push(sound::dice(count, first));
+    hits.sort_unstable_by(|a, b| b.speed.total_cmp(&a.speed));
+    let mut taps = Vec::<Impact>::new();
+    for mut hit in hits {
+        if hit.time < first + 0.32 || hit.speed < 200. {
+            continue;
+        }
+        hit.time += now;
+        if taps
+            .iter()
+            .all(|other| (hit.time - other.time).abs() >= 0.17)
+        {
+            taps.push(hit);
+            if taps.len() == 3 {
+                break;
+            }
+        }
+    }
+    taps
+}
+
 /// Przerzut kości `dice` rzutu `of` (zdarzenie `DiceRerolled` rzutu `roll`): podskakują
 /// i toczą się od nowa między leżącymi.
 fn reroll(
     table: &mut DiceTable,
+    sounds: &mut Vec<Cue>,
     assets: &DiceAssets,
     of: RollId,
     roll: RollId,
@@ -2042,7 +2090,16 @@ fn reroll(
     let seed = table.seed;
     let now = table.now;
     let freeze = table.freeze_at;
-    let Some(r) = table.rolls.iter_mut().find(|r| r.roll == of) else {
+    let Some(r) = table
+        .rolls
+        .iter_mut()
+        .find(|r| r.roll == of && r.fade.is_none())
+    else {
+        // Po wznowieniu z migawki nie ma torów poprzedniego rzutu. Słychać
+        // tylko nowy, potwierdzony przerzut (pusty oznacza utracony cel).
+        if !faces.is_empty() {
+            sounds.push(sound::dice(faces.len(), 0.));
+        }
         return;
     };
     let picked: Vec<usize> = dice
@@ -2060,6 +2117,7 @@ fn reroll(
     let from: Vec<Vec3> = picked.iter().map(|i| r.dice[*i].track.end().0).collect();
     let mut rng = sim_rng(roll, seed ^ 0x5EED);
     let tracks = dice_sim::simulate(&dice_sim::rethrow(&from, &mut rng), &fixed);
+    r.taps = roll_sounds(sounds, now, tracks.iter());
     for ((i, face), track) in picked.iter().zip(faces).zip(tracks) {
         let d = &mut r.dice[*i];
         let model = assets.model(d.kind);
@@ -2161,6 +2219,7 @@ fn ingest_dice(
                 }
                 new_roll(
                     &mut table,
+                    &mut game.sounds,
                     &mut commands,
                     &assets,
                     roll,
@@ -2177,10 +2236,26 @@ fn ingest_dice(
                 faces,
                 ..
             } => {
-                reroll(&mut table, &assets, of, roll, &dice, &faces);
+                reroll(
+                    &mut table,
+                    &mut game.sounds,
+                    &assets,
+                    of,
+                    roll,
+                    &dice,
+                    &faces,
+                );
             }
-            Event::DieFaceSet { roll, die, to, .. } => {
+            Event::DieFaceSet {
+                roll,
+                die,
+                from,
+                to,
+            } => {
                 change_face(&mut table, &assets, roll, usize::from(die), to);
+                if from != to {
+                    game.sounds.push(sound::die_tap(TURN_SECONDS, 0.4));
+                }
             }
             _ => {}
         }
@@ -2191,6 +2266,14 @@ fn ingest_dice(
     for r in table.rolls.iter_mut().filter(|r| r.fade.is_none()) {
         match state.roll_results.get(&r.roll).map(|x| &x.outcome) {
             Some(RollOutcome::Dice { faces, .. }) if faces.len() == r.dice.len() => {
+                r.taps.retain(|tap| {
+                    if tap.time > now {
+                        return true;
+                    }
+                    game.sounds
+                        .push(sound::die_tap(0., (tap.speed / 900.).min(1.)));
+                    false
+                });
                 for (i, (d, f)) in r.dice.iter().zip(faces).enumerate() {
                     if d.face != *f {
                         turns.push((r.roll, i, *f));
@@ -2503,6 +2586,64 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn one_throw_has_one_main_sound_and_only_strong_distinct_bounces() {
+        let mut sounds = Vec::new();
+        let mut track = Track::default();
+        let quiet = roll_sounds(&mut sounds, 0., std::iter::empty());
+        assert!(quiet.is_empty() && sounds.is_empty());
+        for (time, speed) in [
+            (0.10, 450.),
+            (0.30, 800.),
+            (0.51, 350.),
+            (0.53, 400.),
+            (0.76, 195.),
+            (1.01, 500.),
+            (1.26, 350.),
+            (1.60, 300.),
+        ] {
+            track.impacts.push(Impact { time, speed });
+        }
+        let now = 23.;
+        let taps = roll_sounds(&mut sounds, now, [&track, &track].into_iter());
+        assert_eq!(sounds.len(), 1);
+        assert_eq!(taps.len(), 3);
+        for time in [0.53, 1.01, 1.26] {
+            assert!(taps.iter().any(|tap| tap.time == now + time));
+        }
+    }
+
+    #[test]
+    fn reroll_after_resuming_without_a_tray_plays_once_unless_empty() {
+        let mut table = DiceTable::default();
+        let mut sounds = Vec::new();
+        let assets = DiceAssets {
+            octahedron: DieModel::octahedron(),
+            infinite: None,
+            crystal: None,
+            fallback: COLORS.map(|_| Look {
+                kind: ModelKind::Octahedron,
+                parts: Vec::new(),
+            }),
+            looks: Vec::new(),
+            current: [None, None],
+            finishes: Vec::new(),
+        };
+        reroll(&mut table, &mut sounds, &assets, 1, 2, &[], &[]);
+        assert!(sounds.is_empty());
+        reroll(
+            &mut table,
+            &mut sounds,
+            &assets,
+            1,
+            3,
+            &[0],
+            &[DieFace::Hit],
+        );
+        assert_eq!(sounds.len(), 1);
+        assert!(table.rolls.is_empty());
     }
 
     #[test]

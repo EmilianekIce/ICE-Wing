@@ -150,7 +150,7 @@ impl Turret {
     }
 }
 
-fn direction(facing: TurretFacing) -> Quat {
+pub(super) fn direction(facing: TurretFacing) -> Quat {
     heading_deg_to_rotation(match facing {
         TurretFacing::Front => 0.,
         TurretFacing::Right => 90.,
@@ -169,6 +169,49 @@ fn turret(ship: &icewing_core::state::Ship) -> Option<Turret> {
     })
 }
 
+/// Kąt sektora pochodzi z gry. Model lufy i wskaźnik na płytce
+/// korzystają z tej samej interpolacji po potwierdzonym obrocie.
+#[derive(Component)]
+pub(super) struct Sweep {
+    from: Quat,
+    to: Quat,
+    elapsed: f32,
+}
+impl Sweep {
+    fn new(to: Quat) -> Self {
+        Self {
+            from: to,
+            to,
+            elapsed: 1.,
+        }
+    }
+    fn step(
+        &mut self,
+        current: Quat,
+        target: Quat,
+        dt: f32,
+        instant: bool,
+        still: super::Still,
+    ) -> Quat {
+        if self.to != target {
+            self.from = current;
+            self.to = target;
+            self.elapsed = 0.;
+        }
+        self.elapsed = match still {
+            super::Still::Turret(t) => t,
+            _ if instant => 1.,
+            _ => (self.elapsed + dt / 0.39).min(1.),
+        };
+        if self.elapsed >= 1. {
+            self.to
+        } else {
+            self.from.slerp(self.to, super::move_ease(self.elapsed))
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn sync(
     mut commands: Commands,
     game: Res<Game>,
@@ -176,7 +219,8 @@ pub(super) fn sync(
     clock: super::TableClock,
     assets: Res<Indicators>,
     ships: Query<(Entity, &Ship, &Children, Option<&crate::bases::MountedBase>)>,
-    mut pointers: Query<(&Turret, &mut Transform)>,
+    mut pointers: Query<(&Turret, &mut Sweep, &mut Transform)>,
+    still: Res<super::Still>,
 ) {
     let Some(state) = game.state() else { return };
     for (entity, ship, children, base) in &ships {
@@ -188,19 +232,20 @@ pub(super) fn sync(
         // ArcIndicatorBase dodaje 0,15 IGU do środka podstawki, nie do blatu.
         let origin_y = base.map_or(0., |b| b.origin_y);
         if let Some(e) = children.iter().find(|&c| pointers.contains(c)) {
-            let (current, mut pose) = pointers.get_mut(e).unwrap();
+            let (current, mut sweep, mut pose) = pointers.get_mut(e).unwrap();
             if Some(*current) == wanted {
                 if pose.translation.y != origin_y + MOUNT_Y {
                     pose.translation.y = origin_y + MOUNT_Y;
                 }
-                if pose.rotation != target {
-                    let t = 1. - (-16. * time.delta_secs()).exp();
-                    pose.rotation = if clock.instant() || pose.rotation.dot(target).abs() > 0.99999
-                    {
-                        target
-                    } else {
-                        pose.rotation.slerp(target, t)
-                    };
+                let next = sweep.step(
+                    pose.rotation,
+                    target,
+                    time.delta_secs(),
+                    clock.instant(),
+                    *still,
+                );
+                if pose.rotation != next {
+                    pose.rotation = next;
                 }
                 continue;
             }
@@ -216,6 +261,7 @@ pub(super) fn sync(
         if let Some(mesh) = &assets.models[m] {
             parent.with_child((
                 pointer,
+                Sweep::new(target),
                 pose,
                 Mesh3d(mesh.clone()),
                 MeshMaterial3d(assets.textures[color].clone()),
@@ -229,6 +275,7 @@ pub(super) fn sync(
         } else {
             parent.with_child((
                 pointer,
+                Sweep::new(target),
                 pose,
                 Mesh3d(fallback_mesh),
                 MeshMaterial3d(fallback_material),
@@ -240,6 +287,25 @@ pub(super) fn sync(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_confirmed_turn_sweeps_between_sectors_and_can_be_interrupted() {
+        let front = direction(TurretFacing::Front);
+        let right = direction(TurretFacing::Right);
+        let rear = direction(TurretFacing::Rear);
+        let mut sweep = Sweep::new(front);
+        let mid = sweep.step(front, right, 0.195, false, super::super::Still::None);
+        assert!((mid.angle_between(front) - std::f32::consts::FRAC_PI_4).abs() < 0.001);
+        assert!(
+            sweep
+                .step(mid, rear, 0., false, super::super::Still::None)
+                .abs_diff_eq(mid, 0.0001)
+        );
+        assert_eq!(
+            sweep.step(mid, rear, 0., true, super::super::Still::None),
+            rear
+        );
+    }
 
     #[test]
     fn textures_follow_the_spawner_factions() {

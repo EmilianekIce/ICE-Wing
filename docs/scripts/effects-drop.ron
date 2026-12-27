@@ -1,0 +1,13 @@
+// ICEWING_TABLE_FRAME=drop:0.54 zatrzymuje obrót bomby w locie.
+// Bez zmiennej widać model nad zatwierdzonym żetonem.
+(host: true, bot: true, steps: [
+    Setting("graphics.preset", "high"),
+    Camera(focus: (-37.0, 51.0), heading: 291.0, pitch: 37.0, distance: 229.0),
+    Squad("uip-device-concussion.json"), Guest(Squad("uip-ability-fo.json")), WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: 75500, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 205000, y: -210000, heading: 180000)))),
+    Act(SetPhase(phase: System, round: 1)),
+    ClickCard(ship: 1, slot: Upgrade(0)),
+    ExpectDevices([(ConcussionBomb, 0)]),
+    CloseMenu, PrintHash,
+])

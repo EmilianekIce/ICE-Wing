@@ -1,0 +1,14 @@
+// --live, trzy naprzemienne przeloty T-65 i TIE Advanced v1.
+(host:true,bot:true,steps:[
+    Setting("graphics.preset","low"),
+    Squad("uip-ability-guest.json"), Guest(Squad("uip-ability-crack-shot.json")),
+    WaitShips(2),
+    Act(SetPose(object:1,pose:(x:-120000,y:-210000,heading:0))),
+    Guest(Act(SetPose(object:2,pose:(x:120000,y:210000,heading:180000)))),
+    Move(ship:1,code:"s1"), Sleep(1490),
+    Guest(Move(ship:2,code:"s1")), Sleep(1490),
+    Move(ship:1,code:"s1"), Sleep(1490),
+    Guest(Move(ship:2,code:"s1")), Sleep(1490),
+    Move(ship:1,code:"s1"), Sleep(1490),
+    Guest(Move(ship:2,code:"s1")), WaitSeq(10), Sleep(1490), PrintHash,
+])

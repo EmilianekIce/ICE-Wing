@@ -1,0 +1,9 @@
+{
+  "name": "Double turret broadside",
+  "faction": "rebelalliance",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {"id": "hansolo-modifiedyt1300lightfreighter", "ship": "modifiedyt1300lightfreighter"}
+  ]
+}
