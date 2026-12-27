@@ -1,0 +1,680 @@
+{
+    "upgrades.energyshellcharges": [
+        (
+            name: "Energy-Shell Charges retain calculate for the attack header and spend it to change one focus",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Calculate],
+                 upgrades: [(key: "upgrades.energyshellcharges", slot: "Missile", charges: 1,
+                    attack: Some((arc: "Front Arc", value: 3, min_range: 2, max_range: 3,
+                        ordnance: true, requires: (lock: false, focus: false, calculate: true), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Roll(Host, Attack(count: 3)), Do(Guest, EndDiceStep),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            ],
+            expect: [Faces(1, [Crit, Hit, Hit]), Counter(1, UpgradeCharges(0), 0), Tokens(1, Calculate, 0)],
+        ),
+        (
+            name: "The card action reloads only an empty Energy-Shell card and gives one disarm",
+            ships: [(owner: Host, at: (0, 0), upgrades: [(key: "upgrades.energyshellcharges", slot: "Missile", charges: 1)])],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 1), Condition),
+                Do(Host, SetCounter(ship: 1, counter: UpgradeCharges(0), value: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 1)),
+            ],
+            expect: [Tokens(1, Disarm, 1), Counter(1, UpgradeCharges(0), 1)],
+        ),
+    ],
+    "upgrades.advprotontorpedoes": [
+        (
+            name: "Advanced Proton Torpedoes spend one charge and convert exactly one hit",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Lock(target: 2)], upgrades: [(key: "upgrades.advprotontorpedoes", slot: "Torpedo", charges: 1,
+                    attack: Some((arc: "Front Arc", value: 5, min_range: 1, max_range: 1,
+                        ordnance: true, requires: (lock: true, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 120)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Roll(Host, Attack(count: 5)),
+                Do(Guest, EndDiceStep),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            ],
+            expect: [Faces(1, [Focus, Crit, Hit, Focus, Blank]), Counter(1, UpgradeCharges(0), 0), Tokens(1, Lock(target: 2), 1), Waiting(None)],
+        ),
+        (
+            name: "Advanced Proton Torpedoes cannot modify a primary attack",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Lock(target: 2)], upgrades: [(key: "upgrades.advprotontorpedoes", slot: "Torpedo", charges: 1,
+                    attack: Some((arc: "Front Arc", value: 5, min_range: 1, max_range: 1,
+                        ordnance: true, requires: (lock: true, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+            ],
+            expect: [Faces(1, [Focus, Hit, Hit]), Counter(1, UpgradeCharges(0), 1)],
+        ),
+    ],
+    "upgrades.barragerockets": [
+        (
+            name: "Barrage Rockets spend one charge to fire and two more to reroll selected dice",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Focus], upgrades: [(key: "upgrades.barragerockets", slot: "Missile", charges: 5,
+                    attack: Some((arc: "Front Arc", value: 3, min_range: 2, max_range: 3,
+                        ordnance: true, requires: (lock: false, focus: true, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Waiting(Host),
+                Deny(Host, AbilityInput(input: Number(5)), BadInput),
+                Do(Host, AbilityInput(input: Number(2))),
+                Waiting(Host),
+                Roll(Host, ModReroll(source: Card(card: Upgrade(0), ability: 0), dice: [0, 2])),
+            ],
+            expect: [Faces(1, [Hit, Hit, Hit]), Counter(1, UpgradeCharges(0), 2), Tokens(1, Focus, 1), Waiting(None)],
+        ),
+        (
+            name: "Barrage Rockets outside bullseye only pay the attack cost",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Focus], upgrades: [(key: "upgrades.barragerockets", slot: "Missile", charges: 5,
+                    attack: Some((arc: "Front Arc", value: 3, min_range: 2, max_range: 3,
+                        ordnance: true, requires: (lock: false, focus: true, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (65, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+            ],
+            expect: [Counter(1, UpgradeCharges(0), 4), Faces(1, [Focus, Hit, Hit]), Waiting(None)],
+        ),
+    ],
+    "upgrades.plasmatorpedoes": [
+        (
+            name: "Plasma Torpedoes cancel the crit and strip a shield before damage",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Lock(target: 2)], upgrades: [(key: "upgrades.plasmatorpedoes", slot: "Torpedo", charges: 2,
+                    attack: Some((arc: "Front Arc", value: 3, min_range: 2, max_range: 3,
+                        ordnance: true, requires: (lock: true, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 180), shields: 1),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Neutralize([Hit, Crit, Blank], [Evade, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+            ],
+            expect: [Counter(1, UpgradeCharges(0), 1), Counter(2, Shields, 0), Counter(2, Hull, 2)],
+        ),
+        (
+            name: "Plasma Torpedoes miss: no shield loss",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Lock(target: 2)], upgrades: [(key: "upgrades.plasmatorpedoes", slot: "Torpedo", charges: 2,
+                    attack: Some((arc: "Front Arc", value: 3, min_range: 2, max_range: 3,
+                        ordnance: true, requires: (lock: true, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 180), shields: 1),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Neutralize([Crit, Blank, Blank], [Evade, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+            ],
+            expect: [Counter(2, Shields, 1), Counter(2, Hull, 3)],
+        ),
+        (
+            name: "Primary does not inherit Plasma Torpedoes effects",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Lock(target: 2)], upgrades: [(key: "upgrades.plasmatorpedoes", slot: "Torpedo", charges: 2,
+                    attack: Some((arc: "Front Arc", value: 3, min_range: 2, max_range: 3,
+                        ordnance: true, requires: (lock: true, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 180), shields: 1),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Hit, Crit, Blank], [Evade, Blank]),
+            ],
+            expect: [Results(0, 1), Counter(1, UpgradeCharges(0), 2)],
+        ),
+    ],
+    "upgrades.autoblasters": [
+        (
+            name: "Autoblasters grant a bullseye die and protect criticals outside defender front arc",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.autoblasters", slot: "Cannon",
+                    attack: Some((arc: "Front Arc", value: 2, min_range: 1, max_range: 2, ordnance: false)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            steps: [
+                Do(Guest, SetPose(object: 2, pose: (x: 0, y: 180000, heading: 0))),
+                Do(Host, SetPhase(phase: Engagement, round: 1)),
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Neutralize([Hit, Crit, Blank], [Evade, Evade]),
+            ],
+            expect: [Results(0, 1)],
+        ),
+        (
+            name: "Autoblasters outside bullseye and in front of defender",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.autoblasters", slot: "Cannon",
+                    attack: Some((arc: "Front Arc", value: 2, min_range: 1, max_range: 2, ordnance: false)))]),
+                (owner: Guest, at: (65, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Neutralize([Crit, Blank], [Evade, Blank]),
+            ],
+            expect: [Results(0, 0)],
+        ),
+    ],
+    "upgrades.precisiontunedcannons-legendsandrelics": [
+        (
+            name: "Precision-Tuned Cannons adds one focus in bullseye",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.precisiontunedcannons-legendsandrelics", slot: "Cannon",
+                    attack: Some((arc: "Front Arc", value: 2, min_range: 2, max_range: 3, ordnance: false)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Roll(Host, Attack(count: 2)),
+                Do(Guest, EndDiceStep),
+            ],
+            expect: [Faces(1, [Focus, Hit, Focus])],
+        ),
+        (
+            name: "Precision-Tuned Cannons does not add a focus outside bullseye",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.precisiontunedcannons-legendsandrelics", slot: "Cannon",
+                    attack: Some((arc: "Front Arc", value: 2, min_range: 2, max_range: 3, ordnance: false)))]),
+                (owner: Guest, at: (65, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Roll(Host, Attack(count: 2)),
+                Do(Guest, EndDiceStep),
+            ],
+            expect: [Faces(1, [Focus, Hit])],
+        ),
+    ],
+    "upgrades.protoncannons": [
+        (
+            name: "Proton Cannons spend two charges and the attacker must choose which result to change",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.protoncannons", slot: "Cannon", charges: 2,
+                    attack: Some((arc: "Bullseye Arc", value: 4, min_range: 2, max_range: 3, ordnance: false, charge_cost: 2)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Roll(Host, Attack(count: 4)),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Focus)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Hit)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Crit)),
+                Do(Host, SetDieFace(roll: 1, die: 3, face: Blank)),
+                Do(Guest, EndDiceStep),
+                Waiting(Host),
+                Deny(Guest, AbilityInput(input: Option(1)), NotYourInput),
+                Do(Host, AbilityInput(input: Option(1))),
+            ],
+            expect: [Faces(1, [Focus, Crit, Crit, Blank]), Counter(1, UpgradeCharges(0), 0)],
+        ),
+        (
+            name: "Proton Cannons does not alter a primary attack",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.protoncannons", slot: "Cannon", charges: 2,
+                    attack: Some((arc: "Bullseye Arc", value: 4, min_range: 2, max_range: 3, ordnance: false, charge_cost: 2)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+            ],
+            expect: [Faces(1, [Focus, Hit, Hit]), Counter(1, UpgradeCharges(0), 2)],
+        ),
+    ],
+    "upgrades.seekermissiles-legendsandrelics": [
+        (
+            name: "Seeker Missiles requires lock, spends the attack charge and up to two extra charges for focus results",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.seekermissiles-legendsandrelics", slot: "Missile", charges: 4,
+                    attack: Some((arc: "Front Arc", value: 3, min_range: 2, max_range: 3, ordnance: true,
+                        requires: (lock: true, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Fail(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Do(Host, AddToken(ship: 1, token: Lock(target: 2))),
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Focus)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Deny(Host, AbilityInput(input: Number(3)), BadInput),
+                Do(Host, AbilityInput(input: Number(2))),
+            ],
+            expect: [Faces(1, [Hit, Hit, Hit]), Counter(1, UpgradeCharges(0), 1)],
+        ),
+    ],
+    "upgrades.multimissilepods": [
+        (
+            name: "Multi-Missile Pods fires with calculate and spends up to two extra charges in bullseye",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Calculate], upgrades: [(key: "upgrades.multimissilepods", slot: "Missile", charges: 5,
+                    attack: Some((arc: "Full Front Arc", value: 2, min_range: 1, max_range: 2, ordnance: true,
+                        requires: (lock: true, focus: false, calculate: true), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Deny(Host, AbilityInput(input: Number(3)), BadInput),
+                Do(Host, AbilityInput(input: Number(2))),
+            ],
+            expect: [Dice(4, 2), Counter(1, UpgradeCharges(0), 2)],
+        ),
+        (
+            name: "Multi-Missile Pods fires with lock and spends one extra charge inside the front arc",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Lock(target: 2)], upgrades: [(key: "upgrades.multimissilepods", slot: "Missile", charges: 5,
+                    attack: Some((arc: "Full Front Arc", value: 2, min_range: 1, max_range: 2, ordnance: true,
+                        requires: (lock: true, focus: false, calculate: true), charge_cost: 1)))]),
+                (owner: Guest, at: (70, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            ],
+            expect: [Dice(3, 2), Counter(1, UpgradeCharges(0), 3)],
+        ),
+        (
+            name: "Multi-Missile Pods gets no extra die outside front arc",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Lock(target: 2)], upgrades: [(key: "upgrades.multimissilepods", slot: "Missile", charges: 5,
+                    attack: Some((arc: "Full Front Arc", value: 2, min_range: 1, max_range: 2, ordnance: true,
+                        requires: (lock: true, focus: false, calculate: true), charge_cost: 1)))]),
+                (owner: Guest, at: (160, 80)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+            ],
+            expect: [Dice(2, 2), Counter(1, UpgradeCharges(0), 4)],
+        ),
+    ],
+    "upgrades.flechettecannons-cannon": [
+        (
+            name: "Flechette Cannons assigns strain on hit",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.flechettecannons-cannon", slot: "Cannon",
+                    attack: Some((arc: "Front Arc", value: 3, min_range: 2, max_range: 3, ordnance: false)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Neutralize([Hit, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+            ],
+            expect: [Tokens(2, Strain, 1), Counter(2, Hull, 2)],
+        ),
+        (
+            name: "Flechette Cannons cannot assign strain on miss",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.flechettecannons-cannon", slot: "Cannon",
+                    attack: Some((arc: "Front Arc", value: 3, min_range: 2, max_range: 3, ordnance: false)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+            ],
+            expect: [Tokens(2, Strain, 0), Counter(2, Hull, 3)],
+        ),
+    ],
+    "upgrades.syncedlasercannons": [
+        (
+            name: "Synced Laser Cannons suppresses the defender’s range bonus when calculating",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Calculate], upgrades: [(key: "upgrades.syncedlasercannons", slot: "Cannon",
+                    attack: Some((arc: "Front Arc", value: 3, min_range: 2, max_range: 3, ordnance: false)))]),
+                (owner: Guest, at: (0, 300)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+            ],
+            expect: [Dice(3, 2)],
+        ),
+        (
+            name: "Synced Laser Cannons retains the range bonus without calculate",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.syncedlasercannons", slot: "Cannon",
+                    attack: Some((arc: "Front Arc", value: 3, min_range: 2, max_range: 3, ordnance: false)))]),
+                (owner: Guest, at: (0, 300)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+            ],
+            expect: [Dice(3, 3)],
+        ),
+    ],
+    "upgrades.xx23sthreadtracers": [
+        (
+            name: "XX-23 S-Thread Tracers offers locks individually, including the attacker but excluding distant allies",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Focus], upgrades: [(key: "upgrades.xx23sthreadtracers", slot: "Missile", charges: 2,
+                    attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: true,
+                requires: (focus: true, lock: true, calculate: true), charge_cost: 1, on_hit: NoDamage)))]),
+                (owner: Host, at: (100, 0)),
+                (owner: Host, at: (0, -200)),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 4, weapon: Card(card: 0))),
+                Neutralize([Hit, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 4, hits: 0, crits: 0)),
+                Do(Host, AbilityInput(input: No)),
+                Do(Host, AbilityInput(input: Yes)),
+            ],
+            expect: [Counter(1, UpgradeCharges(0), 1), Tokens(1, Lock(target: 4), 0), Tokens(2, Lock(target: 4), 1), Tokens(3, Lock(target: 4), 0), Counter(4, Hull, 3), Waiting(None)],
+        ),
+        (
+            name: "XX-23 S-Thread Tracers grants no locks on a miss",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Focus], upgrades: [(key: "upgrades.xx23sthreadtracers", slot: "Missile", charges: 2,
+                    attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: true,
+                requires: (focus: true, lock: true, calculate: true), charge_cost: 1, on_hit: NoDamage)))]),
+                (owner: Host, at: (100, 0)),
+                (owner: Host, at: (0, -200)),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 4, weapon: Card(card: 0))),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 4, hits: 0, crits: 0)),
+            ],
+            expect: [Counter(1, UpgradeCharges(0), 1), Tokens(1, Lock(target: 4), 0), Tokens(2, Lock(target: 4), 0), Tokens(3, Lock(target: 4), 0), Counter(4, Hull, 3), Waiting(None)],
+        ),
+    ],
+    "upgrades.burstlaserturret-legendsandrelics": [
+        (
+            name: "Burst Laser Turret at 90",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [
+                    (key: "upgrades.burstlaserturret-legendsandrelics", slot: "Turret", charges: 2,
+                    attack: Some((arc: "Single Turret Arc", value: 2, min_range: 1, max_range: 2, ordnance: false,
+                        requires: (lock: false, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 90)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), NotNow),
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            ],
+            expect: [Dice(3, 2), Counter(1, UpgradeCharges(0), 0)],
+        ),
+        (
+            name: "Burst Laser Turret at 180",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [
+                    (key: "upgrades.burstlaserturret-legendsandrelics", slot: "Turret", charges: 2,
+                    attack: Some((arc: "Single Turret Arc", value: 2, min_range: 1, max_range: 2, ordnance: false,
+                        requires: (lock: false, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), NotNow),
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            ],
+            expect: [Dice(3, 2), Counter(1, UpgradeCharges(0), 0)],
+        ),
+    ],
+    "upgrades.concussionmissiles": [
+        (
+            name: "Concussion hit exposes the friendly neighbour and the defender before new damage, not the R2 ship",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Lock(target: 3)], upgrades: [
+                    (key: "upgrades.concussionmissiles", slot: "Missile", charges: 3,
+                    attack: Some((arc: "Front Arc", value: 3, min_range: 2, max_range: 3, ordnance: true,
+                        requires: (lock: true, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Host, at: (85, 180), hull: 8),
+                (owner: Guest, at: (0, 180), hull: 8),
+                (owner: Guest, at: (150, 180), hull: 8),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Roll(Host, Damage(ship: 2, hits: 1, crits: 0)),
+                Roll(Guest, Damage(ship: 3, hits: 1, crits: 0)),
+                Roll(Guest, Damage(ship: 4, hits: 1, crits: 0)),
+                Do(Host, Engage(ship: 1, target: 3, weapon: Card(card: 0))),
+                Neutralize([Hit, Blank, Blank], [Blank, Blank]),
+                Waiting(Host), Fail(Host, EndDiceStep), Roll(Host, ExposeDamage(ship: 2)),
+                Waiting(Guest), Roll(Guest, ExposeDamage(ship: 3)),
+                Do(Host, EndDiceStep), Roll(Guest, Damage(ship: 3, hits: 1, crits: 0)),
+            ],
+            expect: [Waiting(None), Counter(1, UpgradeCharges(0), 2)],
+        ),
+        (
+            name: "Concussion miss exposes no cards",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Lock(target: 3)], upgrades: [
+                    (key: "upgrades.concussionmissiles", slot: "Missile", charges: 3,
+                    attack: Some((arc: "Front Arc", value: 3, min_range: 2, max_range: 3, ordnance: true,
+                        requires: (lock: true, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Host, at: (85, 180), hull: 8),
+                (owner: Guest, at: (0, 180), hull: 8),
+                (owner: Guest, at: (150, 180), hull: 8),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Roll(Host, Damage(ship: 2, hits: 1, crits: 0)),
+                Roll(Guest, Damage(ship: 3, hits: 1, crits: 0)),
+                Roll(Guest, Damage(ship: 4, hits: 1, crits: 0)),
+                Do(Host, Engage(ship: 1, target: 3, weapon: Card(card: 0))),
+                Neutralize([Hit, Blank, Blank], [Evade, Blank]),
+                Do(Host, EndDiceStep), Roll(Guest, Damage(ship: 3, hits: 0, crits: 0)),
+            ],
+            expect: [Waiting(None), Counter(3, Hull, 7)],
+        ),
+    ],
+    "upgrades.diamondboronmissiles": [
+        (
+            name: "Diamond-Boron excludes the higher-agility ship and each affected owner rolls",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Lock(target: 3)], upgrades: [
+                    (key: "upgrades.diamondboronmissiles", slot: "Missile", charges: 3,
+                    attack: Some((arc: "Front Arc", value: 3, min_range: 2, max_range: 3, ordnance: true,
+                        requires: (lock: true, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Host, at: (85, 180), hull: 8),
+                (owner: Guest, at: (0, 180), hull: 8),
+                (owner: Guest, at: (120, 180), agility: 3, hull: 8),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 3, weapon: Card(card: 0))),
+                Neutralize([Hit, Blank, Blank], [Blank, Blank]),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Waiting(Host), Roll(Host, Ability(color: Red, count: 1)),
+                Waiting(Guest), Roll(Guest, Ability(color: Red, count: 1)),
+            ],
+            expect: [Waiting(None), Counter(1, UpgradeCharges(0), 1), Counter(4, Hull, 8)],
+        ),
+    ],
+    "upgrades.homingmissiles": [
+        (
+            name: "Homing Missiles defender skips both dice steps",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Lock(target: 2), Deplete], upgrades: [
+                    (key: "upgrades.homingmissiles", slot: "Missile", charges: 2,
+                        attack: Some((arc: "Front Arc", value: 4, min_range: 2, max_range: 3, ordnance: true,
+                            requires: (lock: true, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 180), shields: 1, tokens: [Strain]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Waiting(Guest),
+                Fail(Host, AbilityInput(input: Option(1))),
+                Do(Guest, AbilityInput(input: Option(1))),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+            ],
+            expect: [Counter(1, UpgradeCharges(0), 1), Counter(2, Shields, 0), Tokens(1, Deplete, 1), Tokens(2, Strain, 1), Waiting(None)],
+        ),
+        (
+            name: "Homing Missiles defender requests normal attack",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Lock(target: 2)], upgrades: [
+                    (key: "upgrades.homingmissiles", slot: "Missile", charges: 2,
+                        attack: Some((arc: "Front Arc", value: 4, min_range: 2, max_range: 3, ordnance: true,
+                            requires: (lock: true, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Do(Guest, AbilityInput(input: Option(0))),
+                Roll(Host, Attack(count: 4)), Do(Guest, EndDiceStep), Do(Host, EndDiceStep),
+                Roll(Guest, Defense(count: 2)),
+            ],
+            expect: [Dice(4, 2), Waiting(None)],
+        ),
+    ],
+    "upgrades.homingtorpedoes": [
+        (
+            name: "Homing Torpedoes defender skips both dice steps",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Lock(target: 2), Deplete], upgrades: [
+                    (key: "upgrades.homingtorpedoes", slot: "Torpedo", charges: 2,
+                        attack: Some((arc: "Front Arc", value: 4, min_range: 1, max_range: 2, ordnance: true,
+                            requires: (lock: true, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 180), shields: 1, tokens: [Strain]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Waiting(Guest),
+                Fail(Host, AbilityInput(input: Option(1))),
+                Do(Guest, AbilityInput(input: Option(1))),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 1)),
+            ],
+            expect: [Counter(1, UpgradeCharges(0), 1), Counter(2, Shields, 0), Tokens(1, Deplete, 1), Tokens(2, Strain, 1), Waiting(None)],
+        ),
+        (
+            name: "Homing Torpedoes defender requests normal attack",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Lock(target: 2)], upgrades: [
+                    (key: "upgrades.homingtorpedoes", slot: "Torpedo", charges: 2,
+                        attack: Some((arc: "Front Arc", value: 4, min_range: 1, max_range: 2, ordnance: true,
+                            requires: (lock: true, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Do(Guest, AbilityInput(input: Option(0))),
+                Roll(Host, Attack(count: 4)), Do(Guest, EndDiceStep), Do(Host, EndDiceStep),
+                Roll(Guest, Defense(count: 2)),
+            ],
+            expect: [Dice(4, 2), Waiting(None)],
+        ),
+    ],
+    "upgrades.clustermissiles": [
+        (
+            name: "Cluster Missiles requires a second charge but no second lock",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Lock(target: 2)], upgrades: [
+                    (key: "upgrades.clustermissiles", slot: "Missile", charges: 4,
+                        attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 2, ordnance: true,
+                            requires: (lock: true, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 180)),
+                (owner: Guest, at: (75, 180)),
+                (owner: Guest, at: (165, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Fail(Host, Engage(ship: 1, target: 3, weapon: Card(card: 0))),
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Neutralize([Hit, Blank, Blank], [Evade, Blank]),
+                Do(Host, EndDiceStep), Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Fail(Host, AbilityInput(input: Ships([2]))),
+                Fail(Host, AbilityInput(input: Ships([4]))),
+                Do(Host, AbilityInput(input: Ships([3]))),
+                Do(Host, Engage(ship: 1, target: 3, weapon: Card(card: 0))),
+            ],
+            expect: [Counter(1, UpgradeCharges(0), 2), Dice(3, 2)],
+        ),
+    ],
+    "upgrades.underslungblastercannon": [
+        (
+            name: "Underslung Blaster Cannon bonus attack restricts dice modifications",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, force: 1, tokens: [Focus, Lock(target: 2)], upgrades: [
+                    (key: "upgrades.underslungblastercannon", slot: "Cannon", charges: 0,
+                        attack: Some((arc: "Single Turret Arc", value: 2, min_range: 1, max_range: 1, ordnance: true,
+                            requires: (lock: true, focus: false, calculate: false), charge_cost: 0)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(2, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Guest, ExecuteManeuver(ship: 2, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Roll(Host, Attack(count: 2)), Do(Host, SetDieFace(roll: 1, die: 0, face: Focus)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Blank)), Do(Guest, EndDiceStep),
+                Fail(Host, ModifyDice(source: Token(Focus), dice: [])),
+                Roll(Host, ModReroll(source: Token(Lock(target: 2)), dice: [1])),
+            ],
+            expect: [Tokens(1, Lock(target: 2), 0), Tokens(1, Focus, 1)],
+        ),
+    ],
+}

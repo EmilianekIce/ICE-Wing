@@ -1,0 +1,2371 @@
+{
+    "upgrades.razorcrest": [
+        (name: "Razor Crest verifies the concealed card, restores a private save and equips it once",
+            ships: [(owner: Host, at: (0,0), upgrades: [(key: "upgrades.razorcrest", slot: "Title",
+                illicit_options: [(key: "upgrades.contrabandcybernetics", slot: "Illicit", charges: 1), (key: "upgrades.deadmansswitch", slot: "Illicit")])]),
+                    (owner: Guest, at: (0,250))],
+            steps: [Do(Host, NextPhase), Waiting(Host), Fail(Guest, AbilityInput(input: Done)), Stash(Host,"contrabandcybernetics"),
+                Do(Host, SetPhase(phase: System, round: 1)), Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 1)),
+                Do(Host, AbilityInput(input: Done)), Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 1)),
+                Fail(Host, AbilityInput(input: Reveal(xws: "deadmansswitch", nonce: (137,137,137,137,137,137,137,137,137,137,137,137,137,137,137,137,137,137,137,137,137,137,137,137,137,137,137,137,137,137,137,137)))),
+                Unstash(1), Fail(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 1))],
+            expect: [Equipment(1, ["razorcrest","contrabandcybernetics"]), Counter(1, UpgradeCharges(1), 1), Waiting(None)]),
+    ],
+    "upgrades.initforthemoney": [
+        (name: "Only an allied limited casualty flips the command card",
+            ships: [(owner: Host, at: (0,0), faction: Some("scumandvillainy"), upgrades: [(key: "upgrades.initforthemoney", dual: true)]),
+                    (owner: Host, at: (100,0), hull: 1), (owner: Host, at: (0,220), hull: 1, limited: 1),
+                    (owner: Guest, at: (0,150), hull: 1, limited: 1)],
+            phase: Some(Engagement),
+            steps: [Roll(Host, Damage(ship: 2, hits: 1, crits: 0)), Roll(Guest, Damage(ship: 4, hits: 1, crits: 0)), Roll(Host, Damage(ship: 3, hits: 1, crits: 0))],
+            expect: [Tokens(1, Focus, 1), UpgradeFlipped(1,0,true), Waiting(None)]),
+    ],
+    "upgrades.graviticwell-legendsandrelics": [
+        (name: "Tractored Sun Fac strains both sides but not himself or medium ships",
+            ships: [(owner: Host, at: (0,0), initiative: 6, tokens: [Tractor], pilot: Some("pilots.sunfac"), upgrades: [(key: "upgrades.graviticwell-legendsandrelics")]),
+                    (owner: Host, at: (100,0)), (owner: Guest, at: (0,100)), (owner: Guest, at: (-100,0), size: Medium)],
+            phase: Some(Engagement), steps: [Do(Host, Engage(ship: 1, target: 3))],
+            expect: [Tokens(1, Strain, 0), Tokens(2, Strain, 1), Tokens(3, Strain, 1), Tokens(4, Strain, 0), Dice(5, 1)]),
+    ],
+    "upgrades.heavytwinlaserturret-specialoperatives": [
+        (
+            name: "Twin laser can repeat the same attack after a miss",
+            ships: [
+                (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.heavytwinlaserturret-specialoperatives", slot: "Modification")], initiative: 6, attacks: ["Front Arc", "Front Arc"]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Neutralize([Blank, Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 2)),
+                Fail(Host, Engage(ship: 1, target: 2, weapon: Primary(arc: 1))),
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(3, 2), Attacks(1, 2)],
+        ),
+        (
+            name: "Twin laser inflicts one hit in place of multiple crits",
+            ships: [
+                (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.heavytwinlaserturret-specialoperatives", slot: "Modification")], initiative: 6, attacks: ["Front Arc", "Front Arc"]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Neutralize([Crit, Crit, Hit, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+                Fail(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 2)),
+            ],
+            expect: [DamageCount(2, 1), Known(2, 0), Waiting(None)],
+        ),
+        (
+            name: "No repeat if the extra die was declined",
+            ships: [
+                (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.heavytwinlaserturret-specialoperatives", slot: "Modification")], initiative: 6, attacks: ["Front Arc", "Front Arc"]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Fail(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 2)),
+            ],
+            expect: [Attacks(1, 1), Waiting(None)],
+        ),
+    ],
+    "upgrades.ig2000": [(
+        name: "ig2000 borrows IG-88A on its own upgrade without duplicating its own pilot",
+        ships: [
+            (owner: Host, at: (0,0), tokens: [Calculate], upgrades: [(key: "upgrades.ig2000",slot: "Title")]),
+            (owner: Host, at: (90,0),pilot: Some("pilots.ig88a"),bar: Some([(kind: Standard(Calculate),color: White)]), upgrades: [(key: "upgrades.ig2000",slot: "Title")]),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Fail(Host,UseCardAbility(ship: 2,card: Upgrade(0),ability: 0)),
+            Do(Host,UseCardAbility(ship: 1,card: Upgrade(0),ability: 0)),
+            Do(Host,AbilityInput(input: Ships([2]))),
+        ],
+        expect: [Tokens(1,Calculate,0),Tokens(2,Calculate,1)],
+    )],
+    "upgrades.landosmillenniumfalcon": [(
+        name: "Lando shares one shield and attacks a stressed target",
+        ships: [
+            (owner: Host, at: (0,0), size: Large, initiative: 6, shields: 1, upgrades: [(key: "upgrades.landosmillenniumfalcon",slot: "Title")]),
+            (owner: Host, at: (100,0), shields: 2, ship: Some("escapecraft")),
+            (owner: Guest, at: (0,210), tokens: [Stress]),
+        ],
+        steps: [
+            Do(Host,Dock(ship: 2,carrier: 1)),
+            Do(Host,SetPhase(phase: Engagement,round: 1)),
+            Fail(Guest,ShareShields(carrier: 1,count: 1)),
+            Fail(Host,ShareShields(carrier: 1,count: 3)),
+            Do(Host,ShareShields(carrier: 1,count: 1)),
+            Roll(Host,Damage(ship: 1,hits: 1,crits: 0)),
+            Do(Host,Engage(ship: 1,target: 3)),
+        ],
+        expect: [Counter(1,Shields,1),Dice(4,2)],
+    )],
+    "upgrades.synchronizedconsole": [(
+        name: "A distant ally needs a matching console to receive a lock",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 6, upgrades: [(key: "upgrades.synchronizedconsole", slot: "Modification")], tokens: [Lock(target: 4)]),
+            (owner: Host, at: (-180, 0)),
+            (owner: Host, at: (180, 0), upgrades: [(key: "upgrades.synchronizedconsole", name: Some("Synchronized Console"), slot: "Modification")]),
+            (owner: Guest, at: (0, 180)),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Engage(ship: 1, target: 4)),
+            Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+            Do(Host, EndDiceStep),
+            Roll(Guest, Damage(ship: 4, hits: 0, crits: 0)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Deny(Host, AbilityInput(input: Ships([2])), BadTarget),
+            Do(Host, AbilityInput(input: Ships([3]))),
+            Do(Host, AbilityInput(input: Yes)),
+        ],
+        expect: [Tokens(1, Lock(target: 4), 0), Tokens(3, Lock(target: 4), 1), Waiting(None)],
+    ), (
+        name: "A range one ally may decline after the lock is spent",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 6, upgrades: [(key: "upgrades.synchronizedconsole", slot: "Modification")], tokens: [Lock(target: 4)]),
+            (owner: Host, at: (-90, 0)),
+            (owner: Host, at: (180, 0), upgrades: [(key: "upgrades.synchronizedconsole", name: Some("Synchronized Console"), slot: "Modification")]),
+            (owner: Guest, at: (0, 180)),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Engage(ship: 1, target: 4)),
+            Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+            Do(Host, EndDiceStep),
+            Roll(Guest, Damage(ship: 4, hits: 0, crits: 0)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Do(Host, AbilityInput(input: Ships([2]))),
+            Do(Host, AbilityInput(input: No)),
+        ],
+        expect: [Tokens(1, Lock(target: 4), 0), Tokens(2, Lock(target: 4), 0), Waiting(None)],
+    ), (
+        name: "Sharing requires a lock on the defender",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 6, upgrades: [(key: "upgrades.synchronizedconsole", slot: "Modification")], tokens: [Lock(target: 3)]),
+            (owner: Host, at: (-180, 0)),
+            (owner: Host, at: (180, 0), upgrades: [(key: "upgrades.synchronizedconsole", name: Some("Synchronized Console"), slot: "Modification")]),
+            (owner: Guest, at: (0, 180)),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Engage(ship: 1, target: 4)),
+            Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+            Do(Host, EndDiceStep),
+            Roll(Guest, Damage(ship: 4, hits: 0, crits: 0)),
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+        ],
+        expect: [Tokens(1, Lock(target: 3), 1), Waiting(None)],
+    )],
+    "upgrades.reysmillenniumfalcon": [(
+        name: "Rey executes a red Segnor with two stress but the third prevents rotation",
+        ships: [
+            (owner: Host, at: (0, 0), attacks: ["Single Turret Arc"], upgrades: [(key: "upgrades.reysmillenniumfalcon", slot: "Title")], bar: Some([(kind: RotateArc, color: White), (kind: Boost, color: White)]), tokens: [Stress, Stress], dial: [(maneuver: (bearing: Bank, speed: 2, direction: Some(Right), extra: Segnor), difficulty: Red)]),
+        ],
+        phase: Some(Activation),
+        steps: [
+            Reveal(1, (bearing: Bank, speed: 2, direction: Some(Right), extra: Segnor)),
+            Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Bank, speed: 2, direction: Some(Right), extra: Segnor))),
+            Fail(Host, PerformAction(ship: 1, action: RotateArc(Rear), difficulty: White)),
+        ],
+        expect: [Tokens(1, Stress, 3)],
+    ), (
+        name: "Rey can rotate and boost while stressed but cannot focus",
+        ships: [
+            (owner: Host, at: (0, 0), attacks: ["Single Turret Arc"], upgrades: [(key: "upgrades.reysmillenniumfalcon", slot: "Title")], bar: Some([(kind: RotateArc, color: White), (kind: Boost, color: White)]), tokens: [Stress, Stress]),
+        ],
+        phase: Some(Activation),
+        steps: [
+            Fail(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+            Do(Host, PerformAction(ship: 1, action: RotateArc(Rear), difficulty: White)),
+            Do(Host, PerformAction(ship: 1, action: Reposition(Boost(bearing: Straight, direction: None, speed: 1)), difficulty: White)),
+        ],
+        expect: [Tokens(1, Focus, 0), Tokens(1, Stress, 2)],
+    )],
+    "upgrades.advancedslam": [(
+        name: "Advanced SLAM permits a white bar action treated as red but no printed red action",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 1, dial: [(maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White)],
+             bar: Some([(kind: Slam, color: White), (kind: Standard(Focus), color: White), (kind: Standard(Evade), color: Red)]),
+             upgrades: [(key: "upgrades.advancedslam", slot: "Modification")]),
+        ],
+        phase: Some(Activation),
+        steps: [
+            Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+            Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+            Do(Host, PerformAction(ship: 1, action: Slam((bearing: Straight, speed: 1, direction: None, extra: None)), difficulty: White)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Fail(Host, PerformAction(ship: 1, action: Evade, difficulty: Red)),
+            Do(Host, PerformAction(ship: 1, action: Focus, difficulty: Red)),
+        ],
+        expect: [Tokens(1, Focus, 1), Tokens(1, Stress, 1), Tokens(1, Disarm, 1), Waiting(None)],
+    ), (
+        name: "Advanced SLAM does not trigger after partial execution",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 1, dial: [(maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White)],
+             bar: Some([(kind: Slam, color: White), (kind: Standard(Focus), color: White), (kind: Standard(Evade), color: Red)]),
+             upgrades: [(key: "upgrades.advancedslam", slot: "Modification")]),
+            (owner: Guest, at: (0, 180)),
+        ],
+        phase: Some(Activation),
+        steps: [
+            Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+            Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+            Do(Host, PerformAction(ship: 1, action: Slam((bearing: Straight, speed: 1, direction: None, extra: None)), difficulty: White)),
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+        ],
+        expect: [Tokens(1, Disarm, 1), Waiting(None)],
+    )],
+    "upgrades.blackone": [(
+        name: "Black One consumes a charge after SLAM and can remove a disarm",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 1, dial: [(maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White)],
+             bar: Some([(kind: Slam, color: White), (kind: Standard(Focus), color: White), (kind: Standard(Evade), color: Red)]),
+             upgrades: [(key: "upgrades.blackone", slot: "Title", charges: 1)]),
+        ],
+        phase: Some(Activation),
+        steps: [
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Mandatory),
+            Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+            Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+            Do(Host, PerformAction(ship: 1, action: Slam((bearing: Straight, speed: 1, direction: None, extra: None)), difficulty: White)),
+            Do(Host, AbilityInput(input: Yes)),
+        ],
+        expect: [Counter(1, UpgradeCharges(0), 0), Tokens(1, Disarm, 0), Tokens(1, Ion, 1), Waiting(None)],
+    ), (
+        name: "Black One denies SLAM with no active charge",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 1, dial: [(maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White)],
+             bar: Some([(kind: Slam, color: White), (kind: Standard(Focus), color: White), (kind: Standard(Evade), color: Red)]),
+             upgrades: [(key: "upgrades.blackone", slot: "Title", charges: 1)]),
+        ],
+        phase: Some(Activation),
+        steps: [
+            Do(Host, SetCounter(ship: 1, counter: UpgradeCharges(0), value: 0)),
+            Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+            Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+            Fail(Host, PerformAction(ship: 1, action: Slam((bearing: Straight, speed: 1, direction: None, extra: None)), difficulty: White)),
+        ],
+        expect: [Counter(1, UpgradeCharges(0), 0), Tokens(1, Disarm, 0), Waiting(None)],
+    )],
+    "upgrades.burnoutthrusters": [(
+        name: "Burnout Thrusters consumes a charge after SLAM and can remove a disarm",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 1, dial: [(maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White)],
+             bar: Some([(kind: Slam, color: White), (kind: Standard(Focus), color: White), (kind: Standard(Evade), color: Red)]),
+             upgrades: [(key: "upgrades.burnoutthrusters", slot: "Modification", charges: 1)]),
+        ],
+        phase: Some(Activation),
+        steps: [
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Mandatory),
+            Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+            Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+            Do(Host, PerformAction(ship: 1, action: Slam((bearing: Straight, speed: 1, direction: None, extra: None)), difficulty: White)),
+            Do(Host, AbilityInput(input: Yes)),
+        ],
+        expect: [Counter(1, UpgradeCharges(0), 0), Tokens(1, Disarm, 0), Tokens(1, Deplete, 1), Waiting(None)],
+    ), (
+        name: "Burnout Thrusters denies SLAM with no active charge",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 1, dial: [(maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White)],
+             bar: Some([(kind: Slam, color: White), (kind: Standard(Focus), color: White), (kind: Standard(Evade), color: Red)]),
+             upgrades: [(key: "upgrades.burnoutthrusters", slot: "Modification", charges: 1)]),
+        ],
+        phase: Some(Activation),
+        steps: [
+            Do(Host, SetCounter(ship: 1, counter: UpgradeCharges(0), value: 0)),
+            Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+            Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+            Fail(Host, PerformAction(ship: 1, action: Slam((bearing: Straight, speed: 1, direction: None, extra: None)), difficulty: White)),
+        ],
+        expect: [Counter(1, UpgradeCharges(0), 0), Tokens(1, Disarm, 0), Waiting(None)],
+    )],
+    "upgrades.blackone-title": [(
+        name: "Black One (standard loadout) consumes a charge after SLAM",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 1, dial: [(maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White)],
+             bar: Some([(kind: Slam, color: White), (kind: Standard(Focus), color: White), (kind: Standard(Evade), color: Red)]),
+             upgrades: [(key: "upgrades.blackone-title", slot: "Title", charges: 1)]),
+        ],
+        phase: Some(Activation),
+        steps: [
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Mandatory),
+            Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+            Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+            Do(Host, PerformAction(ship: 1, action: Slam((bearing: Straight, speed: 1, direction: None, extra: None)), difficulty: White)),
+        ],
+        expect: [Counter(1, UpgradeCharges(0), 0), Tokens(1, Disarm, 1), Waiting(None)],
+    ), (
+        name: "Black One (standard loadout) denies SLAM with no active charge",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 1, dial: [(maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White)],
+             bar: Some([(kind: Slam, color: White), (kind: Standard(Focus), color: White), (kind: Standard(Evade), color: Red)]),
+             upgrades: [(key: "upgrades.blackone-title", slot: "Title", charges: 1)]),
+        ],
+        phase: Some(Activation),
+        steps: [
+            Do(Host, SetCounter(ship: 1, counter: UpgradeCharges(0), value: 0)),
+            Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+            Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+            Fail(Host, PerformAction(ship: 1, action: Slam((bearing: Straight, speed: 1, direction: None, extra: None)), difficulty: White)),
+        ],
+        expect: [Counter(1, UpgradeCharges(0), 0), Tokens(1, Disarm, 0), Waiting(None)],
+    )],
+    "upgrades.starboardthrusters-modification": [(
+        name: "Starboard Thrusters make a left Segnor white for one maneuver and add strain",
+        ships: [(owner: Host, at: (0, 0),
+            dial: [(maneuver: (bearing: Bank, speed: 2, direction: Some(Left), extra: Segnor), difficulty: Red)],
+            upgrades: [(key: "upgrades.starboardthrusters-modification", slot: "Modification", charges: 2)])],
+        phase: Some(Activation),
+        steps: [
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), NotNow),
+            Reveal(1, (bearing: Bank, speed: 2, direction: Some(Left), extra: Segnor)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Bank, speed: 2, direction: Some(Left), extra: Segnor))),
+        ],
+        expect: [Counter(1, UpgradeCharges(0), 1), Tokens(1, Strain, 1), Tokens(1, Stress, 0), Dial(1, [Red])],
+    ), (
+        name: "Starboard Thrusters cannot reduce or strain a right Segnor",
+        ships: [(owner: Host, at: (0, 0), upgrades: [(key: "upgrades.starboardthrusters-modification", slot: "Modification", charges: 2)])],
+        phase: Some(Activation),
+        steps: [
+            Reveal(1, (bearing: Bank, speed: 2, direction: Some(Right), extra: Segnor)),
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+            Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Bank, speed: 2, direction: Some(Right), extra: Segnor))),
+        ],
+        expect: [Counter(1, UpgradeCharges(0), 2), Tokens(1, Strain, 0)],
+    )],
+    "upgrades.moldycrow": [(
+        name: "Moldy Crow retains two focus but no third focus or other green tokens",
+        ships: [(owner: Host, at: (0, 0), tokens: [Focus, Focus, Focus, Evade], upgrades: [(key: "upgrades.moldycrow", slot: "Title")])],
+        phase: Some(Engagement),
+        steps: [
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), NoAbility),
+            Do(Host, Pass(ship: 1)), Do(Host, NextPhase),
+        ],
+        expect: [Tokens(1, Focus, 2), Tokens(1, Evade, 0), Phase(End)],
+    )],
+    "upgrades.houndstooth-title": [(
+        name: "Hound’s Tooth may convert one focus into a critical hit against a stressed defender",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 6, tokens: [ReinforceFore], upgrades: [(key: "upgrades.houndstooth-title", slot: "Title")]),
+            (owner: Guest, at: (0, 160), tokens: [Stress]),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Engage(ship: 1, target: 2)),
+            Roll(Host, Attack(count: 3)),
+            Do(Host, SetDieFace(roll: 1, die: 0, face: Focus)),
+            Do(Host, SetDieFace(roll: 1, die: 1, face: Focus)),
+            Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
+            Do(Guest, EndDiceStep),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Do(Host, AbilityInput(input: Option(1))),
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Limit),
+        ],
+        expect: [Faces(1, [Crit, Focus, Blank]), Waiting(None)],
+    ), (
+        name: "Hound’s Tooth rejects a defender on the other side of the reinforcement",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 6, tokens: [ReinforceAft], upgrades: [(key: "upgrades.houndstooth-title", slot: "Title")]),
+            (owner: Guest, at: (0, 160), tokens: [Stress]),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Engage(ship: 1, target: 2)),
+            Roll(Host, Attack(count: 3)),
+            Do(Host, SetDieFace(roll: 1, die: 0, face: Focus)),
+            Do(Guest, EndDiceStep),
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+        ],
+        expect: [Waiting(None)],
+    )],
+    "upgrades.gauntlet": [(
+        name: "Gauntlet repairs the chosen Ship damage card in System",
+        ships: [(owner: Host, at: (0, 0), upgrades: [(key: "upgrades.gauntlet", slot: "Title", charges: 2)])],
+        steps: [
+            Roll(Host, Damage(ship: 1, hits: 0, crits: 2)),
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), NotNow),
+            Do(Host, SetPhase(phase: System, round: 1)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Waiting(Host),
+            Do(Host, AbilityInput(input: Card(Damage(1)))),
+            Do(Host, RepairDamage(ship: 1, card: 1)),
+        ],
+        expect: [Counter(1, UpgradeCharges(0), 1), Counter(1, Hull, 2), Waiting(None)],
+    )],
+    "upgrades.stealthdevice": [
+        (
+            name: "Stealth Device grants an extra defense die with its active charge",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5),
+                (owner: Guest, at: (0, 180), upgrades: [(key: "upgrades.stealthdevice", slot: "Modification", charges: 1)]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(3, 3)],
+        ),
+        (
+            name: "Losing a shield disables Stealth Device",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5),
+                (owner: Guest, at: (0, 180), shields: 1, upgrades: [(key: "upgrades.stealthdevice", slot: "Modification", charges: 1)]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Counter(2, UpgradeCharges(0), 0), Dice(3, 2)],
+        ),
+    ],
+    "upgrades.soullessone": [
+        (
+            name: "Soulless One rerolls outside its firing arc",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5),
+                (owner: Guest, at: (0, 180), attacks: ["Rear Arc"], upgrades: [(key: "upgrades.soullessone", slot: "Title")]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Defense(count: 2)),
+                Do(Host, EndDiceStep),
+                Do(Guest, UseCardAbility(ship: 2, card: Upgrade(0), ability: 0)),
+                Roll(Guest, ModReroll(source: Card(card: Upgrade(0), ability: 0), dice: [0])),
+            ],
+            expect: [Waiting(None)],
+        ),
+    ],
+    "upgrades.marauder": [
+        (
+            name: "Marauder rerolls a rear primary attack",
+            ships: [
+                (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.marauder", slot: "Title")], initiative: 5, attacks: ["Rear Arc"]),
+                (owner: Guest, at: (0, -180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Roll(Host, ModReroll(source: Card(card: Upgrade(0), ability: 0), dice: [0])),
+            ],
+            expect: [Faces(1, [Hit, Hit, Hit]), Waiting(None)],
+        ),
+    ],
+    "upgrades.landosmillenniumfalcon-title": [
+        (
+            name: "Lando gains a die against a stressed defender",
+            ships: [
+                (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.landosmillenniumfalcon-title", slot: "Title")], initiative: 5),
+                (owner: Guest, at: (0, 180), tokens: [Stress]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(4, 2)],
+        ),
+    ],
+    "upgrades.millenniumfalcon": [
+        (
+            name: "Millennium Falcon uses a reroll while keeping evade",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5),
+                (owner: Guest, at: (0, 180), tokens: [Evade], upgrades: [(key: "upgrades.millenniumfalcon", slot: "Title")]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Defense(count: 2)),
+                Do(Host, EndDiceStep),
+                Do(Guest, UseCardAbility(ship: 2, card: Upgrade(0), ability: 0)),
+                Roll(Guest, ModReroll(source: Card(card: Upgrade(0), ability: 0), dice: [0])),
+            ],
+            expect: [Tokens(2, Evade, 1), Waiting(None)],
+        ),
+    ],
+    "upgrades.virago": [
+        (
+            name: "Virago allows a charged red boost in End",
+            ships: [
+                (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.virago", slot: "Title", charges: 2)]),
+            ],
+            phase: Some(End),
+            steps: [
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Waiting(Host),
+                Fail(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+                Do(Host, PerformAction(ship: 1, action: Reposition(Boost(bearing: Straight, direction: None, speed: 1)), difficulty: White)),
+            ],
+            expect: [Counter(1, UpgradeCharges(0), 1), Tokens(1, Stress, 1), Waiting(None)],
+        ),
+    ],
+    "upgrades.virago-title": [
+        (
+            name: "Virago title provides a red barrel roll in System",
+            ships: [
+                (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.virago-title", slot: "Title")]),
+            ],
+            phase: Some(System),
+            steps: [
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Waiting(Host),
+                Fail(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+                Do(Host, PerformAction(ship: 1, action: Reposition(BarrelRoll(direction: Right, length: 1, offset: Center)), difficulty: White)),
+            ],
+            expect: [Tokens(1, Stress, 1), Waiting(None)],
+        ),
+    ],
+    "upgrades.punishingone": [
+        (
+            name: "Punishing One adds a primary attack die in the front arc",
+            ships: [
+                (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.punishingone", slot: "Title")], initiative: 5),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(4, 2)],
+        ),
+    ],
+    "upgrades.delayedfuses": [
+        (
+            name: "Delayed Fuses is optional, works once on this drop and postpones detonation",
+            ships: [(owner: Host, at: (0, 0), upgrades: [
+                (key: "upgrades.protonbombs", slot: "Device", charges: 2),
+                (key: "upgrades.delayedfuses", slot: "Modification"),
+            ])],
+            phase: Some(System),
+            steps: [
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(1), ability: 0), NotNow),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(1), ability: 0)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(1), ability: 0), Limit),
+                Do(Host, NextPhase),
+                Do(Host, Pass(ship: 1)),
+                Do(Host, NextPhase),
+            ],
+            expect: [Devices([(ProtonBomb, 1, 0)]), Counter(1, Hull, 3), Waiting(None)],
+        ),
+        (
+            name: "Delayed Fuses adds to the mandatory fuse on a launched Electro-Proton Bomb",
+            ships: [(owner: Host, at: (0, 0), upgrades: [
+                (key: "upgrades.electroprotonbomb", slot: "Device", charges: 1),
+                (key: "upgrades.delayedfuses", slot: "Modification"),
+                (key: "upgrades.trajectorysimulator", slot: "Sensor"),
+            ])],
+            phase: Some(System),
+            steps: [
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(2), ability: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(1), ability: 0)),
+            ],
+            expect: [Devices([(ElectroProtonBomb, 1, 2)]), DevicePosition(0, 0, 235500)],
+        ),
+    ],
+    "upgrades.outrider": [
+        (
+            name: "Outrider rolls an extra primary die at range three and changes only one evade",
+            ships: [
+                (owner: Host, at: (0, -150), initiative: 5, upgrades: [(key: "upgrades.outrider", slot: "Title")]),
+                (owner: Guest, at: (0, 150)),
+            ],
+            obstacles: [
+                ("coreasteroid5", 0, 0, 0), ("coreasteroid1", -200, -190, 0),
+                ("coreasteroid2", 200, -190, 0), ("coreasteroid0", -200, 190, 0),
+                ("coreasteroid1", 200, 190, 0), ("coreasteroid2", 200, 0, 0),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), NotNow),
+                Roll(Host, Attack(count: 4)),
+                Do(Guest, EndDiceStep),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Defense(count: 4)),
+                Do(Guest, SetDieFace(roll: 3, die: 0, face: Evade)),
+                Do(Guest, SetDieFace(roll: 3, die: 1, face: Evade)),
+                Do(Guest, SetDieFace(roll: 3, die: 2, face: Blank)),
+                Do(Guest, SetDieFace(roll: 3, die: 3, face: Blank)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Limit),
+            ],
+            expect: [Obstructed(true), Dice(4, 4), Faces(3, [Focus, Evade, Blank, Blank])],
+        ),
+        (
+            name: "Outrider still rolls four dice on a clear shot but cannot change the evade",
+            ships: [
+                (owner: Host, at: (0, -150), initiative: 5, upgrades: [(key: "upgrades.outrider", slot: "Title")]),
+                (owner: Guest, at: (0, 150)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 4)),
+                Do(Guest, EndDiceStep),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Defense(count: 3)),
+                Do(Guest, SetDieFace(roll: 2, die: 0, face: Evade)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+            ],
+            expect: [Obstructed(false), Dice(4, 3)],
+        ),
+        (
+            name: "Outrider can change an evade with a cannon but gains no attack die",
+            ships: [
+                (owner: Host, at: (0, -150), initiative: 5, upgrades: [
+                    (key: "upgrades.outrider", slot: "Title"),
+                    (key: "cannon", slot: "Cannon",
+                        attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: false))),
+                ]),
+                (owner: Guest, at: (0, 150)),
+            ],
+            obstacles: [
+                ("coreasteroid5", 0, 0, 0), ("coreasteroid1", -200, -190, 0),
+                ("coreasteroid2", 200, -190, 0), ("coreasteroid0", -200, 190, 0),
+                ("coreasteroid1", 200, 190, 0), ("coreasteroid2", 200, 0, 0),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 1))),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Defense(count: 4)),
+                Do(Guest, SetDieFace(roll: 3, die: 0, face: Blank)),
+                Do(Guest, SetDieFace(roll: 3, die: 1, face: Blank)),
+                Do(Guest, SetDieFace(roll: 3, die: 2, face: Blank)),
+                Do(Guest, SetDieFace(roll: 3, die: 3, face: Blank)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+                Do(Guest, SetDieFace(roll: 3, die: 3, face: Evade)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            ],
+            expect: [Obstructed(true), Dice(3, 4), Faces(3, [Blank, Blank, Blank, Focus])],
+        ),
+    ],
+    "upgrades.stabilizedsfoils-sideb": [
+        (
+            name: "Open Stabilized S-foils can close before activation",
+            ships: [
+                (owner: Host, at: (0, 0), upgrades: [
+                    (key: "upgrades.stabilizedsfoils", slot: "Configuration", dual: true),
+                ]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, FlipCard(ship: 1, card: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 1)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 1), NoAbility),
+            ],
+            expect: [Phase(Activation), Waiting(None)],
+        ),
+        (
+            name: "Open Stabilized S-foils spend the lock and require a different cannon",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Lock(target: 2)], upgrades: [
+                    (key: "upgrades.stabilizedsfoils", slot: "Configuration", dual: true),
+                    (key: "ioncannon", slot: "Cannon",
+                     attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: false))),
+                    (key: "tractorbeam", slot: "Cannon",
+                     attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: false))),
+                ]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, FlipCard(ship: 1, card: 0)),
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 1))),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Waiting(Host),
+                Deny(Host, Engage(ship: 1, target: 2, weapon: Card(card: 1)), BadInput),
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 2))),
+            ],
+            expect: [Tokens(1, Lock(target: 2), 0), Attacks(1, 2), Waiting(Some(Host))],
+        ),
+    ],
+    "upgrades.defenseassistmgk300-specialoperatives": [
+        (
+            name: "Defense-Assist checks reinforce arc Fore",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5),
+                (owner: Guest, at: (0, 180), tokens: [ReinforceFore], upgrades: [(key: "upgrades.defenseassistmgk300-specialoperatives", slot: "Configuration")]),
+                (owner: Guest, at: (60, 180), pilot: Some("pilots.biggsdarklighter"), shields: 1),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                BeforeNeutralize([Hit, Crit, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Do(Guest, UseCardAbility(ship: 2, card: Upgrade(0), ability: 0)),
+                Deny(Guest, UseCardAbility(ship: 3, card: Pilot, ability: 0), NotNow),
+                Do(Guest, EndDiceStep),
+            ],
+            expect: [Results(1, 0), Faces(1, [Hit, Crit, Blank])],
+        ),
+        (
+            name: "Defense-Assist checks reinforce arc Aft",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5),
+                (owner: Guest, at: (0, 180), tokens: [ReinforceAft], upgrades: [(key: "upgrades.defenseassistmgk300-specialoperatives", slot: "Configuration")]),
+                (owner: Guest, at: (60, 180), pilot: Some("pilots.biggsdarklighter"), shields: 1),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                BeforeNeutralize([Hit, Crit, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Deny(Guest, UseCardAbility(ship: 2, card: Upgrade(0), ability: 0), Condition),
+                Do(Guest, EndDiceStep),
+            ],
+            expect: [Results(1, 1)],
+        ),
+    ],
+    "upgrades.maneuverassistmgk300": [
+        (
+            name: "maneuverassistmgk300",
+            ships: [
+                (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.maneuverassistmgk300", slot: "Configuration")], dial: [
+                    (maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White),
+                    (maneuver: (bearing: Turn, speed: 2, direction: Some(Left), extra: None), difficulty: Red),
+                    (maneuver: (bearing: Straight, speed: 3, direction: None, extra: None), difficulty: White),
+                    (maneuver: (bearing: Turn, speed: 3, direction: Some(Left), extra: None), difficulty: Red),
+                    (maneuver: (bearing: Bank, speed: 3, direction: Some(Left), extra: None), difficulty: White),
+                    (maneuver: (bearing: Straight, speed: 3, direction: None, extra: Koiogran), difficulty: Red)
+                ]),
+            ],
+            steps: [Do(Host, SetPhase(phase: Planning, round: 1))],
+            expect: [Dial(1, [White, Red, Blue, Red, Blue, Red])],
+        ),
+    ],
+    "upgrades.slavei-swz82": [
+        (
+            name: "Slave I attacking from the rear",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.slavei-swz82", slot: "Title")]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            steps: [
+                Do(Guest, SetPose(object: 2, pose: (x: 0, y: 180000, heading: 0))),
+                Do(Host, SetPhase(phase: Engagement, round: 1)),
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            ],
+            expect: [Faces(1, [Focus, Crit, Hit])],
+        ),
+        (
+            name: "Slave I attacking face to face",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.slavei-swz82", slot: "Title")]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+            ],
+            expect: [Faces(1, [Focus, Hit, Hit])],
+        ),
+    ],
+    "upgrades.alpha3bbesh": [
+        (
+            name: "Alpha-3B “Besh” spends a lock to change the selected blank",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.alpha3bbesh", slot: "Configuration")]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Blank)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), CannotPay),
+                Do(Host, AddToken(ship: 1, token: Lock(target: 2))),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, AbilityInput(input: Option(0))),
+            ],
+            expect: [Faces(1, [Focus, Hit, Hit]), Tokens(1, Lock(target: 2), 0)],
+        ),
+        (
+            name: "Alpha-3B “Besh” keeps the lock against Dark Curse",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Lock(target: 2)], upgrades: [(key: "upgrades.alpha3bbesh", slot: "Configuration")]),
+                (owner: Guest, at: (0, 180), pilot: Some("pilots.darkcurse-battleofyavin")),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Blank)),
+                Fail(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            ],
+            expect: [Faces(1, [Focus, Blank, Hit]), Tokens(1, Lock(target: 2), 1), Waiting(None)],
+        ),
+    ],
+    "upgrades.calibratedlasertargeting": [
+        (
+            name: "Calibrated Laser Targeting adds one focus in bullseye",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.calibratedlasertargeting", slot: "Configuration")]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+            ],
+            expect: [Faces(1, [Focus, Hit, Hit, Focus])],
+        ),
+        (
+            name: "Calibrated Laser Targeting does not add one outside bullseye",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.calibratedlasertargeting", slot: "Configuration")]),
+                (owner: Guest, at: (65, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+            ],
+            expect: [Faces(1, [Focus, Hit, Hit])],
+        ),
+    ],
+    "upgrades.afterburners": [
+        (
+            name: "Afterburners boosts after fully executing a red speed-three maneuver",
+            ships: [
+                (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.afterburners", slot: "Modification", charges: 2)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 3, direction: None, extra: None)),
+                Do(Host, ExecuteManeuverAs(ship: 1, maneuver: (bearing: Straight, speed: 3, direction: None, extra: None), difficulty: Red, keep_red: false)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Fail(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+                Do(Host, PerformAction(ship: 1, action: Reposition(Boost(bearing: Straight, direction: None, speed: 1)), difficulty: White)),
+            ],
+            expect: [Counter(1, UpgradeCharges(0), 1), Tokens(1, Stress, 1), Waiting(None)],
+        ),
+        (
+            name: "Afterburners cannot spend a charge after a slow maneuver",
+            ships: [
+                (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.afterburners", slot: "Modification", charges: 2)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuverAs(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White, keep_red: false)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+            ],
+            expect: [Counter(1, UpgradeCharges(0), 2)],
+        ),
+    ],
+    "upgrades.retrofittedautothrusters-legendsandrelics": [
+        (
+            name: "Retrofitted Autothrusters grants a barrel roll after a speed-three bank",
+            ships: [
+                (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.retrofittedautothrusters-legendsandrelics", slot: "Modification", charges: 2)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Bank, direction: Some(Left), speed: 3, extra: None)),
+                Do(Host, ExecuteManeuverAs(ship: 1, maneuver: (bearing: Bank, direction: Some(Left), speed: 3, extra: None), difficulty: Red, keep_red: false)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Fail(Host, PerformAction(ship: 1, action: Reposition(Boost(bearing: Straight, direction: None, speed: 1)), difficulty: White)),
+                Do(Host, PerformAction(ship: 1, action: Reposition(BarrelRoll(direction: Right, length: 1, offset: Center)), difficulty: White)),
+            ],
+            expect: [Counter(1, UpgradeCharges(0), 1), Tokens(1, Stress, 1), Waiting(None)],
+        ),
+        (
+            name: "Retrofitted Autothrusters rejects the straight at the right speed",
+            ships: [
+                (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.retrofittedautothrusters-legendsandrelics", slot: "Modification", charges: 2)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 3, direction: None, extra: None)),
+                Do(Host, ExecuteManeuverAs(ship: 1, maneuver: (bearing: Straight, speed: 3, direction: None, extra: None), difficulty: White, keep_red: false)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+            ],
+            expect: [Counter(1, UpgradeCharges(0), 2)],
+        ),
+    ],
+    "upgrades.targetassistmgk300": [
+        (
+            name: "Target-Assist MGK-300 counts only distant enemies and caps at two",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.targetassistmgk300", slot: "Configuration")]),
+                (owner: Guest, at: (0, 180)),
+                (owner: Guest, at: (-100, 220)),
+                (owner: Guest, at: (100, 240)),
+                (owner: Guest, at: (0, 100)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Mandatory),
+                Do(Host, Pass(ship: 1)),
+            ],
+            expect: [Tokens(1, Calculate, 2)],
+        ),
+        (
+            name: "Target-Assist MGK-300 does not trigger when focused",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Focus], upgrades: [(key: "upgrades.targetassistmgk300", slot: "Configuration")]),
+                (owner: Guest, at: (0, 180)),
+                (owner: Guest, at: (-100, 220)),
+                (owner: Guest, at: (100, 240)),
+                (owner: Guest, at: (0, 100)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Mandatory),
+                Do(Host, Pass(ship: 1)),
+            ],
+            expect: [Tokens(1, Calculate, 0)],
+        ),
+    ],
+    "upgrades.nightbrother": [
+        (
+            name: "Nightbrother checks the revealed white maneuver",
+            ships: [
+                (owner: Host, at: (0, 0), tokens: [Stress], dial: [(maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White)], upgrades: [(key: "upgrades.nightbrother", slot: "Title", charges: 2)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, AbilityInput(input: Option(1))),
+            ],
+            expect: [Tokens(1, Evade, 1), Counter(1, UpgradeCharges(0), 0)],
+        ),
+        (
+            name: "Nightbrother checks the revealed blue maneuver",
+            ships: [
+                (owner: Host, at: (0, 0), tokens: [Stress], dial: [(maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: Blue)], upgrades: [(key: "upgrades.nightbrother", slot: "Title", charges: 2)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+            ],
+            expect: [Tokens(1, Evade, 0), Counter(1, UpgradeCharges(0), 2)],
+        ),
+    ],
+    "upgrades.tiedefenderelite": [
+        (
+            name: "TIE Defender Elite restricts the bonus to a primary attack against the locked defender",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Lock(target: 2)], dial: [(maneuver: (bearing: Turn, direction: Some(Left), speed: 2, extra: None), difficulty: White), (maneuver: (bearing: Straight, direction: None, speed: 4, extra: Koiogran), difficulty: White), (maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White)], upgrades: [(key: "upgrades.tiedefenderelite", slot: "Configuration"), (key: "cannon", slot: "Cannon", attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: false)))]),
+                (owner: Guest, at: (0, 180)),
+                (owner: Guest, at: (70, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 1))),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Deny(Host, Engage(ship: 1, target: 3), BadTarget),
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Attacks(1, 2), Tokens(1, Lock(target: 2), 1), Dial(1, [Blue, Red, White])],
+        ),
+        (
+            name: "TIE Defender Elite does not follow a primary attack with a second primary",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Lock(target: 2)], upgrades: [(key: "upgrades.tiedefenderelite", slot: "Configuration")]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+            ],
+            expect: [Attacks(1, 1)],
+        ),
+    ],
+    "upgrades.servomotorsfoils": [
+        (
+            name: "Servomotor S-foils (Closed) reduces the primary roll while closed",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.servomotorsfoils", slot: "Configuration", dual: true)]),
+                (owner: Guest, at: (65, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), NotNow),
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(2, 2)],
+        ),
+        (
+            name: "Servomotor S-foils (Closed) opens before activation and leaves primary dice unchanged",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 1, upgrades: [(key: "upgrades.servomotorsfoils", slot: "Configuration", dual: true)]),
+                (owner: Guest, at: (65, 180), initiative: 3),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Limit),
+                Do(Host, Pass(ship: 1)),
+                Do(Guest, Pass(ship: 2)),
+                Do(Host, NextPhase),
+                Do(Guest, Pass(ship: 2)),
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(3, 2)],
+        ),
+    ],
+    "upgrades.servomotorsfoils-sideb": [
+        (
+            name: "Servomotor S-foils (Open) can close again before activation",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 1, upgrades: [(key: "upgrades.servomotorsfoils", slot: "Configuration", dual: true)]),
+                (owner: Guest, at: (65, 180), initiative: 3),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, FlipCard(ship: 1, card: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Limit),
+                Do(Host, Pass(ship: 1)),
+                Do(Guest, Pass(ship: 2)),
+                Do(Host, NextPhase),
+                Do(Guest, Pass(ship: 2)),
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(2, 2)],
+        ),
+    ],
+    "upgrades.integratedsfoils": [
+        (
+            name: "Integrated S-foils (Closed) reduces the primary roll while closed",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.integratedsfoils", slot: "Configuration", dual: true)]),
+                (owner: Guest, at: (65, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), NotNow),
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(2, 2)],
+        ),
+        (
+            name: "Integrated S-foils (Closed) keeps all dice against a bullseye target",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.integratedsfoils", slot: "Configuration", dual: true)]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(3, 2)],
+        ),
+        (
+            name: "Integrated S-foils (Closed) opens before activation and leaves primary dice unchanged",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 1, upgrades: [(key: "upgrades.integratedsfoils", slot: "Configuration", dual: true)]),
+                (owner: Guest, at: (65, 180), initiative: 3),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Limit),
+                Do(Host, Pass(ship: 1)),
+                Do(Guest, Pass(ship: 2)),
+                Do(Host, NextPhase),
+                Do(Guest, Pass(ship: 2)),
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(3, 2)],
+        ),
+    ],
+    "upgrades.integratedsfoils-sideb": [
+        (
+            name: "Integrated S-foils (Open) can close again before activation",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 1, upgrades: [(key: "upgrades.integratedsfoils", slot: "Configuration", dual: true)]),
+                (owner: Guest, at: (65, 180), initiative: 3),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, FlipCard(ship: 1, card: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Limit),
+                Do(Host, Pass(ship: 1)),
+                Do(Guest, Pass(ship: 2)),
+                Do(Host, NextPhase),
+                Do(Guest, Pass(ship: 2)),
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(2, 2)],
+        ),
+    ],
+    "upgrades.electronicbaffle": [
+        (
+            name: "Electronic Baffle needs a red token and the owner rolls before removing it",
+            ships: [
+                (owner: Host, at: (0, 0), shields: 1, upgrades: [(key: "upgrades.electronicbaffle", slot: "Modification")]),
+            ],
+            phase: Some(End),
+            steps: [
+                Do(Host, AddToken(ship: 1, token: Calculate)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+                Do(Host, AddToken(ship: 1, token: Stress)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Waiting(Host),
+                Roll(Host, Damage(ship: 1, hits: 1, crits: 0)),
+            ],
+            expect: [Counter(1, Shields, 0), Tokens(1, Stress, 0), Tokens(1, Calculate, 1)],
+        ),
+    ],
+    "upgrades.misthunter-title": [
+        (
+            name: "Mist Hunter can follow a cannon shot only against the same target",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.misthunter-title", slot: "Title"), (key: "cannon", slot: "Cannon", attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: false)))]),
+                (owner: Guest, at: (0, 180)),
+                (owner: Guest, at: (70, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 1))),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Deny(Host, Engage(ship: 1, target: 3), BadTarget),
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Attacks(1, 2), Tokens(1, Strain, 1)],
+        ),
+    ],
+    "upgrades.automatedloaders-legendsandrelics": [
+        (
+            name: "Automated Loaders grants a reload and no other action",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.automatedloaders-legendsandrelics", slot: "Modification", charges: 1), (key: "missile", slot: "Missile", charges: 2)]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, SetCounter(ship: 1, counter: UpgradeCharges(1), value: 1)),
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Fail(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+                Do(Host, PerformAction(ship: 1, action: Reload(card: 1), difficulty: White)),
+            ],
+            expect: [Counter(1, UpgradeCharges(0), 0), Counter(1, UpgradeCharges(1), 2), Tokens(1, Disarm, 1)],
+        ),
+    ],
+    "upgrades.shadowcaster": [
+        (
+            name: "Shadow Caster tractors in the overlapping front and turret arcs",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, attacks: ["Front Arc", "Single Turret Arc"], upgrades: [(key: "upgrades.shadowcaster", slot: "Title")]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Hit, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+            ],
+            expect: [Tokens(2, Tractor, 1)],
+        ),
+        (
+            name: "Shadow Caster cannot tractor after a miss",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, attacks: ["Front Arc", "Single Turret Arc"], upgrades: [(key: "upgrades.shadowcaster", slot: "Title")]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+            ],
+            expect: [Tokens(2, Tractor, 0)],
+        ),
+    ],
+    "upgrades.st321": [
+        (
+            name: "ST-321 uses the position of the coordinated ally",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 1, upgrades: [(key: "upgrades.st321", slot: "Title")]),
+                (owner: Host, at: (0, 220)),
+                (owner: Guest, at: (0, 420)),
+                (owner: Guest, at: (0, -320)),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuverAs(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White, keep_red: false)),
+                Do(Host, PerformAction(ship: 1, action: Coordinate(target: 2), difficulty: White)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Deny(Host, AbilityInput(input: Ships([4])), OutOfRange),
+                Do(Host, AbilityInput(input: Ships([3]))),
+            ],
+            expect: [Tokens(1, Lock(target: 3), 1)],
+        ),
+    ],
+    "upgrades.advancedwarningsystems-modification": [
+        (
+            name: "Advanced Warning Systems checks for an allied lock before the red evade",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5),
+                (owner: Guest, at: (0, 180), upgrades: [(key: "upgrades.advancedwarningsystems-modification", slot: "Modification")]),
+                (owner: Guest, at: (100, 180), tokens: [Lock(target: 1)]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Do(Guest, UseCardAbility(ship: 2, card: Upgrade(0), ability: 0)),
+                Fail(Guest, PerformAction(ship: 2, action: Focus, difficulty: Red)),
+                Do(Guest, PerformAction(ship: 2, action: Evade, difficulty: Red)),
+            ],
+            expect: [Tokens(2, Evade, 1), Tokens(2, Stress, 1)],
+        ),
+        (
+            name: "Advanced Warning Systems requires an ally to have a lock",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5),
+                (owner: Guest, at: (0, 180), upgrades: [(key: "upgrades.advancedwarningsystems-modification", slot: "Modification")]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Deny(Guest, UseCardAbility(ship: 2, card: Upgrade(0), ability: 0), Condition),
+            ],
+            expect: [Tokens(2, Evade, 0)],
+        ),
+    ],
+    "upgrades.adaptablepowersystems-modification": [
+        (
+            name: "Adaptable Power Systems trades stress for deplete, then deplete for strain",
+            ships: [
+                (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.adaptablepowersystems-modification", slot: "Modification", charges: 2)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuverAs(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: Red, keep_red: false)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, AbilityInput(input: Yes)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 2), NotNow),
+                Do(Host, NextPhase),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 2)),
+                Do(Host, AbilityInput(input: Yes)),
+            ],
+            expect: [Counter(1, UpgradeCharges(0), 0), Tokens(1, Stress, 0), Tokens(1, Deplete, 0), Tokens(1, Strain, 1)],
+        ),
+        (
+            name: "Adaptable Power Systems offers the trade after a red action but not after a white maneuver",
+            ships: [
+                (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.adaptablepowersystems-modification", slot: "Modification", charges: 2)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuverAs(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White, keep_red: false)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+                Do(Host, PerformAction(ship: 1, action: Focus, difficulty: Red)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 1)),
+                Do(Host, AbilityInput(input: Yes)),
+            ],
+            expect: [Counter(1, UpgradeCharges(0), 1), Tokens(1, Stress, 0), Tokens(1, Deplete, 1)],
+        ),
+    ],
+    "upgrades.scimitar": [
+        (
+            name: "Scimitar cloaks at setup and jams on decloak",
+            ships: [
+                (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.scimitar", slot: "Title")]),
+                (owner: Guest, at: (0, 300)),
+                (owner: Guest, at: (80, 260)),
+            ],
+            steps: [
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, SetPhase(phase: System, round: 1)),
+                Do(Host, ExecuteActionMove(ship: 1, action_move: DecloakForward)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 1)),
+                Deny(Host, AbilityInput(input: Ships([3])), OutOfRange),
+                Do(Host, AbilityInput(input: Ships([2]))),
+            ],
+            expect: [Tokens(1, Cloak, 0), Tokens(2, Jam, 1)],
+        ),
+    ],
+    "upgrades.xanadublood-title": [
+        (
+            name: "Xanadu Blood strains an aligned enemy after decloaking",
+            ships: [
+                (owner: Host, at: (0, 0), tokens: [Cloak], upgrades: [(key: "upgrades.xanadublood-title", slot: "Title")]),
+                (owner: Guest, at: (0, 300)),
+                (owner: Guest, at: (80, 260)),
+            ],
+            phase: Some(System),
+            steps: [
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), NotNow),
+                Do(Host, ExecuteActionMove(ship: 1, action_move: DecloakForward)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Deny(Host, AbilityInput(input: Ships([3])), OutOfRange),
+                Do(Host, AbilityInput(input: Ships([2]))),
+            ],
+            expect: [Tokens(1, Cloak, 0), Tokens(2, Strain, 1)],
+        ),
+    ],
+    "upgrades.os1arsenalloadout": [
+        (
+            name: "OS-1 allows only locked ordnance and protects the lock, not the focus",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Disarm, Lock(target: 2), Focus],
+                 upgrades: [(key: "upgrades.os1arsenalloadout", slot: "Configuration"), (key: "weapon", slot: "Missile", charges: 3,
+                    attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: true,
+                        requires: (lock: true, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Fail(Host, Engage(ship: 1, target: 2)),
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 1))),
+                Roll(Host, Attack(count: 3)), Do(Guest, EndDiceStep),
+                Fail(Host, RollCommit(spec: ModReroll(source: Token(Lock(target: 2)), dice: [0]), commit: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))),
+                Do(Host, ModifyDice(source: Token(Focus), dice: [])),
+            ],
+            expect: [Tokens(1, Lock(target: 2), 1), Tokens(1, Focus, 0), Counter(1, UpgradeCharges(1), 2)],
+        ),
+        (
+            name: "OS-1 has no exception for double disarm",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Disarm, Lock(target: 2), Focus],
+                 upgrades: [(key: "upgrades.os1arsenalloadout", slot: "Configuration"), (key: "weapon", slot: "Missile", charges: 3,
+                    attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: true,
+                        requires: (lock: true, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, AddToken(ship: 1, token: Disarm)),
+                Fail(Host, Engage(ship: 1, target: 2, weapon: Card(card: 1))),
+            ],
+            expect: [Attacks(1, 0), Counter(1, UpgradeCharges(1), 3)],
+        ),
+    ],
+    "upgrades.powerdiverted-specialoperatives": [
+        (
+            name: "Turrets allow range one only",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Disarm],
+                 upgrades: [(key: "upgrades.powerdiverted-specialoperatives", slot: "Configuration", dual: true)]),
+                (owner: Guest, at: (0, 120)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(4, 2)],
+        ),
+        (
+            name: "Turrets do not bypass disarm at range two",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [],
+                 upgrades: [(key: "upgrades.powerdiverted-specialoperatives", slot: "Configuration", dual: true)]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, AddToken(ship: 1, token: Disarm)),
+                Fail(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Attacks(1, 0)],
+        ),
+    ],
+    "upgrades.powerdiverted-specialoperatives-sideb": [
+        (
+            name: "Ordnance side flips on receiving a disarm and permits only lock rerolls",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Focus, Lock(target: 2)],
+                 upgrades: [(key: "upgrades.powerdiverted-specialoperatives", slot: "Configuration", dual: true), (key: "weapon", slot: "Torpedo", charges: 3,
+                    attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: true,
+                        requires: (lock: true, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), NotNow),
+                Do(Host, AddToken(ship: 1, token: Disarm)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 1))),
+                Roll(Host, Attack(count: 3)), Do(Guest, EndDiceStep),
+                Fail(Host, ModifyDice(source: Token(Focus), dice: [])),
+                Roll(Host, ModReroll(source: Token(Lock(target: 2)), dice: [0])),
+            ],
+            expect: [Tokens(1, Lock(target: 2), 0), Tokens(1, Focus, 1), Counter(1, UpgradeCharges(1), 2)],
+        ),
+    ],
+    "upgrades.xg1assaultconfiguration": [
+        (
+            name: "Xg-1 cannon attack caps the total dice even at close range",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Disarm],
+                 upgrades: [(key: "upgrades.xg1assaultconfiguration", slot: "Configuration"), (key: "weapon", slot: "Cannon", charges: 3,
+                    attack: Some((arc: "Front Arc", value: 4, min_range: 1, max_range: 3, ordnance: false,
+                        requires: (lock: false, focus: false, calculate: false), charge_cost: 0)))]),
+                (owner: Guest, at: (0, 100)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Fail(Host, Engage(ship: 1, target: 2)),
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 1))),
+            ],
+            expect: [Dice(3, 2)],
+        ),
+        (
+            name: "Xg-1 has no cap while armed",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [],
+                 upgrades: [(key: "upgrades.xg1assaultconfiguration", slot: "Configuration"), (key: "weapon", slot: "Cannon", charges: 3,
+                    attack: Some((arc: "Front Arc", value: 4, min_range: 1, max_range: 3, ordnance: false,
+                        requires: (lock: false, focus: false, calculate: false), charge_cost: 0)))]),
+                (owner: Guest, at: (0, 100)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 1))),
+            ],
+            expect: [Dice(5, 2)],
+        ),
+    ],
+    "upgrades.themarauder-specialoperatives": [
+        (
+            name: "The Marauder 1 counters before rolling",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Deplete], upgrades: [(key: "upgrades.themarauder-specialoperatives", slot: "Title")]),
+                (owner: Guest, at: (0, 180), tokens: [Strain], upgrades: [(key: "upgrades.themarauder-specialoperatives", slot: "Title")]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)), Do(Guest, EndDiceStep),
+                Do(Host, EndDiceStep), Roll(Guest, Defense(count: 2)),
+            ],
+            expect: [Tokens(1, Deplete, 1), Tokens(2, Strain, 1)],
+        ),
+        (
+            name: "The Marauder 2 counters before rolling",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Deplete, Deplete], upgrades: [(key: "upgrades.themarauder-specialoperatives", slot: "Title")]),
+                (owner: Guest, at: (0, 180), tokens: [Strain, Strain], upgrades: [(key: "upgrades.themarauder-specialoperatives", slot: "Title")]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 2)), Do(Guest, EndDiceStep),
+                Do(Host, EndDiceStep), Roll(Guest, Defense(count: 1)),
+            ],
+            expect: [Tokens(1, Deplete, 1), Tokens(2, Strain, 1)],
+        ),
+    ],
+    "upgrades.alpha3eesk": [
+        (
+            name: "Esk turns only remaining critical results into ions",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5,
+                 upgrades: [(key: "upgrades.alpha3eesk", slot: "Configuration", charges: 2)]),
+                (owner: Guest, at: (0, 180), shields: 2),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), NotNow),
+                Do(Host, Engage(ship: 1, target: 2)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Neutralize([Crit, Hit, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep), Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+            ],
+            expect: [Tokens(2, Ion, 1), Counter(1, UpgradeCharges(0), 0), Counter(2, Shields, 1)],
+        ),
+    ],
+    "upgrades.interceptbooster": [
+        (
+            name: "Intercept Booster disarm",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5,
+                 upgrades: [(key: "upgrades.interceptbooster", slot: "Configuration", charges: 3, dual: true)]),
+            ],
+            phase: Some(System),
+            steps: [
+                Waiting(Host), Fail(Guest, AbilityInput(input: Option(1))),
+                Do(Host, AbilityInput(input: Option(0))),
+            ],
+            expect: [Tokens(1, Disarm, 1), Waiting(None)],
+        ),
+        (
+            name: "Intercept Booster detach",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5,
+                 upgrades: [(key: "upgrades.interceptbooster", slot: "Configuration", charges: 3, dual: true)]),
+            ],
+            phase: Some(System),
+            steps: [
+                Waiting(Host), Fail(Guest, AbilityInput(input: Option(1))),
+                Do(Host, AbilityInput(input: Option(1))),
+            ],
+            expect: [Tokens(1, Disarm, 0), Waiting(None)],
+        ),
+    ],
+    "upgrades.dauntless": [
+        (
+            name: "Dauntless after bumping an enemy",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 1, shields: 1, bar: Some([(kind: Standard(Evade), color: White)]),
+                 upgrades: [(key: "upgrades.dauntless", slot: "Title")]),
+                (owner: Guest, at: (0, 95)),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, PerformAction(ship: 1, action: Evade, difficulty: Red)),
+            ],
+            expect: [Tokens(1, Evade, 1), Tokens(1, Stress, 1), Waiting(None)],
+        ),
+    ],
+    "upgrades.enhancedjammingsuite": [
+        (
+            name: "Enhanced Jamming Suite allows self jam",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5,
+                 upgrades: [(key: "upgrades.enhancedjammingsuite", slot: "Configuration")]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, PerformAction(ship: 1, action: Jam(target: 1), difficulty: White)),
+            ],
+            expect: [Tokens(1, Jam, 1)],
+        ),
+        (
+            name: "Enhanced Jamming Suite defends against empty attacker",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5,
+                 upgrades: [(key: "upgrades.enhancedjammingsuite", slot: "Configuration")]),
+                (owner: Guest, at: (0, 180), initiative: 6),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Guest, Engage(ship: 2, target: 1)), Roll(Guest, Attack(count: 3)),
+                Do(Host, EndDiceStep), Do(Guest, EndDiceStep),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Roll(Host, Defense(count: 3)),
+            ],
+            expect: [Dice(3, 3)],
+        ),
+    ],
+    "upgrades.repulsorliftengines-modification": [
+        (
+            name: "Repulsorlift Engines pays strain for optional curved roll",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, bar: Some([(kind: BarrelRoll, color: White)]),
+                 upgrades: [(key: "upgrades.repulsorliftengines-modification", slot: "Modification")]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, PerformAction(ship: 1, action: Reposition(ViperRoll(direction: Right, slant: Forward, length: 1, offset: Center)), difficulty: White)),
+            ],
+            expect: [Tokens(1, Strain, 1)],
+        ),
+        (
+            name: "Repulsorlift Engines straight roll remains free",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, bar: Some([(kind: BarrelRoll, color: White)]),
+                 upgrades: [(key: "upgrades.repulsorliftengines-modification", slot: "Modification")]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, PerformAction(ship: 1, action: Reposition(BarrelRoll(direction: Right, length: 1, offset: Center)), difficulty: White)),
+            ],
+            expect: [Tokens(1, Strain, 0)],
+        ),
+    ],
+    "upgrades.precisionionengines": [
+        (
+            name: "Precision Ion Engines changes trajectory but leaves the dial",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, dial: [(maneuver: (bearing: Straight, speed: 3, direction: None, extra: Koiogran), difficulty: Red)],
+                 upgrades: [(key: "upgrades.precisionionengines", slot: "Modification", charges: 2)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 3, direction: None, extra: Koiogran)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, AbilityInput(input: Option(1))),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 3, direction: None, extra: Koiogran))),
+            ],
+            expect: [Heading(1, 225), Tokens(1, Stress, 1), Counter(1, UpgradeCharges(0), 1), RevealedDial(1, (bearing: Straight, speed: 3, direction: None, extra: Koiogran))],
+        ),
+        (
+            name: "Precision Ion Engines cannot change speed four",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5,
+                 upgrades: [(key: "upgrades.precisionionengines", slot: "Modification", charges: 2)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 4, direction: None, extra: Koiogran)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+            ],
+            expect: [Counter(1, UpgradeCharges(0), 2)],
+        ),
+    ],
+    "upgrades.slavei": [
+        (
+            name: "Slave I mirrors a bank and reveals the replacement",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, dial: [(maneuver: (bearing: Bank, speed: 2, direction: Some(Left), extra: None), difficulty: White), (maneuver: (bearing: Bank, speed: 2, direction: Some(Right), extra: None), difficulty: White)],
+                 upgrades: [(key: "upgrades.slavei", slot: "Title")]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Bank, speed: 2, direction: Some(Left), extra: None)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Bank, speed: 2, direction: Some(Right), extra: None))),
+            ],
+            expect: [Heading(1, 45), RevealedDial(1, (bearing: Bank, speed: 2, direction: Some(Right), extra: None))],
+        ),
+        (
+            name: "Slave I requires a bank or a turn",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5,
+                 upgrades: [(key: "upgrades.slavei", slot: "Title")]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+            ],
+            expect: [RevealedDial(1, (bearing: Straight, speed: 1, direction: None, extra: None))],
+        ),
+    ],
+    "upgrades.wingedreversal-legendsandrelics": [
+        (
+            name: "Winged Reversal increases the Tallon Roll difficulty",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, dial: [(maneuver: (bearing: Turn, speed: 2, direction: Some(Right), extra: None), difficulty: White)],
+                 upgrades: [(key: "upgrades.wingedreversal-legendsandrelics", slot: "Configuration", charges: 1)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Turn, speed: 2, direction: Some(Right), extra: None)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Turn, speed: 2, direction: Some(Right), extra: None))),
+            ],
+            expect: [Heading(1, 180), RevealedDial(1, (bearing: Turn, speed: 2, direction: Some(Right), extra: None)), Tokens(1, Strain, 1), Tokens(1, Stress, 1), Counter(1, UpgradeCharges(0), 0)],
+        ),
+    ],
+    "upgrades.pivotwing": [
+        (
+            name: "Closed Pivot Wing turns 90 degrees after stopping",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, dial: [(maneuver: (bearing: Straight, speed: 0, direction: None, extra: None), difficulty: Red)],
+                 upgrades: [(key: "upgrades.pivotwing", slot: "Configuration", dual: true)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 0, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 0, direction: None, extra: None))),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, AbilityInput(input: Option(0))),
+            ],
+            expect: [Heading(1, 270), Tokens(1, Stress, 1)],
+        ),
+    ],
+    "upgrades.pivotwing-sideb": [
+        (
+            name: "Open Pivot Wing closes before activation",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, dial: [(maneuver: (bearing: Straight, speed: 0, direction: None, extra: None), difficulty: Red)],
+                 upgrades: [(key: "upgrades.pivotwing", slot: "Configuration", dual: true)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, FlipCard(ship: 1, card: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Reveal(1, (bearing: Straight, speed: 0, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 0, direction: None, extra: None))),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, AbilityInput(input: Option(2))),
+            ],
+            expect: [Heading(1, 180)],
+        ),
+    ],
+    "upgrades.swivelwing": [
+        (
+            name: "Swivel Wing flips automatically after rotation",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, dial: [(maneuver: (bearing: Straight, speed: 0, direction: None, extra: None), difficulty: Red)],
+                 upgrades: [(key: "upgrades.swivelwing", slot: "Configuration", dual: true)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 0, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 0, direction: None, extra: None))),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, AbilityInput(input: Option(1))),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Limit),
+            ],
+            expect: [Heading(1, 90), Tokens(1, Stress, 1), UpgradeFlipped(1, 0, true)],
+        ),
+    ],
+    "upgrades.swivelwing-sideb": [
+        (
+            name: "Lower Swivel Wing after a full move",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5,
+                 upgrades: [(key: "upgrades.swivelwing", slot: "Configuration", dual: true)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, FlipCard(ship: 1, card: 0)),
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Limit),
+            ],
+            expect: [Heading(1, 0), UpgradeFlipped(1, 0, false), Waiting(None)],
+        ),
+    ],
+    "upgrades.munitionsfailsafe": [
+        (
+            name: "Munitions Failsafe returns the charge to the actual weapon",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Lock(target: 2)],
+                 upgrades: [(key: "upgrades.munitionsfailsafe", slot: "Modification"), (key: "weapon", slot: "Missile", charges: 3,
+                    attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: true,
+                        requires: (lock: true, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 1))),
+                Roll(Host, Attack(count: 3)), Do(Guest, EndDiceStep),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            ],
+            expect: [Counter(1, UpgradeCharges(1), 3), Faces(1, [])],
+        ),
+        (
+            name: "Munitions Failsafe requires a weapon cost",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Lock(target: 2)],
+                 upgrades: [(key: "upgrades.munitionsfailsafe", slot: "Modification"), (key: "weapon", slot: "Missile", charges: 3,
+                    attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: true,
+                        requires: (lock: true, focus: false, calculate: false), charge_cost: 0)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 1))),
+                Roll(Host, Attack(count: 3)), Do(Guest, EndDiceStep),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+            ],
+            expect: [Counter(1, UpgradeCharges(1), 3)],
+        ),
+    ],
+    "upgrades.overdrivethruster": [
+        (
+            name: "Overdrive Thruster increases a red boost",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5,
+                 upgrades: [(key: "upgrades.overdrivethruster", slot: "Modification")]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, PerformAction(ship: 1, action: Reposition(Boost(bearing: Straight, direction: None, speed: 1)), difficulty: Red)),
+            ],
+            expect: [Position(1, 0, 120000), Tokens(1, Stress, 1)],
+        ),
+        (
+            name: "Overdrive Thruster leaves a white boost unchanged",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5,
+                 upgrades: [(key: "upgrades.overdrivethruster", slot: "Modification")]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, PerformAction(ship: 1, action: Reposition(Boost(bearing: Straight, direction: None, speed: 1)), difficulty: White)),
+            ],
+            expect: [Position(1, 0, 80000), Tokens(1, Stress, 0)],
+        ),
+        (
+            name: "Overdrive Thruster increases only the SLAM template",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, bar: Some([(kind: Slam, color: Red)]), dial: [(maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White)],
+                 upgrades: [(key: "upgrades.overdrivethruster", slot: "Modification")]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Do(Host, PerformAction(ship: 1, action: Slam((bearing: Straight, speed: 1, direction: None, extra: None)), difficulty: Red)),
+            ],
+            expect: [Position(1, 0, 200000), Tokens(1, Stress, 1), Tokens(1, Disarm, 1)],
+        ),
+    ],
+    "upgrades.ablativeplating": [
+        (
+            name: "A friendly Proton Bomb may be stopped before losing a shield",
+            ships: [
+                (owner: Host, at: (0, 0), shields: 1, upgrades: [(key: "upgrades.protonbombs", slot: "Device", charges: 2), (key: "upgrades.ablativeplating", charges: 2, slot: "Modification")]),
+            ],
+            phase: Some(System),
+            steps: [
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, NextPhase),
+                Do(Host, Pass(ship: 1)),
+                Do(Host, NextPhase),
+                Roll(Host, Damage(ship: 1, hits: 0, crits: 1)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(1), ability: 0)),
+            ],
+            expect: [Counter(1, Shields, 1), Counter(1, UpgradeCharges(1), 1), Review(None), Waiting(None)],
+        ),
+        (
+            name: "Ordinary damage cannot spend Ablative Plating",
+            ships: [
+                (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.ablativeplating", charges: 2, slot: "Modification")]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Roll(Host, Damage(ship: 1, hits: 1, crits: 0)),
+            ],
+            expect: [Counter(1, Hull, 2), Counter(1, UpgradeCharges(0), 2), Review(None)],
+        ),
+    ],
+    "upgrades.beskarreinforcedplating": [
+        (
+            name: "Beskar may turn the critical card facedown",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6),
+                (owner: Guest, at: (0, 180), upgrades: [(key: "upgrades.beskarreinforcedplating", charges: 2, slot: "Modification")]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Crit, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 1)),
+                Do(Guest, UseCardAbility(ship: 2, card: Upgrade(0), ability: 0)),
+            ],
+            expect: [DamageCount(2, 1), Known(2, 0), Counter(2, UpgradeCharges(0), 1), Review(None)],
+        ),
+        (
+            name: "Two Beskar charges discard the card instead",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6),
+                (owner: Guest, at: (0, 180), upgrades: [(key: "upgrades.beskarreinforcedplating", charges: 2, slot: "Modification")]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Crit, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 1)),
+                Do(Guest, UseCardAbility(ship: 2, card: Upgrade(0), ability: 1)),
+            ],
+            expect: [DamageCount(2, 0), Counter(2, UpgradeCharges(0), 0), Review(None)],
+        ),
+    ],
+    "upgrades.imperviumplating": [
+        (
+            name: "Impervium discards a Ship critical before its effect",
+            ships: [
+                (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.imperviumplating", charges: 2, slot: "Modification")]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Roll(Host, Damage(ship: 1, hits: 0, crits: 1)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            ],
+            expect: [DamageCount(1, 0), Counter(1, UpgradeCharges(0), 1), Review(None)],
+        ),
+    ],
+    "upgrades.tacticalscrambler": [
+        (
+            name: "Tactical Scrambler base crosses the shot",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6),
+                (owner: Guest, at: (0, 210)),
+                (owner: Guest, at: (0, 100), size: Large, upgrades: [(key: "upgrades.tacticalscrambler", slot: "Modification")]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(3, 3), Obstructed(false)],
+        ),
+        (
+            name: "Tactical Scrambler outside the line grants nothing",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6),
+                (owner: Guest, at: (0, 210)),
+                (owner: Guest, at: (140, 100), size: Large, upgrades: [(key: "upgrades.tacticalscrambler", slot: "Modification")]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(3, 2)],
+        ),
+    ],
+    "upgrades.mandalorianoptics": [
+        (
+            name: "Mandalorian Optics removes the defense die but keeps the obstructed line",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5,
+                 upgrades: [(key: "upgrades.mandalorianoptics", slot: "Modification", charges: 2)]),
+                (owner: Guest, at: (0, 180)),
+                (owner: Guest, at: (0, -180)),
+            ],
+            phase: Some(System),
+            obstacles: [
+                ("coreasteroid5", 0, 90, 0), ("coreasteroid1", -200, -190, 0),
+                ("coreasteroid2", 200, -190, 0), ("coreasteroid0", -200, 190, 0),
+                ("coreasteroid1", 200, 190, 0), ("coreasteroid2", 200, 0, 0),
+            ],
+            steps: [
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Fail(Host, AbilityInput(input: Ships([3]))),
+                Do(Host, AbilityInput(input: Ships([2]))),
+                Do(Host, NextPhase), Do(Guest, Pass(ship: 2)), Do(Guest, Pass(ship: 3)),
+                Do(Host, Pass(ship: 1)), Do(Host, NextPhase),
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Counter(1, UpgradeCharges(0), 1), Tokens(1, Lock(target: 2), 1), Dice(3, 2), Obstructed(true)],
+        ),
+        (
+            name: "Mandalorian Optics needs a lock",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5,
+                 upgrades: [(key: "upgrades.mandalorianoptics", slot: "Modification", charges: 2)]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            obstacles: [
+                ("coreasteroid5", 0, 90, 0), ("coreasteroid1", -200, -190, 0),
+                ("coreasteroid2", 200, -190, 0), ("coreasteroid0", -200, 190, 0),
+                ("coreasteroid1", 200, 190, 0), ("coreasteroid2", 200, 0, 0),
+            ],
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Obstructed(true), Dice(3, 3)],
+        ),
+    ],
+    "upgrades.independentcalculations": [
+        (
+            name: "Independent Calculations replaces a white calculate action",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, bar: Some([(kind: Standard(Calculate), color: White)]), ship_ability: Some("ship_abilities.networkedcalculations"),
+                 upgrades: [(key: "upgrades.independentcalculations", slot: "Modification")]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, PerformAction(ship: 1, action: Calculate, difficulty: White)),
+            ],
+            expect: [Tokens(1, Stress, 1), Tokens(1, Calculate, 2), Waiting(None)],
+        ),
+        (
+            name: "Networked Calculations cannot borrow an independent calculate",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6, ship_ability: Some("ship_abilities.networkedcalculations")),
+                (owner: Host, at: (90, 0), initiative: 5, tokens: [Calculate], ship_ability: Some("ship_abilities.networkedcalculations"),
+                 upgrades: [(key: "upgrades.independentcalculations", slot: "Modification")]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 3)),
+                Roll(Host, Attack(count: 3)), Do(Guest, EndDiceStep),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Focus)),
+                Deny(Host, UseCardAbility(ship: 1, card: ShipAbility, ability: 0), NoTarget),
+            ],
+            expect: [Tokens(2, Calculate, 1)],
+        ),
+    ],
+    "upgrades.targetingmatrix-legendsandrelics": [
+        (
+            name: "Targeting Matrix strains the defender after the attack even on a miss",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5,
+                 upgrades: [(key: "upgrades.targetingmatrix-legendsandrelics", slot: "Modification")]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Focus, Blank, Blank], [Evade, Blank]),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, EndDiceStep), Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+            ],
+            expect: [Tokens(2, Strain, 1), Waiting(None)],
+        ),
+        (
+            name: "Targeting Matrix cannot spend an already changed result",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5,
+                 upgrades: [(key: "upgrades.targetingmatrix-legendsandrelics", slot: "Modification")]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Hit, Blank, Blank], [Evade, Blank]),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), CannotPay),
+                Do(Host, EndDiceStep), Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+            ],
+            expect: [Tokens(2, Strain, 0), Waiting(None)],
+        ),
+    ],
+    "upgrades.repulsorliftstabilizers": [
+        (
+            name: "A white straight maneuver removes stress before activation",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Stress], dial: [(maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White)],
+                 upgrades: [(key: "upgrades.repulsorliftstabilizers", slot: "Configuration", dual: true)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            ],
+            expect: [Tokens(1, Stress, 0), UpgradeFlipped(1, 0, true)],
+        ),
+    ],
+    "upgrades.repulsorliftstabilizers-sideb": [
+        (
+            name: "A revealed bank becomes a sideslip then flips the card",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, dial: [(maneuver: (bearing: Bank, speed: 2, direction: Some(Right), extra: None), difficulty: White)],
+                 upgrades: [(key: "upgrades.repulsorliftstabilizers", slot: "Configuration", dual: true)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, FlipCard(ship: 1, card: 0)),
+                Reveal(1, (bearing: Bank, speed: 2, direction: Some(Right), extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Bank, speed: 2, direction: Some(Right), extra: None))),
+            ],
+            expect: [Heading(1, 45), UpgradeFlipped(1, 0, false)],
+        ),
+        (
+            name: "A full straight maneuver leaves deactivation optional",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5,
+                 upgrades: [(key: "upgrades.repulsorliftstabilizers", slot: "Configuration", dual: true)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, FlipCard(ship: 1, card: 0)),
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 2)),
+            ],
+            expect: [UpgradeFlipped(1, 0, false)],
+        ),
+    ],
+    "upgrades.grapplingstruts": [
+        (
+            name: "Opening grapplingstruts cancels the overlap but bars a barrel roll",
+            ships: [
+                (owner: Host, at: (0, -80), initiative: 1,
+                 upgrades: [(key: "upgrades.grapplingstruts", slot: "Configuration", dual: true)]),
+            ],
+            phase: Some(Activation),
+            obstacles: [
+                ("coreasteroid5", 0, 0, 0), ("coreasteroid1", -200, -190, 0),
+                ("coreasteroid2", 200, -190, 0), ("coreasteroid0", -200, 190, 0),
+                ("coreasteroid1", 200, 190, 0), ("coreasteroid2", 200, 0, 0),
+            ],
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Fail(Host, PerformAction(ship: 1, action: Reposition(BarrelRoll(direction: Right, length: 1, offset: Center)), difficulty: White)),
+                Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+            ],
+            expect: [UpgradeFlipped(1, 0, true), Tokens(1, Focus, 1), Tokens(1, Stress, 0), Waiting(None)],
+        ),
+        (
+            name: "Gas cannot be used to open grapplingstruts",
+            ships: [
+                (owner: Host, at: (0, -80), initiative: 1,
+                 upgrades: [(key: "upgrades.grapplingstruts", slot: "Configuration", dual: true)]),
+            ],
+            phase: Some(Activation),
+            obstacles: [
+                ("gascloud1", 0, 0, 0), ("coreasteroid1", -200, -190, 0),
+                ("coreasteroid2", 200, -190, 0), ("coreasteroid0", -200, 190, 0),
+                ("coreasteroid1", 200, 190, 0), ("coreasteroid2", 200, 0, 0),
+            ],
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+                Do(Host, AbilityInput(input: Done)),
+                Roll(Host, Ability(color: Red, count: 1)),
+            ],
+            expect: [UpgradeFlipped(1, 0, false), Tokens(1, Strain, 1), Waiting(None)],
+        ),
+    ],
+    "upgrades.grapplingstruts-sideb": [
+        (
+            name: "Open grapplingstruts turns a skipped maneuver into a rotation and removes stress",
+            ships: [
+                (owner: Host, at: (0, -80), initiative: 1,
+                 upgrades: [(key: "upgrades.grapplingstruts", slot: "Configuration", dual: true)]),
+            ],
+            phase: Some(Activation),
+            obstacles: [
+                ("coreasteroid5", 0, 0, 0), ("coreasteroid1", -200, -190, 0),
+                ("coreasteroid2", 200, -190, 0), ("coreasteroid0", -200, 190, 0),
+                ("coreasteroid1", 200, 190, 0), ("coreasteroid2", 200, 0, 0),
+            ],
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, NextPhase),
+                Do(Host, Pass(ship: 1)),
+                Do(Host, NextPhase),
+                Do(Host, NextPhase),
+                Commit(1, (bearing: Turn, speed: 1, direction: Some(Right), extra: None)),
+                Roll(Host, FirstPlayer),
+                Do(Host, NextPhase),
+                Do(Host, NextPhase),
+                Do(Host, AddToken(ship: 1, token: Stress)),
+                FlipDial(1),
+                Fail(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Turn, speed: 1, direction: Some(Right), extra: None))),
+                Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+            ],
+            expect: [Heading(1, 90), Tokens(1, Stress, 0), UpgradeFlipped(1, 0, true), Tokens(1, Focus, 1), Waiting(None)],
+        ),
+        (
+            name: "The speed two straight closes grapplingstruts",
+            ships: [
+                (owner: Host, at: (0, -80), initiative: 1,
+                 upgrades: [(key: "upgrades.grapplingstruts", slot: "Configuration", dual: true)]),
+            ],
+            phase: Some(Activation),
+            obstacles: [
+                ("coreasteroid5", 0, 0, 0), ("coreasteroid1", -200, -190, 0),
+                ("coreasteroid2", 200, -190, 0), ("coreasteroid0", -200, 190, 0),
+                ("coreasteroid1", 200, 190, 0), ("coreasteroid2", 200, 0, 0),
+            ],
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, NextPhase),
+                Do(Host, Pass(ship: 1)),
+                Do(Host, NextPhase),
+                Do(Host, NextPhase),
+                Commit(1, (bearing: Straight, speed: 2, direction: None, extra: None)),
+                Roll(Host, FirstPlayer),
+                Do(Host, NextPhase),
+                Do(Host, NextPhase),
+                FlipDial(1),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 2, direction: None, extra: None))),
+            ],
+            expect: [Heading(1, 0), UpgradeFlipped(1, 0, false), Waiting(None)],
+        ),
+    ],
+    "upgrades.landingstruts": [
+        (
+            name: "Opening landingstruts cancels the overlap but bars a barrel roll",
+            ships: [
+                (owner: Host, at: (0, -80), initiative: 1,
+                 upgrades: [(key: "upgrades.landingstruts", slot: "Configuration", dual: true)]),
+            ],
+            phase: Some(Activation),
+            obstacles: [
+                ("yt2400debris2", 0, 0, 0), ("coreasteroid1", -200, -190, 0),
+                ("coreasteroid2", 200, -190, 0), ("coreasteroid0", -200, 190, 0),
+                ("coreasteroid1", 200, 190, 0), ("coreasteroid2", 200, 0, 0),
+            ],
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Fail(Host, PerformAction(ship: 1, action: Reposition(BarrelRoll(direction: Right, length: 1, offset: Center)), difficulty: White)),
+                Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+            ],
+            expect: [UpgradeFlipped(1, 0, true), Tokens(1, Focus, 1), Tokens(1, Stress, 0), Waiting(None)],
+        ),
+        (
+            name: "Gas cannot be used to open landingstruts",
+            ships: [
+                (owner: Host, at: (0, -80), initiative: 1,
+                 upgrades: [(key: "upgrades.landingstruts", slot: "Configuration", dual: true)]),
+            ],
+            phase: Some(Activation),
+            obstacles: [
+                ("gascloud1", 0, 0, 0), ("coreasteroid1", -200, -190, 0),
+                ("coreasteroid2", 200, -190, 0), ("coreasteroid0", -200, 190, 0),
+                ("coreasteroid1", 200, 190, 0), ("coreasteroid2", 200, 0, 0),
+            ],
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+                Do(Host, AbilityInput(input: Done)),
+                Roll(Host, Ability(color: Red, count: 1)),
+            ],
+            expect: [UpgradeFlipped(1, 0, false), Tokens(1, Strain, 1), Waiting(None)],
+        ),
+    ],
+    "upgrades.landingstruts-sideb": [
+        (
+            name: "Open landingstruts turns a skipped maneuver into a rotation and removes stress",
+            ships: [
+                (owner: Host, at: (0, -80), initiative: 1,
+                 upgrades: [(key: "upgrades.landingstruts", slot: "Configuration", dual: true)]),
+            ],
+            phase: Some(Activation),
+            obstacles: [
+                ("yt2400debris2", 0, 0, 0), ("coreasteroid1", -200, -190, 0),
+                ("coreasteroid2", 200, -190, 0), ("coreasteroid0", -200, 190, 0),
+                ("coreasteroid1", 200, 190, 0), ("coreasteroid2", 200, 0, 0),
+            ],
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, NextPhase),
+                Do(Host, Pass(ship: 1)),
+                Do(Host, NextPhase),
+                Do(Host, NextPhase),
+                Commit(1, (bearing: Turn, speed: 1, direction: Some(Right), extra: None)),
+                Roll(Host, FirstPlayer),
+                Do(Host, NextPhase),
+                Do(Host, NextPhase),
+                Do(Host, AddToken(ship: 1, token: Stress)),
+                FlipDial(1),
+                Fail(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Turn, speed: 1, direction: Some(Right), extra: None))),
+                Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+            ],
+            expect: [Heading(1, 90), Tokens(1, Stress, 0), UpgradeFlipped(1, 0, true), Tokens(1, Focus, 1), Waiting(None)],
+        ),
+        (
+            name: "The speed two straight closes landingstruts",
+            ships: [
+                (owner: Host, at: (0, -80), initiative: 1,
+                 upgrades: [(key: "upgrades.landingstruts", slot: "Configuration", dual: true)]),
+            ],
+            phase: Some(Activation),
+            obstacles: [
+                ("yt2400debris2", 0, 0, 0), ("coreasteroid1", -200, -190, 0),
+                ("coreasteroid2", 200, -190, 0), ("coreasteroid0", -200, 190, 0),
+                ("coreasteroid1", 200, 190, 0), ("coreasteroid2", 200, 0, 0),
+            ],
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, NextPhase),
+                Do(Host, Pass(ship: 1)),
+                Do(Host, NextPhase),
+                Do(Host, NextPhase),
+                Commit(1, (bearing: Straight, speed: 2, direction: None, extra: None)),
+                Roll(Host, FirstPlayer),
+                Do(Host, NextPhase),
+                Do(Host, NextPhase),
+                FlipDial(1),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 2, direction: None, extra: None))),
+            ],
+            expect: [Heading(1, 0), UpgradeFlipped(1, 0, false), Waiting(None)],
+        ),
+    ],
+    "upgrades.kazsfireball": [
+        (
+            name: "Kaz selects Weapons Failure for Explosion with Wings and repairs it while ionized",
+            ships: [
+                (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.kazsfireball", slot: "Title", charges: 2)], ship_ability: Some("ship_abilities.explosionwithwings"), tokens: [Ion]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Waiting(Host),
+                Fail(Guest, AbilityInput(input: Done)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Fail(Host, AbilityInput(input: Option(10))),
+                Do(Host, AbilityInput(input: Option(2))),
+                Fail(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, SetPhase(phase: Activation, round: 1)),
+                Roll(Host, ExposeDamage(ship: 1)),
+                Fail(Host, PerformAction(ship: 1, action: Evade, difficulty: White)),
+                Do(Host, UseCardAbility(ship: 1, card: Damage(0), ability: 0)),
+            ],
+            expect: [DamagePool(Host, WeaponsFailure, 1), DamageCount(1, 1), Counter(1, Hull, 2), Tokens(1, Ion, 1), Waiting(None)],
+        ),
+        (
+            name: "Done keeps the ordinary unknown facedown card without a second deal",
+            ships: [
+                (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.kazsfireball", slot: "Title", charges: 2)], ship_ability: Some("ship_abilities.explosionwithwings")),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, AbilityInput(input: Done)),
+                Fail(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            ],
+            expect: [DamageCount(1, 1), Counter(1, Hull, 2), DamagePool(Host, WeaponsFailure, 2), Waiting(None)],
+        ),
+    ],
+}

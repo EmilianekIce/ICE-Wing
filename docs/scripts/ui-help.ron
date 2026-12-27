@@ -1,0 +1,14 @@
+// Krok UI.6: ściąga sterowania z klawisza `F1` (tabela klawiszy z `ui2::hotkeys::BINDINGS`
+// i mysz). `Esc` zamyka ją, drugi `Esc` bez wybranego statku otwiera menu gry.
+// icewing --offline --data-dir scratch\dsui --pack pack
+//         --script docs\scripts\ui-help.ron --screenshot scratch\ui\help.png --exit-after 120
+(
+    host: true,
+    bot: true,
+    steps: [
+        TopView,
+        Guest(TestShip(1)),
+        WaitShips(1),
+        Key("F1"),
+    ],
+)

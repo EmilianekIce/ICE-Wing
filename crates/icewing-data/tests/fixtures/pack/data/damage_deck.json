@@ -1,0 +1,16 @@
+{
+  "cards": [
+    {
+      "title": "Bent Strut",
+      "amount": 2,
+      "type": "Ship",
+      "text": "Invented damage."
+    },
+    {
+      "title": "Dazed Pilot",
+      "amount": 1,
+      "type": "Pilot",
+      "text": "Invented damage."
+    }
+  ]
+}

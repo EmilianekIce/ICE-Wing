@@ -1,0 +1,9 @@
+{
+  "name": "Launch training",
+  "faction": "galacticempire",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {"id": "cutlasssquadronpilot", "ship": "tiecapunisher", "upgrades": {"device": ["protonbombs", "seismiccharges"], "sensor": ["trajectorysimulator"]}}
+  ]
+}

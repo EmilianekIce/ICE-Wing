@@ -1,0 +1,17 @@
+(
+    name: "Razor Crest", faction: "scumandvillainy", points_set: "XWA", points: 16,
+    ships: [(
+        pilot: (xws: "themandalorian", name: "The Mandalorian"), ship: (xws: "st70assaultship", name: "ST-70"),
+        faction: "scumandvillainy", size: Medium, initiative: 5, points: 16, loadout: 18, limited: 1,
+        attacks: [(arc: "Front Arc", value: 3)], agility: 2, hull: 7, shields: 2, charges: 0, force: 0, dial: [],
+        upgrades: [(card: (xws: "razorcrest", name: "Razor Crest"), slot: "Title", points: 0, charges: 0, dual: false,
+            illicit_options: [
+                (card: (xws: "contrabandcybernetics", name: "Contraband Cybernetics"), slot: "Illicit", points: 0, charges: 1, dual: false),
+                (card: (xws: "deadmansswitch", name: "Deadman's Switch"), slot: "Illicit", points: 0, charges: 0, dual: false),
+            ],
+            program: (abilities: [
+                (label: "Conceal an illicit", when: Setup, mode: Must, limit: PerGame, steps: [StashIllicit]),
+                (label: "Reveal the illicit", when: Phase(System, During), limit: Unlimited, cond: HasStash, steps: [RevealIllicit]),
+            ]))],
+    )],
+)

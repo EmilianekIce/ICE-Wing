@@ -1,0 +1,8 @@
+{
+  "effective_date": "2026-01-01",
+  "format": "XWA fixture ",
+  "files": {
+    "rebelalliance": "XWA/r1/rebelalliance.json",
+    "upgrades": "XWA/r1/upgrades.json"
+  }
+}

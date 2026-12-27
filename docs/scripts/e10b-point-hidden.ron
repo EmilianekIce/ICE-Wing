@@ -1,0 +1,29 @@
+// Krok 10b.5: wskazania hosta (echo lokalne, kolor hosta) przy zwiniętych paskach i panelu:
+// wskazana karta w zwiniętym pasku albo panelu podświetla jego zakładkę. Na stole pierścień,
+// strzałka od Luke'a (1) do Vadera (5) i obrys bazy Vadera.
+// icewing --offline --data-dir scratch\e10b\point-hidden --pack pack
+//         --script docs\scripts\e10b-point-hidden.ron --screenshot scratch\e10b\point-hidden.png --exit-after 180
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (-10.0, -20.0), heading: 0.0, pitch: 70.0, distance: 1050.0),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Act(SetPose(object: 1, pose: (x: 70000, y: -170000, heading: 0))),
+        Guest(Act(SetPose(object: 5, pose: (x: 110000, y: 140000, heading: 180000)))),
+        SelectShip(1),
+        Cards(own: false, opponent: false, panel: false),
+        PrintHash,
+        Signal(Spot(x: -150000, y: 110000)),
+        Signal(Arrow(from: 1, to: 5)),
+        Signal(Ship(ship: 5)),
+        Signal(Card(ship: 1, card: Upgrade(0))),
+        Signal(Card(ship: 2, card: Pilot)),
+        Signal(Card(ship: 6, card: Pilot)),
+        WaitPointers(6),
+        PrintHash,
+        Guest(PrintHash),
+    ],
+)

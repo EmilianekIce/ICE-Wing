@@ -1,0 +1,11 @@
+{
+  "name": "Detonations",
+  "faction": "galacticempire",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {"id": "cutlasssquadronpilot", "ship": "tiecapunisher", "upgrades": {"device": ["blazerbomb"], "sensor": ["trajectorysimulator"]}},
+    {"id": "cutlasssquadronpilot", "ship": "tiecapunisher", "upgrades": {"missile": ["electrochaffmissiles"]}},
+    {"id": "scimitarsquadronpilot", "ship": "tiesabomber", "upgrades": {"device": ["thermaldetonators"], "modification": ["delayedfuses"]}}
+  ]
+}

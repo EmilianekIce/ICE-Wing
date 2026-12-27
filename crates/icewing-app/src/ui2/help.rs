@@ -1,0 +1,160 @@
+//! Ściąga sterowania (D5/D10, krok UI.6): `F1`, pozycja `Controls` w menu gry i raz sama przy
+//! pierwszej grze (po pierwszym połączeniu z przeciwnikiem; poza trybem skryptu i zrzutów).
+//! Klawisze z tabeli [`hotkeys::BINDINGS`] (jedno źródło), mysz i kamera z `text::MOUSE_HELP`.
+
+use bevy::prelude::*;
+use bevy_egui::EguiContexts;
+use bevy_egui::egui::{self, Id, RichText, Ui, vec2};
+
+use super::game_menu::{Overlays, modal, raise};
+use super::hotkeys::{self, Panel, UiCmd};
+use super::settings::SettingsFile;
+use super::theme::{self, Theme};
+use super::widgets::{self as w, Glyph};
+use crate::data_update::AppSettings;
+use crate::game::Game;
+use crate::text as t;
+
+/// Opis polecenia klawisza.
+pub fn describe(cmd: UiCmd) -> &'static str {
+    match cmd {
+        UiCmd::SelectOwn(_) => t::KEY_SELECT_OWN,
+        UiCmd::CycleOwn(d) if d < 0 => t::KEY_PREV_SHIP,
+        UiCmd::CycleOwn(_) => t::KEY_NEXT_SHIP,
+        UiCmd::Primary => t::KEY_PRIMARY,
+        UiCmd::NextPhase => t::KEY_NEXT_PHASE,
+        UiCmd::ArmAttack => t::KEY_ATTACK,
+        UiCmd::Cancel => t::KEY_CANCEL,
+        UiCmd::Undo => t::KEY_UNDO,
+        UiCmd::Toggle(Panel::Cards) => t::KEY_CARDS,
+        UiCmd::Toggle(Panel::Journal) => t::KEY_JOURNAL,
+        UiCmd::Toggle(Panel::HoverCards) => t::KEY_HOVER,
+        UiCmd::FocusCamera => t::KEY_FOCUS,
+        UiCmd::Help => t::KEY_HELP,
+    }
+}
+
+/// Wiersze ściągi z tabeli klawiszy: `1`..`8` jako jeden wiersz `1-8`, drugi klawisz tego
+/// samego polecenia (`NumpadEnter`) pominięty.
+pub fn key_rows() -> Vec<(String, &'static str)> {
+    let mut rows: Vec<(String, &'static str)> = Vec::new();
+    let mut seen: Vec<UiCmd> = Vec::new();
+    let digits: Vec<&str> = hotkeys::BINDINGS
+        .iter()
+        .filter(|b| matches!(b.cmd, UiCmd::SelectOwn(_)))
+        .map(|b| b.name)
+        .collect();
+    for b in hotkeys::BINDINGS {
+        match b.cmd {
+            UiCmd::SelectOwn(_) => {
+                if !seen.iter().any(|c| matches!(c, UiCmd::SelectOwn(_))) {
+                    let name = match (digits.first(), digits.last()) {
+                        (Some(a), Some(z)) if a != z => format!("{a}-{z}"),
+                        _ => b.name.to_string(),
+                    };
+                    rows.push((name, describe(b.cmd)));
+                }
+            }
+            c if seen.contains(&c) => continue,
+            c => rows.push((b.name.to_string(), describe(c))),
+        }
+        seen.push(b.cmd);
+    }
+    rows
+}
+
+/// Pierwsza gra: ściąga raz, po pierwszym połączeniu z przeciwnikiem (nie w trybie zrzutów).
+pub fn first_game_help(
+    game: Res<Game>,
+    file: Res<SettingsFile>,
+    mut settings: ResMut<AppSettings>,
+    mut overlays: ResMut<Overlays>,
+) {
+    if settings.seen_help || file.dir.is_none() || game.peer_name.is_none() {
+        return;
+    }
+    overlays.help = true;
+    settings.seen_help = true;
+}
+
+fn row(ui: &mut Ui, th: &Theme, key: &str, what: &str, key_w: f32) {
+    ui.horizontal(|ui| {
+        ui.allocate_ui_with_layout(
+            vec2(key_w, th.size.control_h_small),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.set_min_width(key_w);
+                w::keycap(ui, key);
+            },
+        );
+        ui.label(RichText::new(what).font(th.body()).color(th.col.text_muted));
+    });
+}
+
+/// Okno ściągi.
+pub fn help_window(mut contexts: EguiContexts, mut overlays: ResMut<Overlays>) -> Result {
+    if !overlays.help {
+        return Ok(());
+    }
+    let ctx = contexts.ctx_mut()?.clone();
+    if !theme::fonts_ready(&ctx) {
+        return Ok(());
+    }
+    let th = theme::get();
+    let mut close = false;
+    let id = Id::new("ui2_help");
+    let resp = modal(id, None).show(&ctx, |ui| {
+        ui.set_width(720.0);
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(t::CONTROLS)
+                    .font(th.heading())
+                    .color(th.col.text),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                close = w::icon_button(ui, Glyph::Close, t::CLOSE).clicked();
+            });
+        });
+        ui.add_space(th.sp.sm);
+        ui.columns(2, |cols| {
+            cols[0].spacing_mut().item_spacing.y = th.sp.xs;
+            w::caption(&mut cols[0], t::HELP_KEYS);
+            for (k, what) in key_rows() {
+                row(&mut cols[0], th, &k, what, 84.0);
+            }
+            cols[1].spacing_mut().item_spacing.y = th.sp.xs;
+            w::caption(&mut cols[1], t::HELP_MOUSE);
+            for (k, what) in t::MOUSE_HELP {
+                row(&mut cols[1], th, k, what, 120.0);
+            }
+        });
+    });
+    raise(&ctx, id);
+    if close || resp.backdrop_response.clicked() {
+        overlays.help = false;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_cover_every_command_once() {
+        let rows = key_rows();
+        assert_eq!(rows[0].0, "1-8");
+        assert_eq!(rows.iter().filter(|r| r.1 == t::KEY_SELECT_OWN).count(), 1);
+        assert_eq!(rows.iter().filter(|r| r.1 == t::KEY_NEXT_PHASE).count(), 1);
+        assert!(
+            rows.iter()
+                .any(|r| r.0 == "Shift+Tab" && r.1 == t::KEY_PREV_SHIP)
+        );
+        assert!(rows.iter().any(|r| r.0 == "F1" && r.1 == t::KEY_HELP));
+        assert!(!rows.iter().any(|r| r.0 == "NumpadEnter"));
+        // Każde polecenie z tabeli ma wiersz.
+        for b in hotkeys::BINDINGS {
+            assert!(rows.iter().any(|r| r.1 == describe(b.cmd)), "{}", b.name);
+        }
+    }
+}

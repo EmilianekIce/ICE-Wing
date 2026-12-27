@@ -1,0 +1,22 @@
+// Krok UI.5: dok karty wybranego statku. Luke z R2-D2 (szary panel po lewej) i Servomotor
+// S-foils obróconymi na stronę B (szary panel po prawej): obie karty ulepszeń przycięte,
+// kolumny po 138 px, kratki zdrowia i Moc w nagłówku. Statki: host 1 Luke, 2 Red Sq. Veteran;
+// gość 3-7 (lbn-empire).
+// icewing --offline --data-dir scratch\dsui --pack pack
+//         --script docs\scripts\ui-cards.ron --screenshot scratch\ui\cards.png --exit-after 180
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, -110.0), heading: 0.0, pitch: 72.0, distance: 2050.0),
+        Squad("ui-cards-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(7),
+        Act(FlipCard(ship: 1, card: 1)),
+        Act(SetCounter(ship: 1, counter: Shields, value: 1)),
+        SelectShip(1),
+        // Dok przewinięty do ulepszeń (karta pilota zajmuje większość wysokości przy 720 px).
+        CardScroll(400.0),
+        PrintHash,
+    ],
+)

@@ -1,0 +1,151 @@
+[
+  {
+    "xws": "boostcoil",
+    "name": "Boost Coil",
+    "limited": 0,
+    "slot": "Talent",
+    "sides": [
+      {
+        "title": "Boost Coil",
+        "type": "Talent",
+        "ability": "Invented upgrade ability.",
+        "slots": [
+          "Talent"
+        ],
+        "grants": [
+          {
+            "type": "action",
+            "value": {
+              "type": "Boost",
+              "difficulty": "white"
+            }
+          }
+        ],
+        "charges": {
+          "value": 1,
+          "recovers": 0
+        }
+      }
+    ],
+    "restrictions": [
+      {
+        "sizes": [
+          "small"
+        ]
+      }
+    ],
+    "formats": {
+      "standard": true,
+      "extended": true,
+      "epic": true
+    },
+    "rulesets": [
+      "AMG",
+      "XWA",
+      "X2PO"
+    ],
+    "mod": {
+      "add_actions": [
+        "B"
+      ],
+      "charge": 1
+    },
+    "sources": [
+      "xwd2",
+      "lua"
+    ]
+  },
+  {
+    "xws": "fluxcap-xwa",
+    "name": "Flux Capacitor",
+    "limited": 0,
+    "slot": "Modification",
+    "sides": [
+      {
+        "title": "Flux Capacitor",
+        "type": "Modification",
+        "slots": [
+          "Modification"
+        ],
+        "charges": {
+          "value": 2
+        }
+      }
+    ],
+    "restrictions": [
+      {
+        "factions": [
+          "rebelalliance"
+        ]
+      }
+    ],
+    "rulesets": [
+      "XWA"
+    ],
+    "mod": {
+      "stat_mods": {
+        "shd": 1
+      },
+      "charge": 2,
+      "extended_width": true
+    },
+    "sources": [
+      "lua"
+    ]
+  },
+  {
+    "xws": "spinvane",
+    "name": "Spin Vane",
+    "limited": 0,
+    "slot": "Configuration",
+    "sides": [
+      {
+        "title": "Spin Vane (Open)",
+        "type": "Configuration",
+        "ability": "Side A.",
+        "slots": [
+          "Configuration"
+        ],
+        "grants": [
+          {
+            "type": "stat",
+            "value": "agility",
+            "amount": 1
+          }
+        ]
+      },
+      {
+        "title": "Spin Vane (Closed)",
+        "type": "Configuration",
+        "ability": "Side B.",
+        "slots": [
+          "Configuration"
+        ]
+      }
+    ],
+    "restrictions": [
+      {
+        "ships": [
+          "testwing"
+        ]
+      }
+    ],
+    "formats": {
+      "standard": true
+    },
+    "dual": true,
+    "rulesets": [
+      "AMG",
+      "XWA",
+      "X2PO"
+    ],
+    "mod": {
+      "card_back": "Config Dual",
+      "execute_options": true
+    },
+    "sources": [
+      "xwd2",
+      "lua"
+    ]
+  }
+]

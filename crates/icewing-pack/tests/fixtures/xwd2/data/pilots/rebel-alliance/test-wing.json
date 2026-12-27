@@ -1,0 +1,115 @@
+{
+  "name": "Test Wing",
+  "xws": "testwing",
+  "size": "Small",
+  "dial": [
+    "1BB",
+    "1FB",
+    "1NB",
+    "2TW",
+    "2FW",
+    "2YW",
+    "3KR"
+  ],
+  "dialCodes": [
+    "TW"
+  ],
+  "faction": "rebelalliance",
+  "stats": [
+    {
+      "arc": "Front Arc",
+      "type": "attack",
+      "value": 2
+    },
+    {
+      "type": "agility",
+      "value": 3
+    },
+    {
+      "type": "hull",
+      "value": 3
+    },
+    {
+      "type": "shields",
+      "value": 1
+    }
+  ],
+  "actions": [
+    {
+      "difficulty": "White",
+      "type": "Focus"
+    },
+    {
+      "difficulty": "White",
+      "type": "Barrel Roll",
+      "linked": {
+        "difficulty": "Red",
+        "type": "Lock"
+      }
+    }
+  ],
+  "icon": "https://example.invalid/icon.png",
+  "pilots": [
+    {
+      "name": "Ace One",
+      "caption": "Fixture Lead",
+      "initiative": 5,
+      "limited": 1,
+      "cost": 5,
+      "loadout": 10,
+      "xws": "aceone",
+      "ability": "Invented ability for tests.",
+      "slots": [
+        "Talent",
+        "Configuration"
+      ],
+      "image": "https://example.invalid/aceone.png",
+      "standard": true,
+      "extended": true,
+      "epic": true,
+      "keywords": [
+        "Testwing"
+      ],
+      "force": {
+        "value": 1,
+        "recovers": 1,
+        "side": [
+          "light"
+        ]
+      }
+    },
+    {
+      "name": "Rookie Two",
+      "caption": "",
+      "initiative": 2,
+      "limited": 0,
+      "cost": 3,
+      "loadout": 0,
+      "xws": "rookietwo",
+      "text": "Invented flavor text.",
+      "slots": [
+        "Talent"
+      ],
+      "standard": true,
+      "shipStats": [
+        {
+          "arc": "Front Arc",
+          "type": "attack",
+          "value": 2
+        },
+        {
+          "type": "agility",
+          "value": 3
+        },
+        {
+          "type": "hull",
+          "value": 4
+        },
+        {
+          "type": "shields",
+          "value": 1
+        }
+      ]
+    }
+  ]
+}

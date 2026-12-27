@@ -1,0 +1,13 @@
+{
+  "name": "UI-P empire",
+  "description": "Fixture: Captain Oicunn with Hull Upgrade (large base, hull 13 + shields 4), Countess Ryad and Ved Foslo.",
+  "faction": "galacticempire",
+  "ruleset": "xwa",
+  "points": 0,
+  "version": "50P-2.1.1",
+  "pilots": [
+    {"id": "captainoicunn", "ship": "vt49decimator", "points": 0, "upgrades": {"modification": ["hullupgrade"]}},
+    {"id": "countessryad", "ship": "tieddefender", "points": 0, "upgrades": {}},
+    {"id": "vedfoslo", "ship": "tieadvancedx1", "points": 0, "upgrades": {}}
+  ]
+}

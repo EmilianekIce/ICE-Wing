@@ -1,0 +1,9 @@
+{
+  "name": "Vult Skerris",
+  "faction": "galacticempire",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {"id": "vultskerris", "ship": "tieddefender", "upgrades": {}}
+  ]
+}

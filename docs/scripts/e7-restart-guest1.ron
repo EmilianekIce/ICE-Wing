@@ -1,0 +1,11 @@
+// Etap 7, kryterium (3): gość przed zabiciem (5 wpisów, razem z hostem seq 9).
+(
+    steps: [
+        WaitShips(1),
+        TestShip(1),
+        Move(ship: 2, code: "s2"),
+        Chat("guest: about to crash"),
+        WaitSeq(9),
+        PrintHash,
+    ],
+)

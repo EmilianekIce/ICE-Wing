@@ -1,0 +1,309 @@
+//! Klawisze (D5, krok UI.2): jedna tabela [`BINDINGS`] klawisz -> [`UiCmd`]; z niej korzysta
+//! obsługa klawiatury, krok skryptu `Key("...")`, a w UI.6 ściąga sterowania.
+//!
+//! Klawisze działają, gdy egui nie chce klawiatury (pole tekstu) i okno ma fokus; z `Alt`
+//! nie działa żaden (`Alt+Tab`, `AltGr` = `Ctrl+Alt` na polskiej klawiaturze, `Alt`+LPM to
+//! wskazywanie). `Tab` jest też klawiszem fokusu egui, więc gdy egui nie chce klawiatury,
+//! zdarzenie `Tab` jest zjadane przed przebiegiem egui. Utrata fokusu okna zeruje stan
+//! klawiszy w Bevy (`KeyboardFocusLost`), więc po `Alt+Tab` nic nie zostaje wciśnięte.
+//!
+//! W UI.2 działają: `1`-`8`, `Tab`/`Shift+Tab`, `Enter`, `Ctrl+Z`, `C`, `H`, `J`; od UI.4
+//! `Space` (przycisk główny `Fly`), `A` (uzbrojenie `Attack`) i `Esc` (rozbrojenie, potem
+//! zdjęcie wyboru) idą do konsoli statku. `F`, `F1` i `Esc` bez wyboru dostają działanie
+//! w UI.6/UI.7; `T`, `Q`/`E` zostają w `camera.rs` i `table.rs`.
+
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+use bevy_egui::input::EguiWantsInput;
+use bevy_egui::{EguiInput, PrimaryEguiContext, egui};
+use icewing_core::action::Action;
+use icewing_core::rules;
+
+use super::card_dock::CardsUi;
+use super::console::ConsoleState;
+use super::selection::{self, Selected};
+use super::widgets::tab_after_key;
+use crate::camera::FocusRequest;
+use crate::data_update::AppSettings;
+use crate::game::{Game, GameCmd, GameInbox};
+use crate::hud::undo_state;
+use crate::table::SelectGameShip;
+
+/// Panel albo ustawienie przełączane klawiszem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Panel {
+    /// Karta wybranego statku (dziś: panel kart statku, od UI.5: dok).
+    Cards,
+    /// Dziennik (ustawienie `show_journal`).
+    Journal,
+    /// Karty po najechaniu na statek (ustawienie `hover_cards`).
+    HoverCards,
+}
+
+/// Polecenie interfejsu z klawisza.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UiCmd {
+    /// Własny statek o numerze zakładki 1..8.
+    SelectOwn(u8),
+    /// Następny (+1) albo poprzedni (-1) własny statek na kolejce.
+    CycleOwn(i8),
+    /// Przycisk główny zakładki `Fly` (UI.4).
+    Primary,
+    NextPhase,
+    /// Uzbrojenie `Attack` wybranego statku (UI.4).
+    ArmAttack,
+    /// Rozbrojenie, zdjęcie wyboru, menu gry (UI.4/UI.6).
+    Cancel,
+    Undo,
+    Toggle(Panel),
+    /// Kamera na wybrany statek (UI.7).
+    FocusCamera,
+    /// Ściąga sterowania (UI.6).
+    Help,
+}
+
+/// Klawisz z modyfikatorami (bez `Alt`, patrz opis modułu).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Chord {
+    pub key: KeyCode,
+    pub ctrl: bool,
+    pub shift: bool,
+}
+
+/// Wpis tabeli: klawisz, jego nazwa (napis na klawiszu i nazwa w kroku `Key`) i polecenie.
+#[derive(Debug, Clone, Copy)]
+pub struct Binding {
+    pub chord: Chord,
+    pub name: &'static str,
+    pub cmd: UiCmd,
+}
+
+const fn key(key: KeyCode, name: &'static str, cmd: UiCmd) -> Binding {
+    Binding {
+        chord: Chord {
+            key,
+            ctrl: false,
+            shift: false,
+        },
+        name,
+        cmd,
+    }
+}
+
+const fn shift(key: KeyCode, name: &'static str, cmd: UiCmd) -> Binding {
+    Binding {
+        chord: Chord {
+            key,
+            ctrl: false,
+            shift: true,
+        },
+        name,
+        cmd,
+    }
+}
+
+const fn ctrl(key: KeyCode, name: &'static str, cmd: UiCmd) -> Binding {
+    Binding {
+        chord: Chord {
+            key,
+            ctrl: true,
+            shift: false,
+        },
+        name,
+        cmd,
+    }
+}
+
+/// Tabela klawiszy (D5). Jedyne źródło: obsługa, skrypt i ściąga.
+pub const BINDINGS: &[Binding] = &[
+    key(KeyCode::Digit1, "1", UiCmd::SelectOwn(1)),
+    key(KeyCode::Digit2, "2", UiCmd::SelectOwn(2)),
+    key(KeyCode::Digit3, "3", UiCmd::SelectOwn(3)),
+    key(KeyCode::Digit4, "4", UiCmd::SelectOwn(4)),
+    key(KeyCode::Digit5, "5", UiCmd::SelectOwn(5)),
+    key(KeyCode::Digit6, "6", UiCmd::SelectOwn(6)),
+    key(KeyCode::Digit7, "7", UiCmd::SelectOwn(7)),
+    key(KeyCode::Digit8, "8", UiCmd::SelectOwn(8)),
+    key(KeyCode::Tab, "Tab", UiCmd::CycleOwn(1)),
+    shift(KeyCode::Tab, "Shift+Tab", UiCmd::CycleOwn(-1)),
+    key(KeyCode::Space, "Space", UiCmd::Primary),
+    key(KeyCode::Enter, "Enter", UiCmd::NextPhase),
+    key(KeyCode::NumpadEnter, "NumpadEnter", UiCmd::NextPhase),
+    key(KeyCode::KeyA, "A", UiCmd::ArmAttack),
+    key(KeyCode::Escape, "Esc", UiCmd::Cancel),
+    ctrl(KeyCode::KeyZ, "Ctrl+Z", UiCmd::Undo),
+    key(KeyCode::KeyC, "C", UiCmd::Toggle(Panel::Cards)),
+    key(KeyCode::KeyJ, "J", UiCmd::Toggle(Panel::Journal)),
+    key(KeyCode::KeyH, "H", UiCmd::Toggle(Panel::HoverCards)),
+    key(KeyCode::KeyF, "F", UiCmd::FocusCamera),
+    key(KeyCode::F1, "F1", UiCmd::Help),
+];
+
+/// Polecenie klawisza o nazwie z tabeli (wielkość liter bez znaczenia), np. dla kroku `Key`.
+pub fn cmd_for_name(name: &str) -> Option<UiCmd> {
+    BINDINGS
+        .iter()
+        .find(|b| b.name.eq_ignore_ascii_case(name.trim()))
+        .map(|b| b.cmd)
+}
+
+/// Polecenia z klawiszy i skryptu do wykonania w tej klatce.
+#[derive(Resource, Debug, Default)]
+pub struct UiCmds(pub Vec<UiCmd>);
+
+/// Klawiatura -> polecenia.
+pub fn read_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    egui_input: Res<EguiWantsInput>,
+    window: Query<&Window, With<PrimaryWindow>>,
+    mut cmds: ResMut<UiCmds>,
+) {
+    if egui_input.wants_keyboard_input() || window.single().is_ok_and(|w| !w.focused) {
+        return;
+    }
+    let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
+    let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    if keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]) {
+        return;
+    }
+    for b in BINDINGS {
+        if keys.just_pressed(b.chord.key) && b.chord.ctrl == ctrl && b.chord.shift == shift {
+            cmds.0.push(b.cmd);
+        }
+    }
+}
+
+/// `Tab` nie przesuwa fokusu egui, gdy egui nie chce klawiatury (inaczej pierwszy `Tab` dałby
+/// fokus pierwszemu przyciskowi i kolejne klawisze przestałyby działać).
+pub fn eat_tab(
+    egui_input: Res<EguiWantsInput>,
+    mut inputs: Query<&mut EguiInput, With<PrimaryEguiContext>>,
+) {
+    if egui_input.wants_keyboard_input() {
+        return;
+    }
+    for mut input in &mut inputs {
+        input.0.events.retain(|e| {
+            !matches!(
+                e,
+                egui::Event::Key {
+                    key: egui::Key::Tab,
+                    ..
+                }
+            )
+        });
+    }
+}
+
+/// Wykonanie poleceń (po krokach skryptu tej klatki, przed obsługą skrzynki gry w następnej).
+#[allow(clippy::too_many_arguments)] // parametry systemu Bevy
+pub fn apply_cmds(
+    mut cmds: ResMut<UiCmds>,
+    game: Res<Game>,
+    mut inbox: ResMut<GameInbox>,
+    selected: Res<Selected>,
+    mut select: ResMut<SelectGameShip>,
+    mut console: ResMut<ConsoleState>,
+    mut cards: ResMut<CardsUi>,
+    mut settings: ResMut<AppSettings>,
+    mut focus: ResMut<FocusRequest>,
+) {
+    if cmds.0.is_empty() {
+        return;
+    }
+    for cmd in std::mem::take(&mut cmds.0) {
+        match cmd {
+            UiCmd::Toggle(Panel::Cards) => cards.panel_open = !cards.panel_open,
+            UiCmd::Toggle(Panel::Journal) => settings.show_journal = !settings.show_journal,
+            UiCmd::Toggle(Panel::HoverCards) => settings.hover_cards = !settings.hover_cards,
+            UiCmd::SelectOwn(n) => {
+                let Some(s) = game.session.as_ref() else {
+                    continue;
+                };
+                let order = selection::own_tab_order(s.state(), s.me());
+                if let Some(i) = tab_after_key(None, order.len(), Some(n), 0) {
+                    selection::select_ship(order[i], &mut select);
+                }
+            }
+            UiCmd::CycleOwn(dir) => {
+                let Some(s) = game.session.as_ref() else {
+                    continue;
+                };
+                let now = selection::current_ship(&select, *selected);
+                if let Some(id) = selection::tab_target(s.state(), s.me(), now, dir) {
+                    selection::select_ship(id, &mut select);
+                }
+            }
+            UiCmd::NextPhase => {
+                // Jak przycisk `Next phase`: tylko gdy zasady pozwalają; przy propozycji
+                // w drodze nic (podwójny `Enter` nie przeskoczy dwóch faz).
+                if let Some(s) = game.session.as_ref()
+                    && s.pending_proposals() == 0
+                    && rules::can_advance(s.state()).is_ok()
+                {
+                    inbox.0.push(GameCmd::Propose(Action::NextPhase));
+                }
+            }
+            UiCmd::Undo => {
+                if let Some(s) = game.session.as_ref()
+                    && undo_state(s).1.is_none()
+                {
+                    inbox.0.push(GameCmd::Propose(Action::Undo));
+                }
+            }
+            // Konsola statku (UI.4): obsługa tam, gdzie jest stan wyboru i tarczy.
+            UiCmd::Primary | UiCmd::ArmAttack | UiCmd::Cancel => console.keys.push(cmd),
+            // Kamera na wybrany statek (UI.7); bez wyboru nic.
+            UiCmd::FocusCamera => {
+                focus.0 = selection::current_ship(&select, *selected);
+            }
+            // Ściąga (UI.6): obsługa w `game_menu.rs`.
+            UiCmd::Help => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_unique_and_found() {
+        for (i, a) in BINDINGS.iter().enumerate() {
+            for b in &BINDINGS[i + 1..] {
+                assert!(!a.name.eq_ignore_ascii_case(b.name), "{}", a.name);
+                assert_ne!(a.chord, b.chord, "{} / {}", a.name, b.name);
+            }
+            assert_eq!(cmd_for_name(a.name), Some(a.cmd));
+        }
+        assert_eq!(cmd_for_name("tab"), Some(UiCmd::CycleOwn(1)));
+        assert_eq!(cmd_for_name("shift+tab"), Some(UiCmd::CycleOwn(-1)));
+        assert_eq!(cmd_for_name("ctrl+z"), Some(UiCmd::Undo));
+        assert_eq!(cmd_for_name("9"), None);
+        assert_eq!(cmd_for_name("Z"), None);
+    }
+
+    #[test]
+    fn table_covers_d5() {
+        let has = |c: UiCmd| BINDINGS.iter().any(|b| b.cmd == c);
+        for n in 1..=8 {
+            assert!(has(UiCmd::SelectOwn(n)));
+        }
+        for c in [
+            UiCmd::CycleOwn(1),
+            UiCmd::CycleOwn(-1),
+            UiCmd::Primary,
+            UiCmd::NextPhase,
+            UiCmd::ArmAttack,
+            UiCmd::Cancel,
+            UiCmd::Undo,
+            UiCmd::Toggle(Panel::Cards),
+            UiCmd::Toggle(Panel::Journal),
+            UiCmd::Toggle(Panel::HoverCards),
+            UiCmd::FocusCamera,
+            UiCmd::Help,
+        ] {
+            assert!(has(c), "{c:?}");
+        }
+    }
+}

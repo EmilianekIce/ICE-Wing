@@ -1,0 +1,12 @@
+(host: true, bot: true, steps: [
+    Squad("uip-ability-null.json"),
+    Guest(Squad("ui-cards-rebels.json")),
+    WaitShips(3),
+    Act(SetPose(object: 1, pose: (x: 0, y: -120000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 0, y: 150000, heading: 180000)))),
+    Guest(Act(SetPose(object: 3, pose: (x: 70000, y: 60000, heading: 180000)))),
+    Act(SetPhase(phase: Engagement, round: 1)),
+    OpenMenu(1),
+    Guest(ExpectRejected(Pass(2))),
+    PrintHash,
+])

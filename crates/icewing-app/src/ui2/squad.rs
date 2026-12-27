@@ -1,0 +1,235 @@
+//! Zakładki własnej eskadry nad konsolą i plakietki eskadry przeciwnika u góry (krok UI.4).
+//! Bez wybranego statku konsola jest schowana, a zakładki leżą przy dolnej krawędzi; klik
+//! w zakładkę wybiera statek i konsola wysuwa się od dołu razem z zakładkami (P-D2, region
+//! `Layout::squad_tabs` liczy się z animowanej wysokości konsoli).
+//!
+//! Decyzje użytkownika (bramka UI.1, wiążące): statek przedstawia się inicjatywą w kolorze
+//! gracza; zakładki idą w kolejności inicjatywy, a klawisze `1`-`8` wg kolejności zakładek;
+//! eskadra przeciwnika jest stale widoczna ze stanem (kadłub, tarcze, Moc albo ładunki,
+//! żetony, kryty), bez klikania w każdy statek. Kadłub, tarcze, Moc i ładunki to ikony po
+//! jednej na punkt (zużyte czerwone, decyzja 2026-12-02). Klik = wybór statku (konsola),
+//! najechanie = karta (jak najechanie na statek na stole: `CardsUi::request_peek` doku kart,
+//! wyłącznik `Hover cards`). Przy schowanym doku wskazanie karty pulsuje obwódką zakładki.
+
+use bevy::prelude::*;
+use bevy_egui::EguiContexts;
+use bevy_egui::egui::{self, Id, Rect, pos2, vec2};
+use icewing_core::geometry::ObjectId;
+use icewing_core::state::{GameState, Phase, PlayerId};
+
+use super::card_dock::CardsUi;
+use super::console::{stats, token_syms};
+use super::icons::Sym;
+use super::layout::Layout;
+use super::selection::{self, Selected};
+use super::theme;
+use super::widgets::{self as w, Glyph, ShipStatus, ShipTab, Stat};
+use crate::game::Game;
+use crate::table::SelectGameShip;
+use crate::text as t;
+
+/// Najszersza zakładka i plakietka.
+const TAB_MAX_W: f32 = 200.0;
+const PLATE_MAX_W: f32 = 172.0;
+const PLATE_MIN_W: f32 = 112.0;
+
+/// Statki przeciwnika w kolejności inicjatywy (rosnąco), przy równej po numerze.
+fn opponent_order(st: &GameState, me: PlayerId) -> Vec<ObjectId> {
+    let mut v: Vec<(u8, ObjectId)> = st
+        .ships
+        .iter()
+        .filter(|(_, s)| s.owner != me)
+        .map(|(id, _)| (icewing_core::rules::initiative(st, *id), *id))
+        .collect();
+    v.sort();
+    v.into_iter().map(|(_, id)| id).collect()
+}
+
+#[allow(clippy::too_many_arguments)] // parametry systemu Bevy
+pub fn squad_ui(
+    mut contexts: EguiContexts,
+    game: Res<Game>,
+    layout: Res<Layout>,
+    selected: Res<Selected>,
+    mut select: ResMut<SelectGameShip>,
+    mut cards: ResMut<CardsUi>,
+) -> Result {
+    let Some(s) = game.session.as_ref() else {
+        return Ok(());
+    };
+    let ctx = contexts.ctx_mut()?.clone();
+    if !theme::fonts_ready(&ctx) {
+        return Ok(());
+    }
+    let st = s.state();
+    let me = s.me();
+    let current = selection::current_ship(&select, *selected);
+    let mut pick = None;
+    let mut hover: Option<ObjectId> = None;
+    // Puls wskazania karty przy schowanym doku: obwódka zakładki albo plakietki statku.
+    let pulse = |id: ObjectId| (!cards.panel_open).then(|| cards.ship_pulse(id)).flatten();
+    // Własne zakładki nad konsolą (przy schowanej: przy dolnej krawędzi).
+    let own = selection::own_tab_order(st, me);
+    if cards.own_open && !own.is_empty() {
+        let rect = layout.squad_tabs;
+        let gap = 4.0;
+        let n = own.len() as f32;
+        let tab_w = ((rect.width() - gap * (n - 1.0)) / n).min(TAB_MAX_W);
+        area(&ctx, "ui2_squad_tabs", rect, |ui| {
+            // Nieprzezroczyste tło pod pasem: napisy stołu (`dial set`) nie prześwitują przez
+            // szczeliny między zakładkami ani przez półprzezroczyste zakładki.
+            let th = theme::of(ui);
+            let band =
+                Rect::from_min_size(rect.min, vec2(n * tab_w + gap * (n - 1.0), rect.height()));
+            let top = th.r.panel;
+            ui.painter().rect_filled(
+                band,
+                egui::CornerRadius {
+                    nw: top,
+                    ne: top,
+                    sw: 0,
+                    se: 0,
+                },
+                th.col.app_bg,
+            );
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for (pos, &id) in own.iter().enumerate() {
+                    let Some(ship) = st.ship(id) else {
+                        continue;
+                    };
+                    let sx = stats(ship);
+                    let tab = ShipTab {
+                        init: icewing_core::rules::initiative(st, id),
+                        player: me.index() + 1,
+                        name: &t::damaged_name(&ship.name, ship),
+                        hull: sx.hull,
+                        shield: sx.shields,
+                        key: (pos < 8).then(|| pos as u8 + 1),
+                        dial_set: (st.phase == Phase::Planning).then(|| st.dials.contains_key(&id)),
+                        selected: current == Some(id),
+                    };
+                    let r = w::ship_tab(ui, Id::new(("ui2_tab", id)), tab, tab_w);
+                    if let Some(c) = pulse(id) {
+                        outline(ui, r.rect, c);
+                    }
+                    if r.clicked() {
+                        pick = Some(id);
+                    }
+                    if r.hovered() {
+                        hover = Some(id);
+                    }
+                }
+            });
+        });
+    }
+    // Plakietki przeciwnika u góry.
+    let opp = opponent_order(st, me);
+    if !opp.is_empty() {
+        let th = theme::get();
+        let rect = layout.opp_strip;
+        let gap = th.sp.sm;
+        let n = opp.len() as f32;
+        let btn = th.size.control_h + gap;
+        let plate_w = ((rect.width() - btn - gap * (n - 1.0)) / n).clamp(PLATE_MIN_W, PLATE_MAX_W);
+        let total = if cards.opp_open {
+            btn + n * plate_w + (n - 1.0) * gap
+        } else {
+            btn
+        };
+        let r = Rect::from_min_size(
+            pos2(rect.center().x - total * 0.5, rect.min.y),
+            vec2(total, rect.height()),
+        );
+        let mut toggle = false;
+        area(&ctx, "ui2_opp_strip", r, |ui| {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                ui.vertical(|ui| {
+                    ui.add_space(4.0);
+                    let (glyph, tip) = if cards.opp_open {
+                        (Glyph::ChevronUp, crate::text::HIDE_OPP_SQUAD)
+                    } else {
+                        (Glyph::ChevronDown, crate::text::SHOW_OPP_SQUAD)
+                    };
+                    toggle = w::icon_button(ui, glyph, tip).clicked();
+                });
+                if !cards.opp_open {
+                    return;
+                }
+                for &id in &opp {
+                    let Some(ship) = st.ship(id) else {
+                        continue;
+                    };
+                    let sx = stats(ship);
+                    let extra = if sx.force.1 > 0 {
+                        Some((Stat::Force, sx.force.0, sx.force.1))
+                    } else if sx.charges.1 > 0 {
+                        Some((Stat::Charge, sx.charges.0, sx.charges.1))
+                    } else {
+                        None
+                    };
+                    let toks: Vec<(Sym, u8)> = token_syms(ship, st)
+                        .into_iter()
+                        .map(|(sym, n, _)| (sym, u8::try_from(n).unwrap_or(u8::MAX)))
+                        .collect();
+                    let status = ShipStatus {
+                        init: icewing_core::rules::initiative(st, id),
+                        player: ship.owner.index() + 1,
+                        name: &t::damaged_name(&ship.name, ship),
+                        hull: sx.hull,
+                        shield: sx.shields,
+                        extra,
+                        tokens: &toks,
+                        crits: ship.damage.iter().filter(|c| c.faceup).count() as u8,
+                        destroyed: icewing_core::rules::destroyed(ship),
+                    };
+                    let r = w::ship_status(ui, Id::new(("ui2_plate", id)), status, plate_w);
+                    if let Some(c) = pulse(id) {
+                        outline(ui, r.rect, c);
+                    }
+                    if r.clicked() {
+                        pick = Some(id);
+                    }
+                    if r.hovered() {
+                        hover = Some(id);
+                    }
+                }
+            });
+        });
+        if toggle {
+            cards.opp_open = !cards.opp_open;
+        }
+    }
+    if let Some(id) = pick {
+        selection::select_ship(id, &mut select);
+    }
+    // Najechanie = karta jak przy najechaniu na statek (dok kart UI.5, wyłącznik `Hover cards`).
+    if let Some(id) = hover {
+        cards.request_peek(id);
+    }
+    Ok(())
+}
+
+/// Obszar w stałym prostokącie (bez ramy: zakładki i plakietki malują się same).
+fn area(ctx: &egui::Context, id: &str, rect: Rect, add: impl FnOnce(&mut egui::Ui)) {
+    egui::Area::new(Id::new(id))
+        .fixed_pos(rect.min)
+        .constrain(false)
+        .order(egui::Order::Middle)
+        .show(ctx, |ui| {
+            ui.set_min_size(rect.size());
+            ui.set_max_size(rect.size());
+            add(ui);
+        });
+}
+
+/// Obwódka wskazania (puls karty przy schowanym doku).
+fn outline(ui: &egui::Ui, rect: Rect, color: egui::Color32) {
+    ui.painter().rect_stroke(
+        rect.expand(1.0),
+        theme::get().panel_radius(),
+        egui::Stroke::new(2.0, color),
+        egui::StrokeKind::Outside,
+    );
+}

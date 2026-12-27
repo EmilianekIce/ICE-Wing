@@ -1,0 +1,20 @@
+// Host i gość przeplatają ruchy, cofają punkty i kończą grę w 12. rundzie.
+[
+    Act(SpawnSquad(player: Host, squad: (name: "Mission", faction: "rebelalliance", points_set: "XWA", points: 48, ships: [
+        (pilot: (xws: "test", name: "Test"), ship: (xws: "test", name: "Test"),
+         faction: "rebelalliance", size: Small, initiative: 5, points: 48, loadout: 0, limited: 1,
+         attacks: [(arc: "Front Arc", value: 3)],
+         agility: 1, hull: 4, shields: 2, charges: 0, force: 0, dial: [], upgrades: []),
+    ]))),
+    WaitSeq(2),
+    Act(SetPhase(phase: Engagement, round: 12)),
+    Act(Pass(ship: 1)),
+    WaitSeq(5),
+    Act(NextPhase),
+    WaitSeq(7),
+    Act(SetObjectives(points: 2)),
+    WaitSeq(10),
+    Act(NextPhase),
+    Act(Undo),
+    Act(NextPhase),
+]

@@ -1,0 +1,38 @@
+// W fazie System ani Luke, ani R2-D2 nie mogą użyć zdolności. Trzy ładunki można zużyć,
+// kolejny klik ma zostać odrzucony. Odzyskanie Mocy sprawdza uip-click-luke.
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, -90.0), heading: 0.0, pitch: 62.0, distance: 1150.0),
+        Squad("ui-cards-rebels.json"),
+        Guest(Squad("uip-empire.json")),
+        WaitShips(5),
+        Act(SetPose(object: 1, pose: (x: -120000, y: -200000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: 60000, y: -200000, heading: 0))),
+        Guest(Act(SetPose(object: 3, pose: (x: -60000, y: 120000, heading: 180000)))),
+        Guest(Act(SetPose(object: 4, pose: (x: 100000, y: 160000, heading: 180000)))),
+        Guest(Act(SetPose(object: 5, pose: (x: 220000, y: 80000, heading: 180000)))),
+        Act(SetCounter(ship: 1, counter: Force, value: 2)),
+        NextPhase,                              // Planning
+        Dial(ship: 1, code: "s2"),
+        Dial(ship: 2, code: "s2"),
+        Guest(Dial(ship: 3, code: "s2")),
+        Guest(Dial(ship: 4, code: "s2")),
+        Guest(Dial(ship: 5, code: "s2")),
+        RollFirstPlayer,
+        NextPhase,                              // System
+        SelectShip(1),
+        ClickForce(1),
+        ExpectRejected(ClickCard(ship: 1, slot: Pilot)),
+        ExpectRejected(ClickCard(ship: 1, slot: Upgrade(0))),
+        ExpectCounter(ship: 1, counter: UpgradeCharges(0), value: 3),
+        ClickCharge(ship: 1, slot: Upgrade(0)),
+        ClickCharge(ship: 1, slot: Upgrade(0)),
+        ClickCharge(ship: 1, slot: Upgrade(0)),
+        ExpectRejected(ClickCharge(ship: 1, slot: Upgrade(0))),
+        ExpectCounter(ship: 1, counter: Force, value: 1),
+        ExpectCounter(ship: 1, counter: UpgradeCharges(0), value: 0),
+        PrintHash,
+    ],
+)

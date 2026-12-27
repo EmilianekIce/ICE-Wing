@@ -1,0 +1,103 @@
+//! Log akcji: wpisy z numerem, autorem i skrótem stanu po akcji, oraz odtwarzanie.
+//!
+//! Host (sekwencer) woła [`execute`], który stosuje akcję i buduje wpis. Gość i odtwarzanie
+//! wołają [`apply_entry`], który sprawdza numer i `hash_after`, więc rozjazd wychodzi od razu.
+
+use core::fmt;
+
+use serde::{Deserialize, Serialize};
+
+use crate::action::{Action, ActionError, Event};
+use crate::reducer::{apply, reduce};
+use crate::state::{Digest, GameState, PlayerId, state_hash};
+
+/// Wpis logu.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogEntry {
+    /// Numer kolejny, od 1; równy `GameState::seq` po zastosowaniu.
+    pub seq: u64,
+    pub actor: PlayerId,
+    pub action: Action,
+    /// [`state_hash`] po zastosowaniu akcji.
+    pub hash_after: Digest,
+}
+
+/// Błąd odtwarzania wpisu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReplayError {
+    /// Wpis nie jest następnym po stanie (`expected` = `state.seq + 1`).
+    SeqMismatch { expected: u64, found: u64 },
+    /// Akcja z wpisu jest u nas błędna.
+    Rejected { seq: u64, error: ActionError },
+    /// Skrót stanu po akcji różni się od zapisanego we wpisie (rozjazd stanów).
+    HashMismatch { seq: u64 },
+}
+
+impl fmt::Display for ReplayError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ReplayError::SeqMismatch { expected, found } => {
+                write!(f, "oczekiwano wpisu {expected}, jest {found}")
+            }
+            ReplayError::Rejected { seq, error } => write!(f, "wpis {seq} odrzucony: {error}"),
+            ReplayError::HashMismatch { seq } => write!(f, "rozjazd stanu po wpisie {seq}"),
+        }
+    }
+}
+
+impl std::error::Error for ReplayError {}
+
+/// Stosuje akcję i buduje wpis logu (ścieżka hosta). Przy błędzie stan bez zmian.
+pub fn execute(
+    state: &mut GameState,
+    actor: PlayerId,
+    action: Action,
+) -> Result<(LogEntry, Vec<Event>), ActionError> {
+    let events = apply(state, actor, &action)?;
+    let entry = LogEntry {
+        seq: state.seq,
+        actor,
+        action,
+        hash_after: state_hash(state),
+    };
+    Ok((entry, events))
+}
+
+/// Stosuje cudzy wpis: sprawdza numer, akcję i `hash_after`. Przy błędzie stan bez zmian.
+pub fn apply_entry(state: &mut GameState, entry: &LogEntry) -> Result<Vec<Event>, ReplayError> {
+    let mut next = state.clone();
+    let events = apply_entry_in_place(&mut next, entry)?;
+    *state = next;
+    Ok(events)
+}
+
+/// Odtwarza wpisy od stanu `initial` (np. migawki z zapisu albo `GameState::new`).
+pub fn replay(initial: GameState, entries: &[LogEntry]) -> Result<GameState, ReplayError> {
+    let mut state = initial;
+    for entry in entries {
+        apply_entry_in_place(&mut state, entry)?;
+    }
+    Ok(state)
+}
+
+fn apply_entry_in_place(
+    state: &mut GameState,
+    entry: &LogEntry,
+) -> Result<Vec<Event>, ReplayError> {
+    let expected = state.seq + 1;
+    if entry.seq != expected {
+        return Err(ReplayError::SeqMismatch {
+            expected,
+            found: entry.seq,
+        });
+    }
+    let events =
+        reduce(state, entry.actor, &entry.action).map_err(|error| ReplayError::Rejected {
+            seq: entry.seq,
+            error,
+        })?;
+    if state_hash(state) != entry.hash_after {
+        return Err(ReplayError::HashMismatch { seq: entry.seq });
+    }
+    Ok(events)
+}

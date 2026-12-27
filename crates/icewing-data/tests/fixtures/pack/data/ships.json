@@ -1,0 +1,137 @@
+[
+  {
+    "xws": "testwing",
+    "mod_xws": "testwingmod",
+    "name": "Test Wing",
+    "size": "small",
+    "factions": [
+      "rebelalliance"
+    ],
+    "stats": [
+      {
+        "type": "attack",
+        "arc": "Front Arc",
+        "value": 2
+      },
+      {
+        "type": "agility",
+        "value": 3
+      },
+      {
+        "type": "hull",
+        "value": 3
+      },
+      {
+        "type": "shields",
+        "value": 1
+      }
+    ],
+    "hull": 3,
+    "shields": 1,
+    "agility": 3,
+    "dial": [
+      {
+        "speed": 1,
+        "bearing": "bank-left",
+        "difficulty": "blue"
+      },
+      {
+        "speed": 1,
+        "bearing": "straight",
+        "difficulty": "blue"
+      },
+      {
+        "speed": 1,
+        "bearing": "bank-right",
+        "difficulty": "blue"
+      },
+      {
+        "speed": 2,
+        "bearing": "turn-left",
+        "difficulty": "white"
+      },
+      {
+        "speed": 2,
+        "bearing": "straight",
+        "difficulty": "white"
+      },
+      {
+        "speed": 2,
+        "bearing": "turn-right",
+        "difficulty": "white"
+      },
+      {
+        "speed": 3,
+        "bearing": "koiogran",
+        "difficulty": "red"
+      }
+    ],
+    "actions": [
+      {
+        "type": "Focus",
+        "difficulty": "white"
+      },
+      {
+        "type": "Barrel Roll",
+        "difficulty": "white",
+        "linked": {
+          "type": "Lock",
+          "difficulty": "red"
+        }
+      }
+    ],
+    "arcs": {
+      "fixed": {
+        "range": 3,
+        "types": [
+          "front"
+        ]
+      },
+      "turrets": [
+        {
+          "mount": "main",
+          "name": "primary",
+          "types": [
+            "singleturret"
+          ]
+        }
+      ],
+      "cannon_follows": "main"
+    },
+    "keywords": [
+      "Testwing"
+    ],
+    "model": {
+      "mesh": "assets/ships-v2/small/testwing/Test Wing.obj",
+      "textures": {
+        "red": "assets/ships-v2/small/testwing/Textures/red.jpg",
+        "standard": "assets/ships-v2/small/testwing/Textures/standard.jpg"
+      },
+      "states": [
+        {
+          "name": "Vanes (Open)"
+        },
+        {
+          "name": "Vanes (Closed)",
+          "mesh": "assets/ships-v2/small/testwing/closed.obj",
+          "z_rot": 180
+        }
+      ],
+      "peg": "testpeg"
+    },
+    "mod_move_set": [
+      "bbl1",
+      "bs1",
+      "bbr1",
+      "wtl2",
+      "wbl2",
+      "ws2",
+      "wtr2",
+      "rk3"
+    ],
+    "sources": [
+      "xwd2",
+      "lua"
+    ]
+  }
+]

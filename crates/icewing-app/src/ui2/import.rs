@@ -1,0 +1,268 @@
+//! Okno importu eskadry XWS (krok UI.6; z `squad_ui.rs::import_window`, logika [`ImportState`]
+//! zostaje tam): tekst listy z `Paste`, zestaw punktów, podgląd statków z punktami
+//! i wyposażeniem, uwagi i `Place squad`.
+
+use bevy::prelude::*;
+use bevy_egui::egui::{self, Id, RichText, Ui};
+use bevy_egui::{EguiClipboard, EguiContexts};
+use icewing_core::action::Action;
+use icewing_core::xws::{Resolved, SquadList};
+
+use super::game_menu::{modal, raise};
+use super::theme::{self, Theme};
+use super::widgets::{self as w, Glyph, Kind, button};
+use crate::game::{Game, GameCmd, GameInbox};
+use crate::pack::Pack;
+use crate::squad_ui::ImportState;
+use crate::text as t;
+
+/// Szerokość okna.
+const IMPORT_W: f32 = 600.0;
+
+#[allow(clippy::too_many_arguments)] // parametry systemu Bevy
+pub fn import_window(
+    mut contexts: EguiContexts,
+    game: Res<Game>,
+    pack: Res<Pack>,
+    mut st: ResMut<ImportState>,
+    mut inbox: ResMut<GameInbox>,
+    mut clipboard: ResMut<EguiClipboard>,
+) -> Result {
+    if !st.open {
+        return Ok(());
+    }
+    let Some(s) = game.session.as_ref() else {
+        st.open = false;
+        return Ok(());
+    };
+    let ctx = contexts.ctx_mut()?.clone();
+    if !theme::fonts_ready(&ctx) {
+        return Ok(());
+    }
+    let th = theme::get();
+    let me = s.me();
+    let placed = s.state().player(me).squad.is_some();
+    let mut close = false;
+    let mut place = None;
+    let sets: Vec<(String, String)> = pack.data().map_or(Vec::new(), |d| {
+        d.rulesets
+            .rulesets
+            .iter()
+            .map(|r| (r.id.clone(), r.label.clone()))
+            .collect()
+    });
+    let max_h = ctx.content_rect().height() - 80.0;
+    let id = Id::new("ui2_import");
+    let resp = modal(id, None).show(&ctx, |ui| {
+        ui.set_width(IMPORT_W);
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(t::IMPORT_TITLE)
+                    .font(th.heading())
+                    .color(th.col.text),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                close = w::icon_button(ui, Glyph::Close, t::CLOSE).clicked();
+            });
+        });
+        ui.label(
+            RichText::new(t::IMPORT_HELP)
+                .font(th.body())
+                .color(th.col.text_muted),
+        );
+        ui.add_space(th.sp.sm);
+        egui::ScrollArea::vertical()
+            .id_salt("ui2_import_text")
+            .max_height(110.0)
+            .show(ui, |ui| {
+                ui.add(
+                    egui::TextEdit::multiline(&mut st.text)
+                        .font(egui::TextStyle::Monospace)
+                        .margin(egui::vec2(10.0, 8.0))
+                        .desired_rows(5)
+                        .desired_width(f32::INFINITY)
+                        .hint_text(
+                            RichText::new("{\"faction\": ..., \"pilots\": [...]}")
+                                .color(th.col.text_faint),
+                        ),
+                );
+            });
+        ui.add_space(th.sp.xs);
+        ui.horizontal(|ui| {
+            if ui.add(button(Kind::Secondary, t::PASTE).small()).clicked()
+                && let Some(text) = clipboard.get_text().filter(|s| !s.trim().is_empty())
+            {
+                st.text = text;
+            }
+            ui.add_space(th.sp.sm);
+            w::caption(ui, t::POINTS_SET);
+            let current = st
+                .set
+                .clone()
+                .or_else(|| pack.data().map(|d| d.rulesets.default.clone()));
+            egui::ComboBox::from_id_salt("ui2_points_set")
+                .selected_text(current.clone().unwrap_or_else(|| "-".into()))
+                .show_ui(ui, |ui| {
+                    for (id, label) in &sets {
+                        if ui
+                            .selectable_label(current.as_deref() == Some(id), label)
+                            .clicked()
+                        {
+                            st.set = Some(id.clone());
+                        }
+                    }
+                });
+        });
+        ui.add_space(th.sp.sm);
+        w::divider_h(ui);
+        ui.add_space(th.sp.sm);
+        // Po zmianie zestawu, wklejeniu lub edycji XWS podgląd i przycisk
+        // muszą dotyczyć już nowej listy w tej samej klatce.
+        st.refresh(&pack);
+        let xwa = pack
+            .data()
+            .and_then(|d| d.points_set(st.set.as_deref()))
+            .is_some_and(|p| p.id == icewing_data::overlay::XWA_SET);
+        if let Some(Ok((_, r))) = st.result() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(t::import_total(r.squad.points, &r.squad.points_set, xwa))
+                        .font(th.body_strong())
+                        .color(th.col.text),
+                );
+                if !r.warnings.is_empty() {
+                    ui.label(
+                        RichText::new(t::import_warnings(r.warnings.len(), placed))
+                            .font(th.small())
+                            .color(th.col.warning),
+                    );
+                }
+            });
+        }
+        egui::ScrollArea::vertical()
+            .id_salt("ui2_import_preview")
+            .max_height((max_h - 360.0).max(100.0))
+            .show(ui, |ui| match st.result() {
+                None => {
+                    w::muted(ui, t::IMPORT_EMPTY);
+                }
+                Some(Err(e)) => {
+                    ui.label(RichText::new(e).font(th.body()).color(th.col.danger));
+                }
+                Some(Ok((list, r))) => preview(ui, th, list, r, xwa),
+            });
+        ui.add_space(th.sp.sm);
+        ui.horizontal(|ui| {
+            let ready = matches!(st.result(), Some(Ok(_)));
+            let reason = if placed {
+                Some(t::SQUAD_PLACED)
+            } else if !ready {
+                Some(t::IMPORT_EMPTY)
+            } else {
+                None
+            };
+            if ui
+                .add(button(Kind::Primary, t::PLACE_SQUAD).disabled(reason))
+                .clicked()
+                && let Some(Ok((list, r))) = st.result()
+            {
+                place = Some((r.squad.clone(), list.obstacles.clone()));
+            }
+            if ui.add(button(Kind::Ghost, t::CANCEL)).clicked() {
+                close = true;
+            }
+            if placed {
+                w::muted(ui, t::SQUAD_PLACED);
+            }
+        });
+    });
+    raise(&ctx, id);
+    if let Some((squad, obstacles)) = place {
+        st.obstacles = Some((s.state().game_id, obstacles));
+        inbox
+            .0
+            .push(GameCmd::Propose(Action::SpawnSquad { player: me, squad }));
+        st.open = false;
+    } else if close || resp.backdrop_response.clicked() {
+        st.open = false;
+    }
+    Ok(())
+}
+
+/// Podgląd rozwiązanej listy: nazwa i frakcja, uwagi, statki z punktami i wyposażeniem.
+fn preview(ui: &mut Ui, th: &Theme, list: &SquadList, r: &Resolved, xwa: bool) {
+    let sq = &r.squad;
+    ui.horizontal_wrapped(|ui| {
+        let name = if sq.name.is_empty() {
+            t::NO_SQUAD_NAME
+        } else {
+            &sq.name
+        };
+        ui.label(RichText::new(name).font(th.heading()).color(th.col.text));
+        ui.label(
+            RichText::new(t::faction(&sq.faction))
+                .font(th.body())
+                .color(th.col.text_muted),
+        );
+        if let Some(b) = &list.builder {
+            w::muted(ui, &t::import_from(b));
+        }
+    });
+    for warn in &r.warnings {
+        ui.label(RichText::new(warn).font(th.small()).color(th.col.warning));
+    }
+    if !list.obstacles.is_empty() {
+        w::muted(ui, t::OBSTACLE_IMPORT);
+    }
+    ui.add_space(th.sp.xs);
+    egui::Grid::new("ui2_import_grid")
+        .num_columns(5)
+        .spacing(egui::vec2(th.sp.md, th.sp.xs))
+        .show(ui, |ui| {
+            for h in t::IMPORT_COLUMNS {
+                w::caption(ui, h);
+            }
+            ui.end_row();
+            for s in &sq.ships {
+                ui.vertical(|ui| {
+                    ui.set_min_width(250.0);
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.label(
+                        RichText::new(&s.pilot.name)
+                            .font(th.body_strong())
+                            .color(th.col.text),
+                    );
+                    if !s.upgrades.is_empty() {
+                        let ups: Vec<&str> =
+                            s.upgrades.iter().map(|u| u.card.name.as_str()).collect();
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(ups.join(", "))
+                                    .font(th.small())
+                                    .color(th.col.text_muted),
+                            )
+                            .wrap(),
+                        );
+                    }
+                });
+                let cell = |ui: &mut Ui, text: String, color| {
+                    ui.label(RichText::new(text).font(th.body()).color(color));
+                };
+                cell(ui, s.ship.name.clone(), th.col.text_muted);
+                cell(ui, s.initiative.to_string(), th.col.text);
+                cell(ui, s.points.to_string(), th.col.text);
+                let used = s.upgrade_points();
+                let over = used > u32::from(s.loadout) && (xwa || s.loadout > 0);
+                cell(
+                    ui,
+                    format!("{used}/{}", s.loadout),
+                    if over {
+                        th.col.warning
+                    } else {
+                        th.col.text_muted
+                    },
+                );
+                ui.end_row();
+            }
+        });
+}

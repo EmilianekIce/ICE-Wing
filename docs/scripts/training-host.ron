@@ -1,0 +1,11 @@
+(host: true, steps: [
+    Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 75.0, distance: 1620.0),
+    Squad("training-rebels.json"),
+    WaitShips(4),
+    Act(SetScenario(scenario: ChanceEngagement)),
+    Act(SetPose(object: 1, pose: (x: -154000, y: -402000, heading: 0))),
+    Act(SetPose(object: 2, pose: (x: -58000, y: -396000, heading: 0))),
+    Act(SetPose(object: 3, pose: (x: 38000, y: -410000, heading: 0))),
+    Act(SetPose(object: 4, pose: (x: 147000, y: -399000, heading: 0))),
+    WaitSeq(13), PrintHash,
+])

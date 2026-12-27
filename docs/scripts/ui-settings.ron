@@ -1,0 +1,16 @@
+// Krok UI.6: okno ustawień w grze (menu gry > Settings). Sekcje: Interface (Show journal, Cards
+// on hover, Next ship after setting a dial, Animations, Interface scale), Graphics (Quality
+// i przełączniki pod UI.7b), Card data (sprawdzanie przy starcie; wersje tylko przy Advanced),
+// Advanced (Advanced controls).
+// icewing --offline --data-dir scratch\dsui --pack pack
+//         --script docs\scripts\ui-settings.ron --screenshot scratch\ui\settings.png --exit-after 120
+(
+    host: true,
+    bot: true,
+    steps: [
+        TopView,
+        Guest(TestShip(1)),
+        WaitShips(1),
+        UiOpen("settings"),
+    ],
+)

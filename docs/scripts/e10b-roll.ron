@@ -1,0 +1,23 @@
+// Krok 10b.4: podgląd wyrównania beczki (jedyny podgląd pozycji przed ruchem). Menu przy
+// statku z rzędem Forward / Center / Back, jeden obrys bazy w kolorze gracza w pozycji beczki
+// w lewo z wyrównaniem do przodu; statek stoi w pozie startowej, `seq` przed i po podglądzie
+// ten sam (dwa wiersze PrintHash).
+// icewing --offline --data-dir scratch\ds10b --pack pack
+//         --script docs\scripts\e10b-roll.ron --screenshot scratch\e10b\roll.png --exit-after 180
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, -200.0), heading: 0.0, pitch: 62.0, distance: 760.0),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Act(SetPose(object: 1, pose: (x: -20000, y: -250000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: 150000, y: -260000, heading: 0))),
+        Guest(Act(SetPose(object: 5, pose: (x: -40000, y: 60000, heading: 180000)))),
+        PrintHash,
+        PreviewAlign(ship: 1, code: "rl1"),
+        Sleep(300),
+        PrintHash,
+    ],
+)

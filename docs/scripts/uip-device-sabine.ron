@@ -1,0 +1,16 @@
+// Sabine Wren. Dwa statki w zasięgu Ion Bomb. Gracz wskazuje odbiorcę żetonu i wybiera stres.
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 87.0, distance: 620.0),
+    Squad("uip-device-sabine.json"), Guest(Squad("uip-ability-fo.json")), WaitShips(3),
+    Act(SetPose(object: 1, pose: (x: 0, y: 75500, heading: 0))),
+    Guest(Act(SetPose(object: 3, pose: (x: 80000, y: -20000, heading: 180000)))),
+    Act(SetPhase(phase: System, round: 1)),
+    ClickCard(ship: 1, slot: Upgrade(0)),
+    ExpectDevices([(IonBomb, 0)]),
+    NextPhase, Pass(1), Pass(2), Guest(Pass(3)), NextPhase,
+    ExpectToken(ship: 3, token: Ion, count: 3),
+    ClickCard(ship: 2, slot: Upgrade(0)),
+    ClickTarget(3), WaitSeq(13), Pick(Option(2)),
+    ExpectToken(ship: 3, token: Stress, count: 1),
+    CloseMenu, PrintHash,
+])

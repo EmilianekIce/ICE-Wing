@@ -1,0 +1,17 @@
+// Krok UI.5: podgląd kart statku przeciwnika jak po najechaniu kursorem (`HoverShip`), przy
+// krawędzi okna, nie na środku stołu; dok wybranego statku (Luke) zostaje.
+// icewing --offline --data-dir scratch\dsui --pack pack
+//         --script docs\scripts\ui-cards-peek.ron --screenshot scratch\ui\cards-peek.png --exit-after 180
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, -110.0), heading: 0.0, pitch: 72.0, distance: 2050.0),
+        Squad("ui-cards-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(7),
+        SelectShip(1),
+        HoverShip(6),
+        PrintHash,
+    ],
+)

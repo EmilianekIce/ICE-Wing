@@ -1,0 +1,28 @@
+// Krok 10b.6: gość próby dwóch procesów (statki 3-4), patrz e10b6-host.ron.
+// icewing --pack pack --data-dir scratch\e10b\g --offline --join <ticket>
+//         --no-relay --bind 127.0.0.1:0
+//         --script docs\scripts\e10b6-guest.ron --screenshot scratch\e10b\e10b6-guest.png --exit-after 60
+(
+    steps: [
+        Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 90.0, distance: 1640.0),
+        WaitShips(2),
+        Squad("e10c4-resistance.json"),         // 2
+        WaitSeq(7),                             // host: Planning, tarcze 1-2 (z Undo)
+        Dial(ship: 3, code: "s2"),              // 8
+        Act(Undo),                              // 9
+        Dial(ship: 3, code: "s2"),              // 10
+        Dial(ship: 4, code: "s3"),              // 11
+        WaitSeq(16),                            // host: rzut 12-14, System, Activation
+        WaitSeq(20),                            // host: ruchy 17-20
+        Reveal(ship: 3),                        // 21
+        Move(ship: 3, code: "s2"),              // 22
+        Reveal(ship: 4),                        // 23
+        Move(ship: 4, code: "s3"),              // 24
+        WaitSeq(25),                            // host: Engagement
+        Pass(3),                                // 26 (etap 11: Engage wymaga celu w łuku i zasięgu, a tu statki są daleko)
+        Pass(4),                                // 27
+        WaitSeq(31),                            // host: dwa Pass, End, Planning r2
+        SelectShip(3),
+        PrintHash,
+    ],
+)

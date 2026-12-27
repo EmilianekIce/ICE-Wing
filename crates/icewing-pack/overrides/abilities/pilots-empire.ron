@@ -1,0 +1,770 @@
+// Piloci Imperium (galacticempire): programy kart silnika zdolności v2 (PLAN.md P-D14, typy w
+// crates\icewing-core\src\ability.rs, próbki w samples.ron).
+// Wpis: "<xws>": Program((abilities: [...], passives: [...])) | Same("<xws>") | None("powód");
+// strona B ulepszenia dwustronnego jako "<xws>-sideb". Nad każdym wpisem komentarz z tekstem
+// karty. Plik stały: fale P.14 dopisują wpisy, ale go nie tworzą ani nie przemianowują.
+(
+    pilots: {
+        // During the Engagement Phase, after a friendly small ship at range 0-3 is destroyed, if that ship has not engaged this phase, you may spend 1 [Charge]. If you do, that ship engages at the current initiative.
+        "nashwindrider": Program((abilities: [(
+            label: "Engage at the current initiative", when: Event(BeforeRemoval, Friendly((range: Some((0, 3)), cond: All([Phase(Engagement), Size(Each, Small), Not(HasEngaged(Each))])))),
+            cost: [Charge(1)],
+            steps: [Timed(hook: EngageInitiative, who: Ev, value: 1, per: Some(EngagementStep), until: EndOfPhase),
+                Timed(hook: StayUntilEngaged, who: Ev, value: 0, until: EndOfPhase)],
+        )])),
+        // After you a perform a [Coordinate] action, if the ship you chose performed an action on your action bar, you may perform that action.
+        "lieutenantsai": Program((abilities: [
+            (label: "Resolve the coordinated action", when: Event(ActionPerformed, This), mode: Must,
+                cond: EvAction(kind: Some(Coordinate)),
+                steps: [GrantAction(who: EvOther, filter: Any), RememberMatchedAction]),
+            (label: "Perform the matching action", when: Event(MatchingAction, This),
+                steps: [GrantAction(who: This, filter: EvAction)]),
+        ])),
+        "coloneljendon": Program((abilities: [(
+            label: "Acquire locks beyond range 3", when: Phase(Activation, Start), cost: [Charge(1)], limit: PerRound,
+            steps: [ForEach(Where((side: Friendly)), [Timed(hook: LocksOnlyBeyondThree, who: Each, value: 1, until: EndOfRound)])],
+        )])),
+        // Iden Versio prevents a whole packet on a TIE/ln. The Battle of
+        // Yavin version protects any friendly TIE against one damage only.
+        "idenversio": Program((abilities: [(
+            label: "Prevent damage to a TIE/ln", when: Window(Damage(PreventAll)), cost: [Charge(1)],
+            cond: All([Side(Ev, Friendly), ShipType(Ev, "tielnfighter"), Range(a: This, b: Ev, min: 0, max: 1)]),
+        )])),
+        "idenversio-swz105": Same("idenversio"),
+        "idenversio-battleofyavin": Program((abilities: [(
+            label: "Prevent one damage to a TIE", when: Window(Damage(PreventOne)), cost: [Charge(2)],
+            cond: All([Side(Ev, Friendly), Tie(Ev), Range(a: This, b: Ev, min: 0, max: 1)]),
+        )])),
+        // For each faceup damage card dealt during this attack draw three,
+        // select one and discard the others.
+        "maarekstele": Program((abilities: [(
+            label: "Choose one damage card from three", when: Window(Damage(ChooseThree)), mode: Must,
+            cond: All([Is(This, Attacker), Is(Ev, Defender)]),
+        )])),
+        "maarekstele-swz105": Same("maarekstele"),
+        // While you decloak, you must use the [2 [Bank Left]] or [2 [Bank Right]] template instead of the [2 [Straight]] template.
+        "echo": Program((passives: [(hook: BankDecloak)])),
+        // While you perform an attack against a locked ship, after you roll attack dice, you may acquire a lock on the defender.
+        "colonelvessery": Program((abilities: [(
+            label: "Lock a locked defender", when: Event(CombatRoll, This),
+            cond: All([Is(This, Attacker), NumCmp(Count((cond: HasLock(who: Each, on: Defender))), Ge, N(1)), Lockable(This, Defender)]),
+            steps: [Lock(Acquire(who: This, on: Defender))],
+        )])),
+        // You can maintain up to 2 locks. After you perform an action, you may acquire a lock.
+        "redline": Program((
+            passives: [(hook: TwoLocks)],
+            abilities: [
+                (label: "Acquire a lock", when: Event(ActionPerformed, This),
+                    targets: [(objects: true, other: true, cond: All([
+                        Lockable(This, Each), Not(HasLock(who: This, on: Each)),
+                    ]))],
+                    steps: [Lock(Acquire(who: This, on: Target(0)))]),
+                (label: "Break an excess lock", when: Event(LockAcquired, This), mode: Must,
+                    cond: HasToken(This, Kind(Lock), Ge, 3),
+                    targets: [(objects: true, cond: HasLock(who: This, on: Each))],
+                    steps: [Lock(Break(who: This, on: Target(0)))]),
+            ],
+        )),
+        // After you perform a [Missile] attack, you may perform a bonus [Cannon] attack. While you perform this bonus attack, you may change 1 [Focus] result to a [Hit] result.
+        "majorvynder-ssl": Program((abilities: [
+            (label: "Cannon bonus attack", when: Event(AttackEnd, This),
+                cond: Attack(weapon: Slot("Missile")),
+                steps: [BonusAttack(who: This, weapon: Slot("Cannon"))]),
+            (label: "Change one focus to a hit", when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), BonusFromThisCard, Attack(weapon: Slot("Cannon")), HasDie(Focus)]),
+                steps: [DiceChange(from: Focus, to: Hit, count: N(1))]),
+        ])),
+        // While you perform a [Torpedo] or [Missile] attack, you may increase or decrease the range requirement by 1, to a limit of 0-3.
+        "majorrhymer": Program((passives: [(hook: ExtendWarheadRange)])),
+        // While you perform an attack at attack range 0, treat it as an attack at attack range 1.
+        "captainoicunn": Program((passives: [(hook: TreatZeroAsOne)])),
+        // While you execute a maneuver, you may execute a maneuver of the same bearing and difficulty of a speed 1 higher or lower instead.
+        "vedfoslo": Program((abilities: [(
+            label: "Change speed by one", when: Event(DialRevealed, This),
+            steps: [ChangeSpeed(Ev)],
+        )])),
+        // During the End Phase, you may spend 1 [Charge] to flip 1 of your reinforce tokens to the other full arc instead of removing it.
+        "mornakee": Program((abilities: [(
+            label: "Flip a reinforce token", when: Phase(End, Start),
+            cond: HasToken(This, AnyOf([Kind(ReinforceFore), Kind(ReinforceAft)]), Ge, 1),
+            cost: [Charge(1)],
+            steps: [If(HasToken(This, Kind(ReinforceFore), Ge, 1), [
+                If(HasToken(This, Kind(ReinforceAft), Ge, 1), [
+                    Choose([
+                        (label: "Keep aft", steps: [Remove(This, Kind(ReinforceFore), N(1)), Gain(This, ReinforceAft, N(1)),
+                            Timed(hook: KeepEndTokens(Some(ReinforceAft)), value: 1, who: This, until: EndOfPhase)]),
+                        (label: "Keep fore", steps: [Remove(This, Kind(ReinforceAft), N(1)), Gain(This, ReinforceFore, N(1)),
+                            Timed(hook: KeepEndTokens(Some(ReinforceFore)), value: 1, who: This, until: EndOfPhase)]),
+                    ]),
+                ], [Remove(This, Kind(ReinforceFore), N(1)), Gain(This, ReinforceAft, N(1)),
+                    Timed(hook: KeepEndTokens(Some(ReinforceAft)), value: 1, who: This, until: EndOfPhase)]),
+            ], [Remove(This, Kind(ReinforceAft), N(1)), Gain(This, ReinforceFore, N(1)),
+                Timed(hook: KeepEndTokens(Some(ReinforceFore)), value: 1, who: This, until: EndOfPhase)])],
+        )])),
+        // After you perform an attack, you may spend 1 [Charge] and gain 1 deplete token to boost or barrel roll.
+        "soontirfel-battleoverendor": Program((abilities: [(
+            label: "Boost or roll after attacking", when: Event(AttackEnd, This),
+            cost: [Charge(1)],
+            steps: [Gain(This, Deplete, N(1)), Choose([
+                (label: "Boost", steps: [Reposition(Boost)]),
+                (label: "Barrel roll", steps: [Reposition(BarrelRoll)]),
+            ])],
+        )])),
+        // While you barrel roll, you must use the ([Bank Left] or [Bank Right]) template instead of the [Straight] template.
+        "lieutenantlorrir": Program((passives: [(hook: BankBarrelRoll)])),
+        // While you would execute a [Straight] maneuver, you may increase the difficulty of the maneuver. If you do, execute it as a [Koiogran Turn] maneuver instead.
+        "countessryad": Program((abilities: [(
+            label: "Execute as K-turn", when: Event(DialRevealed, This),
+            cond: All([Extra(None), Maneuver(bearing: Some(Straight), speed: Some((1, 5))), Not(Maneuver(color: Some(Red)))]),
+            steps: [Timed(hook: ManeuverSwap(Koiogran, None), value: 1, who: This, until: ManeuverExecuted)],
+        )])),
+        // After you drop a bomb, you may spend 1 [Charge] to perform a [Boost] action.
+        "scimitar3-battleoverendor": Program((abilities: [(
+            label: "Boost after dropping a bomb", when: Event(DeviceDroppedOnly, This),
+            cond: DroppedBomb,
+            cost: [Charge(1)],
+            steps: [GrantAction(who: This, filter: Kinds([Boost]), color: Some(White))],
+        )])),
+        // Duchess may opt out of Adaptive Ailerons or use them even when stressed.
+        "duchess": Program((abilities: [(
+            label: "Use Adaptive Ailerons", when: Window(BeforeActivate),
+            cond: HasShipAbility(This, "Adaptive Ailerons"), steps: [Reposition(Boost)],
+        )])),
+        // Vizier may coordinate after moving with Controlled Ailerons. If the
+        // coordinate action was performed, skip the normal Perform Action step.
+        "vizier": Program((abilities: [
+            (label: "Coordinate after Controlled Ailerons", when: Event(ShipAbilityMove, This),
+                cond: All([EvAction(kind: Some(Boost)), Phase(Activation), Not(Revealed(who: This))]),
+                steps: [
+                    GrantAction(who: This, filter: Kinds([Coordinate]), color: Some(White)),
+                    If(GrantedAction, [Timed(hook: SkipActionStep, value: 0, who: This, until: ManeuverExecuted)], []),
+                ]),
+        ])),
+        // When you perform a [Reload] action, the chosen upgrade recovers 1 additional [Charge].
+        "lieutenantkarsabi-ssl": Program((passives: [(hook: ReloadBonus, value: 1)])),
+        // While you defend at attack range 1, you may spend 1 [Force] to prevent the range 1 bonus. While you perform an attack against a defender at attack range 2-3, you may spend 1 [Force] to apply the range 1 bonus.
+        "grandinquisitor": Program((abilities: [
+            (label: "Prevent range bonus", when: Window(BeforeAttackRoll),
+                cond: All([Is(This, Defender), Attack(range: Some((1, 1))), RangeBonusAttack]),
+                cost: [Force(1)], steps: [Timed(hook: RangeBonus, value: 0, who: Attacker, until: EndOfAttack)]),
+            (label: "Apply range one bonus", when: Window(BeforeAttackRoll),
+                cond: All([Is(This, Attacker), Attack(range: Some((2, 3))), RangeBonusAttack]),
+                cost: [Force(1)], steps: [AttackDiceMod(N(1))]),
+        ])),
+        // You cannot spend [Force] except while attacking. While you perform an attack, you may spend 1 [Force] to change 1 blank result to a [Hit] result.
+        "darthvader-tieddefender": Program((
+            passives: [(hook: NoForce, cond: Not(Is(This, Attacker)))],
+            abilities: [(
+                label: "Blank to hit", when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), HasDie(Blank)]),
+                cost: [Force(1)],
+                steps: [DiceChange(from: Blank, to: Hit, count: N(1))],
+            )],
+        )),
+        // After an enemy ship at range 0-1 performs an action on its action bar, you may spend 1 [Charge] to perform the same action, treating it as white.
+        "echo-ssl": Program((abilities: [(
+            label: "Copy action as white",
+            when: Event(ActionPerformed, Enemy((range: Some((0, 1))))),
+            cond: HasEvAction(Ev),
+            cost: [Charge(1)],
+            steps: [GrantAction(who: This, filter: EvAction, color: Some(White))],
+        )])),
+        // While you have 2 or fewer stress tokens, you can perform white actions, even while stressed. After you gain a stress token, you may perform a white action, if able.
+        "magnatolvan": Program((
+            abilities: [(
+                label: "Perform white action",
+                when: Event(TokenGained, This),
+                cond: EvToken(Kind(Stress)),
+                steps: [GrantAction(who: This, filter: White, color: Some(White))],
+            )],
+            passives: [(hook: WhiteWhileStressed, cond: HasToken(This, Kind(Stress), Le, 2))],
+        )),
+        // After you perform an action, you may spend 1 [Force] to perform an action.
+        "darthvader": Program((abilities: [(
+            label: "Spend Force for an action",
+            when: Event(ActionPerformed, This),
+            cost: [Force(1)],
+            steps: [GrantAction(who: This, filter: Any)],
+        )])),
+        // After you perform an action, you may spend 1 [Force] to perform an action.
+        "darthvader-swz105": Same("darthvader"),
+        // While you perform an attack, you may spend 1 [Charge] to roll 1 additional attack die. After defending, lose 1 [Charge].
+        "wampa": Program((abilities: [
+            (
+                label: "Add attack die",
+                when: Window(BeforeAttackRoll),
+                cond: All([Is(This, Attacker), Not(Attack(weapon: Primary, range: Some((0, 0))))]),
+                cost: [Charge(1)],
+                steps: [AttackDiceMod(N(1))],
+            ),
+            (
+                label: "Lose one charge",
+                when: Event(Defended, This),
+                mode: Must,
+                steps: [Lose(This, Charge, N(1))],
+            ),
+        ])),
+        // While you perform an attack, you may spend 1 [Charge] to roll 1 additional attack die. After defending, lose 1 [Charge].
+        "wampa-battleofyavin": Same("wampa"),
+        // After you perform an attack that hits, gain 1 evade token.
+        "whisper": Program((abilities: [(
+            label: "Gain evade",
+            when: Event(AttackEnd, This),
+            mode: Must,
+            cond: Attack(hit: Some(true)),
+            steps: [Gain(This, Evade, N(1))],
+        )])),
+        // After you perform an attack, you may spend 1 [Charge] to perform a [Cloak] action.
+        "whisper-ssl": Program((abilities: [(
+            label: "Perform cloak",
+            when: Event(AttackEnd, This),
+            cost: [Charge(1)],
+            steps: [GrantAction(who: This, filter: Kinds([Cloak]), color: Some(White))],
+        )])),
+        // After you defend, you may perform a red [Boost] action, even while stressed.
+        "lieutenanthebsly-battleoverendor": Program((abilities: [(
+            label: "Perform red boost",
+            when: Event(Defended, This),
+            steps: [GrantAction(who: This, filter: Kinds([Boost]), color: Some(Red), even_stressed: true)],
+        )])),
+        // After you perform an attack, you may perform a [Barrel Roll] or [Boost] action, even if you are stressed.
+        "turrphennir": Program((abilities: [(
+            label: "Perform roll or boost",
+            when: Event(AttackEnd, This),
+            steps: [GrantAction(who: This, filter: Kinds([BarrelRoll, Boost]), color: Some(White), even_stressed: true)],
+        )])),
+        // After you perform an attack that hits, you may spend 1 [Charge] to perform an [Evade] action.
+        "sigma5-battleofyavin": Program((abilities: [(
+            label: "Perform evade",
+            when: Event(AttackEnd, This),
+            cond: Attack(hit: Some(true)),
+            cost: [Charge(1)],
+            steps: [GrantAction(who: This, filter: Kinds([Evade]), color: Some(White))],
+        )])),
+        // After a friendly ship at range 0-1 defends (after damage is resolved, if any), you may perform an action.
+        "valenrudor": Program((abilities: [(
+            label: "Perform an action",
+            when: Event(Defended, Friendly((range: Some((0, 1))))),
+            steps: [GrantAction(who: This, filter: Any)],
+        )])),
+        // After a friendly ship at range 0-1 defends (after damage is resolved, if any), you may perform an action.
+        "valenrudor-swz105": Same("valenrudor"),
+        // While a friendly ship at range 0-1 performs a [Torpedo] or [Missile] attack, that ship may reroll up to 2 attack dice.
+        "captainjonus": Program((abilities: [(
+            label: "Reroll two attack dice",
+            when: Window(ModifyAttackDice),
+            cond: All([Side(Attacker, Friendly), Range(a: This, b: Attacker, min: 0, max: 1), Any([Attack(weapon: Slot("Torpedo")), Attack(weapon: Slot("Missile"))])]),
+            steps: [DiceReroll(max: N(2))],
+        )])),
+        // While a friendly ship at range 0-1 performs a [Torpedo] or [Missile] attack, that ship may reroll up to 2 attack dice.
+        "captainjonus-swz105": Same("captainjonus"),
+        // After you perform an action, you may perform a red [Boost] action.
+        "junoeclipse": Program((abilities: [(
+            label: "Perform red boost",
+            when: Event(ActionPerformed, This),
+            steps: [GrantAction(who: This, filter: Kinds([Boost]), color: Some(Red))],
+        )])),
+        // After you perform an [Evade] action, gain a calculate token.
+        "mausmonare-battleoverendor": Program((abilities: [(
+            label: "Gain calculate",
+            when: Event(ActionPerformed, This),
+            mode: Must,
+            cond: EvAction(kind: Some(Evade)),
+            steps: [Gain(This, Calculate, N(1))],
+        )])),
+        // After you fully execute a blue maneuver, you may perform a [Focus] action.
+        "nightbeast": Program((abilities: [(
+            label: "Perform focus",
+            when: Event(ManeuverExecuted, This),
+            cond: Maneuver(color: Some(Blue), full: true),
+            steps: [GrantAction(who: This, filter: Kinds([Focus]), color: Some(White))],
+        )])),
+        // After you fully execute a blue maneuver, you may perform a [Focus] action.
+        "nightbeast-swz105": Same("nightbeast"),
+        // After you perform a [Barrel Roll] action, you may spend 1 [Charge] to perform a [Boost] action.
+        "sigma4-battleofyavin": Program((abilities: [(
+            label: "Perform boost",
+            when: Event(ActionPerformed, This),
+            cond: EvAction(kind: Some(BarrelRoll)),
+            cost: [Charge(1)],
+            steps: [GrantAction(who: This, filter: Kinds([Boost]), color: Some(White))],
+        )])),
+        // At the start of the Engagement Phase, if there is an enemy ship in your [Bullseye Arc], gain 1 focus token.
+        "soontirfel": Program((abilities: [(
+            label: "Gain focus",
+            when: Phase(Engagement, Start),
+            mode: Must,
+            cond: NumCmp(Count((side: Enemy, arc: Some(Bullseye))), Ge, N(1)),
+            steps: [Gain(This, Focus, N(1))],
+        )])),
+        // While you defend, if you are focused, roll 1 additional defense die.
+        "sapphire2-battleoverendor": Program((passives: [(
+            hook: DefenseDice, value: 1, cond: HasToken(This, Kind(Focus), Ge, 1),
+        )])),
+        // While you perform an attack at range 1-2, roll 1 additional attack die.
+        "scythe6-battleoverendor": Program((passives: [(
+            hook: AttackDice, value: 1, cond: Attack(range: Some((1, 2))),
+        )])),
+        // Odnawia ładunek za strain, może wydać go na akcję przed walką.
+        "vultskerris-tieininterceptor": Same("vultskerris"),
+        // Seventh Sister: spend two Force to cancel an evade on a primary attack.
+        "seventhsister": Program((abilities: [(
+            label: "Cancel evade",
+            when: Window(BeforeNeutralize),
+            cond: All([Is(This, Attacker), Attack(weapon: Primary, range: Some((1, 5))), NumCmp(RemainingEvades, Ge, N(1))]),
+            cost: [Force(2)],
+            steps: [DiceCancel(face: Evade, count: N(1))],
+        )])),
+        // Captain Dobbs: take an ion token to cancel one hit against a nearby ally.
+        "captaindobbs": Program((abilities: [(
+            label: "Gain ion to cancel hit",
+            when: Window(BeforeNeutralize),
+            cond: All([
+                Side(Defender, Friendly), Not(Is(This, Defender)), Not(Ionized(This)),
+                Range(a: This, b: Defender, min: 0, max: 1),
+                InArc(of: Attacker, target: This, arc: AttackArc),
+                NumCmp(RemainingHits, Ge, N(1)),
+            ]),
+            steps: [Gain(This, Ion, N(1)), DiceCancel(face: Hit, count: N(1))],
+        )])),
+        // Mauler Mithel: one additional attack die at range 1.
+        "maulermithel": Program((passives: [
+            (hook: AttackDice, value: 1, cond: Attack(range: Some((1, 1)))),
+        ])),
+        // Scourge Skutu: one additional attack die against a defender in bullseye.
+        "scourgeskutu": Program((passives: [
+            (hook: AttackDice, value: 1, cond: Attack(bullseye: Some(true))),
+        ])),
+        // Major Vynder: one additional defense die while disarmed.
+        "majorvynder": Program((passives: [
+            (hook: DefenseDice, value: 1, cond: Any([HasToken(This, Kind(Disarm), Ge, 1), HasToken(This, Kind(Cloak), Ge, 1)])),
+        ])),
+        // While you perform an attack, after the Neutralize Results step, if the attack hit, you may spend 2 [Force] to add 1 [Critical Hit] result.
+        "fifthbrother": Program((abilities: [(
+            label: "Add critical hit",
+            when: Window(AfterNeutralize),
+            cond: All([Is(This, Attacker), Attack(hit: Some(true))]),
+            cost: [Force(2)],
+            steps: [DiceAdd(Crit)],
+        )])),
+        // While you perform an attack, after the Neutralize Results step, if the attack hit, you may spend 2 [Force]. If you do, change all of your [Hit] results to [Critical Hit] results.
+        "secondsister": Program((abilities: [(
+            label: "Change hits to critical hits",
+            when: Window(AfterNeutralize),
+            cond: All([Is(This, Attacker), Attack(hit: Some(true))]),
+            cost: [Force(2)],
+            steps: [DiceChange(from: Hit, to: Crit, count: N(127))],
+        )])),
+        // While you defend, after the Neutralize Results step, if you are not stressed, you may suffer 1 [Hit] damage and gain 1 stress token. If you do, cancel all dice results.
+        "countdown": Program((abilities: [(
+            label: "Cancel all results",
+            when: Window(AfterNeutralize),
+            cond: All([Is(This, Defender), Not(Stressed(This))]),
+            steps: [Damage(who: This, hits: N(1)), Gain(This, Stress, N(1)), AttackFlag(CancelAllResults)],
+        )])),
+        // While you perform an attack against a damaged defender, roll 1 additional attack die.
+        "gideonhask": Program((passives: [
+            (hook: AttackDice, value: 1, cond: Damaged(Defender)),
+        ])),
+        // While you perform an attack against a damaged defender, roll 1 additional attack die.
+        "gideonhask-tieininterceptor": Same("gideonhask"),
+        // While you defend, if the attacker does not have any green tokens, you may change 1 of your blank or [Focus] results to an [Evade] result.
+        "captainferoph": Program((abilities: [
+            (
+                label: "Change to evade",
+                when: Window(ModifyDefenseDice),
+                cond: All([Is(This, Defender), HasToken(Attacker, Color(Green), Eq, 0), Any([HasDie(Blank), HasDie(Focus)])]),
+                steps: [If(HasDie(Blank), [If(HasDie(Focus), [Choose([(label: "Blank to Evade", steps: [DiceChange(from: Blank, to: Evade, count: N(1))]), (label: "Focus to Evade", steps: [DiceChange(from: Focus, to: Evade, count: N(1))])])], [DiceChange(from: Blank, to: Evade, count: N(1))])], [DiceChange(from: Focus, to: Evade, count: N(1))])],
+            ),
+        ])),
+        // While you perform an attack, if the defender does not have any green tokens, you may change 1 of your blank or [Focus] results to a [Hit] result.
+        "majorvermeil": Program((abilities: [
+            (
+                label: "Change to hit",
+                when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), HasToken(Defender, Color(Green), Eq, 0), Any([HasDie(Blank), HasDie(Focus)])]),
+                steps: [If(HasDie(Blank), [If(HasDie(Focus), [Choose([(label: "Blank to Hit", steps: [DiceChange(from: Blank, to: Hit, count: N(1))]), (label: "Focus to Hit", steps: [DiceChange(from: Focus, to: Hit, count: N(1))])])], [DiceChange(from: Blank, to: Hit, count: N(1))])], [DiceChange(from: Focus, to: Hit, count: N(1))])],
+            ),
+        ])),
+        // While you defend, if you are not shielded, you may change 1 of your blank results to a [Focus] result.
+        "coloneljendon-battleoverendor": Program((abilities: [
+            (
+                label: "Change blank to focus",
+                when: Window(ModifyDefenseDice),
+                cond: All([Is(This, Defender), Counter(This, Shield, Eq, N(0)), HasDie(Blank)]),
+                steps: [DiceChange(from: Blank, to: Focus, count: N(1))],
+            ),
+        ])),
+        // While you perform an attack, if you are reinforced and the defender is in the [Full Front Arc] or [Full Rear Arc] matching your reinforce token, you may change 1 of your [Focus] results to a [Critical Hit] result.
+        "rearadmiralchiraneau": Program((abilities: [
+            (
+                label: "Reinforced critical hit",
+                when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), HasDie(Focus), Any([All([HasToken(This, Kind(ReinforceFore), Ge, 1), InArc(of: This, target: Defender, arc: FullFront)]), All([HasToken(This, Kind(ReinforceAft), Ge, 1), InArc(of: This, target: Defender, arc: FullRear)])])]),
+                steps: [DiceChange(from: Focus, to: Crit, count: N(1))],
+            ),
+        ])),
+        // At the start of the Engagement Phase, choose a friendly ship at range 0-3 with a lower initiative than yours. The chosen ship gains 1 evade token and removes 1 non-stress red token.
+        "commandantgoran": Program((abilities: [
+            (
+                label: "Grant evade and remove red",
+                when: Phase(Engagement, Start),
+                mode: Must,
+                targets: [(side: Friendly, range: Some((0, 3)), cond: Initiative(Each, Lt, Initiative(This)))],
+                steps: [
+                    Gain(Target(0), Evade, N(1)),
+                    If(NumCmp(Count((cond: HasLock(who: Each, on: Target(0)))), Ge, N(1)), [
+                        If(HasToken(Target(0), AnyOf([Kind(Ion), Kind(Deplete), Kind(Strain)]), Ge, 1), [
+                            Choose([
+                                (label: "Remove a lock", steps: [
+                                    ChooseShips((cond: HasLock(who: Each, on: Target(0)))),
+                                    Lock(Break(who: Target(1), on: Target(0))),
+                                ]),
+                                (label: "Remove another red token", steps: [
+                                    Remove(Target(0), AnyOf([Kind(Ion), Kind(Deplete), Kind(Strain)]), N(1)),
+                                ]),
+                            ]),
+                        ], [
+                            ChooseShips((cond: HasLock(who: Each, on: Target(0)))),
+                            Lock(Break(who: Target(1), on: Target(0))),
+                        ]),
+                    ], [
+                        Remove(Target(0), AnyOf([Kind(Ion), Kind(Deplete), Kind(Strain)]), N(1)),
+                    ]),
+                ],
+            ),
+        ])),
+        // During the System Phase, you may spend 1 [Charge] to acquire a lock on an enemy ship at range 0-1.
+        "sigma7-battleofyavin": Program((abilities: [
+            (
+                label: "Lock an enemy",
+                when: Phase(System, During),
+                targets: [(side: Enemy, via_probe: true, range: Some((0, 1)))],
+                cost: [Charge(1)],
+                steps: [Lock(Acquire(who: This, on: Target(0)))],
+            ),
+        ])),
+        // After you drop or launch a device, gain an evade token.
+        "captainjonus-swz98": Program((abilities: [
+            (
+                label: "Gain evade",
+                when: Event(DeviceDropped, This),
+                mode: Must,
+                steps: [Gain(This, Evade, N(1))],
+            ),
+        ])),
+        // After you drop or launch a device, you may perform an action.
+        "deathrain": Program((abilities: [
+            (
+                label: "Perform an action",
+                when: Event(DeviceDropped, This),
+                steps: [GrantAction(who: This, filter: Any)],
+            ),
+        ])),
+        // After you gain a disarm token, if you are not stressed, you may gain 1 stress token to remove 1 disarm token.
+        "lieutenantkarsabi": Program((abilities: [
+            (
+                label: "Exchange disarm for stress",
+                when: Event(TokenGained, This),
+                cond: All([EvToken(Kind(Disarm)), Not(Stressed(This)), HasToken(This, Kind(Disarm), Ge, 1)]),
+                steps: [Gain(This, Stress, N(1)), Remove(This, Kind(Disarm), N(1))],
+            ),
+        ])),
+        // After you perform a [Reload] action, you may recover 1 [Charge] token on 1 of your equipped [Talent] upgrade cards.
+        "tomaxbren": Program((abilities: [
+            (
+                label: "Recharge a Talent",
+                when: Event(ActionPerformed, This),
+                cond: EvAction(kind: Some(Reload)),
+                steps: [ChooseCard(Upgrade(of: This, slot: Some("Talent"), charge: BelowMax)), Recover(This, ChargeOf(Chosen), N(1))],
+            ),
+        ])),
+        // After you perform a [Reload] action, you may recover 1 [Charge] token on 1 of your equipped [Talent] upgrade cards.
+        "tomaxbren-swz105": Same("tomaxbren"),
+        // After you perform a [Barrel Roll] action, you may spend 2 [Charge]. If you do, gain a focus token.
+        "tomaxbren-swz98": Program((abilities: [
+            (
+                label: "Gain focus",
+                when: Event(ActionPerformed, This),
+                cond: EvAction(kind: Some(BarrelRoll)),
+                cost: [Charge(2)],
+                steps: [Gain(This, Focus, N(1))],
+            ),
+        ])),
+        // After you fully execute a maneuver, you may acquire a lock on an enemy ship in your [Bullseye Arc].
+        "yricaquell": Program((abilities: [
+            (
+                label: "Lock an enemy",
+                when: Event(ManeuverExecuted, This),
+                cond: Maneuver(full: true),
+                targets: [(side: Enemy, arc: Some(Bullseye))],
+                steps: [Lock(Acquire(who: This, on: Target(0)))],
+            ),
+        ])),
+        // While you perform a primary attack, if a friendly Darth Vader or “Mauler” Mithel is in your [Left Arc] or [Right Arc] at range 0-1, roll 1 additional attack die.
+        "backstabber-battleofyavin": Program((passives: [
+            (hook: AttackDice, value: 1, cond: All([Attack(weapon: Primary), NumCmp(Count((side: Friendly, range: Some((0, 1)), arc: Some(AnyOf([Left, Right])), cond: Any([CardName(Each, "Darth Vader"), CardName(Each, "“Mauler” Mithel")]))), Ge, N(1))])),
+        ])),
+        // While you perform a primary attack, if a friendly Darth Vader or “Backstabber” is in your [Left Arc] or [Right Arc] at range 0-1, roll 1 additional attack die.
+        "maulermithel-battleofyavin": Program((passives: [
+            (hook: AttackDice, value: 1, cond: All([Attack(weapon: Primary), NumCmp(Count((side: Friendly, range: Some((0, 1)), arc: Some(AnyOf([Left, Right])), cond: Any([CardName(Each, "Darth Vader"), CardName(Each, "“Backstabber”")]))), Ge, N(1))])),
+        ])),
+        // While a friendly ship at range 0-2 defends against a damaged attacker, the defender may reroll 1 defense die.
+        "delmeeko": Program((abilities: [
+            (
+                label: "Reroll a defense die",
+                when: Window(ModifyDefenseDice),
+                cond: All([Side(Defender, Friendly), Range(a: This, b: Defender, min: 0, max: 2), Damaged(Attacker)]),
+                steps: [DiceReroll(max: N(1))],
+            ),
+        ])),
+        // While a friendly ship at range 0-2 performs an attack, if you are in the defender's [Left Arc] or [Right Arc], the attacker may reroll 1 attack die.
+        "lyttandree": Program((abilities: [
+            (
+                label: "Grant attack reroll",
+                when: Window(ModifyAttackDice),
+                cond: All([Side(Attacker, Friendly), Range(a: This, b: Attacker, min: 0, max: 2), InArc(of: Defender, target: This, arc: AnyOf([Left, Right]))]),
+                steps: [DiceReroll(max: N(1))],
+            ),
+        ])),
+        // While you perform an attack, if you have 1 or fewer damage cards, you may roll 1 additional attack die.
+        "puresabacc": Program((abilities: [
+            (
+                label: "Roll another attack die",
+                when: Window(BeforeAttackRoll),
+                cond: All([Is(This, Attacker), Not(Attack(weapon: Primary, range: Some((0, 0)))), NumCmp(DamageCards(This), Le, N(1))]),
+                steps: [AttackDiceMod(N(1))],
+            ),
+        ])),
+        // While you defend, the attacker's dice cannot be modified.
+        "darkcurse-battleofyavin": Program((passives: [
+            (hook: UnmodifiableDice, value: 0, on: Enemy(()), cond: Is(This, Defender)),
+        ])),
+        // After a friendly ship at range 0-3 performs an attack, you may spend 1 [Charge] to acquire a lock on the defender.
+        "scimitar1-battleoverendor": Program((abilities: [
+            (
+                label: "Lock the defender",
+                when: Event(AttackEnd, Friendly((range: Some((0, 3))))),
+                cost: [Charge(1)],
+                steps: [Lock(Acquire(who: This, on: Defender))],
+            ),
+        ])),
+        // Spend a charge after a primary hit for a bonus cannon attack.
+        "captainyorr-battleoverendor": Program((abilities: [
+            (
+                label: "Bonus cannon attack",
+                when: Event(AttackEnd, This),
+                cond: Attack(weapon: Primary, hit: Some(true)),
+                cost: [Charge(1)],
+                steps: [BonusAttack(who: This, weapon: Slot("Cannon"))],
+            ),
+        ])),
+        // After a missed turret or missile attack, make a bonus attack with a different weapon.
+        "doubleedge": Program((abilities: [
+            (
+                label: "Attack with another weapon",
+                when: Event(AttackEnd, This),
+                cond: All([Attack(hit: Some(false)), Any([Attack(weapon: Slot("Turret")), Attack(weapon: Slot("Missile"))])]),
+                steps: [BonusAttack(who: This, weapon: Any, fresh: Weapon)],
+            ),
+        ])),
+        // After a friendly defender at range 0-2 receives a damage card, make a bonus attack against the attacker.
+        "flightleaderubbel": Program((abilities: [
+            (
+                label: "Counterattack after damage",
+                when: Event(Defended, Friendly((range: Some((0, 2))))),
+                cond: Attack(card_dealt: Some(true)),
+                steps: [BonusAttack(who: This, weapon: Any, target: Some(Attacker))],
+            ),
+        ])),
+        // Spend a charge to help a nearby friendly primary attacker in the rear arc of the defender.
+        "garsaxon": Program((abilities: [
+            (
+                label: "Add die from behind",
+                when: Window(BeforeAttackRoll),
+                cond: All([Side(Attacker, Friendly), Range(a: This, b: Attacker, min: 0, max: 2), Attack(weapon: Primary), InArc(of: Defender, target: Attacker, arc: Rear)]),
+                cost: [Charge(1)],
+                steps: [AttackDiceMod(N(1))],
+            ),
+        ])),
+        // After a hit while evading expose one damage card on the defender.
+        "rexlerbrath": Program((abilities: [
+            (
+                label: "Expose damage after hit",
+                when: Event(AttackEnd, This),
+                mode: Must,
+                cond: All([Attack(hit: Some(true)), HasToken(This, Kind(Evade), Ge, 1)]),
+                steps: [Expose(who: Defender, n: N(1))],
+            ),
+        ])),
+        // In End spend a lock on an enemy to expose one of its damage cards.
+        "zertikstrom": Program((abilities: [
+            (
+                label: "Expose locked damage",
+                when: Phase(End, During),
+                targets: [(side: Enemy, cond: All([HasLock(who: This, on: Each), Repairable(Each, Facedown)]))],
+                cost: [LockOn(Target(0))],
+                steps: [Expose(who: Target(0), n: N(1))],
+            ),
+        ])),
+        // After speed three or four, strain a ship at range 0-1 in the turret. Double it when damaged.
+        "rampage": Program((abilities: [
+            (
+                label: "Strain in turret arc",
+                when: Event(ManeuverExecuted, This),
+                cond: Maneuver(speed: Some((3, 4))),
+                targets: [(range: Some((0, 1)), arc: Some(Turret))],
+                steps: [If(Damaged(This), [Gain(Target(0), Strain, N(2))], [Gain(Target(0), Strain, N(1))])],
+            ),
+        ])),
+        // Spend a critical result to deal a facedown card and cancel all remaining results.
+        "seynmarana": Program((abilities: [
+            (
+                label: "Deal facedown and cancel",
+                when: Window(ModifyAttackDice),
+                cond: Is(This, Attacker),
+                cost: [DieResult(Crit, 1)],
+                steps: [DealFacedown(Defender), AttackFlag(CancelAllResults)],
+            ),
+        ])),
+        // Change a focus to a critical when attacking with a torpedo in bullseye.
+        "majorrhymer-swz98": Program((abilities: [
+            (
+                label: "Torpedo in bullseye",
+                when: Window(ModifyAttackDice),
+                mode: Must,
+                cond: All([Is(This, Attacker), Attack(weapon: Slot("Torpedo"), bullseye: Some(true)), HasDie(Focus)]),
+                steps: [DiceChange(from: Focus, to: Crit, count: N(1))],
+            ),
+        ])),
+        // After destroying the defender take stress. Remove stress on nearby friendly destruction.
+        "cienaree": Program((abilities: [
+            (
+                label: "Stress after destruction",
+                when: Event(AttackEnd, This),
+                mode: Must,
+                cond: Destroyed(Defender),
+                steps: [Gain(This, Stress, N(1))],
+            ),
+            (
+                label: "Remove stress on loss",
+                when: Event(ShipDestroyed, Friendly((range: Some((0, 3))))),
+                mode: Must,
+                steps: [Remove(This, Kind(Stress), N(1))],
+            ),
+        ])),
+        // Before the attack roll spend a Force to freeze enemy attack or defense dice at range 0-1 in front.
+        "carnorjax-legendsandrelics": Program((abilities: [
+            (
+                label: "Prevent dice modifications",
+                when: Window(BeforeAttackRoll),
+                targets: [(side: Enemy, range: Some((0, 1)), arc: Some(Front), cond: Any([Is(Each, Attacker), Is(Each, Defender)]))],
+                cost: [Force(1)],
+                steps: [Timed(hook: UnmodifiableDice, value: 0, who: Target(0), until: EndOfAttack)],
+            ),
+        ])),
+        // Before engaging, an enemy at range 0-1 in front takes strain or deplete unless it removes green.
+        "isbjingoist": Program((abilities: [
+            (
+                label: "Strain or deplete",
+                when: Window(BeforeEngage),
+                targets: [(side: Enemy, range: Some((0, 1)), arc: Some(Front))],
+                steps: [If(HasToken(Target(0), Color(Green), Ge, 1), [
+                    ChooseBy(Target(0), [
+                        (label: "Remove a green token", steps: [Remove(Target(0), Color(Green), N(1))]),
+                        (label: "Accept token", steps: [Choose([
+                            (label: "Deplete", steps: [Gain(Target(0), Deplete, N(1))]),
+                            (label: "Strain", steps: [Gain(Target(0), Strain, N(1))]),
+                        ])]),
+                    ]),
+                ], [Choose([
+                    (label: "Deplete", steps: [Gain(Target(0), Deplete, N(1))]),
+                    (label: "Strain", steps: [Gain(Target(0), Strain, N(1))]),
+                ])])],
+            ),
+        ])),
+        // Spend focus after a defense roll to cancel every blank and focus result.
+        "lieutenantkestal": Program((abilities: [
+            (
+                label: "Cancel blanks and focus",
+                when: Window(ModifyDefenseDice),
+                cond: All([Is(This, Attacker), Any([HasDie(Blank), HasDie(Focus)])]),
+                cost: [Token(Kind(Focus), 1)],
+                steps: [DiceCancel(face: Blank, count: N(127)), DiceCancel(face: Focus, count: N(127))],
+            ),
+        ])),
+        // After fully executing a speed 3-5 maneuver, spend a charge to SLAM.
+        "sigma6-battleofyavin": Program((abilities: [
+            (
+                label: "SLAM after fast maneuver",
+                when: Event(ManeuverExecuted, This),
+                cond: Maneuver(full: true, speed: Some((3, 5))),
+                cost: [Charge(1)],
+                steps: [GrantAction(who: This, filter: Kinds([Slam]), color: Some(White))],
+            ),
+        ])),
+        // After fully executing or barrel rolling at range 0-1 of an obstacle spend a charge to perform an action.
+        "hansolo-specialoperatives": Program((abilities: [
+            (
+                label: "Act after maneuver",
+                when: Event(ManeuverExecuted, This),
+                cond: All([Maneuver(full: true), ObstacleRange(who: This, min: 0, max: 1)]),
+                cost: [Charge(1)],
+                steps: [GrantAction(who: This, filter: Any)],
+            ),
+            (
+                label: "Act after barrel roll",
+                when: Event(ActionPerformed, This),
+                cond: All([EvAction(kind: Some(BarrelRoll)), ObstacleRange(who: This, min: 0, max: 1)]),
+                cost: [Charge(1)],
+                steps: [GrantAction(who: This, filter: Any)],
+            ),
+        ])),
+        // During End choose up to two nearby small allies. They and you may red boost or red barrel roll.
+        "majormianda-battleoverendor": Program((abilities: [
+            (
+                label: "Red reposition in End",
+                when: Phase(End, During),
+                targets: [(side: Friendly, other: true, range: Some((0, 2)), cond: Size(Each, Small), count: (0, 2))],
+                steps: [GrantAction(who: This, filter: Kinds([Boost, BarrelRoll]), color: Some(Red)), ForEach(Targets, [GrantAction(who: Each, filter: Kinds([Boost, BarrelRoll]), color: Some(Red))])],
+            ),
+        ])),
+        // After you are destroyed, before removal, perform an attack and drop or launch one device.
+        "deathfire": Program((abilities: [(
+            label: "Attack and deploy a device before removal", when: Event(BeforeRemoval, This),
+            steps: [
+                May("Perform an attack", [BonusAttack(who: This, weapon: Any)]),
+                May("Drop or launch a device", [DropEquipment(EitherEnd)]),
+            ],
+        )])),
+        // After a full speed 3-5 maneuver, spend both charges for a speed 3 bomb.
+        "deathfire-swz98": Program((abilities: [(
+            label: "Drop or launch a bomb with the 3 straight", when: Event(ManeuverExecuted, This),
+            cond: All([Maneuver(full: true, speed: Some((3, 5))), NoDeviceThisRound]),
+            cost: [Charge(2)], steps: [DropEquipment(StraightThree)],
+        )])),
+        // After moving with Adaptive Ailerons, drop a device if not stressed.
+        "vagabond": Program((abilities: [(
+            label: "Drop a device after Adaptive Ailerons", when: Event(ShipAbilityMove, This),
+            cond: Not(Stressed(This)), steps: [DropEquipment(Device)],
+        )])),
+        // After you reveal a [0 [Stationary]] maneuver, if you are equipped with Swivel Wings (Down), you must
+        // execute a [1 [Bank Left]] or [1 [Bank Right]] sideslip maneuver of the same difficulty instead.
+        // After you execute that maneuver, you must flip Swivel Wings (Down).
+        "captainhark": Program((abilities: [
+            (label: "Choose a sideslip", when: Event(DialRevealed, This), mode: Must,
+                cond: All([Maneuver(speed: Some((0, 0))), EquippedSide(This, "swivelwing", false)]),
+                steps: [
+                    Choose([
+                        (label: "Left", steps: [Timed(hook: SideslipBank(Left), value: 0, who: This, until: ManeuverExecuted)]),
+                        (label: "Right", steps: [Timed(hook: SideslipBank(Right), value: 0, who: This, until: ManeuverExecuted)]),
+                    ]),
+                    Timed(hook: ManeuverSpeed(1), value: 0, who: This, until: ManeuverExecuted),
+                    Timed(hook: AbilityMarker, value: 1, who: This, until: EndOfPhase),
+                ]),
+            (label: "Raise Swivel Wing", when: Event(ManeuverExecuted, This), mode: Must,
+                cond: All([Marked(This), Extra(Sideslip), EquippedSide(This, "swivelwing", false)]),
+                steps: [Flip(Named("swivelwing"))]),
+        ])),
+    },
+)

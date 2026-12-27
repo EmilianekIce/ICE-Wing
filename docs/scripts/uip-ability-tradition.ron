@@ -1,0 +1,16 @@
+(host: true, bot: true, steps: [
+    Squad("uip-ability-proud.json"),
+    Guest(Squad("uip-ability-heightened.json")),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: -100000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 0, y: 100000, heading: 180000)))),
+    Act(SetPhase(phase: Activation, round: 1)),
+    OpenMenu(1),
+    Act(AddToken(ship: 1, token: Stress)),
+    Act(FlipCard(ship: 1, card: 0)),
+    ExpectRejected(Act(PerformAction(ship: 1, action: Focus, difficulty: White))),
+    Act(RemoveToken(ship: 1, token: Stress)),
+    Act(PerformAction(ship: 1, action: Focus, difficulty: White)),
+    ExpectRejected(Act(PerformAction(ship: 1, action: Evade, difficulty: White))),
+    PrintHash,
+])

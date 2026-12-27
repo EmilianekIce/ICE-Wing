@@ -1,0 +1,15 @@
+// Obowiązkowy rzut właściciela po najechaniu na własny statek.
+// Po cofnięciu wyniku wraca zobowiązanie, widoczne na zrzucie.
+(host: true, bot: true, steps: [
+    Squad("mission-overlap.json"),
+    Guest(Squad("uip-ability-fo.json")),
+    WaitShips(3),
+    Act(SetPose(object: 1, pose: (x: 0, y: -150000, heading: 0))),
+    Act(SetPose(object: 2, pose: (x: 0, y: -30000, heading: 0))),
+    Guest(Act(SetPose(object: 3, pose: (x: 0, y: 300000, heading: 180000)))),
+    Act(SetPhase(phase: Activation, round: 2)),
+    Dial(ship: 1, code: "s2"), Reveal(ship: 1), Move(ship: 1, code: "s2"),
+    ExpectRejected(Act(PerformAction(ship: 1, action: Focus, difficulty: White))),
+    AbilityRoll, WaitSeq(12), Act(Undo),
+    PrintHash,
+])

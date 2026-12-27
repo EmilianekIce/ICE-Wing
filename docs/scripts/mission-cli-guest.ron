@@ -1,0 +1,17 @@
+[
+    WaitSeq(1),
+    Act(SpawnSquad(player: Guest, squad: (name: "Mission", faction: "rebelalliance", points_set: "XWA", points: 48, ships: [
+        (pilot: (xws: "test", name: "Test"), ship: (xws: "test", name: "Test"),
+         faction: "rebelalliance", size: Small, initiative: 3, points: 48, loadout: 0, limited: 1,
+         attacks: [(arc: "Front Arc", value: 3)],
+         agility: 1, hull: 4, shields: 2, charges: 0, force: 0, dial: [], upgrades: []),
+    ]))),
+    WaitSeq(4),
+    Act(Pass(ship: 2)),
+    WaitSeq(6),
+    Act(SetObjectives(points: 4)),
+    WaitSeq(8),
+    Act(Undo),
+    Act(SetObjectives(points: 2)),
+    WaitSeq(13),
+]

@@ -1,0 +1,15 @@
+(host: true, bot: true, steps: [
+    Squad("uip-ability-rebel.json"),
+    Guest(Squad("uip-ability-fo.json")),
+    WaitShips(3),
+    Act(SetPose(object: 1, pose: (x: 0, y: -120000, heading: 0))),
+    Act(SetPose(object: 2, pose: (x: 120000, y: -120000, heading: 0))),
+    Guest(Act(SetPose(object: 3, pose: (x: 0, y: 90000, heading: 180000)))),
+    Act(SetPhase(phase: Engagement, round: 1)),
+    OpenMenu(1),
+    OpenMenu(2),
+    Act(AddToken(ship: 2, token: Stress)),
+    ClickCard(ship: 2, slot: Pilot),
+    AbilityRoll,
+    PrintHash,
+])

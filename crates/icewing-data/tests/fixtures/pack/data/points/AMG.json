@@ -1,0 +1,31 @@
+{
+  "id": "AMG",
+  "revision": "r1",
+  "effective_date": "2026-01-01",
+  "format": "AMG fixture",
+  "pilots": {
+    "aceone": {
+      "cost": 5,
+      "loadout": 10,
+      "legal": {
+        "standard": true,
+        "extended": true,
+        "epic": true
+      }
+    },
+    "rookietwo": {
+      "cost": 3,
+      "loadout": 0,
+      "legal": {
+        "standard": true,
+        "extended": true,
+        "epic": false
+      }
+    }
+  },
+  "upgrades": {
+    "boostcoil": {
+      "cost": 2
+    }
+  }
+}

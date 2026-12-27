@@ -1,0 +1,32 @@
+{
+  "default": "XWA",
+  "rulesets": [
+    {
+      "id": "AMG",
+      "label": "AMG Points",
+      "description": "Fixture AMG",
+      "source": "https://example.invalid/amg",
+      "points": "points/AMG.json",
+      "card_format": "2.5",
+      "card_images": "https://raw.githubusercontent.com/eirikmun/x-wing2.0-project-goldenrod/2.5/src/images/En/"
+    },
+    {
+      "id": "XWA",
+      "label": "XWA Points",
+      "description": "Fixture XWA",
+      "source": "https://example.invalid/xwa",
+      "points": "points/XWA.json",
+      "card_format": "2.5",
+      "card_images": "https://raw.githubusercontent.com/eirikmun/x-wing2.0-project-goldenrod/2.5/src/images/En/"
+    },
+    {
+      "id": "X2PO",
+      "label": "Legacy Points",
+      "description": "Fixture X2PO",
+      "source": "https://example.invalid/x2po",
+      "points": "points/X2PO.json",
+      "card_format": "2.0-legacy",
+      "card_images": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/En/"
+    }
+  ]
+}

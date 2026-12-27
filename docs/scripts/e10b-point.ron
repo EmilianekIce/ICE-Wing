@@ -1,0 +1,32 @@
+// Krok 10b.5: wskazywanie przeciwnikowi. Gość (bot) wysyła ramki `Signal` poza logiem:
+// pierścień na stole, strzałkę od Vadera (5) do Luke'a (1), obrys bazy statku 2 i ramki kart
+// (ulepszenie 0 Luke'a w panelu, pilot statku 7 w pasku przeciwnika). Zrzut hosta pokazuje
+// wszystko w kolorze gościa (niebieskim). `PrintHash` przed i po sygnałach daje ten sam
+// `seq` i `hash` (sygnały nie zmieniają stanu), gość wypisuje to samo, a `seq` jest taki sam
+// jak w tym samym skrypcie bez kroków `Signal` i `WaitPointers`.
+// icewing --offline --data-dir scratch\e10b\point --pack pack
+//         --script docs\scripts\e10b-point.ron --screenshot scratch\e10b\point.png --exit-after 180
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (-10.0, -20.0), heading: 0.0, pitch: 70.0, distance: 1050.0),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        // Statki bliżej środka maty, żeby paski kart ich nie zasłaniały.
+        Act(SetPose(object: 1, pose: (x: 70000, y: -170000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: -130000, y: -150000, heading: 0))),
+        Guest(Act(SetPose(object: 5, pose: (x: 110000, y: 140000, heading: 180000)))),
+        SelectShip(1),
+        PrintHash,
+        Guest(Signal(Spot(x: -150000, y: 110000))),
+        Guest(Signal(Arrow(from: 5, to: 1))),
+        Guest(Signal(Ship(ship: 2))),
+        Guest(Signal(Card(ship: 1, card: Upgrade(0)))),
+        Guest(Signal(Card(ship: 7, card: Pilot))),
+        WaitPointers(5),
+        PrintHash,
+        Guest(PrintHash),
+    ],
+)

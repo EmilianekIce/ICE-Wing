@@ -1,0 +1,18 @@
+(steps: [
+    WaitSeq(9),
+    Act(Pass(ship: 2)),
+    WaitSeq(11),
+    Engage(ship: 2, target: 1),
+    CombatNext,
+    WaitSeq(16),
+    CombatNext,
+    WaitSeq(20),
+    CombatNext,
+    WaitSeq(22),
+    CombatNext,
+    WaitSeq(24),
+    CombatNext,
+    SelectShip(1),
+    WaitSeq(29),
+    PrintHash,
+])

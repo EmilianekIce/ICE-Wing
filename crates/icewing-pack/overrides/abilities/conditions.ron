@@ -1,0 +1,257 @@
+// Karty stanu (`conditions.json`): programy kart silnika zdolności v2 (PLAN.md P-D14, typy w
+// crates\icewing-core\src\ability.rs, próbki w samples.ron).
+// Wpis: "<xws>": Program((abilities: [...], passives: [...])) | Same("<xws>") | None("powód");
+// strona B ulepszenia dwustronnego jako "<xws>-sideb". Nad każdym wpisem komentarz z tekstem
+// karty. Plik stały: fale P.14 dopisują wpisy, ale go nie tworzą ani nie przemianowują.
+(
+    conditions: {
+        "itstheresistance": None("Timing, placement from reserve and disarm on loss of GA-97 in rules/reserve.rs. Covered by the GA-97 scenarios."),
+        // Rattled follows any nearby bomb or mine, even if it affected another ship.
+        "rattled": Program((abilities: [
+            (label: "Rattled", when: Event(NearbyDetonation, This), mode: Must,
+             steps: [Damage(who: This, crits: N(1)), Condition(Remove, "rattled", This)]),
+            (label: "Remove Rattled", when: Action(White), cond: Not(NearbyExplosive(This)),
+             steps: [Condition(Remove, "rattled", This)]),
+        ])),
+        // Karty pomocy. Obrysy, kontakt, zasłonięcie i koniec rundy liczy silnik przeszkód.
+        "electrochaffcloud": None("Electro-Chaff Missiles places this obstacle. Jam, locks, roll and fuses use obstacle rules."),
+        "loosecargo": None("Rigged Cargo Chute places this obstacle. Contact and obstruction use debris rules."),
+        "spareparts": None("Spare Parts Canisters places this obstacle. Contact and obstruction use debris rules."),
+        // After you defend against an enemy Fearsome Predator, if you did not spend at least 1 green token during the attack, gain 1 strain token.
+        "fearfulprey": Program((abilities: [
+            (
+                label: "Gain strain",
+                when: Event(Defended, This),
+                mode: Must,
+                cond: All([Side(Attacker, Enemy), CardName(Attacker, "Fearsome Predator"), Not(SpentInAttack(This, Color(Green)))]),
+                steps: [Gain(This, Strain, N(1))],
+            ),
+        ])),
+        // While attacking any ship except Captain Rex roll one fewer die. Remove after Captain Rex defends or is destroyed, or at the end of Engagement if he did not attack.
+        "suppressivefire": Program((abilities: [
+            (
+                label: "Rex defended",
+                when: Event(Defended, Enemy((cond: CardName(Each, "Captain Rex")))),
+                mode: Must,
+                steps: [Condition(Remove, "suppressivefire", This)],
+            ),
+            (
+                label: "Rex was destroyed",
+                when: Event(ShipDestroyed, Enemy((cond: CardName(Each, "Captain Rex")))),
+                mode: Must,
+                steps: [Condition(Remove, "suppressivefire", This)],
+            ),
+            (
+                label: "Rex did not attack",
+                when: Phase(Engagement, End),
+                mode: Must,
+                cond: Not(NumCmp(Count((side: Enemy, cond: All([CardName(Each, "Captain Rex"), AttackedThisRound(who: Each)]))), Ge, N(1))),
+                steps: [Condition(Remove, "suppressivefire", This)],
+            ),
+        ],
+        passives: [
+            (hook: AttackDice, value: -1, cond: Not(CardName(Defender, "Captain Rex"))),
+        ])),
+        // A friendly Naboo Handmaiden in the attack arc may spend an evade token to change a defense result to evade. If the defender is an N-1, it may add an evade instead.
+        "decoyed": Program((abilities: [
+            (
+                label: "Spend handmaiden evades",
+                when: Window(ModifyDefenseDice),
+                cond: All([Is(This, Defender), Any([ShipType(This, "nabooroyaln1starfighter"), HasDie(Blank), HasDie(Focus)])]),
+                targets: [(side: Friendly, from: Attacker, arc: Some(AttackArc), cond: All([CardName(Each, "Naboo Handmaiden"), HasToken(Each, Kind(Evade), Ge, 1)]), count: (1, 16))],
+                // Changing a die can only remove an available result type. Resolve
+                // the smaller sets first so a handmaiden cannot pay twice.
+                steps: [ForEach(Targets, [
+                    If(All([ShipType(This, "nabooroyaln1starfighter"), Not(HasDie(Blank)), Not(HasDie(Focus))]), [
+                        ChooseBy(Each, [
+                            (label: "Add evade", cost: [TokenOf(Each, Kind(Evade), 1)], steps: [DiceAdd(Evade)])
+                        ]),
+                    ], []),
+                    If(All([ShipType(This, "nabooroyaln1starfighter"), HasDie(Blank), Not(HasDie(Focus))]), [
+                        ChooseBy(Each, [
+                            (label: "Add evade", cost: [TokenOf(Each, Kind(Evade), 1)], steps: [DiceAdd(Evade)]),
+                            (label: "Change blank", cost: [TokenOf(Each, Kind(Evade), 1)], steps: [DiceChange(from: Blank, to: Evade, count: N(1))])
+                        ]),
+                    ], []),
+                    If(All([ShipType(This, "nabooroyaln1starfighter"), Not(HasDie(Blank)), HasDie(Focus)]), [
+                        ChooseBy(Each, [
+                            (label: "Add evade", cost: [TokenOf(Each, Kind(Evade), 1)], steps: [DiceAdd(Evade)]),
+                            (label: "Change focus", cost: [TokenOf(Each, Kind(Evade), 1)], steps: [DiceChange(from: Focus, to: Evade, count: N(1))])
+                        ]),
+                    ], []),
+                    If(All([ShipType(This, "nabooroyaln1starfighter"), HasDie(Blank), HasDie(Focus)]), [
+                        ChooseBy(Each, [
+                            (label: "Add evade", cost: [TokenOf(Each, Kind(Evade), 1)], steps: [DiceAdd(Evade)]),
+                            (label: "Change blank", cost: [TokenOf(Each, Kind(Evade), 1)], steps: [DiceChange(from: Blank, to: Evade, count: N(1))]),
+                            (label: "Change focus", cost: [TokenOf(Each, Kind(Evade), 1)], steps: [DiceChange(from: Focus, to: Evade, count: N(1))])
+                        ]),
+                    ], []),
+                    If(All([Not(ShipType(This, "nabooroyaln1starfighter")), HasDie(Blank), Not(HasDie(Focus))]), [
+                        ChooseBy(Each, [
+                            (label: "Change blank", cost: [TokenOf(Each, Kind(Evade), 1)], steps: [DiceChange(from: Blank, to: Evade, count: N(1))])
+                        ]),
+                    ], []),
+                    If(All([Not(ShipType(This, "nabooroyaln1starfighter")), Not(HasDie(Blank)), HasDie(Focus)]), [
+                        ChooseBy(Each, [
+                            (label: "Change focus", cost: [TokenOf(Each, Kind(Evade), 1)], steps: [DiceChange(from: Focus, to: Evade, count: N(1))])
+                        ]),
+                    ], []),
+                    If(All([Not(ShipType(This, "nabooroyaln1starfighter")), HasDie(Blank), HasDie(Focus)]), [
+                        ChooseBy(Each, [
+                            (label: "Change blank", cost: [TokenOf(Each, Kind(Evade), 1)], steps: [DiceChange(from: Blank, to: Evade, count: N(1))]),
+                            (label: "Change focus", cost: [TokenOf(Each, Kind(Evade), 1)], steps: [DiceChange(from: Focus, to: Evade, count: N(1))])
+                        ]),
+                    ], []),
+                ])],
+            ),
+        ])),
+        // Add a white SLAM action. After performing SLAM, suffer one damage to remove a disarm token.
+        "primedforspeed": Program((abilities: [
+            (
+                label: "Suffer damage and remove disarm",
+                when: Event(ActionPerformed, This),
+                mode: Must,
+                cond: EvAction(kind: Some(Slam)),
+                steps: [Damage(who: This, hits: N(1)), Remove(This, Kind(Disarm), N(1))],
+            ),
+        ],
+        passives: [
+            (hook: ActionBarAdd((action: Slam, color: White)), value: 0),
+        ])),
+        // After you are destroyed, you must choose another friendly ship and assign this condition to it, if able.
+        "hunted": Program((abilities: [
+            (
+                label: "Pass Hunted to a friendly ship",
+                when: Event(ShipDestroyed, This),
+                mode: Must,
+                targets: [(side: Friendly, other: true, cond: Not(Destroyed(Each)))],
+                steps: [Condition(Assign, "hunted", Target(0))],
+            ),
+        ])),
+        // After attacking a ship equipped with The Child you may acquire a lock on it.
+        "mercilesspursuit": Program((abilities: [
+            (label: "Lock the defender", when: Event(AttackEnd, This),
+             cond: CardName(Defender, "The Child"),
+             steps: [Lock(Acquire(who: This, on: Defender))]),
+        ])),
+        // While defending against a Tracking Fob carrier that has you locked,
+        // you cannot spend green tokens.
+        "markedforelimination": Program((passives: [
+            (hook: NoGreenSpend, cond: All([
+                Is(This, Defender),
+                CardName(Attacker, "Tracking Fob"),
+                HasLock(who: Attacker, on: This),
+            ])),
+        ])),
+        // Listening Device: turn the dial faceup in System if an enemy
+        // Informant is within range 0-2. This does not trigger a reveal.
+        "listeningdevice": Program((abilities: [(
+            label: "Show dial to Informant", when: Phase(System, During), mode: Must,
+            cond: NumCmp(Count((side: Enemy, range: Some((0, 2)), cond: CardName(Each, "Informant"))), Ge, N(1)),
+            steps: [ShowDial],
+        )])),
+        // Compromising Intel: show the dial to Vi at range 0-3. Focus cannot
+        // be spent in either role of an attack against the enemy Vi Moradi.
+        "compromisingintel": Program((abilities: [(
+            label: "Show dial to Vi Moradi", when: Phase(System, During), mode: Must,
+            cond: NumCmp(Count((side: Enemy, range: Some((0, 3)), cond: CardName(Each, "Vi Moradi"))), Ge, N(1)),
+            steps: [ShowDial],
+        )], passives: [(
+            hook: NoSpend(Focus), cond: Any([
+                All([Is(This, Defender), Side(Attacker, Enemy), CardName(Attacker, "Vi Moradi")]),
+                All([Is(This, Attacker), Side(Defender, Enemy), CardName(Defender, "Vi Moradi")]),
+            ]),
+        )])),
+        // False Friend: show the dial near the enemy Tal Merrik or any enemy
+        // remote. Its action takes one deplete and one stress to discard it.
+        "falsefriend": Program((abilities: [
+            (label: "Show dial to Tal Merrik", when: Phase(System, During), mode: Must,
+                cond: Any([
+                    NumCmp(Count((side: Enemy, range: Some((0, 2)), cond: CardName(Each, "Tal Merrik"))), Ge, N(1)),
+                    RemoteRange(This, Enemy, 0, 2),
+                ]), steps: [ShowDial]),
+            (label: "Discard False Friend", when: Action(White),
+                steps: [Gain(This, Deplete, N(1)), Gain(This, Stress, N(1)), Condition(Remove, "falsefriend", This)]),
+        ])),
+        // Sickening Maneuver: red maneuvers are permitted while stressed.
+        // Convert a revealed bank or turn to a sideslip with strain, or
+        // a straight to a red K-turn. Discard after executing any maneuver.
+        "sickeningmaneuver": Program((abilities: [
+            (label: "Gain strain and sideslip", when: Event(DialRevealed, This), mode: Must,
+                cond: All([Extra(None), Any([Maneuver(bearing: Some(Bank)), Maneuver(bearing: Some(Turn))])]),
+                steps: [Gain(This, Strain, N(1)), Timed(hook: ManeuverSwap(Sideslip, None), value: 0, who: This, until: ManeuverExecuted)]),
+            (label: "Execute a red K-turn", when: Event(DialRevealed, This), mode: Must,
+                cond: All([Extra(None), Maneuver(bearing: Some(Straight), speed: Some((1, 5)))]),
+                steps: [Timed(hook: ManeuverSwap(Koiogran, Some(Red)), value: 0, who: This, until: ManeuverExecuted)]),
+            (label: "Discard Sickening Maneuver", when: Event(ManeuverExecuted, This), mode: Must,
+                steps: [Condition(Remove, "sickeningmaneuver", This)]),
+        ], passives: [(hook: RedWhileStressed)])),
+        // Optimized Prototype: spend one hit, critical hit or focus during a
+        // front primary attack against a ship locked by friendly Director Krennic.
+        "optimizedprototype": Program((abilities: [(
+            label: "Spend a result to remove a shield or expose damage", when: Window(ModifyAttackDice),
+            cond: All([Is(This, Attacker), Attack(weapon: Primary, arc: Some(Front)),
+                NumCmp(Count((side: Friendly, cond: All([CardName(Each, "Director Krennic"), HasLock(who: Each, on: Defender)]))), Ge, N(1)),
+                Any([HasDie(Hit), HasDie(Crit), HasDie(Focus)]),
+                Any([Counter(Defender, Shield, Ge, N(1)), Repairable(Defender, Facedown)])]),
+            steps: [
+                Choose([
+                    (label: "Spend hit", cost: [DieResult(Hit, 1)], steps: []),
+                    (label: "Spend critical hit", cost: [DieResult(Crit, 1)], steps: []),
+                    (label: "Spend focus", cost: [DieResult(Focus, 1)], steps: []),
+                ]),
+                If(Counter(Defender, Shield, Ge, N(1)), [
+                    If(Repairable(Defender, Facedown), [
+                        Choose([
+                            (label: "Lose a shield", steps: [Lose(Defender, Shield, N(1))]),
+                            (label: "Expose a damage card", steps: [Expose(who: Defender, n: N(1))]),
+                        ]),
+                    ], [Lose(Defender, Shield, N(1))]),
+                ], [Expose(who: Defender, n: N(1))]),
+            ],
+        )])),
+        // Secret commitment, reveal and cleanup live on Zam (pilot or crew).
+        // If revealed at the end of Engagement, restore both charges.
+        "youdbettermeanbusiness": Program((abilities: [
+            (label: "Spend two Zam charges for a bonus attack", when: Event(Defended, This),
+                cost: [ChargeOf(Named("zamwesell"), 2)],
+                steps: [BonusAttack(who: This, weapon: Any, target: Some(Attacker))]),
+            (label: "Recover two Zam charges", when: Event(SecretRevealedAtEnd, This), mode: Must,
+                steps: [Recover(This, ChargeOf(Named("zamwesell")), N(2))]),
+        ])),
+        // After defending Zam recovers one charge, then may lock the attacker.
+        // At end of Engagement spend two charges on reveal for a bonus attack.
+        "youshouldthankme": Program((abilities: [
+            (label: "Recover one Zam charge", when: Event(Defended, This), mode: Must,
+                steps: [Recover(This, ChargeOf(Named("zamwesell")), N(1))]),
+            (label: "Lock the attacker", when: Event(Defended, This),
+                steps: [Lock(Acquire(who: This, on: Attacker))]),
+            (label: "Spend two Zam charges for a bonus attack", when: Event(SecretRevealedAtEnd, This), mode: Must,
+                cost: [ChargeOf(Named("zamwesell"), 2)], steps: [BonusAttack(who: This, weapon: Any)]),
+        ])),
+        // I'll Show You the Dark Side: the assigning player selects a pilot
+        // damage card. Deal the reserved card instead of the next critical
+        // damage, then discard the condition. Reassigning preserves the card.
+        "illshowyouthedarkside": Program((passives: [(hook: ReplaceCriticalWithPilot)])),
+        // Broken Trust: the assigned ship treats its squadmates as allied.
+        // Before declaring a defender, stress unstressed allies in the weapon arc.
+        "brokentrust": Program((passives: [(hook: BrokenTrust)], abilities: [
+            (label: "Discard Broken Trust after attacking", when: Event(AttackEnd, This), mode: Must,
+                cond: Any([Attack(faceup_dealt: Some(true)), Destroyed(Defender)]),
+                steps: [Condition(Remove, "brokentrust", This)]),
+            (label: "Discard Broken Trust after defending", when: Event(Defended, This), mode: Must,
+                cond: Any([Attack(faceup_dealt: Some(true)), Destroyed(Defender)]),
+                steps: [Condition(Remove, "brokentrust", This)]),
+        ])),
+        // Trials of the Darksaber: the point travels with the condition and
+        // is scored only by its final holder when the game ends.
+        "trialsofthedarksaber": Program((abilities: [
+            (label: "Spend a critical hit to claim a mission point", when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), Attack(range: Some((0, 2)))]),
+                cost: [DieResult(Crit, 1)], steps: [ClaimMissionPoint]),
+            (label: "Pass Trials to the attacker", when: Event(Defended, This), mode: Must,
+                cond: All([Destroyed(This), Side(Attacker, Enemy), Attack(range: Some((0, 2)))]),
+                steps: [Condition(Assign, "trialsofthedarksaber", Attacker)]),
+        ])),
+    },
+)

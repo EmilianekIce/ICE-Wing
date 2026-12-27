@@ -1,0 +1,19 @@
+// Każdy detonator daje własny moment na kliknięcie Delayed Fuses.
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, 40.0), heading: 0.0, pitch: 87.0, distance: 525.0),
+    Squad("uip-device-templates.json"), Guest(Squad("uip-ability-fo.json")), WaitShips(5),
+    Act(SetPose(object: 2, pose: (x: 0, y: 95000, heading: 0))),
+    Act(SetPhase(phase: System, round: 1)),
+    ClickCard(ship: 2, slot: Upgrade(0), pick: Some(2)),
+    ExpectDevices([(ThermalDetonator, 0)]),
+    ClickCard(ship: 2, slot: Upgrade(1)),
+    ExpectDevices([(ThermalDetonator, 1)]),
+    Act(ResolveDevice(target: 2)),
+    ExpectDevices([(ThermalDetonator, 1), (ThermalDetonator, 0)]),
+    ClickCard(ship: 2, slot: Upgrade(1)),
+    ExpectDevices([(ThermalDetonator, 1), (ThermalDetonator, 1)]),
+    Act(Undo),
+    ExpectDevices([(ThermalDetonator, 1), (ThermalDetonator, 0)]),
+    ExpectCounter(ship: 2, counter: UpgradeCharges(0), value: 2),
+    CloseMenu, PrintHash,
+])

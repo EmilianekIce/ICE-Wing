@@ -1,0 +1,9 @@
+{
+    "name": "Razor Crest",
+    "faction": "scumandvillainy",
+    "ruleset": "xwa",
+    "version": "50P-2.2",
+    "pilots": [
+        {"id": "themandalorian", "ship": "st70assaultship", "upgrades": {"title": ["razorcrest"]}}
+    ]
+}

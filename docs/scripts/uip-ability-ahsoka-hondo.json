@@ -1,0 +1,10 @@
+{
+  "name": "Ahsoka and Hawk",
+  "faction": "galacticrepublic",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {"id": "ahsokatano", "ship": "delta7aethersprite", "upgrades": {}},
+    {"id": "hawk", "ship": "laatigunship", "upgrades": {"crew": ["hondoohnaka"]}}
+  ]
+}

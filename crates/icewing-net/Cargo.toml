@@ -1,0 +1,16 @@
+[package]
+name = "icewing-net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+icewing-core = { path = "../icewing-core" }
+iroh.workspace = true
+tokio.workspace = true
+postcard = { workspace = true, features = ["use-std"] }
+serde.workspace = true
+data-encoding.workspace = true
+tracing.workspace = true
+getrandom.workspace = true

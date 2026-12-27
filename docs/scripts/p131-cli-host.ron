@@ -1,0 +1,66 @@
+// Krok P.13.1: zdolność karty w dwóch procesach icewing-cli (host). Garven Dreis (statek 1,
+// inicjatywa 3, program z próbki garvendreis-t65xwing) wydaje skupienie w ataku (ModifyDice),
+// klika kartę (UseCard) i wskazuje przyjazny statek 2 (AbilityInput): statek 2 dostaje
+// skupienie. Gość: statek 3; patrz p131-cli-guest.ron. Na końcu host i gość mają równe seq i
+// hash (icewing-cli replay na obu zapisach).
+// icewing-cli host --no-pack --script docs\scripts\p131-cli-host.ron --save scratch\p131\host.icesave
+//     --ticket-file scratch\p131\t.txt --no-relay --bind 127.0.0.1:0 --data-dir scratch\p131\hd
+[
+    Act(SpawnSquad(player: Host, squad: (name: "", faction: "rebelalliance", points_set: "XWA", points: 8, ships: [
+        (pilot: (xws: "garvendreis-t65xwing", name: "Garven Dreis"), ship: (xws: "t65xwing", name: "T-65 X-wing"),
+         faction: "rebelalliance", size: Small, initiative: 3, points: 4, loadout: 0, limited: 1,
+         attacks: [(arc: "Front Arc", value: 3)],
+         agility: 2, hull: 4, shields: 2, charges: 0, force: 0,
+         dial: [
+            (maneuver: (bearing: Straight, speed: 2, direction: None, extra: None), difficulty: White),
+         ],
+         upgrades: [], charge_recover: 0, force_recover: 0,
+         program: (abilities: [(
+            label: "Give focus",
+            when: Event(TokenSpent, This),
+            cond: EvToken(Kind(Focus)),
+            targets: [(side: Friendly, other: true, range: Some((1, 3)))],
+            steps: [Gain(Target(0), Focus, N(1))],
+         )])),
+        (pilot: (xws: "bluesquadronescort", name: "Blue Squadron Escort"), ship: (xws: "t65xwing", name: "T-65 X-wing"),
+         faction: "rebelalliance", size: Small, initiative: 2, points: 4, loadout: 0, limited: 0,
+         attacks: [(arc: "Front Arc", value: 3)],
+         agility: 2, hull: 4, shields: 2, charges: 0, force: 0,
+         dial: [
+            (maneuver: (bearing: Straight, speed: 2, direction: None, extra: None), difficulty: White),
+         ],
+         upgrades: [], charge_recover: 0, force_recover: 0),
+    ]))),
+    WaitShips(3),                                  // gość wystawił statek 3
+    Act(SetPose(object: 1, pose: (x: 0, y: -160000, heading: 0))),
+    Act(SetPose(object: 2, pose: (x: 60000, y: -160000, heading: 0))),
+    Act(AddToken(ship: 1, token: Focus)),
+    WaitSeq(6),                                    // poza gościa
+    Act(NextPhase),                                // Planning
+    Dial(ship: 1, code: "s2"),
+    Dial(ship: 2, code: "s2"),
+    WaitSeq(10),                                   // tarcza gościa
+    FirstPlayer,
+    Act(NextPhase),                                // System
+    Act(NextPhase),                                // Activation: najpierw inicjatywa 2
+    Act(Pass(ship: 2)),
+    WaitActivated(3),
+    Reveal(ship: 1),
+    Move(ship: 1, code: "s2"),
+    Act(NextPhase),                                // Engagement
+    Act(Engage(ship: 1, target: 3)),
+    AttackRoll,
+    WaitAttack(AttackerModifiesAttack),            // okno obrońcy zamknięte
+    SetFace(die: 0, face: Focus),
+    Modify(source: Token(Focus), dice: []),        // wydanie skupienia: moment TokenSpent
+    UseCard(ship: 1, card: Pilot, ability: 0),     // Garven Dreis
+    AbilityInput(Ships([2])),                      // statek 2 dostaje skupienie
+    EndDice,
+    WaitAttack(AttackerModifiesDefense),           // gość rzucił kośćmi obrony
+    EndDice,
+    WaitAttack(AttackerBeforeNeutralize),
+    EndDice,
+    WaitAttack(AttackerAfterNeutralize),
+    EndDice,
+    WaitNoAttack,                                  // gość: ApplyDamage
+]

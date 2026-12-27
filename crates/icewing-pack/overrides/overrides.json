@@ -1,0 +1,31 @@
+{
+  "about": "Ręczne poprawki danych dla build-data (opis: crates/icewing-pack/src/overrides.rs, docs/pack-format.md). Teksty w zapisie xwing-data2 (ikony [Force], [Lock]...).",
+  "texts": {
+    "upgrades": {
+      "r7t1-legendsandrelics": {
+        "text": "R7-T1, nicknamed Artee, served as Luke Skywalker's in-flight astromech droid when the Jedi Master borrowed an E-wing escort starfighter from the New Republic Defense Force for a brief time during the Black Fleet Crisis.",
+        "source": "obraz karty media/cards/upgrades/r7t1-legendsandrelics.jpg (2026-11-29): karta nie ma zdolności, tylko tekst fabularny i pasek akcji [Lock] > czerwony [Boost] (mod: add_actions TL, B); YASB ma pusty tekst"
+      }
+    }
+  },
+  "mod_keys": {
+    "upgrades": {
+      "b6bladewingprototype1": {
+        "to": "b6bladewingprototype",
+        "why": "UpgradeDb.lua: tytuł B6 Blade Wing Prototype (Title, add Gunner) to karta xwing-data2/XWA 'b6bladewingprototype' (koszt XWA 0); mod trzyma go pod innym kluczem"
+      },
+      "b6bladewingprototype": {
+        "to": "b6bladewingprototype-command",
+        "why": "UpgradeDb.lua: 'b6bladewingprototype' w modzie to wersja Command (Proton Cannons, remove Title) = xwing-data2/XWA 'b6bladewingprototype-command'"
+      }
+    }
+  },
+  "yasb_aliases": {
+    "upgrades": {
+      "sabinewren-command": {
+        "to": "sabinewren-crew",
+        "why": "YASB 'Sabine Wren (Command)' to ta sama karta co 'sabinewren-crew' modu (obraz karty: Setup: Trials of the Darksaber, koordynacja 1 dodatkowego statku; XWA legal standard)"
+      }
+    }
+  }
+}

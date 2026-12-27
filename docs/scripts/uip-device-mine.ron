@@ -1,0 +1,18 @@
+// Mina wystawiona na dwóch statkach. Cel wybiera właściciel miny, rzuca właściciel celu.
+(host: true, bot: true, steps: [
+    Camera(focus: (20.0, 15.0), heading: 0.0, pitch: 77.0, distance: 500.0),
+    Squad("uip-device.json"), Guest(Squad("mission-overlap.json")), WaitShips(5),
+    Act(SetPose(object: 2, pose: (x: 0, y: 95000, heading: 0))),
+    Guest(Act(SetPose(object: 4, pose: (x: -26000, y: 0, heading: 180000)))),
+    Guest(Act(SetPose(object: 5, pose: (x: 26000, y: 0, heading: 180000)))),
+    Act(SetPhase(phase: System, round: 1)),
+    ClickCard(ship: 2, slot: Upgrade(0)),
+    ExpectDevices([(ProximityMine, 0)]),
+    ExpectRejected(Guest(Act(ResolveDevice(target: 4)))),
+    ExpectRejected(Act(ResolveDevice(target: 1))),
+    ExpectOverlay("none"), ClickTarget(5), WaitSeq(8),
+    ExpectDevices([]),
+    Guest(AbilityRoll), Guest(AbilityRoll), WaitSeq(14),
+    ExpectCounter(ship: 4, counter: Shields, value: 2),
+    PrintHash,
+])

@@ -1,0 +1,18 @@
+// Rozdzielczość maty: zbliżenie lewej krawędzi maty wysokiej rozdzielczości (Jakku Destroyed Ships,
+// 4096 px w paczce: tekstura 4096 1:1), jakość High. Para z res-mat-close-std.ron (ta sama kamera).
+// Bez paczki z build-media po zmianie limitu mat (paczka z matą 2048 px) tekstura ma 2048.
+// icewing --offline --data-dir scratch\dsres --pack pack
+//         --script docs\scripts\res-mat-close-hi.ron --screenshot scratch\ui\res-mat-close-hi.png --exit-after 300
+(
+    host: true,
+    bot: true,
+    steps: [
+        Setting("graphics.preset", "high"),
+        Setting("mat", "standard-08-jakku-destroyed-ships"),
+        Cards(own: false, opponent: false, panel: false),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Camera(focus: (-400.0, -330.0), heading: 0.0, pitch: 58.0, distance: 170.0),
+    ],
+)

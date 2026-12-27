@@ -1,0 +1,21 @@
+// Krok 10b.4: dopalacz bez podglądu: przy otwartym menu na stole nie ma żadnego kształtu,
+// ruch to jeden wpis logu (`seq` w drugim PrintHash większy o 1), menu zostaje przy statku.
+// (Krok `Move` wysyła tę samą akcję, co przycisk `Straight` w grupie Boost.)
+// icewing --offline --data-dir scratch\ds10b --pack pack
+//         --script docs\scripts\e10b-boost.ron --screenshot scratch\e10b\boost.png --exit-after 180
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, -200.0), heading: 0.0, pitch: 62.0, distance: 760.0),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Act(SetPose(object: 1, pose: (x: -20000, y: -250000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: 150000, y: -260000, heading: 0))),
+        OpenMenu(1),
+        PrintHash,
+        Move(ship: 1, code: "s1b"),
+        PrintHash,
+    ],
+)

@@ -1,0 +1,19 @@
+// Wybór jednej z dwóch bomb po kliknięciu Trajectory Simulator. Obrażenia zatwierdza gość.
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 78.0, distance: 665.0),
+    Squad("uip-device-punisher.json"), Guest(Squad("uip-ability-guest.json")), WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: -135000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 60000, y: 110000, heading: 180000)))),
+    Act(SetPhase(phase: System, round: 1)),
+    ClickCard(ship: 1, slot: Upgrade(2), pick: Some(0)),
+    Pick(Card(Upgrade(0))),
+    ExpectDevices([(ProtonBomb, 0)]),
+    ExpectCounter(ship: 1, counter: UpgradeCharges(0), value: 1),
+    ExpectCounter(ship: 1, counter: UpgradeCharges(1), value: 2),
+    NextPhase, Pass(1), Guest(Pass(2)), NextPhase,
+    ExpectDevices([]),
+    ExpectRejected(NextPhase),
+    Guest(AbilityRoll), WaitSeq(14),
+    ExpectCounter(ship: 2, counter: Shields, value: 1),
+    PrintHash,
+])

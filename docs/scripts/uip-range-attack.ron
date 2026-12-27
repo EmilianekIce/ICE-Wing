@@ -1,0 +1,32 @@
+// Krok P.7: atak uzbrojony klawiszem A -> silnik sam pokazuje luk broni Luke'a z wypelnionymi
+// pasmami zasiegu 1/2/3 i numerami przy krawedzi luku; bez linii do wrogow i bez numerow przy
+// nich. Esc rozbraja (nakladka gasnie), drugie A uzbraja znowu.
+// Statki: host 1 Luke (5), 2 Red Sq. Veteran (3); gosc 3 Oicunn (3), 4 Countess Ryad (4),
+// 5 Ved Foslo (4). Faza walki od razu (SetPhase w Setup): Luke ma kolejke.
+// docs\scripts\shots.ps1 -Script docs\scripts\uip-range-attack.ron -Name uip-range-attack
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (-60.0, -110.0), heading: 0.0, pitch: 62.0, distance: 1050.0),
+        Squad("ui-cards-rebels.json"),
+        Guest(Squad("uip-empire.json")),
+        WaitShips(5),
+        Act(SetPose(object: 1, pose: (x: -120000, y: -200000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: 120000, y: -220000, heading: 0))),
+        Guest(Act(SetPose(object: 3, pose: (x: -60000, y: 120000, heading: 180000)))),
+        Guest(Act(SetPose(object: 4, pose: (x: 60000, y: 10000, heading: 180000)))),
+        Guest(Act(SetPose(object: 5, pose: (x: -200000, y: -60000, heading: 180000)))),
+        Act(SetPhase(phase: Engagement, round: 1)),
+        ExpectOverlay("none"),
+        OpenMenu(1),
+        Sleep(200),
+        Key("A"),
+        ExpectOverlay("bands"),
+        Key("Esc"),
+        ExpectOverlay("none"),
+        Key("A"),
+        ExpectOverlay("bands"),
+        PrintHash,
+    ],
+)

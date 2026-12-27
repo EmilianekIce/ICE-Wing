@@ -1,0 +1,18 @@
+// Krok UI.5: powiększenie po najechaniu (krok `HoverCard`): cała karta R2-D2 z szarą częścią
+// i ramką ograniczeń obok doku. Stan jak ui-cards.ron.
+// icewing --offline --data-dir scratch\dsui --pack pack
+//         --script docs\scripts\ui-cards-zoom.ron --screenshot scratch\ui\cards-zoom.png --exit-after 180
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, -110.0), heading: 0.0, pitch: 72.0, distance: 2050.0),
+        Squad("ui-cards-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(7),
+        Act(FlipCard(ship: 1, card: 1)),
+        SelectShip(1),
+        HoverCard(ship: 1, upgrade: Some(0)),
+        PrintHash,
+    ],
+)

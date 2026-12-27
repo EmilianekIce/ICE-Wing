@@ -1,0 +1,6 @@
+(steps: [
+    Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 86.0, distance: 940.0),
+    WaitSeq(3), Squad("uip-ability-fo.json"), WaitShips(2),
+    Act(SetPose(object: 3, pose: (x: 0, y: -230000, heading: 180000))),
+    WaitSeq(6), CloseMenu, PrintHash,
+])

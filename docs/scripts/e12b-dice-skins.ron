@@ -1,0 +1,21 @@
+// Krok 12b.7: typy kości z modu w ustawieniach (`dice.attack`, `dice.defense`: standard, black,
+// white, metal, marbled, glitter, crystal - crystal tylko atak). Zmiana po rzucie przebiera
+// leżące kości bez restartu. Skala 150%, żeby obraz tacek był duży na zrzucie.
+// icewing --script docs\scripts\e12b-dice-skins.ron --screenshot scratch\ui\dice-restyle.png
+//         --exit-after 200 --offline --data-dir scratch\ds-skins --pack pack
+(
+    host: true,
+    bot: true,
+    steps: [
+        Setting("graphics.preset", "high"),
+        Setting("ui_scale_pct", "150"),
+        TestShip(0),
+        Guest(TestShip(1)),
+        WaitShips(2),
+        Roll(red: 4),
+        Guest(Roll(green: 3)),
+        Sleep(500),
+        Setting("dice.attack", "metal"),
+        Setting("dice.defense", "marbled"),
+    ],
+)

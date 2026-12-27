@@ -1,0 +1,39 @@
+{
+  "pilots": {
+    "aceone": {
+      "abilities": [
+        {
+          "label": "Charge: gain evade",
+          "ops": [
+            { "card_charge": -1 },
+            { "token": "Evade", "delta": 1 }
+          ],
+          "when": "AttackEnd",
+          "source": "card-text"
+        }
+      ],
+      "maneuver_options": {
+        "bs2": ["bs2", "wk2"],
+        "rtl3t": ["rtl2t", "rtl3t"]
+      }
+    },
+    "rookietwo": {
+      "maneuver_options": {
+        "bs2": ["bs2", "xk2"]
+      }
+    }
+  },
+  "upgrades": {
+    "spinvane": {
+      "abilities": [
+        { "label": "Flip", "ops": [ { "flip": true } ] }
+      ]
+    },
+    "spinvane-sideb": {
+      "maneuver_options": {
+        "wbl2": ["wbl2", "wbl2z"],
+        "rk1": ["bs0", "btl0"]
+      }
+    }
+  }
+}

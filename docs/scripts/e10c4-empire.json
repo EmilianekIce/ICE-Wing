@@ -1,0 +1,12 @@
+{
+  "name": "10c.4 maneuver options",
+  "description": "Fixture: Countess Ryad and Ved Foslo (cards with maneuver options in abilities.json).",
+  "faction": "galacticempire",
+  "ruleset": "xwa",
+  "points": 0,
+  "version": "50P-2.1.1",
+  "pilots": [
+    {"id": "countessryad", "ship": "tieddefender", "points": 0, "upgrades": {}},
+    {"id": "vedfoslo", "ship": "tieadvancedx1", "points": 0, "upgrades": {}}
+  ]
+}

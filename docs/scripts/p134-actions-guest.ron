@@ -1,0 +1,6 @@
+// Gość do p134-actions-host.ron.
+[
+    WaitShips(1),
+    Act(SpawnTestShip(owner: Guest, size: Small, pose: (x: 0, y: 200000, heading: 180000), name: "Wasp")),
+    WaitSeq(11),
+]

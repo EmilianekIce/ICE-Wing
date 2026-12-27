@@ -1,0 +1,53 @@
+// Krok UI.4: podgląd wyrównania z konsoli. Krok akcji Luke'a po ruchu, PreviewAlign beczki
+// w lewo do przodu: wiersz szczegółów (Left/Right, glify Forward/Center/Back, Execute/Cancel)
+// i jeden obrys bazy; seq przed i po podglądzie ten sam (dwa ostatnie PrintHash).
+// Statki: host 1 Luke (5), 2-3 Red Squadron Veteran (3), 4 Garven Dreis (4);
+//         gość 5 Vader (6), 6-7 Black Squadron Ace (3), 8 Oicunn (3), 9 Onyx Sentry (3).
+// icewing --offline --data-dir scratch\dsui-console-roll --pack pack
+//         --script docs\scripts\ui-console-roll.ron --screenshot scratch\ui\console-roll.png --exit-after 300
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, -90.0), heading: 0.0, pitch: 62.0, distance: 1150.0),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Act(SetPose(object: 1, pose: (x: -150000, y: -200000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: -50000, y: -200000, heading: 0))),
+        Act(SetPose(object: 3, pose: (x: 50000, y: -200000, heading: 0))),
+        Act(SetPose(object: 4, pose: (x: 160000, y: -200000, heading: 0))),
+        Guest(Act(SetPose(object: 5, pose: (x: -120000, y: 60000, heading: 180000)))),
+        Guest(Act(SetPose(object: 6, pose: (x: 130000, y: 200000, heading: 180000)))),
+        Guest(Act(SetPose(object: 7, pose: (x: 30000, y: 200000, heading: 180000)))),
+        Guest(Act(SetPose(object: 8, pose: (x: -90000, y: 200000, heading: 180000)))),
+        Guest(Act(SetPose(object: 9, pose: (x: -220000, y: 200000, heading: 180000)))),
+        NextPhase,                              // Planning, runda 1
+        Dial(ship: 1, code: "bl2"),
+        Dial(ship: 2, code: "s2"),
+        Dial(ship: 3, code: "s2"),
+        Dial(ship: 4, code: "s2"),
+        Guest(Dial(ship: 5, code: "s2")),
+        Guest(Dial(ship: 6, code: "s2")),
+        Guest(Dial(ship: 7, code: "s2")),
+        Guest(Dial(ship: 8, code: "s2")),
+        Guest(Dial(ship: 9, code: "s2")),
+        RollFirstPlayer,
+        NextPhase,                              // System
+        NextPhase,                              // Activation
+        Pass(2),
+        Pass(3),
+        Guest(Pass(6)),
+        Guest(Pass(7)),
+        Guest(Pass(8)),
+        Guest(Pass(9)),
+        Pass(4),                                // inicjatywa 4; teraz Luke (5)
+        Reveal(ship: 1),
+        Move(ship: 1, code: "bl2"),
+        OpenMenu(1),
+        PrintHash,
+        PreviewAlign(ship: 1, code: "rl1"),
+        Sleep(300),
+        PrintHash,
+    ],
+)

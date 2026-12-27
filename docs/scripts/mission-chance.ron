@@ -1,0 +1,17 @@
+(host: true, bot: true, steps: [
+    Squad("uip-ability-bossk.json"),
+    Guest(Squad("uip-ability-guest.json")),
+    WaitShips(2),
+    Act(SetScenario(scenario: ChanceEngagement)),
+    Act(SetPose(object: 1, pose: (x: 0, y: -152000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 0, y: 242000, heading: 180000)))),
+    Act(SetPhase(phase: Engagement, round: 12)),
+    Act(Pass(ship: 1)), Guest(Act(Pass(ship: 2))),
+    Act(NextPhase),
+    ExpectScore(host: 4, guest: 0, finished: false),
+    Act(Undo), ExpectScore(host: 0, guest: 0, finished: false),
+    Act(NextPhase), Act(NextPhase),
+    ExpectScore(host: 4, guest: 0, finished: true),
+    Act(Undo), Act(NextPhase),
+    ExpectScore(host: 4, guest: 0, finished: true),
+])

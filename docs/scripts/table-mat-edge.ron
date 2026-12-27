@@ -1,0 +1,18 @@
+// Krawędź maty na blacie (UI.7e): zbliżenie lewej krawędzi przy statku gracza 1 - grubość maty,
+// zaokrąglenie, bok z gumy, cień i przyciemnienie na blacie, deski blatu. Jakość High.
+// icewing --offline --data-dir scratch\dsedge --pack pack --size 2560x1440
+//         --script docs\scripts\table-mat-edge.ron --screenshot scratch\ui\table-mat-edge.png --exit-after 600
+(
+    host: true,
+    bot: true,
+    steps: [
+        Setting("graphics.preset", "high"),
+        Cards(own: false, opponent: false, panel: false),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Act(SetPose(object: 1, pose: (x: -400000, y: -250000, heading: 45000))),
+        Camera(focus: (-440.0, -250.0), heading: 50.0, pitch: 28.0, distance: 230.0),
+        Sleep(7000),
+    ],
+)

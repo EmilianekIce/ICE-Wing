@@ -1,0 +1,38 @@
+// Krok 10b.6: próba dwóch procesów `icewing --host` / `--join` na jednej maszynie, pełna runda z
+// NextPhase po obu stronach i po jednym Undo. Razem z e10b6-guest.ron daje 31 wpisów logu
+// i ten sam `seq=31 hash=...` po obu stronach. Host: statki 1-2 (Countess Ryad, Ved Foslo,
+// inicjatywa 4), gość: 3-4 (Zizi Tlo, Nien Nunb, inicjatywa 5). Aktywacja rosnąco (host, potem
+// gość), walka malejąco (gość, potem host). Za każdym razem nowe foldery --data-dir obu stron.
+// icewing --pack pack --data-dir scratch\e10b\h --offline --host --no-relay
+//         --bind 127.0.0.1:0 --ticket-file scratch\e10b\ticket.txt
+//         --script docs\scripts\e10b6-host.ron --screenshot scratch\e10b\e10b6-host.png --exit-after 60
+(
+    steps: [
+        Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 90.0, distance: 1640.0),
+        Squad("e10c4-empire.json"),             // 1
+        WaitShips(4),                           // gość: 2
+        NextPhase,                              // 3: Planning, runda 1
+        Dial(ship: 1, code: "s2"),              // 4
+        Act(Undo),                              // 5
+        Dial(ship: 1, code: "s2"),              // 6
+        Dial(ship: 2, code: "s3"),              // 7
+        WaitSeq(11),                            // tarcze gościa 8-11 (z Undo)
+        FirstPlayer,                            // 12-14
+        NextPhase,                              // 15: System
+        NextPhase,                              // 16: Activation, inicjatywa 4: statki 1 i 2
+        Reveal(ship: 1),                        // 17
+        Move(ship: 1, code: "s2"),              // 18
+        Reveal(ship: 2),                        // 19
+        Move(ship: 2, code: "s3"),              // 20
+        WaitSeq(24),                            // inicjatywa 5: statki gościa 21-24
+        NextPhase,                              // 25: Engagement
+        WaitSeq(27),                            // gość: dwa Pass 26-27
+        Pass(1),                                // 28 (etap 11: Engage wymaga celu w łuku i zasięgu, a tu statki są daleko)
+        Pass(2),                                // 29
+        NextPhase,                              // 30: End
+        NextPhase,                              // 31: Planning, runda 2
+        SelectShip(1),
+        PrintHash,
+        Sleep(2500),                            // gość kończy, zanim host się zamknie
+    ],
+)

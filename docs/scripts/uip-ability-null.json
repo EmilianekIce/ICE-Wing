@@ -1,0 +1,15 @@
+{
+  "name": "initiative",
+  "faction": "firstorder",
+  "ruleset": "xwa",
+  "points": 0,
+  "version": "50P-2.1.1",
+  "pilots": [
+    {
+      "id": "null",
+      "ship": "tiefofighter",
+      "points": 0,
+      "upgrades": {}
+    }
+  ]
+}

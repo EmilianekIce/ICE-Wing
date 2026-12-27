@@ -1,0 +1,15 @@
+// End → Planning → System → Activation → Engagement. Atak na obiekt zdalny.
+(host: true, bot: true, steps: [
+    Camera(focus: (-60.0, -35.0), heading: 0.0, pitch: 86.0, distance: 650.0),
+    Squad("training-remotes.json"), Guest(Squad("uip-ability-fo.json")), WaitShips(3),
+    Act(SetPose(object: 1, pose: (x: -170000, y: -160000, heading: 0))),
+    Act(SetPose(object: 2, pose: (x: 0, y: -158100, heading: 0))),
+    Guest(Act(SetPose(object: 3, pose: (x: 0, y: 180000, heading: 180000)))),
+    Act(SetPhase(phase: End, round: 1)),
+    ClickCard(ship: 2, slot: Upgrade(0), pick: Some(0)), NextPhase,
+    Dial(ship: 1, code: "s1"), Dial(ship: 2, code: "s1"), Guest(Dial(ship: 3, code: "s1")),
+    RollFirstPlayer, NextPhase, Act(RelocateProbe(device: 4, guide: 0, bank: None)),
+    ExpectDevices([(Drk1, 0)]), NextPhase, Pass(1), Pass(2), Guest(Pass(3)), NextPhase,
+    Guest(Engage(ship: 3, target: 4)), Guest(AttackRoll), EndDice, Guest(EndDice), DefenseRoll,
+    CloseMenu, PrintHash,
+])

@@ -1,0 +1,11 @@
+{
+  "name": "Ordnance training",
+  "faction": "galacticempire",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {"id": "scimitarsquadronpilot", "ship": "tiesabomber", "upgrades": {"device": ["protonbombs"], "modification": ["delayedfuses"]}},
+    {"id": "scimitarsquadronpilot", "ship": "tiesabomber", "upgrades": {"device": ["proximitymines"]}},
+    {"id": "scimitarsquadronpilot", "ship": "tiesabomber", "upgrades": {"device": ["ionbombs", "seismiccharges"]}}
+  ]
+}

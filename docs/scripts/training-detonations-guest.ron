@@ -1,0 +1,8 @@
+(steps: [
+    Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 81.0, distance: 815.0),
+    WaitSeq(4), Squad("uip-ability-fo.json"), WaitShips(4),
+    Act(SetPose(object: 4, pose: (x: -65000, y: 125000, heading: 180000))),
+    WaitSeq(16), Pass(4), WaitSeq(18),
+    ExpectDevices([(BlazerBomb, 0), (ElectroChaff, 1), (ThermalDetonator, 0), (ThermalDetonator, 0)]),
+    CloseMenu, PrintHash,
+])

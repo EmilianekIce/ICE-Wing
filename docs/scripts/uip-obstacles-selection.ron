@@ -1,0 +1,8 @@
+// Zaimportowana trójka jest zaznaczona lokalnie. Bez potwierdzenia nie trafia do logu.
+(host: true, bot: true, steps: [
+    TopView,
+    Squad("training-rebels.json"),
+    Guest(Squad("training-empire.json")),
+    WaitShips(10),
+    UiOpen("obstacles"),
+])

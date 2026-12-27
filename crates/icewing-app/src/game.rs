@@ -1,0 +1,1011 @@
+//! Sesja gry w aplikacji: uruchamianie (host, gość, wczytanie), `Session::poll` co klatkę,
+//! dziennik zdarzeń, kolejka rzutów, prośby o animacje i komunikaty.
+//!
+//! Interfejs nie woła `Session` wprost: wrzuca polecenia do [`GameInbox`], a system
+//! [`handle_inbox`] wykonuje je w stałym miejscu klatki. Stan do renderu: `Game::state()`.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+
+use bevy::prelude::*;
+use icewing_core::action::{Action, ActionError, Event};
+use icewing_core::geometry::{Maneuver, MoveKind, ObjectId, PART_MAX, Pose, pose_along};
+use icewing_core::log::{LogEntry, apply_entry};
+use icewing_core::save::SaveFile;
+use icewing_core::signal::Signal;
+use icewing_core::state::{
+    Counter, Digest, GameId, GameState, PlayerId, RollId, RollSpec, state_hash,
+};
+use icewing_net::{
+    DataVersion, RelayChoice, Role, Session, SessionConfig, SessionEvent, SyncKind, Ticket,
+};
+
+use crate::data_update::CardData;
+use crate::dice3d::TrayId;
+use crate::pack::Pack;
+use crate::pointer::Pointers;
+use crate::profile::{KeyRole, Profile, hex, secrets_path};
+use crate::testships;
+use crate::text::{self, LineKind};
+
+/// Najwięcej wierszy dziennika w pamięci.
+const MAX_JOURNAL: usize = 1000;
+/// Czas animacji manewru i ruchu z akcji (s).
+const MOVE_SECONDS: f32 = 0.9;
+/// Czas animacji cofnięcia (s).
+const UNDO_SECONDS: f32 = 0.3;
+/// Liczba próbek trajektorii w animacji.
+const MOVE_SAMPLES: u16 = 48;
+/// Czas wyświetlania komunikatu (s).
+pub const TOAST_SECONDS: f32 = 5.0;
+
+/// Ustawienia sieci i profilu z wiersza poleceń.
+#[derive(Resource, Debug, Clone)]
+pub struct NetSettings {
+    pub profile: Profile,
+    pub name: String,
+    pub relay: RelayChoice,
+    pub bind: Option<SocketAddr>,
+    pub ticket_file: Option<PathBuf>,
+}
+
+/// Polecenie interfejsu lub skryptu dla sesji.
+#[derive(Debug, Clone)]
+pub enum GameCmd {
+    /// Nowa gra jako host (`load = None`) albo wznowienie z zapisu.
+    Host {
+        load: Option<PathBuf>,
+    },
+    Join {
+        ticket: String,
+    },
+    Propose(Action),
+    CommitCondition(String),
+    /// Rzuty po kolei (każdy kolor osobno: gracz ma najwyżej jeden rzut w toku).
+    Roll(Vec<RollSpec>),
+    /// Rzut, którego kości 3D lądują we wskazanej tacce (okno kości zdolności, krok 12b.7).
+    RollTo(RollSpec, TrayId),
+    CommitDial(ObjectId, Maneuver),
+    Reveal(ObjectId),
+    /// Postaw własny statek testowy z katalogu.
+    PlaceTestShip(usize),
+    AcceptSnapshot,
+    DeclineSnapshot,
+    SetOnline(bool),
+    Leave,
+    /// Wskazanie przeciwnikowi (ramka `Signal` poza logiem) i echo lokalne.
+    Signal(Signal),
+}
+
+#[derive(Resource, Default)]
+pub struct GameInbox(pub Vec<GameCmd>);
+
+/// Wiersz dziennika.
+#[derive(Debug, Clone)]
+pub struct JournalLine {
+    pub seq: Option<u64>,
+    pub kind: LineKind,
+    pub text: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Toast {
+    pub text: String,
+    pub left: f32,
+}
+
+/// Animacja statku: próbki pozy od startu do końca ruchu.
+#[derive(Debug, Clone)]
+pub struct AnimRequest {
+    pub ship: ObjectId,
+    pub samples: Vec<Pose>,
+    pub seconds: f32,
+}
+
+/// Sesja i wszystko, co interfejs o niej wie.
+#[derive(Resource, Default)]
+pub struct Game {
+    pub session: Option<Session>,
+    /// Gość w tym samym procesie (tylko skrypt z `bot: true`), żeby rzuty i ruchy gościa
+    /// działały w jednej instancji.
+    pub bot: Option<Session>,
+    pub want_bot: bool,
+    /// Gracz sam wyłączył sieć przyciskiem.
+    pub user_offline: bool,
+    pub save_path: Option<PathBuf>,
+    pub ticket: Option<String>,
+    pub peer_name: Option<String>,
+    /// Ostatni stan sieci w słowach (łączenie, ponawianie).
+    pub net_note: Option<String>,
+    pub journal: Vec<JournalLine>,
+    pub toasts: Vec<Toast>,
+    /// Błąd startu albo błąd krytyczny sieci (ekran startowy i panel).
+    pub error: Option<String>,
+    /// Gość: `seq` migawki hosta czekającej na decyzję.
+    pub offer: Option<u64>,
+    /// Rzuty do wysłania po kolei i tacka kości 3D każdego z nich.
+    pub dice_queue: VecDeque<(RollSpec, TrayId)>,
+    /// Tacka rzutu wysłanego, a jeszcze nie przyjętego (`RollCommitted` własnego rzutu).
+    pub rolling_to: Option<TrayId>,
+    /// Tacka kości 3D własnych rzutów (rzut -> tacka); rzuty spoza mapy (przeciwnika, kroki
+    /// skryptu) lądują w tacce swojego koloru. Wpis znika, gdy kości trafią do tacki.
+    pub roll_routes: BTreeMap<RollId, TrayId>,
+    /// Zdarzenia rzutów kości (rzut, przerzut, zmiana ścianki) dla kości 3D (`dice3d.rs`).
+    pub dice_events: Vec<Event>,
+    pub anims: Vec<AnimRequest>,
+    /// Statki, których `SetPose` odrzucono (interfejs puszcza ich pozę z przeciągania).
+    pub rejected_poses: Vec<ObjectId>,
+    /// Gość: wersja danych hosta do zdobycia (po `DataNeeded`, obsługa w `data_update.rs`).
+    pub data_needed: Option<DataVersion>,
+    /// Gość właśnie przełączył dane (`set_data`): najbliższe rozłączenie jest zamierzone.
+    pub data_switch: bool,
+    /// Ostatnie odrzucenia własnych akcji (gracz i bot) przez zasady przebiegu rundy, tekstem;
+    /// skrypt kończy się na nich błędem zamiast czekać do limitu czasu.
+    pub rule_rejects: Vec<String>,
+    counters_sent: BTreeSet<ObjectId>,
+    bot_counters_sent: BTreeSet<ObjectId>,
+    hash: Digest,
+    hash_key: Option<(GameId, u64)>,
+}
+
+impl Game {
+    pub fn state(&self) -> Option<&GameState> {
+        self.session.as_ref().map(Session::state)
+    }
+
+    /// `state_hash` bieżącego stanu (liczony raz na zmianę `seq`).
+    pub fn hash(&self) -> Option<Digest> {
+        self.hash_key.map(|_| self.hash)
+    }
+
+    fn refresh_hash(&mut self) {
+        let Some(st) = self.session.as_ref().map(Session::state) else {
+            self.hash_key = None;
+            return;
+        };
+        let key = (st.game_id, st.seq);
+        if self.hash_key != Some(key) {
+            self.hash = state_hash(st);
+            self.hash_key = Some(key);
+        }
+    }
+
+    fn line(&mut self, seq: Option<u64>, kind: LineKind, text: impl Into<String>) {
+        push_line(&mut self.journal, seq, kind, text);
+    }
+
+    /// Dziennik od nowa z zapisu (po wczytaniu i po migawce).
+    fn rebuild_journal(&mut self, save: &SaveFile) {
+        self.journal.retain(|l| l.kind == LineKind::Local);
+        let mut state = save.snapshot.clone();
+        if state.seq > 0 {
+            self.line(
+                None,
+                LineKind::Local,
+                format!("(history before entry {} not shown)", state.seq + 1),
+            );
+        }
+        for entry in &save.log_since_snapshot {
+            match apply_entry(&mut state, entry) {
+                Ok(events) => self.journal_entry(&state, entry, &events),
+                Err(e) => {
+                    self.line(Some(entry.seq), LineKind::Alert, e.to_string());
+                    break;
+                }
+            }
+        }
+    }
+
+    fn journal_entry(&mut self, state: &GameState, entry: &LogEntry, events: &[Event]) {
+        for (kind, t) in text::describe(state, entry.actor, &entry.action, events) {
+            self.line(Some(entry.seq), kind, t);
+        }
+    }
+
+    fn reset(&mut self) {
+        // Upuszczenie sesji zamyka połączenie i wątek sieci.
+        *self = Game {
+            want_bot: self.want_bot,
+            ..Game::default()
+        };
+    }
+
+    /// Sesja może zacząć kolejny własny rzut.
+    pub fn can_roll(s: &Session) -> bool {
+        s.pending_proposals() == 0 && !s.state().rolls.values().any(|r| r.owner == s.me())
+    }
+}
+
+fn push_line(
+    journal: &mut Vec<JournalLine>,
+    seq: Option<u64>,
+    kind: LineKind,
+    text: impl Into<String>,
+) {
+    journal.push(JournalLine {
+        seq,
+        kind,
+        text: text.into(),
+    });
+    if journal.len() > MAX_JOURNAL {
+        let over = journal.len() - MAX_JOURNAL;
+        journal.drain(..over);
+    }
+}
+
+pub struct GamePlugin;
+
+/// Systemy sesji (przed systemami stołu).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct GameSet;
+
+impl Plugin for GamePlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Game>()
+            .init_resource::<GameInbox>()
+            .add_systems(
+                Update,
+                (handle_inbox, poll_sessions, tick_toasts, face_own_edge)
+                    .chain()
+                    .in_set(GameSet),
+            )
+            .add_systems(Last, print_hash_on_exit);
+    }
+}
+
+fn file_name(p: &Path) -> String {
+    p.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn read_save(path: &Path) -> Result<SaveFile, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    SaveFile::from_bytes(&bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn base_config(settings: &NetSettings, role: Role, data: DataVersion) -> SessionConfig {
+    let mut cfg = SessionConfig::new(role, settings.name.clone());
+    cfg.relay = settings.relay.clone();
+    cfg.bind = settings.bind;
+    cfg.data_hash = data.data_hash;
+    cfg.base_hash = data.base_hash;
+    cfg.yasb_sha = data.yasb_sha;
+    cfg
+}
+
+/// Host: nowa partia (zapis `host-<game_id>`) albo wznowienie z pliku, na wersji danych `data`.
+pub fn start_host(
+    settings: &NetSettings,
+    load: Option<&Path>,
+    data: DataVersion,
+) -> Result<(Session, PathBuf), String> {
+    let (save, path) = match load {
+        Some(p) => (read_save(p)?, p.to_path_buf()),
+        None => {
+            // `game_id` losujemy tutaj, żeby znać nazwę pliku zapisu przed startem sesji.
+            let id = GameId(icewing_net::random_bytes());
+            (
+                SaveFile::new(GameState::new(id), Vec::new()),
+                settings.profile.host_save(id),
+            )
+        }
+    };
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let mut cfg = base_config(settings, Role::Host, data);
+    cfg.secret_key = Some(settings.profile.key(KeyRole::Host)?);
+    cfg.load = Some(save);
+    cfg.secrets_path = Some(secrets_path(&path));
+    cfg.save_path = Some(path.clone());
+    let s = Session::start(cfg).map_err(|e| e.to_string())?;
+    Ok((s, path))
+}
+
+/// Gość: zapis zależy od hosta z ticketu, więc ponowne dołączenie po restarcie wczytuje
+/// własny stan i dostaje od hosta tylko brakujące wpisy.
+pub fn start_guest(
+    settings: &NetSettings,
+    ticket: &str,
+    data: DataVersion,
+) -> Result<(Session, PathBuf), String> {
+    let ticket: Ticket = ticket.trim().parse().map_err(|e| format!("{e}"))?;
+    let path = settings.profile.guest_save(&ticket.addr.id.to_string());
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let load = if path.is_file() {
+        match read_save(&path) {
+            Ok(s) => Some(s),
+            Err(e) => {
+                warn!("guest save ignored: {e}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let mut cfg = base_config(settings, Role::Join(ticket), data);
+    cfg.secret_key = Some(settings.profile.key(KeyRole::Guest)?);
+    cfg.load = load;
+    cfg.secrets_path = Some(secrets_path(&path));
+    cfg.save_path = Some(path.clone());
+    let s = Session::start(cfg).map_err(|e| e.to_string())?;
+    Ok((s, path))
+}
+
+fn start_bot(ticket: &Ticket, data: DataVersion) -> Result<Session, String> {
+    let mut cfg = SessionConfig::new(Role::Join(ticket.clone()), "bot");
+    cfg.relay = RelayChoice::Disabled;
+    cfg.bind = Some(SocketAddr::from(([127, 0, 0, 1], 0)));
+    // Gość w tym samym procesie gra na wersji danych hosta.
+    cfg.data_hash = data.data_hash;
+    cfg.base_hash = data.base_hash;
+    cfg.yasb_sha = data.yasb_sha;
+    cfg.auto_accept_snapshot = true;
+    Session::start(cfg).map_err(|e| e.to_string())
+}
+
+/// Poza startowa n-tego statku gracza (host przy dolnej krawędzi, gość naprzeciw).
+pub fn spawn_pose(owner: PlayerId, nth: usize) -> Pose {
+    let x = i32::try_from(nth % 5).unwrap_or(0) * 90_000 - 180_000;
+    let x = if nth == 0 { 0 } else { x };
+    match owner {
+        PlayerId::Host => Pose::new(x, -380_000, 0),
+        PlayerId::Guest => Pose::new(-x, 380_000, 180_000),
+    }
+}
+
+/// Własny statek testowy z katalogu przy własnej krawędzi (liczniki dokłada `poll_sessions`).
+pub fn place_test_ship(s: &mut Session, i: usize) {
+    let me = s.me();
+    let nth = s.state().ships.values().filter(|x| x.owner == me).count();
+    if let Some(t) = testships::CATALOG.get(i) {
+        s.propose(Action::SpawnTestShip {
+            owner: me,
+            size: t.size,
+            pose: spawn_pose(me, nth),
+            name: t.name.into(),
+        });
+    }
+}
+
+pub fn handle_inbox(
+    mut inbox: ResMut<GameInbox>,
+    mut game: ResMut<Game>,
+    settings: Res<NetSettings>,
+    mut card: ResMut<CardData>,
+    mut pack: ResMut<Pack>,
+    mut pointers: ResMut<Pointers>,
+) {
+    for cmd in std::mem::take(&mut inbox.0) {
+        match cmd {
+            GameCmd::Host { load } => {
+                game.reset();
+                card.end_session(&mut pack);
+                // Wersja danych z zapisu (jeśli jest w magazynie) na czas tej sesji.
+                let note = card.begin_host(&mut pack, load.as_deref());
+                match start_host(&settings, load.as_deref(), pack.data_version()) {
+                    Ok((s, path)) => {
+                        let save = s.save_file();
+                        game.session = Some(s);
+                        game.save_path = Some(path.clone());
+                        game.line(
+                            None,
+                            LineKind::Local,
+                            format!("Hosting. Autosave: {}", file_name(&path)),
+                        );
+                        game.rebuild_journal(&save);
+                        if let Some((kind, text)) = note {
+                            if kind == LineKind::Alert {
+                                game.toasts.push(Toast {
+                                    text: text.clone(),
+                                    left: TOAST_SECONDS * 2.0,
+                                });
+                            }
+                            game.line(None, kind, text);
+                        }
+                    }
+                    Err(e) => {
+                        game.error = Some(e);
+                        card.end_session(&mut pack);
+                    }
+                }
+            }
+            GameCmd::Join { ticket } => {
+                game.reset();
+                card.end_session(&mut pack);
+                match start_guest(&settings, &ticket, pack.data_version()) {
+                    Ok((s, path)) => {
+                        let save = s.save_file();
+                        game.session = Some(s);
+                        game.save_path = Some(path.clone());
+                        game.line(
+                            None,
+                            LineKind::Local,
+                            format!("Joining. Autosave: {}", file_name(&path)),
+                        );
+                        game.rebuild_journal(&save);
+                    }
+                    Err(e) => game.error = Some(e),
+                }
+            }
+            GameCmd::Leave => {
+                game.reset();
+                card.end_session(&mut pack);
+            }
+            other => {
+                let Some(s) = game.session.as_mut() else {
+                    continue;
+                };
+                match other {
+                    GameCmd::Propose(a) => s.propose(a),
+                    GameCmd::CommitCondition(key) => {
+                        if !s.commit_condition(&key) {
+                            game.toasts.push(Toast {
+                                text: crate::text::CARD_SECRET_FAILED.into(),
+                                left: TOAST_SECONDS,
+                            });
+                        }
+                    }
+                    GameCmd::Roll(specs) => game.dice_queue.extend(specs.into_iter().map(|s| {
+                        let tray = TrayId::for_spec(&s);
+                        (s, tray)
+                    })),
+                    GameCmd::RollTo(spec, tray) => game.dice_queue.push_back((spec, tray)),
+                    GameCmd::CommitDial(ship, m) => s.commit_dial(ship, m),
+                    GameCmd::Reveal(ship) => {
+                        s.reveal_dial(ship);
+                    }
+                    GameCmd::PlaceTestShip(i) => place_test_ship(s, i),
+                    GameCmd::AcceptSnapshot => {
+                        s.accept_snapshot();
+                        game.offer = None;
+                    }
+                    GameCmd::DeclineSnapshot => {
+                        s.decline_snapshot();
+                        game.offer = None;
+                    }
+                    GameCmd::SetOnline(on) => {
+                        s.set_online(on);
+                        game.user_offline = !on;
+                    }
+                    GameCmd::Signal(signal) => {
+                        s.signal(signal);
+                        pointers.add(s.state(), s.me(), signal);
+                    }
+                    GameCmd::Host { .. } | GameCmd::Join { .. } | GameCmd::Leave => {}
+                }
+            }
+        }
+    }
+}
+
+/// Próbki pozy wzdłuż trajektorii ruchu z wpisu (do animacji).
+/// `executed` = manewr faktycznie wykonany (z `Event::Moved`, po zamianie na biały prosty 2).
+fn move_samples(
+    state: &GameState,
+    action: &Action,
+    executed: Option<icewing_core::geometry::Maneuver>,
+    from: Pose,
+    to: Pose,
+    kind: MoveKind,
+) -> Vec<Pose> {
+    let (ship, mv): (ObjectId, icewing_core::geometry::Move) = match (action, executed) {
+        (
+            Action::PerformAction {
+                ship,
+                action: icewing_core::action::ShipAction::Slam(m),
+                ..
+            },
+            actual,
+        ) => (*ship, actual.unwrap_or(*m).into()),
+        (
+            Action::ExecuteManeuver { ship, .. } | Action::ExecuteManeuverAs { ship, .. },
+            Some(m),
+        ) => (*ship, m.into()),
+        (Action::ExecuteManeuver { ship, maneuver }, None) => (*ship, (*maneuver).into()),
+        (
+            Action::PerformAction {
+                ship,
+                action: icewing_core::action::ShipAction::Reposition(action_move),
+                ..
+            },
+            _,
+        )
+        | (Action::ExecuteActionMove { ship, action_move }, _) => (*ship, (*action_move).into()),
+        _ => return vec![from, to],
+    };
+    let Some(size) = state.ship(ship).map(|s| s.size) else {
+        return vec![from, to];
+    };
+    let end = match kind {
+        MoveKind::Full => PART_MAX,
+        MoveKind::Partial { part } => part,
+        MoveKind::Blocked => return Vec::new(),
+    };
+    let mut out: Vec<Pose> = (0..=MOVE_SAMPLES)
+        .filter_map(|k| {
+            let part = u16::try_from(u32::from(end) * u32::from(k) / u32::from(MOVE_SAMPLES))
+                .unwrap_or(end);
+            pose_along(from, mv, size, part).ok()
+        })
+        .collect();
+    // Koniec zawsze w pozie ze stanu (np. koiogran obraca dopiero na końcu).
+    out.push(to);
+    out
+}
+
+pub fn poll_sessions(
+    mut game: ResMut<Game>,
+    settings: Res<NetSettings>,
+    mut pointers: ResMut<Pointers>,
+) {
+    let g = &mut *game;
+    let Some(session) = g.session.as_mut() else {
+        return;
+    };
+    let me = session.me();
+    let events = session.poll();
+    for e in &events {
+        debug!("session: {e:?}");
+    }
+    let mut new_ships = Vec::new();
+    let mut need_rebuild = false;
+    for ev in events {
+        match ev {
+            SessionEvent::Listening { ticket } => {
+                let t = ticket.to_string();
+                if let Some(p) = &settings.ticket_file
+                    && let Err(e) = std::fs::write(p, &t)
+                {
+                    error!("ticket file {}: {e}", p.display());
+                }
+                info!("ticket: {t}");
+                g.ticket = Some(t);
+                push_line(
+                    &mut g.journal,
+                    None,
+                    LineKind::Local,
+                    "Waiting for the opponent: send them the invite code.",
+                );
+                if g.want_bot && g.bot.is_none() {
+                    match start_bot(&ticket, session.data_version()) {
+                        Ok(b) => g.bot = Some(b),
+                        Err(e) => error!("bot: {e}"),
+                    }
+                }
+            }
+            SessionEvent::Connecting { attempt } => {
+                g.net_note = Some(format!("connecting (attempt {attempt})"));
+            }
+            SessionEvent::Reconnecting { attempt, delay } => {
+                g.net_note = Some(format!(
+                    "reconnecting (attempt {attempt}, in {} ms)",
+                    delay.as_millis()
+                ));
+            }
+            SessionEvent::Connected { peer } => {
+                g.net_note = None;
+                g.data_switch = false;
+                push_line(
+                    &mut g.journal,
+                    None,
+                    LineKind::Local,
+                    format!("Connected to {}.", text::clip_name(&peer.name)),
+                );
+                if me == PlayerId::Host && peer.hello.data_hash != session.data_version().data_hash
+                {
+                    push_line(
+                        &mut g.journal,
+                        None,
+                        LineKind::Alert,
+                        text::guest_other_data(&peer.hello.data_hash),
+                    );
+                }
+                g.peer_name = Some(text::clip_name(&peer.name));
+            }
+            SessionEvent::Disconnected { .. } if g.data_switch => {
+                // Ponowne połączenie z nowym `Hello` po przełączeniu danych kart.
+                g.data_switch = false;
+                push_line(
+                    &mut g.journal,
+                    None,
+                    LineKind::Local,
+                    "Reconnecting with the host's card data.",
+                );
+            }
+            SessionEvent::Disconnected { reason } => {
+                push_line(
+                    &mut g.journal,
+                    None,
+                    LineKind::Alert,
+                    format!("Disconnected: {reason}"),
+                );
+                g.toasts.push(Toast {
+                    text: match me {
+                        PlayerId::Host => "Opponent disconnected".into(),
+                        PlayerId::Guest => "Connection to the host lost, reconnecting".into(),
+                    },
+                    left: TOAST_SECONDS,
+                });
+            }
+            SessionEvent::Synced { seq, how } => match how {
+                SyncKind::Snapshot => {
+                    need_rebuild = true;
+                    push_line(
+                        &mut g.journal,
+                        None,
+                        LineKind::Local,
+                        format!("Synced: host state at entry {seq}."),
+                    );
+                }
+                SyncKind::LogTail { entries } => push_line(
+                    &mut g.journal,
+                    None,
+                    LineKind::Local,
+                    format!("Synced: {entries} missed entries."),
+                ),
+                SyncKind::UpToDate => {
+                    push_line(&mut g.journal, None, LineKind::Local, "Synced: up to date.");
+                }
+            },
+            SessionEvent::Applied { entry, events } => {
+                let state = session.state();
+                for (kind, t) in text::describe(state, entry.actor, &entry.action, &events) {
+                    g.journal.push(JournalLine {
+                        seq: Some(entry.seq),
+                        kind,
+                        text: t,
+                    });
+                }
+                for e in &events {
+                    match e {
+                        Event::Moved {
+                            ship,
+                            from,
+                            to,
+                            kind,
+                            bumped,
+                            maneuver,
+                            ..
+                        } => {
+                            let executed = maneuver.map(|r| r.maneuver);
+                            let samples =
+                                move_samples(state, &entry.action, executed, *from, *to, *kind);
+                            if samples.len() >= 2 {
+                                g.anims.push(AnimRequest {
+                                    ship: *ship,
+                                    samples,
+                                    seconds: MOVE_SECONDS,
+                                });
+                            }
+                            if !bumped.is_empty() {
+                                let t = text::collision_toast(state, *ship, bumped);
+                                g.toasts.push(Toast {
+                                    text: t,
+                                    left: TOAST_SECONDS,
+                                });
+                            } else if *kind == MoveKind::Blocked {
+                                g.toasts.push(Toast {
+                                    text: format!(
+                                        "{}: move blocked",
+                                        text::ship_label(state, *ship)
+                                    ),
+                                    left: TOAST_SECONDS,
+                                });
+                            }
+                        }
+                        Event::Undone {
+                            moved: Some((ship, from, to)),
+                            ..
+                        } => g.anims.push(AnimRequest {
+                            ship: *ship,
+                            samples: vec![*from, *to],
+                            seconds: UNDO_SECONDS,
+                        }),
+                        Event::ShipSpawned { ship, owner } if *owner == me && entry.actor == me => {
+                            new_ships.push(*ship);
+                        }
+                        Event::RollCommitted {
+                            roll,
+                            owner,
+                            spec: RollSpec::Ability { .. } | RollSpec::FriendlyOverlap { .. },
+                        } => {
+                            if *owner == me {
+                                g.rolling_to = None;
+                            }
+                            g.roll_routes.insert(*roll, TrayId::Ability);
+                        }
+                        Event::RollCommitted { roll, owner, .. } if *owner == me => {
+                            if let Some(tray) = g.rolling_to.take() {
+                                g.roll_routes.insert(*roll, tray);
+                            }
+                        }
+                        Event::DiceRolled { .. }
+                        | Event::DiceRerolled { .. }
+                        | Event::DieFaceSet { .. } => g.dice_events.push(e.clone()),
+                        _ => {}
+                    }
+                }
+            }
+            SessionEvent::Rejected { action, error } => {
+                if is_rule_reject(&error) {
+                    push_rule_reject(&mut g.rule_rejects, format!("{error}: {action:?}"));
+                }
+                if let Action::SetPose { object, .. } = &action {
+                    g.rejected_poses.push(*object);
+                }
+                if matches!(action, Action::RollCommit { .. }) {
+                    g.rolling_to = None;
+                }
+                let t = text::rejected_action(session.state(), &action, &error);
+                push_line(&mut g.journal, None, LineKind::Alert, t.clone());
+                g.toasts.push(Toast {
+                    text: t,
+                    left: TOAST_SECONDS,
+                });
+            }
+            SessionEvent::SnapshotOffered { seq, .. } => g.offer = Some(seq),
+            SessionEvent::Desync { error } => {
+                push_line(
+                    &mut g.journal,
+                    None,
+                    LineKind::Alert,
+                    format!("Out of sync, resyncing: {error}"),
+                );
+            }
+            SessionEvent::DataNeeded {
+                data_hash,
+                base_hash,
+                yasb_sha,
+            } => {
+                push_line(
+                    &mut g.journal,
+                    None,
+                    LineKind::Alert,
+                    text::host_other_data(&data_hash, &yasb_sha),
+                );
+                // Magazyn albo YASB po SHA: `data_update::guest_data` w tej samej klatce.
+                g.data_needed = Some(DataVersion {
+                    data_hash,
+                    base_hash,
+                    yasb_sha,
+                });
+            }
+            SessionEvent::DataUnavailable { data_hash, reason } => {
+                let t = text::data_unavailable(&data_hash, &reason);
+                push_line(&mut g.journal, None, LineKind::Alert, t.clone());
+                g.toasts.push(Toast {
+                    text: t.clone(),
+                    left: TOAST_SECONDS * 3.0,
+                });
+                g.error = Some(t);
+            }
+            SessionEvent::Error(e) => push_line(
+                &mut g.journal,
+                None,
+                LineKind::Alert,
+                format!("Network: {e}"),
+            ),
+            SessionEvent::Fatal(e) => {
+                push_line(
+                    &mut g.journal,
+                    None,
+                    LineKind::Alert,
+                    format!("Network stopped: {e}"),
+                );
+                g.toasts.push(Toast {
+                    text: format!("Network stopped: {e}"),
+                    left: TOAST_SECONDS * 3.0,
+                });
+                g.error = Some(e);
+            }
+            SessionEvent::Signal { from, signal } => {
+                debug!("signal from {from:?}: {signal:?}");
+                pointers.add(session.state(), from, signal);
+            }
+            SessionEvent::Stopped => {}
+        }
+    }
+    if g.journal.len() > MAX_JOURNAL {
+        let over = g.journal.len() - MAX_JOURNAL;
+        g.journal.drain(..over);
+    }
+    initial_counters(session, &new_ships, &mut g.counters_sent);
+    // Kolejka rzutów: następny, gdy poprzedni się skończył.
+    if !g.dice_queue.is_empty()
+        && Game::can_roll(session)
+        && let Some((spec, tray)) = g.dice_queue.pop_front()
+    {
+        g.rolling_to = Some(tray);
+        session.roll(spec);
+    }
+    let rebuild = need_rebuild.then(|| session.save_file());
+    if let Some(save) = rebuild {
+        g.rebuild_journal(&save);
+    }
+    if let Some(bot) = g.bot.as_mut() {
+        let mut spawned = Vec::new();
+        let mut rejects = Vec::new();
+        for ev in bot.poll() {
+            debug!("bot: {ev:?}");
+            match ev {
+                SessionEvent::Fatal(e) | SessionEvent::Error(e) => warn!("bot: {e}"),
+                SessionEvent::Rejected { error, action } => {
+                    warn!("bot: rejected {error}");
+                    if is_rule_reject(&error) {
+                        rejects.push(format!("guest: {error}: {action:?}"));
+                    }
+                }
+                SessionEvent::Applied { entry, events } if entry.actor == PlayerId::Guest => {
+                    spawned.extend(events.iter().filter_map(|e| match e {
+                        Event::ShipSpawned { ship, .. } => Some(*ship),
+                        _ => None,
+                    }));
+                }
+                _ => {}
+            }
+        }
+        initial_counters(bot, &spawned, &mut g.bot_counters_sent);
+        for r in rejects {
+            push_rule_reject(&mut g.rule_rejects, r);
+        }
+    }
+    g.refresh_hash();
+}
+
+/// Odrzucenie przez zasady, na którym skrypt kończy się błędem (albo które spełnia
+/// `ExpectRejected`): reguła przebiegu rundy albo koszt zdolności nie do pokrycia (klik w kartę,
+/// kratkę ładunku albo glif Mocy przy zerze, P-D7).
+fn is_rule_reject(e: &ActionError) -> bool {
+    matches!(
+        e,
+        ActionError::Rule(_) | ActionError::AbilityDenied { .. } | ActionError::CannotPay { .. }
+    )
+}
+
+/// Dopisuje odrzucenie przez zasady (najwyżej kilka ostatnich; bez skryptu nikt ich nie zdejmuje).
+fn push_rule_reject(list: &mut Vec<String>, text: String) {
+    const KEEP: usize = 8;
+    if list.len() >= KEEP {
+        list.remove(0);
+    }
+    list.push(text);
+}
+
+/// Startowe liczniki własnych statków testowych (raz, tylko gdy statek ich jeszcze nie ma).
+fn initial_counters(session: &mut Session, ships: &[ObjectId], sent: &mut BTreeSet<ObjectId>) {
+    for &id in ships {
+        let Some(ship) = session.state().ship(id) else {
+            continue;
+        };
+        // Statki z eskadry mają liczniki od razu z `SpawnSquad`.
+        let Some(t) = testships::by_name(&ship.name).filter(|_| ship.card.is_none()) else {
+            continue;
+        };
+        if !ship.counters.is_empty() || !sent.insert(id) {
+            continue;
+        }
+        for (counter, value) in [(Counter::Hull, t.hull), (Counter::Shields, t.shields)] {
+            if value > 0 {
+                session.propose(Action::SetCounter {
+                    ship: id,
+                    counter,
+                    value,
+                });
+            }
+        }
+    }
+}
+
+/// Gość patrzy na stół od swojej krawędzi: przy starcie sesji gościa kamera obraca się o 180
+/// stopni (raz na sesję).
+fn face_own_edge(
+    game: Res<Game>,
+    mut cams: Query<&mut crate::camera::OrbitCamera>,
+    mut had_session: Local<bool>,
+) {
+    let me = game.session.as_ref().map(Session::me);
+    if me.is_none() {
+        *had_session = false;
+        return;
+    }
+    if *had_session {
+        return;
+    }
+    *had_session = true;
+    if me == Some(PlayerId::Guest) {
+        for mut cam in &mut cams {
+            cam.heading = (cam.heading + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU);
+        }
+    }
+}
+
+fn tick_toasts(time: Res<Time>, mut game: ResMut<Game>) {
+    let dt = time.delta_secs();
+    if game.toasts.is_empty() {
+        return;
+    }
+    for t in &mut game.toasts {
+        t.left -= dt;
+    }
+    game.toasts.retain(|t| t.left > 0.0);
+}
+
+/// Przy wyjściu: `seq` i `state_hash` na stdout (porównanie dwóch instancji w testach).
+fn print_hash_on_exit(
+    mut exits: MessageReader<AppExit>,
+    game: Res<Game>,
+    pack: Res<Pack>,
+    mut done: Local<bool>,
+) {
+    if exits.read().next().is_none() || *done {
+        return;
+    }
+    *done = true;
+    println!("data_hash={}", hex(&pack.active.data_hash));
+    if let Some(s) = &game.session {
+        let st = s.state();
+        println!("seq={} hash={}", st.seq, hex(&state_hash(st)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spawn_poses_are_on_the_mat_and_face_each_other() {
+        let h = spawn_pose(PlayerId::Host, 0);
+        let g = spawn_pose(PlayerId::Guest, 0);
+        assert_eq!((h.heading, g.heading), (0, 180_000));
+        assert!(h.y < 0 && g.y > 0);
+        for n in 0..6 {
+            let p = spawn_pose(PlayerId::Host, n);
+            assert!(p.x.abs() < 457_200 - 20_000);
+        }
+        assert_ne!(spawn_pose(PlayerId::Host, 1), spawn_pose(PlayerId::Host, 2));
+    }
+
+    #[test]
+    fn move_samples_follow_the_trajectory() {
+        let mut st = GameState::new(GameId([1; 16]));
+        icewing_core::reducer::apply(
+            &mut st,
+            PlayerId::Host,
+            &Action::SpawnTestShip {
+                owner: PlayerId::Host,
+                size: icewing_core::geometry::BaseSize::Small,
+                pose: Pose::new(0, 0, 0),
+                name: "Kestrel".into(),
+            },
+        )
+        .unwrap();
+        let m = testships::maneuver("tr2").unwrap();
+        let a = Action::ExecuteManeuver {
+            ship: 1,
+            maneuver: m,
+        };
+        let to =
+            icewing_core::geometry::final_pose(Pose::new(0, 0, 0), m, st.ships[&1].size).unwrap();
+        let s = move_samples(&st, &a, None, Pose::new(0, 0, 0), to, MoveKind::Full);
+        assert_eq!(s.len(), usize::from(MOVE_SAMPLES) + 2);
+        assert_eq!(s.first(), Some(&Pose::new(0, 0, 0)));
+        assert_eq!(s.last(), Some(&to));
+        // Skręt w prawo: po drodze x rośnie, kurs rośnie.
+        assert!(s[s.len() / 2].x > 0);
+        let slam = Action::PerformAction {
+            ship: 1,
+            action: icewing_core::action::ShipAction::Slam(m),
+            difficulty: icewing_core::squad::Difficulty::White,
+        };
+        assert_eq!(
+            move_samples(&st, &slam, Some(m), Pose::new(0, 0, 0), to, MoveKind::Full),
+            s
+        );
+        assert!(move_samples(&st, &a, None, to, to, MoveKind::Blocked).is_empty());
+    }
+}

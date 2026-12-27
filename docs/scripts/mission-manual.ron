@@ -1,0 +1,14 @@
+(host: true, bot: true, steps: [
+    Squad("uip-ability-bossk.json"),
+    Guest(Squad("uip-ability-guest.json")),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: -152000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 0, y: 242000, heading: 180000)))),
+    Act(SetPhase(phase: Engagement, round: 2)),
+    Act(Pass(ship: 1)), Guest(Act(Pass(ship: 2))),
+    Act(NextPhase),
+    Guest(Act(SetObjectives(points: 4))),
+    Act(SetObjectives(points: 2)),
+    ExpectScore(host: 2, guest: 4, finished: false),
+    UiOpen("mission"),
+])

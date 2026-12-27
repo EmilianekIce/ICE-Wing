@@ -1,0 +1,11 @@
+// Krok UI.6: host bez gościa. Na środku stołu karta "Invite your opponent" z `Copy invite code`
+// i "Waiting for your opponent...", pod nią karta "Import your squad" (rozstawienie bez
+// eskadry). Na pasku nie ma już przycisków zaproszenia ani importu.
+// icewing --offline --no-relay --data-dir scratch\dsui --pack pack
+//         --script docs\scripts\ui-invite.ron --screenshot scratch\ui\invite.png --exit-after 120
+(
+    host: true,
+    steps: [
+        TopView,
+    ],
+)

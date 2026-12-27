@@ -1,0 +1,35 @@
+// Krok P.2: kratki bez nachodzenia. Obie strony maja Captain Oicunn (duza baza, kadlub 13 +
+// tarcze 4 po Hull Upgrade): w zakladce eskadry (statek 1) i na plakietce przeciwnika (5),
+// do tego Kestrel (statek testowy, A1.4 "hull na Kestrelu") w zakladkach. Plakietka Oicunna
+// przeciwnika ma zetony i straty: jeden rzad kratek albo liczby, wiersz zetonow widoczny.
+// Statki: host 1 Oicunn, 2 Ryad, 3 Foslo, 4 Kestrel; gosc 5 Oicunn, 6 Ryad, 7 Foslo.
+// docs\scripts\shots.ps1 -Script docs\scripts\uip-plates.ron -Name uip-plates
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, -90.0), heading: 0.0, pitch: 62.0, distance: 1150.0),
+        Squad("uip-empire.json"),
+        WaitShips(3),
+        TestShip(0),
+        WaitShips(4),
+        Guest(Squad("uip-empire.json")),
+        WaitShips(7),
+        Act(SetPose(object: 1, pose: (x: -150000, y: -200000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: -20000, y: -200000, heading: 0))),
+        Act(SetPose(object: 3, pose: (x: 80000, y: -200000, heading: 0))),
+        Act(SetPose(object: 4, pose: (x: 180000, y: -200000, heading: 0))),
+        Guest(Act(SetPose(object: 5, pose: (x: -60000, y: 120000, heading: 180000)))),
+        Guest(Act(SetPose(object: 6, pose: (x: 100000, y: 160000, heading: 180000)))),
+        Guest(Act(SetPose(object: 7, pose: (x: 220000, y: 80000, heading: 180000)))),
+        Act(SetCounter(ship: 1, counter: Hull, value: 11)),
+        Guest(Act(SetCounter(ship: 5, counter: Hull, value: 9))),
+        Guest(Act(SetCounter(ship: 5, counter: Shields, value: 2))),
+        Guest(Act(AddToken(ship: 5, token: Focus))),
+        Guest(Act(AddToken(ship: 5, token: Stress))),
+        Guest(Act(AddToken(ship: 5, token: Stress))),
+        Act(SetCounter(ship: 4, counter: Hull, value: 3)),
+        SelectShip(4),
+        PrintHash,
+    ],
+)

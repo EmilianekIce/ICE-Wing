@@ -1,0 +1,12 @@
+{
+  "name": "Device templates",
+  "faction": "galacticempire",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {"id": "scimitarsquadronpilot", "ship": "tiesabomber", "upgrades": {"device": ["clustermines"]}},
+    {"id": "scimitarsquadronpilot", "ship": "tiesabomber", "upgrades": {"device": ["thermaldetonators"], "modification": ["delayedfuses"]}},
+    {"id": "scimitarsquadronpilot", "ship": "tiesabomber", "upgrades": {"device": ["connernets"]}},
+    {"id": "scimitarsquadronpilot", "ship": "tiesabomber", "upgrades": {"device": ["electroprotonbomb"]}}
+  ]
+}

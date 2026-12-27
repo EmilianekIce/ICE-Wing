@@ -1,0 +1,35 @@
+{
+  "Test Wing": {
+    "aceone": {
+      "name": "Ace One",
+      "limited": 1,
+      "cost": 6,
+      "loadout": 12,
+      "slots": [],
+      "standard": "Yes",
+      "restricted": 0
+    },
+    "novapilot-xwa": {
+      "name": "Nova Pilot",
+      "subtitle": "Fixture Squad",
+      "limited": 1,
+      "cost": 4,
+      "loadout": 0,
+      "slots": [
+        "Talent",
+        "Modification"
+      ],
+      "keywords": [
+        "Testwing"
+      ],
+      "standard": "Yes"
+    },
+    "ghostpilot": {
+      "name": "Ghost Pilot",
+      "limited": 0,
+      "cost": 2,
+      "loadout": 0,
+      "slots": []
+    }
+  }
+}

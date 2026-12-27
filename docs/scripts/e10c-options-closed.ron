@@ -1,0 +1,41 @@
+// Krok 10c.4: manewry zamienne z karty, sekcja `Other maneuver` zwinięta (menu wygląda jak
+// bez karty: nic się nie otwiera ani nie podświetla po odsłonięciu tarczy). Host: Countess Ryad (statek 1) i Ved Foslo (2); gość:
+// eskadra Rebelii (3 Luke, 4-5 Red Squadron Veteran, 6 Garven Dreis). Faza aktywacji: gość
+// rusza statki inicjatywy 3, host odsłania tarczę Ryad (niebieska prosta 3) i otwiera menu.
+// Lista "Instead of s3:" z białym k3 (Ryad: zwiększ trudność, wykonaj
+// jako koiogran) widać dopiero po rozwinięciu sekcji: e10c-options.ron.
+// icewing --offline --data-dir scratch\ds10c4-options-closed --pack <paczka z data\abilities.json>
+//         --script docs\scripts\e10c-options-closed.ron --screenshot scratch\e10c4\options-closed.png --exit-after 180
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, -60.0), heading: 0.0, pitch: 62.0, distance: 1150.0),
+        Squad("e10c4-empire.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json")),
+        WaitShips(6),
+        Act(SetPose(object: 1, pose: (x: -120000, y: -250000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: 120000, y: -250000, heading: 0))),
+        Guest(Act(SetPose(object: 3, pose: (x: -200000, y: 250000, heading: 180000)))),
+        Guest(Act(SetPose(object: 4, pose: (x: -70000, y: 250000, heading: 180000)))),
+        Guest(Act(SetPose(object: 5, pose: (x: 70000, y: 250000, heading: 180000)))),
+        Guest(Act(SetPose(object: 6, pose: (x: 200000, y: 250000, heading: 180000)))),
+        NextPhase,                              // Planning, runda 1
+        Dial(ship: 1, code: "s3"),
+        Dial(ship: 2, code: "s2"),
+        Guest(Dial(ship: 3, code: "s2")),
+        Guest(Dial(ship: 4, code: "s2")),
+        Guest(Dial(ship: 5, code: "s2")),
+        Guest(Dial(ship: 6, code: "s2")),
+        RollFirstPlayer,
+        NextPhase,                              // System
+        NextPhase,                              // Activation
+        Guest(Reveal(ship: 4)),
+        Guest(Move(ship: 4, code: "s2")),
+        Guest(Reveal(ship: 5)),
+        Guest(Move(ship: 5, code: "s2")),
+        Reveal(ship: 1),
+        OpenMenu(1),
+        PrintHash,
+    ],
+)

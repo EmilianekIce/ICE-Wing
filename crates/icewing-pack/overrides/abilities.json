@@ -1,0 +1,447 @@
+{
+  "about": "Klikalne zdolności kart i manewry zamienne (PLAN.md 10c.4), kopiowane przez build-data do data/abilities.json. Zdolności: pierwsza partia z docs/flycasual-cards.csv (level 2), sprawdzona z tekstem karty YASB (tekst wygrywa, różnica w `note`). Manewry zamienne: docs/abilities-mod.md (tabele execute_options modu) sprawdzone z tekstem karty XWA. Klucze bazowe, strona B karty dwustronnej jako <xws>-sideb. `not_ported`: karty z docs/abilities-mod.md bez tabeli (powód trafia do raportu).",
+  "pilots": {
+    "bodicavenj": {
+      "abilities": [
+        {
+          "label": "Bonus attack: gain deplete",
+          "ops": [{ "token": "Deplete", "delta": 1 }],
+          "when": "AttackEnd",
+          "source": "flycasual:Standard/Pilots/Rebel/FangFighter/BodicaVenj.cs",
+          "note": "After another friendly ship defends, if you are not depleted: bonus primary attack against the attacker, then gain 1 deplete token."
+        }
+      ]
+    },
+    "captaindobbs": {
+      "abilities": [
+        {
+          "label": "Gain ion: cancel 1 hit",
+          "ops": [{ "token": "Ion", "delta": 1 }],
+          "when": "NeutralizeResults",
+          "source": "flycasual:Standard/Pilots/Empire/TIEDDefender/CaptainDobbs.cs",
+          "note": "Another friendly ship at range 0-1 defends, you are in the attack arc and not ionized; cancel the hit by hand. FlyCasual checks range 1 only, the card says 0-1."
+        }
+      ]
+    },
+    "darthmaul": {
+      "abilities": [
+        {
+          "label": "2 Force: bonus attack",
+          "ops": [{ "force": -2 }],
+          "when": "AttackEnd",
+          "source": "flycasual:Standard/Pilots/Separatists/SithInfiltrator/DarthMaul.cs",
+          "note": "Bonus primary attack against a different target (the same target if your attack missed)."
+        }
+      ]
+    },
+    "derekklivian": {
+      "abilities": [
+        {
+          "label": "Remove stress",
+          "ops": [{ "token": "Stress", "delta": -1 }],
+          "when": "ActionPerformed",
+          "source": "flycasual:Standard/Pilots/Rebel/RZ1AWing/DerekKlivian.cs",
+          "note": "After you acquire or spend a lock: remove 1 red token."
+        },
+        {
+          "label": "Remove strain",
+          "ops": [{ "token": "Strain", "delta": -1 }],
+          "when": "ActionPerformed",
+          "source": "flycasual:Standard/Pilots/Rebel/RZ1AWing/DerekKlivian.cs",
+          "note": "After you acquire or spend a lock: remove 1 red token."
+        },
+        {
+          "label": "Remove deplete",
+          "ops": [{ "token": "Deplete", "delta": -1 }],
+          "when": "ActionPerformed",
+          "source": "flycasual:Standard/Pilots/Rebel/RZ1AWing/DerekKlivian.cs",
+          "note": "After you acquire or spend a lock: remove 1 red token."
+        },
+        {
+          "label": "Remove ion",
+          "ops": [{ "token": "Ion", "delta": -1 }],
+          "when": "ActionPerformed",
+          "source": "flycasual:Standard/Pilots/Rebel/RZ1AWing/DerekKlivian.cs",
+          "note": "After you acquire or spend a lock: remove 1 red token."
+        }
+      ]
+    },
+    "dt798": {
+      "abilities": [
+        {
+          "label": "Gain strain: +1 attack die",
+          "ops": [{ "token": "Strain", "delta": 1 }],
+          "when": "AttackDeclared",
+          "source": "flycasual:Standard/Pilots/FO/TIEFoFighter/DT798.cs",
+          "note": "Primary attack, you are not strained; roll the extra die by hand."
+        }
+      ]
+    },
+    "idenversio-battleofyavin": {
+      "abilities": [
+        {
+          "label": "2 charges: prevent 1 damage",
+          "ops": [{ "card_charge": -2 }],
+          "when": "DamageDealt",
+          "source": "flycasual:Standard/Pilots/Empire/TIEInterceptor/IdenVersioBoY.cs",
+          "note": "A friendly TIE at range 0-1 would suffer damage. The card text wins over FlyCasual, which allows only TIE/ln fighters and prevents all damage."
+        }
+      ]
+    },
+    "killer": {
+      "abilities": [
+        {
+          "label": "+1 attack die: gain deplete",
+          "ops": [{ "token": "Deplete", "delta": 1 }],
+          "when": "AttackDeclared",
+          "source": "flycasual:Standard/Pilots/Republic/CloneZ95Headhunter/Killer.cs",
+          "note": "The defender has 2 or fewer hull remaining; roll the extra die by hand."
+        }
+      ]
+    },
+    "lieutenantkarsabi": {
+      "abilities": [
+        {
+          "label": "Gain stress: remove disarm",
+          "ops": [{ "token": "Stress", "delta": 1 }, { "token": "Disarm", "delta": -1 }],
+          "when": "TokenOrCardChanged",
+          "source": "flycasual:Extended/Pilots/Empire/AlphaClassStarWing/LieutenantKarsabi.cs",
+          "note": "After you gain a disarm token, if you are not stressed."
+        }
+      ]
+    },
+    "lukeskywalker": {
+      "abilities": [
+        {
+          "label": "Recover 1 Force",
+          "ops": [{ "force": 1 }],
+          "when": "AttackDeclared",
+          "source": "flycasual:Standard/Pilots/Rebel/T65XWing/LukeSkywalker.cs",
+          "note": "After you become the defender, before dice are rolled. FlyCasual recovers it automatically; the card says 'may'."
+        }
+      ]
+    },
+    "mornakee": {
+      "abilities": [
+        {
+          "label": "Charge: keep reinforce as aft",
+          "ops": [{ "card_charge": -1 }, { "token": "ReinforceAft", "delta": 1 }],
+          "when": "EndPhase",
+          "source": "flycasual:Standard/Pilots/Empire/VT49Decimator/MornaKee.cs",
+          "note": "The End Phase cleanup has already removed your fore reinforce token; this puts it back on the aft arc."
+        },
+        {
+          "label": "Charge: keep reinforce as fore",
+          "ops": [{ "card_charge": -1 }, { "token": "ReinforceFore", "delta": 1 }],
+          "when": "EndPhase",
+          "source": "flycasual:Standard/Pilots/Empire/VT49Decimator/MornaKee.cs",
+          "note": "The End Phase cleanup has already removed your aft reinforce token; this puts it back on the fore arc."
+        }
+      ]
+    },
+    "niennunb": {
+      "abilities": [
+        {
+          "label": "Remove that stress",
+          "ops": [{ "token": "Stress", "delta": -1 }],
+          "when": "TokenOrCardChanged",
+          "source": "flycasual:Standard/Pilots/Resistance/T70XWing/NienNunb.cs",
+          "note": "After you gain a stress token, if an enemy ship is in your front arc at range 0-1."
+        }
+      ]
+    },
+    "scorch": {
+      "abilities": [
+        {
+          "label": "Gain stress: +1 attack die",
+          "ops": [{ "token": "Stress", "delta": 1 }],
+          "when": "AttackDeclared",
+          "source": "flycasual:Standard/Pilots/FO/TIEFoFighter/Scorch.cs",
+          "note": "Primary attack, you are not stressed; roll the extra die by hand."
+        }
+      ]
+    },
+    "zizitlo": {
+      "abilities": [
+        {
+          "label": "Charge: gain focus",
+          "ops": [{ "card_charge": -1 }, { "token": "Focus", "delta": 1 }],
+          "when": "AttackEnd",
+          "source": "flycasual:Standard/Pilots/Resistance/RZ2AWing/ZiziTlo.cs"
+        },
+        {
+          "label": "Charge: gain evade",
+          "ops": [{ "card_charge": -1 }, { "token": "Evade", "delta": 1 }],
+          "when": "AttackEnd",
+          "source": "flycasual:Standard/Pilots/Resistance/RZ2AWing/ZiziTlo.cs"
+        }
+      ]
+    },
+    "herasyndulla": {
+      "maneuver_options": {
+        "rtl1": ["rtl1", "rtr1", "rtl3", "rtr3", "rk4"],
+        "rtr1": ["rtl1", "rtr1", "rtl3", "rtr3", "rk4"],
+        "rtl3": ["rtl1", "rtr1", "rtl3", "rtr3", "rk4"],
+        "rtr3": ["rtl1", "rtr1", "rtl3", "rtr3", "rk4"],
+        "rk4": ["rtl1", "rtr1", "rtl3", "rtr3", "rk4"],
+        "bs1": ["bs1", "bbl1", "bbr1", "bs2"],
+        "bbl1": ["bs1", "bbl1", "bbr1", "bs2"],
+        "bbr1": ["bs1", "bbl1", "bbr1", "bs2"],
+        "bs2": ["bs1", "bbl1", "bbr1", "bs2"]
+      }
+    },
+    "herasyndulla-vcx100lightfreighter": {
+      "maneuver_options": {
+        "rtl1": ["rtl1", "rtr1", "rtl3", "rtr3", "rk4"],
+        "rtr1": ["rtl1", "rtr1", "rtl3", "rtr3", "rk4"],
+        "rtl3": ["rtl1", "rtr1", "rtl3", "rtr3", "rk4"],
+        "rtr3": ["rtl1", "rtr1", "rtl3", "rtr3", "rk4"],
+        "rk4": ["rtl1", "rtr1", "rtl3", "rtr3", "rk4"],
+        "bs1": ["bs1", "bbl2", "bbr2", "bs2"],
+        "bbl2": ["bs1", "bbl2", "bbr2", "bs2"],
+        "bbr2": ["bs1", "bbl2", "bbr2", "bs2"],
+        "bs2": ["bs1", "bbl2", "bbr2", "bs2"]
+      }
+    },
+    "vedfoslo": {
+      "maneuver_options": {
+        "ws1": ["ws1", "ws2"],
+        "bs2": ["bs1", "bs2", "bs3"],
+        "bs3": ["bs2", "bs3", "bs4"],
+        "ws4": ["ws3", "ws4", "ws5"],
+        "ws5": ["ws4", "ws5"],
+        "bbl1": ["bbl1", "bbl2"],
+        "bbr1": ["bbr1", "bbr2"],
+        "bbl2": ["bbl1", "bbl2", "bbl3"],
+        "bbr2": ["bbr1", "bbr2", "bbr3"],
+        "wbl3": ["wbl2", "wbl3"],
+        "wbr3": ["wbr2", "wbr3"],
+        "wtl2": ["wtl1", "wtl2", "wtl3"],
+        "wtr2": ["wtr1", "wtr2", "wtr3"],
+        "wtl3": ["wtl2", "wtl3"],
+        "wtr3": ["wtr2", "wtr3"],
+        "rtl3t": ["rtl2t", "rtl3t"],
+        "rtr3t": ["rtr2t", "rtr3t"],
+        "rk4": ["rk3", "rk4", "rk5"]
+      }
+    },
+    "countessryad": {
+      "maneuver_options": {
+        "bs2": ["bs2", "wk2"],
+        "bs3": ["bs3", "wk3"],
+        "bs4": ["bs4", "wk4"],
+        "bs5": ["bs5", "wk5"]
+      }
+    },
+    "ig88d": {
+      "maneuver_options": {
+        "rbl3s": ["rtl3s", "rbl3s", "rk3"],
+        "rbr3s": ["rk3", "rbr3s", "rtr3s"]
+      }
+    },
+    "captainhark": {
+      "maneuver_options": {
+        "rs0": ["rbl1z", "rs0", "rbr1z"]
+      }
+    },
+    "slider": {
+      "maneuver_options": {
+        "bbl2": ["bbl2", "bbl2z"],
+        "bbr2": ["bbr2", "bbr2z"]
+      }
+    },
+    "keovenzee": {
+      "maneuver_options": {
+        "wtl1": ["wtl1", "rtl1z"],
+        "wtr1": ["wtr1", "rtr1z"],
+        "btl2": ["btl2", "wtl2z"],
+        "bbl2": ["bbl2", "wbl2z"],
+        "bbr2": ["bbr2", "wbr2z"],
+        "btr2": ["btr2", "wtr2z"],
+        "wtl3": ["wtl3", "rtl3z"],
+        "wbl3": ["wbl3", "rbl3z"],
+        "wbr3": ["wbr3", "rbr3z"],
+        "wtr3": ["wtr3", "rtr3z"]
+      }
+    },
+    "sicko": {
+      "options_note": "Only while Sickening Maneuver is assigned (gain 1 strain by hand for a bank or turn). These maneuvers stay red even while stressed (you still gain 1 stress).",
+      "red_while_stressed": true,
+      "maneuver_options": {
+        "wbl1": ["wbl1", "wbl1z"],
+        "wbr1": ["wbr1", "wbr1z"],
+        "wtl2": ["wtl2", "wtl2z"],
+        "wbl2": ["wbl2", "wbl2z"],
+        "wbr2": ["wbr2", "wbr2z"],
+        "wtr2": ["wtr2", "wtr2z"],
+        "rtl3": ["rtl3", "rtl3z"],
+        "wbl3": ["wbl3", "wbl3z"],
+        "wbr3": ["wbr3", "wbr3z"],
+        "rtr3": ["rtr3", "rtr3z"],
+        "bs1": ["bs1", "rk1"],
+        "bs2": ["bs2", "rk2"],
+        "ws3": ["ws3", "rk3"],
+        "rs4": ["rs4", "rk4"]
+      }
+    }
+  },
+  "upgrades": {
+    "deuteriumpowercells": {
+      "abilities": [
+        {
+          "label": "Charge+disarm: recover shield",
+          "ops": [{ "card_charge": -1 }, { "token": "Disarm", "delta": 1 }, { "shields": 1 }],
+          "when": "SystemPhase",
+          "source": "flycasual:Standard/Upgrades/Tech/DeuteriumPowerCells.cs"
+        },
+        {
+          "label": "Charge: stress instead",
+          "ops": [{ "card_charge": -1 }, { "token": "Stress", "delta": 1 }],
+          "when": "TokenOrCardChanged",
+          "source": "flycasual:Standard/Upgrades/Tech/DeuteriumPowerCells.cs",
+          "note": "Before you would gain 1 non-lock token, if you are not stressed: gain this stress token instead of that token."
+        }
+      ]
+    },
+    "overtunedmodulators": {
+      "abilities": [
+        {
+          "label": "Charge: gain 3 calculate",
+          "ops": [{ "card_charge": -1 }, { "token": "Calculate", "delta": 3 }],
+          "when": "SystemPhase",
+          "source": "flycasual:Standard/Upgrades/Illicit/OvertunedModulators.cs",
+          "note": "If you are not stressed. The End Phase strain part is done by hand."
+        }
+      ]
+    },
+    "slavei": {
+      "maneuver_options": {
+        "bbl1": ["bbl1", "bbr1"],
+        "bbr1": ["bbr1", "bbl1"],
+        "wbl2": ["wbl2", "wbr2"],
+        "wbr2": ["wbr2", "wbl2"],
+        "wbl3": ["wbl3", "wbr3"],
+        "wbr3": ["wbr3", "wbl3"],
+        "wtl1": ["wtl1", "wtr1"],
+        "wtr1": ["wtr1", "wtl1"],
+        "wtl2": ["wtl2", "wtr2"],
+        "wtr2": ["wtr2", "wtl2"]
+      }
+    },
+    "grapplingstruts-sideb": {
+      "abilities": [
+        {
+          "label": "Remove 1 stress",
+          "ops": [{ "token": "Stress", "delta": -1 }],
+          "when": "DialRevealed",
+          "source": "card-text",
+          "note": "Open side: you skipped your Execute Maneuver step at range 0 of an asteroid or debris cloud (the white s0, tl0, tr0 options under Instead of rotate you in place)."
+        }
+      ],
+      "maneuver_options": {
+        "rk1": ["rk1", "ws0"],
+        "wtl1": ["wtl1", "wtl0"],
+        "wtr1": ["wtr1", "wtr0"],
+        "wbl2": ["wbl2", "wtl0"],
+        "wbr2": ["wbr2", "wtr0"],
+        "btl2": ["btl2", "wtl0"],
+        "btr2": ["btr2", "wtr0"],
+        "rtl2t": ["rtl2t", "wtl0"],
+        "rtr2t": ["rtr2t", "wtr0"],
+        "rbl3": ["rbl3", "wtl0"],
+        "rbr3": ["rbr3", "wtr0"],
+        "wtl3": ["wtl3", "wtl0"],
+        "wtr3": ["wtr3", "wtr0"],
+        "bs3": ["bs3", "ws0"],
+        "bs4": ["bs4", "ws0"],
+        "ws5": ["ws5", "ws0"]
+      }
+    },
+    "landingstruts-sideb": {
+      "abilities": [
+        {
+          "label": "Remove 1 stress",
+          "ops": [{ "token": "Stress", "delta": -1 }],
+          "when": "DialRevealed",
+          "source": "card-text",
+          "note": "Open side: you skipped your Execute Maneuver step at range 0 of an asteroid or debris cloud (the white s0, tl0, tr0 options under Instead of rotate you in place)."
+        }
+      ],
+      "maneuver_options": {
+        "ws1": ["ws1", "ws0"],
+        "rbl1": ["rbl1", "wtl0"],
+        "rbr1": ["rbr1", "wtr0"],
+        "wtl1": ["wtl1", "wtl0"],
+        "wtr1": ["wtr1", "wtr0"],
+        "wbl2": ["wbl2", "wtl0"],
+        "wbr2": ["wbr2", "wtr0"],
+        "btl2": ["btl2", "wtl0"],
+        "btr2": ["btr2", "wtr0"],
+        "rk2": ["rk2", "ws0"],
+        "rtl2t": ["rtl2t", "wtl0"],
+        "rtr2t": ["rtr2t", "wtr0"],
+        "wtl3": ["wtl3", "wtl0"],
+        "wtr3": ["wtr3", "wtr0"],
+        "bs3": ["bs3", "ws0"],
+        "ws4": ["ws4", "ws0"],
+        "rs5": ["rs5", "ws0"]
+      }
+    },
+    "repulsorliftstabilizers-sideb": {
+      "maneuver_options": {
+        "rbl1": ["rbl1", "rbl1z"],
+        "rbr1": ["rbr1", "rbr1z"],
+        "btl2": ["btl2", "btl2z"],
+        "wbl2": ["wbl2", "wbl2z"],
+        "wbr2": ["wbr2", "wbr2z"],
+        "btr2": ["btr2", "btr2z"],
+        "wtl3": ["wtl3", "wtl3z"],
+        "rbl3": ["rbl3", "rbl3z"],
+        "rbr3": ["rbr3", "rbr3z"],
+        "wtr3": ["wtr3", "wtr3z"]
+      }
+    },
+    "precisionionengines": {
+      "maneuver_options": {
+        "rk1": ["rk1", "rbl1s", "rbr1s"],
+        "rk2": ["rk2", "rbl2s", "rbr2s"],
+        "rk3": ["rk3", "rbl3s", "rbr3s"],
+        "wk1": ["wk1", "wbl1s", "wbr1s"],
+        "wk2": ["wk2", "wbl2s", "wbr2s"],
+        "wk3": ["wk3", "wbl3s", "wbr3s"]
+      }
+    },
+    "wingedreversal-legendsandrelics": {
+      "maneuver_options": {
+        "btl1": ["btl1", "wtl1t"],
+        "btl2": ["btl2", "wtl2t"],
+        "btl3": ["btl3", "wtl3t"],
+        "btr1": ["btr1", "wtr1t"],
+        "btr2": ["btr2", "wtr2t"],
+        "btr3": ["btr3", "wtr3t"],
+        "wtl1": ["wtl1", "rtl1t"],
+        "wtl2": ["wtl2", "rtl2t"],
+        "wtl3": ["wtl3", "rtl3t"],
+        "wtr1": ["wtr1", "rtr1t"],
+        "wtr2": ["wtr2", "rtr2t"],
+        "wtr3": ["wtr3", "rtr3t"],
+        "rtl1": ["rtl1", "rtl1t"],
+        "rtl2": ["rtl2", "rtl2t"],
+        "rtl3": ["rtl3", "rtl3t"],
+        "rtr1": ["rtr1", "rtr1t"],
+        "rtr2": ["rtr2", "rtr2t"],
+        "rtr3": ["rtr3", "rtr3t"]
+      }
+    }
+  },
+  "not_ported": {
+    "darkcurse-battleofyavin": "mod: rk3 -> rbl3s|rbr3s; the XWA card text (attacker's dice cannot be modified) has no maneuver change",
+    "klick-siegeofcoruscant": "mod: rk2 -> rbl2s|rbr2s; the XWA card text (prevent range bonuses) has no maneuver change",
+    "bokatankryze-armedanddangerous": "mod: talon options; the XWA card text (reroll 1 attack die) has no maneuver change",
+    "seasonednavigator": "mod computes the table from the ship's dial (Crew, any ship); use Other maneuver",
+    "kaydelconnix": "mod computes the table from the ship's dial; use Other maneuver",
+    "r2a6": "mod computes the table from the ship's dial; use Other maneuver",
+    "ig2000": "table only when another friendly IG-88D has IG-2000 (squad condition); use Other maneuver",
+    "forceadeptpilot": "card is not in the XWA card data"
+  }
+}

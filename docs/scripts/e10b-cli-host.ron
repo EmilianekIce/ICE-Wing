@@ -1,0 +1,18 @@
+// Krok 10b.4: Undo po obu stronach w dwóch procesach icewing-cli (host). Razem z
+// e10b-cli-guest.ron daje 12 wpisów logu i ten sam `seq=12 hash=...` po obu stronach.
+// Faza Setup (bez blokad przebiegu): tarcza, odsłonięcie, manewr, beczka i ich cofanie.
+// icewing-cli host --no-pack --script docs\scripts\e10b-cli-host.ron --save scratch\e10b\host.icesave
+//     --ticket-file scratch\e10b\ticket.txt --no-relay --bind 127.0.0.1:0
+[
+    Act(SpawnTestShip(owner: Host, size: Small, pose: (x: 0, y: -100000, heading: 0), name: "Kestrel")),   // 1
+    WaitShips(2),                            // gość: 2
+    Dial(ship: 1, code: "s2"),               // 3
+    Reveal(ship: 1),                         // 4
+    Move(ship: 1, code: "s2"),               // 5
+    Act(Undo),                               // 6: manewr cofnięty (tarcza znów niewykonana)
+    Move(ship: 1, code: "rl1"),              // 7: beczka
+    WaitSeq(9),                              // gość: dopalacz i jego cofnięcie
+    Act(Undo),                               // 10: beczka cofnięta
+    Act(Undo),                               // 11: odsłonięcie cofnięte (tarcza znów zakryta)
+    WaitSeq(12),                             // czat gościa
+]

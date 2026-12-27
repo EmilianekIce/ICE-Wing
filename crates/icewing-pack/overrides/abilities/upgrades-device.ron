@@ -1,0 +1,247 @@
+// Ulepszenia: Device: programy kart silnika zdolności v2 (PLAN.md P-D14, typy w
+// crates\icewing-core\src\ability.rs, próbki w samples.ron).
+// Wpis: "<xws>": Program((abilities: [...], passives: [...])) | Same("<xws>") | None("powód");
+// strona B ulepszenia dwustronnego jako "<xws>-sideb". Nad każdym wpisem komentarz z tekstem
+// karty. Plik stały: fale P.14 dopisują wpisy, ale go nie tworzą ani nie przemianowują.
+(
+    upgrades: {
+        // A 1-straight drop, with either end of the team facing the ship.
+        "clanwrencommandos": Program((abilities: [
+            (label: "Drop facing away", when: Phase(System, During), cost: [Charge(1)],
+                steps: [DropCommando(team: ClanWren, front: false)]),
+            (label: "Drop facing carrier", when: Phase(System, During), cost: [Charge(1)],
+                steps: [DropCommando(team: ClanWren, front: true)]),
+        ])),
+        // A 1-straight drop, with either end of the team facing the ship.
+        "deathwatchcommandos": Program((abilities: [
+            (label: "Drop facing away", when: Phase(System, During), cost: [Charge(1)],
+                steps: [DropCommando(team: DeathWatch, front: false)]),
+            (label: "Drop facing carrier", when: Phase(System, During), cost: [Charge(1)],
+                steps: [DropCommando(team: DeathWatch, front: true)]),
+        ])),
+        // A 1-straight drop, with either end of the team facing the ship.
+        "imperialsupercommandos": Program((abilities: [
+            (label: "Drop facing away", when: Phase(System, During), cost: [Charge(1)],
+                steps: [DropCommando(team: Imperial, front: false)]),
+            (label: "Drop facing carrier", when: Phase(System, During), cost: [Charge(1)],
+                steps: [DropCommando(team: Imperial, front: true)]),
+        ])),
+        // A 1-straight drop, with either end of the team facing the ship.
+        "mandaloriansupercommandos": Program((abilities: [
+            (label: "Drop facing away", when: Phase(System, During), cost: [Charge(1)],
+                steps: [DropCommando(team: Mandalorian, front: false)]),
+            (label: "Drop facing carrier", when: Phase(System, During), cost: [Charge(1)],
+                steps: [DropCommando(team: Mandalorian, front: true)]),
+        ])),
+        // A 1-straight drop, with either end of the team facing the ship.
+        "niteowlcommandos": Program((abilities: [
+            (label: "Drop facing away", when: Phase(System, During), cost: [Charge(1)],
+                steps: [DropCommando(team: NiteOwl, front: false)]),
+            (label: "Drop facing carrier", when: Phase(System, During), cost: [Charge(1)],
+                steps: [DropCommando(team: NiteOwl, front: true)]),
+        ])),
+        // Drop-Seat bay replaces the straight crew remote template with a bank.
+        "dropseatbay": Program((abilities: [
+            (label: "Rear · bank left", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: CommandoBank(turn: Left, side: None))]),
+            (label: "Rear · bank right", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: CommandoBank(turn: Right, side: None))]),
+            (label: "Left edge · bank left", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: CommandoBank(turn: Left, side: Some(Left)))]),
+            (label: "Left edge · bank right", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: CommandoBank(turn: Right, side: Some(Left)))]),
+            (label: "Right edge · bank left", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: CommandoBank(turn: Left, side: Some(Right)))]),
+            (label: "Right edge · bank right", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: CommandoBank(turn: Right, side: Some(Right)))]),
+        ])),
+        // At the start of Engagement spend a calculate and a nonrecoverable charge.
+        "discordmissiles": Program((abilities: [
+            (label: "Launch swarm 3 straight", when: Phase(Engagement, Start),
+                cost: [Token(Kind(Calculate), 1), Charge(1)], steps: [LaunchSwarm(None)]),
+            (label: "Launch swarm 3 bank left", when: Phase(Engagement, Start),
+                cost: [Token(Kind(Calculate), 1), Charge(1)], steps: [LaunchSwarm(Some(Left))]),
+            (label: "Launch swarm 3 bank right", when: Phase(Engagement, Start),
+                cost: [Token(Kind(Calculate), 1), Charge(1)], steps: [LaunchSwarm(Some(Right))]),
+        ])),
+        // End phase. One charge for a drop or launch with any speed 3 template.
+        "drk1probedroids": Program((abilities: [
+            (label: "Launch 3 straight", when: Phase(End, During), cost: [Charge(1)],
+                steps: [DeployProbe((guides: Front, template: (bearing: Straight, speed: 3, direction: None, extra: None)))]),
+            (label: "Launch 3 bank left", when: Phase(End, During), cost: [Charge(1)],
+                steps: [DeployProbe((guides: Front, template: (bearing: Bank, speed: 3, direction: Some(Left), extra: None)))]),
+            (label: "Launch 3 bank right", when: Phase(End, During), cost: [Charge(1)],
+                steps: [DeployProbe((guides: Front, template: (bearing: Bank, speed: 3, direction: Some(Right), extra: None)))]),
+            (label: "Launch 3 turn left", when: Phase(End, During), cost: [Charge(1)],
+                steps: [DeployProbe((guides: Front, template: (bearing: Turn, speed: 3, direction: Some(Left), extra: None)))]),
+            (label: "Launch 3 turn right", when: Phase(End, During), cost: [Charge(1)],
+                steps: [DeployProbe((guides: Front, template: (bearing: Turn, speed: 3, direction: Some(Right), extra: None)))]),
+            (label: "Drop 3 straight", when: Phase(End, During), cost: [Charge(1)],
+                steps: [DeployProbe((guides: Rear, template: (bearing: Straight, speed: 3, direction: None, extra: None)))]),
+            (label: "Drop 3 bank left", when: Phase(End, During), cost: [Charge(1)],
+                steps: [DeployProbe((guides: Rear, template: (bearing: Bank, speed: 3, direction: Some(Left), extra: None)))]),
+            (label: "Drop 3 bank right", when: Phase(End, During), cost: [Charge(1)],
+                steps: [DeployProbe((guides: Rear, template: (bearing: Bank, speed: 3, direction: Some(Right), extra: None)))]),
+            (label: "Drop 3 turn left", when: Phase(End, During), cost: [Charge(1)],
+                steps: [DeployProbe((guides: Rear, template: (bearing: Turn, speed: 3, direction: Some(Left), extra: None)))]),
+            (label: "Drop 3 turn right", when: Phase(End, During), cost: [Charge(1)],
+                steps: [DeployProbe((guides: Rear, template: (bearing: Turn, speed: 3, direction: Some(Right), extra: None)))]),
+        ])),
+        // System Phase. Drop a Blazer Bomb using the 1 straight template.
+        "blazerbomb": Program((abilities: [(
+            label: "Drop Blazer Bomb",
+            when: Phase(System, During), cost: [Charge(1)],
+            steps: [Drop(kind: BlazerBomb, speed: 1)],
+        )])),
+        // System Phase. Launch a cloud with a fuse. This charge cannot be recovered.
+        "electrochaffmissiles": Program((abilities: [
+            (label: "Launch cloud (4 straight)", when: Phase(System, During),
+                cost: [Charge(1)], steps: [PlaceObstacle(kind: ElectroChaff)]),
+            (label: "Launch cloud (3 bank left)", when: Phase(System, During),
+                cost: [Charge(1)], steps: [PlaceObstacle(kind: ElectroChaff, bank: Some(Left))]),
+            (label: "Launch cloud (3 bank right)", when: Phase(System, During),
+                cost: [Charge(1)], steps: [PlaceObstacle(kind: ElectroChaff, bank: Some(Right))]),
+        ])),
+        // White action. Drop loose cargo with the 1 straight template.
+        "riggedcargochute": Program((abilities: [(
+            label: "Drop loose cargo", when: Action(White), cost: [Charge(1)],
+            steps: [PlaceObstacle(kind: LooseCargo)],
+        )])),
+        // White actions. Recover one astromech charge or drop spare parts and break incoming locks.
+        "sparepartscanisters": Program((abilities: [
+            (label: "Recover astromech charge", when: Action(White),
+                cond: HasCard(Upgrade(of: This, slot: Some("Astromech"), charge: BelowMax)),
+                cost: [Charge(1)], steps: [
+                    ChooseCard(Upgrade(of: This, slot: Some("Astromech"), charge: BelowMax)),
+                    Recover(This, ChargeOf(Chosen), N(1)),
+                ]),
+            (label: "Drop spare parts", when: Action(White), cost: [Charge(1)],
+                steps: [PlaceObstacle(kind: SpareParts), Lock(BreakAssigned(who: This))]),
+        ])),
+        // During the System Phase, if any of this card's charges are inactive, you must
+        // spend 1 charge to drop a Concussion Bomb using the 1 straight template, if able.
+        // Otherwise, you may spend 1 charge to drop one.
+        "concussionbombs": Program((abilities: [
+            (
+                label: "Drop Concussion Bomb",
+                when: Phase(System, During),
+                cond: Counter(This, Charge, Eq, N(3)),
+                cost: [Charge(1)],
+                steps: [Drop(kind: ConcussionBomb, speed: 1)],
+            ),
+            (
+                label: "Continue Concussion Bomb drops",
+                when: Phase(System, Start),
+                mode: Must,
+                cond: All([Counter(This, Charge, Ge, N(1)), Counter(This, Charge, Le, N(2))]),
+                cost: [Charge(1)],
+                steps: [Drop(kind: ConcussionBomb, speed: 1)],
+            ),
+        ])),
+        // During the System Phase, you may spend 1 charge to drop a Proton Bomb using the 1 straight template.
+        "protonbombs": Program((abilities: [(
+            label: "Drop Proton Bomb",
+            when: Phase(System, During),
+            cost: [Charge(1)],
+            steps: [Drop(kind: ProtonBomb, speed: 1)],
+        )])),
+        // During the System Phase, you may spend 1 charge to drop an Ion Bomb using the 1 straight template.
+        "ionbombs": Program((abilities: [(
+            label: "Drop Ion Bomb",
+            when: Phase(System, During),
+            cost: [Charge(1)],
+            steps: [Drop(kind: IonBomb, speed: 1)],
+        )])),
+        // During the System Phase, you may spend 1 charge to drop a Seismic Charge with the 1 straight template.
+        "seismiccharges": Program((abilities: [(
+            label: "Drop Seismic Charge",
+            when: Phase(System, During),
+            cost: [Charge(1)],
+            steps: [Drop(kind: SeismicCharge, speed: 1)],
+        )])),
+        // During the System Phase, you may spend 1 charge to drop a Bomblet with the 1 straight template.
+        // At the start of the Activation Phase, you may spend 1 shield to recover 2 charges.
+        "bombletgenerator": Program((abilities: [
+            (
+                label: "Drop Bomblet",
+                when: Phase(System, During),
+                cost: [Charge(1)],
+                steps: [Drop(kind: Bomblet, speed: 1)],
+            ),
+            (
+                label: "Spend shield to recharge",
+                when: Phase(Activation, Start),
+                cost: [Shield(1)],
+                steps: [Recover(This, Charge, N(2))],
+            ),
+        ])),
+        // During the System Phase, you may spend 1 charge to drop an Electro-Proton Bomb with
+        // the 1 straight template. Then place 1 fuse marker on that device. This card's charge
+        // cannot be recovered. The initial fuse is part of placing this kind of device.
+        "electroprotonbomb": Program((abilities: [(
+            label: "Drop Electro-Proton Bomb",
+            when: Phase(System, During),
+            cost: [Charge(1)],
+            steps: [Drop(kind: ElectroProtonBomb, speed: 1)],
+        )])),
+        // During the System Phase, you may spend up to 2 charges to drop that many Thermal
+        // Detonators using the 1 or 2 straight template. Each must use a different template.
+        // When you reload this card, recover 1 additional charge (handled by Reload).
+        "thermaldetonators": Program((abilities: [
+            (
+                label: "Drop one (1 straight)",
+                when: Phase(System, During),
+                cost: [Charge(1)],
+                steps: [Drop(kind: ThermalDetonator, speed: 1)],
+            ),
+            (
+                label: "Drop one (2 straight)",
+                when: Phase(System, During),
+                cost: [Charge(1)],
+                steps: [Drop(kind: ThermalDetonator, speed: 2)],
+            ),
+            (
+                label: "Drop both (1 and 2 straight)",
+                when: Phase(System, During),
+                cost: [Charge(2)],
+                steps: [
+                    Drop(kind: ThermalDetonator, speed: 1),
+                    Drop(kind: ThermalDetonator, speed: 2),
+                ],
+            ),
+            (
+                label: "Drop both (2 and 1 straight)",
+                when: Phase(System, During),
+                cost: [Charge(2)],
+                steps: [
+                    Drop(kind: ThermalDetonator, speed: 2),
+                    Drop(kind: ThermalDetonator, speed: 1),
+                ],
+            ),
+        ])),
+        // During the System Phase, you may spend 1 charge to drop a Proximity Mine using
+        // the 1 straight template. This card's charge cannot be recovered.
+        "proximitymines": Program((abilities: [(
+            label: "Drop Proximity Mine",
+            when: Phase(System, During),
+            cost: [Charge(1)],
+            steps: [Drop(kind: ProximityMine, speed: 1)],
+        )])),
+        // During the System Phase, you may spend 1 charge to drop a Conner Net using
+        // the 1 straight template. This card's charge cannot be recovered.
+        "connernets": Program((abilities: [(
+            label: "Drop Conner Net",
+            when: Phase(System, During),
+            cost: [Charge(1)],
+            steps: [Drop(kind: ConnerNet, speed: 1)],
+        )])),
+        // During the System Phase, you may spend 1 charge to drop a Cluster Mine set
+        // using the 1 straight template. This card's charge cannot be recovered.
+        "clustermines": Program((abilities: [(
+            label: "Drop Cluster Mine set",
+            when: Phase(System, During),
+            cost: [Charge(1)],
+            steps: [Drop(kind: ClusterMine, speed: 1)],
+        )])),
+    },
+)

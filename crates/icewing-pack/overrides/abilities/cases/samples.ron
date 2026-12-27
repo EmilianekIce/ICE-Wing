@@ -1,0 +1,1166 @@
+// Przypadki testowe próbek (krok P.13.1, PLAN.md P-D14 pkt 11): klucz `sekcja.xws` programu z
+// plików źródłowych -> lista przypadków. Format: docs\ability-authoring.md. Statki: najpierw
+// hosta, potem gościa; identyfikatory 1, 2, ... w tej kolejności. Pozycje w mm, host kursem
+// +Y, gość naprzeciw. Każda akcja `Do` jest dodatkowo cofana i porównywana ze stanem sprzed niej.
+{
+    "pilots.blackout": [
+        (
+            name: "Blackout: asteroid adds one defense die and pilot removes two before roll",
+            ships: [
+                (owner: Host, at: (0, -90), initiative: 5, pilot: Some("pilots.blackout")),
+                (owner: Guest, at: (0, 90)),
+            ],
+            obstacles: [
+                ("coreasteroid5", 0, 0, 0), ("coreasteroid1", -200, -190, 0),
+                ("coreasteroid2", 200, -190, 0), ("coreasteroid0", -200, 190, 0),
+                ("coreasteroid1", 200, 190, 0), ("coreasteroid2", 200, 0, 0),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, EndDiceStep),
+            ],
+            expect: [Obstructed(true), Dice(3, 1)],
+        ),
+        (
+            name: "Blackout: clear shot does not reduce agility",
+            ships: [
+                (owner: Host, at: (0, -90), initiative: 5, pilot: Some("pilots.blackout")),
+                (owner: Guest, at: (0, 90)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, EndDiceStep),
+            ],
+            expect: [Obstructed(false), Dice(3, 2)],
+        ),
+    ],
+    // R2 Astromech: After you reveal your dial, you may spend 1 [Charge] and gain 1 disarm
+    // token to recover 1 shield.
+    "upgrades.r2astromech": [(
+        name: "r2: shield after reveal",
+        ships: [
+            (owner: Host, at: (0, 0), shields: 2,
+             upgrades: [(key: "upgrades.r2astromech", slot: "Astromech", charges: 2)]),
+            (owner: Guest, at: (0, 300)),
+        ],
+        steps: [
+            Do(Host, SetCounter(ship: 1, counter: Shields, value: 1)),
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), NotNow),
+            Reveal(1, (bearing: Straight, speed: 2, direction: None, extra: None)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Limit),
+        ],
+        expect: [
+            Tokens(1, Disarm, 1),
+            Counter(1, Shields, 2),
+            Counter(1, UpgradeCharges(0), 1),
+            Waiting(None),
+        ],
+    )],
+
+    // Garven Dreis: After you spend a focus token, you may choose 1 friendly ship at range
+    // 1-3. That ship gains 1 focus token. (Skupienie wydane w ataku: `ModifyDice`.)
+    "pilots.garvendreis-t65xwing": [(
+        name: "garven: focus spent in attack",
+        ships: [
+            (owner: Host, at: (0, -150), initiative: 4, pilot: Some("pilots.garvendreis-t65xwing"),
+             tokens: [Focus]),
+            (owner: Host, at: (60, -150), initiative: 2),
+            (owner: Guest, at: (0, 150), initiative: 2),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), NotNow),
+            Do(Host, Engage(ship: 1, target: 3)),
+            Roll(Host, Attack(count: 3)),
+            Do(Guest, EndDiceStep),
+            Do(Host, SetDieFace(roll: 1, die: 0, face: Focus)),
+            Do(Host, ModifyDice(source: Token(Focus), dice: [])),
+            Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            Deny(Host, AbilityInput(input: Ships([3])), WrongSide),
+            Deny(Host, AbilityInput(input: Ships([1])), BadTarget),
+            Deny(Guest, AbilityInput(input: Ships([2])), NotYourInput),
+            Do(Host, AbilityInput(input: Ships([2]))),
+        ],
+        expect: [Tokens(1, Focus, 0), Tokens(2, Focus, 1), Waiting(None)],
+    )],
+
+    // Major Vonreg: During the System Phase, you may choose 1 enemy ship in your [Bullseye
+    // Arc]. That ship gains 1 deplete or strain token of your choice.
+    "pilots.majorvonreg": [(
+        name: "vonreg: strain in bullseye",
+        ships: [
+            (owner: Host, at: (0, 0), pilot: Some("pilots.majorvonreg")),
+            (owner: Guest, at: (0, 140)),
+            (owner: Guest, at: (100, 140)),
+        ],
+        phase: Some(System),
+        steps: [
+            Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            Deny(Host, AbilityInput(input: Ships([3])), OutOfRange),
+            Do(Host, AbilityInput(input: Ships([2]))),
+            Deny(Guest, AbilityInput(input: Option(1)), NotYourInput),
+            Do(Host, AbilityInput(input: Option(1))),
+            Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Limit),
+        ],
+        expect: [Tokens(2, Strain, 1), Tokens(2, Deplete, 0), Waiting(None)],
+    )],
+
+    // Leia Organa: After a friendly ship fully executes a red maneuver, if it is at range 0-3,
+    // you may spend 1 [Force]. If you do, that ship gains 1 focus token or recovers 1 [Force].
+    "pilots.leiaorgana": [(
+        name: "leia: focus after red maneuver",
+        ships: [
+            (owner: Host, at: (0, 0), pilot: Some("pilots.leiaorgana"), force: 1),
+            (owner: Host, at: (60, 0)),
+            (owner: Guest, at: (0, 300)),
+        ],
+        steps: [
+            Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), NotNow),
+            Do(Host, ExecuteManeuverAs(ship: 2, difficulty: Red,
+                maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+            Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            Do(Host, AbilityInput(input: Option(0))),
+        ],
+        expect: [Tokens(2, Stress, 1), Tokens(2, Focus, 1), Counter(1, Force, 0)],
+    )],
+
+    // Asajj Ventress: At the start of the Engagement Phase, you may choose 1 enemy ship in your
+    // [Single Turret Arc] at range 0-2 and spend 1 [Force]. If you do, that ship gains 1 stress
+    // token unless it removes 1 green token.
+    "pilots.asajjventress": [
+        (
+            name: "asajj: no green token, stress without a window",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.asajjventress"), force: 1,
+                 attacks: ["Single Turret Arc"]),
+                (owner: Guest, at: (0, 140)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, AbilityInput(input: Ships([2]))),
+            ],
+            expect: [Tokens(2, Stress, 1), Counter(1, Force, 0), Waiting(None)],
+        ),
+        (
+            name: "asajj: defender chooses to remove focus",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.asajjventress"), force: 1,
+                 attacks: ["Single Turret Arc"]),
+                (owner: Guest, at: (0, 140), tokens: [Focus]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, AbilityInput(input: Ships([2]))),
+                Deny(Host, AbilityInput(input: Option(0)), NotYourInput),
+                Do(Guest, AbilityInput(input: Option(0))),
+            ],
+            expect: [Tokens(2, Stress, 0), Tokens(2, Focus, 0), Waiting(None)],
+        ),
+    ],
+
+    // Whirlwind: Before you engage, you may remove any number of jam tokens, then you may gain
+    // 1 focus token for each enemy ship that has you in its [Front Arc].
+    "pilots.whirlwind": [(
+        name: "whirlwind: shed jams, focus per enemy arc",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 4, pilot: Some("pilots.whirlwind"),
+             tokens: [Jam, Jam]),
+            (owner: Guest, at: (0, 140), initiative: 2),
+            (owner: Guest, at: (0, 300), initiative: 2),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            Deny(Host, AbilityInput(input: Number(3)), BadInput),
+            Do(Host, AbilityInput(input: Number(2))),
+            Do(Host, AbilityInput(input: Yes)),
+        ],
+        expect: [Tokens(1, Jam, 0), Tokens(1, Focus, 2), Waiting(None)],
+    )],
+
+    // Old Teroch: At the start of the Engagement Phase, you may choose 1 enemy ship at range 1.
+    // If you do and you are in its [Front Arc], it removes all of its green tokens.
+    "pilots.oldteroch": [(
+        name: "teroch: strip green tokens",
+        ships: [
+            (owner: Host, at: (0, 0), pilot: Some("pilots.oldteroch")),
+            (owner: Guest, at: (0, 140), tokens: [Focus, Evade, Stress]),
+            (owner: Guest, at: (0, 300)),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            Deny(Host, AbilityInput(input: Ships([3])), OutOfRange),
+            Do(Host, AbilityInput(input: Ships([2]))),
+        ],
+        expect: [Tokens(2, Focus, 0), Tokens(2, Evade, 0), Tokens(2, Stress, 1)],
+    )],
+
+    // Quinn Jast: At the start of the Engagement Phase, you may gain 1 disarm token to recover
+    // 1 [Charge] on 1 of your equipped upgrades.
+    "pilots.quinnjast": [(
+        name: "quinn: recover a torpedo charge",
+        ships: [
+            (owner: Host, at: (0, 0), pilot: Some("pilots.quinnjast"),
+             upgrades: [(key: "protontorpedoes", slot: "Torpedo", charges: 2)]),
+            (owner: Guest, at: (0, 300)),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, SetCounter(ship: 1, counter: UpgradeCharges(0), value: 1)),
+            Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+        ],
+        expect: [Tokens(1, Disarm, 1), Counter(1, UpgradeCharges(0), 2)],
+    )],
+
+    // Captain Phasma (załoga): At the end of the Engagement Phase, each enemy ship at range 0-1
+    // that is not stressed gains 1 stress token. (Obowiązek przy `NextPhase` z walki.)
+    "upgrades.captainphasma": [(
+        name: "phasma: stress at range 0-1 at end of engagement",
+        ships: [
+            (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.captainphasma")]),
+            (owner: Guest, at: (0, 100), initiative: 2),
+            (owner: Guest, at: (0, 300), initiative: 2),
+            (owner: Guest, at: (100, 0), initiative: 2, tokens: [Stress]),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Pass(ship: 1)),
+            Do(Guest, Pass(ship: 2)),
+            Do(Guest, Pass(ship: 3)),
+            Do(Guest, Pass(ship: 4)),
+            Do(Host, NextPhase),
+        ],
+        expect: [Tokens(2, Stress, 1), Tokens(3, Stress, 0), Tokens(4, Stress, 1)],
+    )],
+
+    // Vult Skerris: Action: Gain 1 strain token to recover 1 [Charge]. Before you engage, you
+    // may spend 1 [Charge] to perform an action. (a) "Action:"; (b) `GrantAction` = P.13.2.
+    "pilots.vultskerris": [
+        (
+            name: "vult (a): action recovers a charge",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.vultskerris"), charges: 1),
+                (owner: Guest, at: (0, 300)),
+            ],
+            steps: [
+                Do(Host, SetCounter(ship: 1, counter: Charges, value: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Fail(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 1), NotNow),
+            ],
+            expect: [Tokens(1, Strain, 1), Counter(1, Charges, 1), Tokens(1, Stress, 0)],
+        ),
+        (
+            name: "vult (b): charge for an action before engaging",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 4, pilot: Some("pilots.vultskerris"), charges: 1),
+                (owner: Guest, at: (0, 300), initiative: 2),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 1)),
+                Deny(Guest, AbilityInput(input: Done), NotYourInput),
+                Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+            ],
+            expect: [Tokens(1, Focus, 1), Counter(1, Charges, 0), Waiting(None)],
+        ),
+    ],
+
+    // --- Krok P.13.2 ---------------------------------------------------------------------
+
+    // Captain Kagi: At the start of the Engagement Phase, you may choose 1 or more friendly
+    // ships at range 0-3. If you do, transfer all enemy lock tokens from the chosen ships to you.
+    "pilots.captainkagi": [(
+        name: "kagi: draw enemy locks",
+        ships: [
+            (owner: Host, at: (0, 0), pilot: Some("pilots.captainkagi")),
+            (owner: Host, at: (60, 0)),
+            (owner: Guest, at: (0, 140), tokens: [Lock(target: 2)]),
+            (owner: Guest, at: (0, 300), tokens: [Lock(target: 2)]),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            Do(Host, AbilityInput(input: Ships([2]))),
+        ],
+        expect: [
+            Tokens(3, Lock(target: 1), 1),
+            Tokens(3, Lock(target: 2), 0),
+            Tokens(4, Lock(target: 1), 1),
+            Waiting(None),
+        ],
+    )],
+
+    // Hondo Ohnaka (pilot): akcje z paska dla dwóch statków nie-przyjaznych sobie (wrogi klika
+    // przeciwnik albo Done), potem kalkulacja.
+    "pilots.hondoohnaka": [(
+        name: "hondo pilot: lend actions",
+        ships: [
+            (owner: Host, at: (0, 0), pilot: Some("pilots.hondoohnaka"),
+             bar: Some([(kind: Standard(Focus), color: White)])),
+            (owner: Host, at: (60, 0), tokens: [Stress]),
+            (owner: Guest, at: (0, 140)),
+        ],
+        steps: [
+            Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            Do(Host, AbilityInput(input: Ships([2]))),
+            Deny(Host, AbilityInput(input: Ships([2])), BadTarget),
+            Do(Host, AbilityInput(input: Ships([3]))),
+            Fail(Host, PerformAction(ship: 2, action: Evade, difficulty: White)),
+            Do(Host, PerformAction(ship: 2, action: Focus, difficulty: White)),
+            Deny(Host, AbilityInput(input: Done), NotYourInput),
+            Do(Guest, AbilityInput(input: Done)),
+        ],
+        expect: [Tokens(2, Focus, 1), Tokens(1, Calculate, 1), Tokens(3, Focus, 0), Waiting(None)],
+    )],
+
+    // Hondo Ohnaka (załoga): koordynacja jednego, zagłuszenie drugiego z dwóch przyjaznych sobie.
+    "upgrades.hondoohnaka": [(
+        name: "hondo crew: coordinate and jam",
+        ships: [
+            (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.hondoohnaka")]),
+            (owner: Guest, at: (0, 140)),
+            (owner: Guest, at: (100, 140)),
+        ],
+        steps: [
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Do(Host, AbilityInput(input: Ships([2]))),
+            Do(Host, AbilityInput(input: Ships([3]))),
+            Do(Guest, PerformAction(ship: 2, action: Evade, difficulty: White)),
+        ],
+        expect: [Tokens(2, Evade, 1), Tokens(3, Jam, 1), Waiting(None)],
+    )],
+
+    // Feedback Array: Before you engage, you may gain 1 ion token and 1 disarm token. If you do,
+    // each ship at range 0 suffers 1 [Hit] damage. (Obrażenia: rzut właściciela statku.)
+    "upgrades.feedbackarray": [(
+        name: "feedback: damage at range 0 by owner's roll",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 4, upgrades: [(key: "upgrades.feedbackarray")]),
+            (owner: Guest, at: (0, 40), initiative: 2),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Deny(Host, AbilityInput(input: Done), NotYourInput),
+            Fail(Guest, RollCommit(spec: Ability(color: Red, count: 1), commit: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))),
+            Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+        ],
+        expect: [Tokens(1, Ion, 1), Tokens(1, Disarm, 1), Counter(2, Hull, 2), Waiting(None)],
+    )],
+
+    // Darth Vader (załoga): statek w łuku strzelającym 0-2 traci zielony żeton albo cierpi 1
+    // obrażenie (wybiera jego właściciel; bez zielonego bez okna).
+    "upgrades.darthvader": [(
+        name: "vader crew: force choke",
+        ships: [
+            (owner: Host, at: (0, 0), force: 1, upgrades: [(key: "upgrades.darthvader")]),
+            (owner: Guest, at: (0, 140)),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Do(Host, AbilityInput(input: Ships([2]))),
+            Waiting(Guest),
+            Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+        ],
+        expect: [Counter(2, Hull, 2), Counter(1, Force, 0), Waiting(None)],
+    )],
+
+    // Fearsome Predator: Setup: After placing forces, assign the Fearful Prey condition to 1
+    // enemy ship. (Obowiązek przy wyjściu z rozstawienia; NextPhase czeka na wybór.)
+    "pilots.fearsomepredator": [(
+        name: "fearsome predator: assign fearful prey",
+        ships: [
+            (owner: Host, at: (0, 0), pilot: Some("pilots.fearsomepredator")),
+            (owner: Guest, at: (0, 300)),
+        ],
+        extras: [(Host, "fearfulprey")],
+        steps: [
+            Do(Guest, NextPhase),
+            Do(Host, AbilityInput(input: Ships([2]))),
+            Do(Guest, NextPhase),
+        ],
+        expect: [Condition(2, "fearfulprey"), Phase(Planning), Waiting(None)],
+    )],
+
+    // Babu Frik: czerwony albo pomarańczowy żeton na kartę zamiast na statek (koszt ładunek);
+    // w fazie System ładunek albo żetony wracają na statek.
+    "upgrades.babufrik": [(
+        name: "babu: hold a stress token on the card",
+        ships: [
+            (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.babufrik", charges: 2)]),
+            (owner: Guest, at: (0, 300)),
+        ],
+        steps: [
+            Do(Host, AddToken(ship: 1, token: Stress)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 1), Mandatory),
+            Do(Host, SetPhase(phase: System, round: 1)),
+        ],
+        expect: [
+            Tokens(1, Stress, 0),
+            CardTokens(1, Upgrade(0), Stress, 1),
+            Counter(1, UpgradeCharges(0), 0),
+        ],
+    )],
+
+    // Static Discharge Vanes: jon albo zagłuszenie przechodzi na statek w zasięgu 0-1, za cenę
+    // stresu i 1 obrażenia.
+    "upgrades.staticdischargevanes": [(
+        name: "vanes: redirect an ion token",
+        ships: [
+            (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.staticdischargevanes")]),
+            (owner: Guest, at: (0, 100)),
+        ],
+        steps: [
+            Do(Guest, AddToken(ship: 1, token: Ion)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Do(Host, AbilityInput(input: Ships([2]))),
+            Roll(Host, Damage(ship: 1, hits: 1, crits: 0)),
+        ],
+        expect: [
+            Tokens(1, Ion, 0),
+            Tokens(1, Stress, 1),
+            Tokens(2, Ion, 1),
+            Counter(1, Hull, 2),
+            Waiting(None),
+        ],
+    )],
+
+    // Taka Jamoreesa: After you jam, you must assign 1 jam token to another ship at range 0-1
+    // of the jammed ship, if able.
+    "pilots.takajamoreesa": [(
+        name: "taka: spread the jam",
+        ships: [
+            (owner: Host, at: (0, 0), pilot: Some("pilots.takajamoreesa")),
+            (owner: Guest, at: (0, 100)),
+            (owner: Guest, at: (60, 100)),
+        ],
+        steps: [
+            Do(Host, PerformAction(ship: 1, action: Jam(target: 2), difficulty: White)),
+            Waiting(Host),
+            Deny(Host, AbilityInput(input: Ships([2])), BadTarget),
+            Do(Host, AbilityInput(input: Ships([3]))),
+        ],
+        expect: [Tokens(2, Jam, 1), Tokens(3, Jam, 1), Waiting(None)],
+    )],
+
+    // Jek Porkins: rzut kością ataku z karty (uczciwy rzut właściciela) zdejmuje stres; trafienie
+    // = 1 obrażenie (rzut obrażeń właściciela).
+    "pilots.jekporkins": [(
+        name: "porkins: roll off stress",
+        ships: [
+            (owner: Host, at: (0, 0), pilot: Some("pilots.jekporkins")),
+            (owner: Guest, at: (0, 300)),
+        ],
+        steps: [
+            Do(Host, AddToken(ship: 1, token: Stress)),
+            Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            Deny(Host, AbilityInput(input: Done), BadInput),
+            Fail(Host, RollCommit(spec: Ability(color: Red, count: 2), commit: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))),
+            Roll(Host, Ability(color: Red, count: 1)),
+        ],
+        expect: [Tokens(1, Stress, 0), Waiting(None)],
+    )],
+
+    // Kalani: po manewrze wroga w bullseye przyjaznego statku 0-3: namierzenie i stres.
+    "upgrades.kalani": [(
+        name: "kalani: spotter lock",
+        ships: [
+            (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.kalani", charges: 1)]),
+            (owner: Guest, at: (0, 200)),
+        ],
+        steps: [
+            Do(Guest, ExecuteManeuver(ship: 2,
+                maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Do(Host, AbilityInput(input: Ships([1]))),
+        ],
+        expect: [
+            Tokens(1, Lock(target: 2), 1),
+            Tokens(1, Stress, 1),
+            Counter(1, UpgradeCharges(0), 0),
+        ],
+    )],
+
+    // Ferrosphere Paint: wróg, który namierzył statek spoza swojego bullseye, zrywa namierzenie
+    // albo dostaje stres (wybiera on).
+    "upgrades.ferrospherepaint": [(
+        name: "ferrosphere: stress the locker",
+        ships: [
+            (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.ferrospherepaint")]),
+            (owner: Guest, at: (100, 140)),
+        ],
+        steps: [
+            Do(Guest, PerformAction(ship: 2, action: Lock(target: 1), difficulty: White)),
+            Waiting(Guest),
+            Do(Guest, AbilityInput(input: Option(1))),
+        ],
+        expect: [Tokens(2, Stress, 1), Tokens(2, Lock(target: 1), 1), Waiting(None)],
+    )],
+
+    // Wilsa Teshlo: po ataku z odkrytą kartą uszkodzeń obrońca traci nieodnawialny ładunek
+    // ulepszenia albo dostaje strain (wybiera obrońca).
+    "pilots.wilsateshlo": [(
+        name: "wilsa: charge or strain after a faceup card",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 4, pilot: Some("pilots.wilsateshlo")),
+            (owner: Guest, at: (0, 100), initiative: 2, hull: 10, agility: 0,
+             upgrades: [(key: "protontorpedoes", slot: "Torpedo", charges: 1)]),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Engage(ship: 1, target: 2)),
+            Roll(Host, Attack(count: 4)),
+            Do(Guest, EndDiceStep),
+            Do(Host, SetDieFace(roll: 1, die: 0, face: Crit)),
+            Do(Host, SetDieFace(roll: 1, die: 1, face: Crit)),
+            Do(Host, SetDieFace(roll: 1, die: 2, face: Crit)),
+            Do(Host, SetDieFace(roll: 1, die: 3, face: Crit)),
+            Do(Host, EndDiceStep),                 // 0 kości obrony: rzut obrony pominięty
+            Do(Host, EndDiceStep),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Roll(Guest, Damage(ship: 2, hits: 0, crits: 4)),
+            Waiting(Guest),
+            Do(Guest, AbilityInput(input: Option(0))),
+        ],
+        expect: [Counter(2, UpgradeCharges(0), 0), Tokens(2, Strain, 0), Waiting(None)],
+    )],
+
+    // --- Krok P.13.3: kości i atak w zdolnościach (dawne 12b.9). ---
+
+    // Moff Gideon: przed rzutem kośćmi ataku na wroga w zasięgu 1-3: ładunek, przyjazny statek
+    // w zasięgu 0-1 obrońcy dostaje strain, kości obrony bez modyfikacji (żeton obrońcy
+    // odrzucony).
+    "pilots.moffgideon": [(
+        name: "gideon: no defense mods",
+        ships: [
+            (owner: Host, at: (0, -200), initiative: 2, charges: 1, pilot: Some("pilots.moffgideon")),
+            (owner: Host, at: (60, 0), initiative: 4),
+            (owner: Guest, at: (60, 100), initiative: 2, tokens: [Focus]),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), NotNow),
+            Do(Host, Engage(ship: 2, target: 3)),
+            Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            Deny(Host, AbilityInput(input: Ships([1])), OutOfRange),
+            Do(Host, AbilityInput(input: Ships([2]))),
+            Roll(Host, Attack(count: 4)),
+            Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), NotNow),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Roll(Guest, Defense(count: 2)),
+            Do(Host, EndDiceStep),
+            Do(Guest, SetDieFace(roll: 2, die: 0, face: Focus)),
+            Fail(Guest, ModifyDice(source: Token(Focus), dice: [])),
+        ],
+        expect: [Tokens(2, Strain, 1), Counter(1, Charges, 0), Tokens(3, Focus, 1)],
+    )],
+
+    // Mag-Pulse Warheads: obowiązek "if this attack hits" przy "Apply damage": 1 krytyk z karty
+    // po ataku (rzut właściciela obrońcy), deplete, "cancel all results" (atak bez obrażeń).
+    "upgrades.magpulsewarheads": [(
+        name: "magpulse: crit after the attack, results cancelled",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 4, tokens: [Lock(target: 2)],
+             upgrades: [(key: "upgrades.magpulsewarheads", slot: "Missile", charges: 2,
+                attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: true,
+                    requires: (lock: true, focus: false, calculate: false), charge_cost: 1)))]),
+            (owner: Guest, at: (0, 150), initiative: 2, hull: 5),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+            Roll(Host, Attack(count: 3)),
+            Do(Host, SetDieFace(roll: 1, die: 0, face: Hit)),
+            Do(Host, SetDieFace(roll: 1, die: 1, face: Hit)),
+            Do(Host, SetDieFace(roll: 1, die: 2, face: Hit)),
+            Do(Guest, EndDiceStep),
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Mandatory),
+            Do(Host, EndDiceStep),
+            Roll(Guest, Defense(count: 2)),
+            Do(Guest, SetDieFace(roll: 2, die: 0, face: Blank)),
+            Do(Guest, SetDieFace(roll: 2, die: 1, face: Blank)),
+            Do(Host, EndDiceStep),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Roll(Guest, Damage(ship: 2, hits: 3, crits: 0)),
+            Waiting(Guest),
+            Roll(Guest, Damage(ship: 2, hits: 0, crits: 1)),
+        ],
+        expect: [
+            Counter(2, Hull, 4),
+            Tokens(2, Deplete, 1),
+            Counter(1, UpgradeCharges(0), 1),
+            Waiting(None),
+        ],
+    )],
+
+    // Suppressive Gunner: wydanie skupienia z kości ataku; obrońca wybiera obrażenie (po ataku)
+    // zamiast deplete; dopóki nie wybierze, atakujący nie kończy okna.
+    "upgrades.suppressivegunner": [(
+        name: "suppressive: defender chooses damage",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 4,
+             upgrades: [(key: "upgrades.suppressivegunner", slot: "Gunner")]),
+            (owner: Guest, at: (0, 150), initiative: 2, hull: 5),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Engage(ship: 1, target: 2)),
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), NotNow),
+            Roll(Host, Attack(count: 3)),
+            Do(Host, SetDieFace(roll: 1, die: 0, face: Focus)),
+            Do(Host, SetDieFace(roll: 1, die: 1, face: Hit)),
+            Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
+            Do(Guest, EndDiceStep),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Waiting(Guest),
+            Fail(Host, EndDiceStep),
+            Deny(Host, AbilityInput(input: Option(1)), NotYourInput),
+            Do(Guest, AbilityInput(input: Option(1))),
+            Do(Host, EndDiceStep),
+            Roll(Guest, Defense(count: 2)),
+            Do(Guest, SetDieFace(roll: 2, die: 0, face: Blank)),
+            Do(Guest, SetDieFace(roll: 2, die: 1, face: Blank)),
+            Do(Host, EndDiceStep),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+            Waiting(Guest),
+            Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+        ],
+        expect: [Faces(1, [Hit, Blank]), Counter(2, Hull, 3), Tokens(2, Deplete, 0), Waiting(None)],
+    )],
+
+    // Clone Captain Rex: wydanie skupienia; każdy przyjazny statek z obrońcą w bullseye może
+    // wziąć strain, żeby wykonać akcję skupienia (atakujący rezygnuje, drugi statek bierze).
+    "upgrades.clonecaptainrex": [(
+        name: "rex: focus action for a friend",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 4,
+             upgrades: [(key: "upgrades.clonecaptainrex", slot: "Crew")]),
+            (owner: Host, at: (0, -100), initiative: 2),
+            (owner: Guest, at: (0, 150), initiative: 2),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Engage(ship: 1, target: 3)),
+            Roll(Host, Attack(count: 3)),
+            Do(Host, SetDieFace(roll: 1, die: 0, face: Hit)),
+            Do(Host, SetDieFace(roll: 1, die: 1, face: Hit)),
+            Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
+            Do(Guest, EndDiceStep),
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), CannotPay),
+            Do(Host, SetDieFace(roll: 1, die: 2, face: Focus)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Do(Host, AbilityInput(input: No)),
+            Do(Host, AbilityInput(input: Yes)),
+            Waiting(Host),
+            Do(Host, PerformAction(ship: 2, action: Focus, difficulty: White)),
+        ],
+        expect: [
+            Faces(1, [Hit, Hit]),
+            Tokens(1, Strain, 0),
+            Tokens(2, Strain, 1),
+            Tokens(2, Focus, 1),
+            Waiting(None),
+        ],
+    )],
+
+    // Bossk (załoga): po chybionym ataku bronią główną, bez stresu: stres i atak dodatkowy na
+    // ten sam cel (inny cel odrzucony); atak dodatkowy nie daje drugiego (statek ze stresem).
+    "upgrades.bossk": [(
+        name: "bossk: bonus attack after a miss",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 4,
+             upgrades: [(key: "upgrades.bossk", slot: "Crew")]),
+            (owner: Guest, at: (0, 150), initiative: 2),
+            (owner: Guest, at: (60, 150), initiative: 2),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Engage(ship: 1, target: 2)),
+            Roll(Host, Attack(count: 3)),
+            Do(Host, SetDieFace(roll: 1, die: 0, face: Blank)),
+            Do(Host, SetDieFace(roll: 1, die: 1, face: Blank)),
+            Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Roll(Guest, Defense(count: 2)),
+            Do(Host, EndDiceStep),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+            Waiting(Host),
+            Deny(Host, Engage(ship: 1, target: 3), BadTarget),
+            Do(Host, Engage(ship: 1, target: 2)),
+            Roll(Host, Attack(count: 3)),
+            Do(Host, SetDieFace(roll: 4, die: 0, face: Blank)),
+            Do(Host, SetDieFace(roll: 4, die: 1, face: Blank)),
+            Do(Host, SetDieFace(roll: 4, die: 2, face: Blank)),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Roll(Guest, Defense(count: 2)),
+            Do(Host, EndDiceStep),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+        ],
+        expect: [Tokens(1, Stress, 1), Attacks(1, 2), Waiting(None)],
+    )],
+
+    // Stabilized S-foils (strona B): po ataku wydanie namierzenia na obrońcę i atak dodatkowy
+    // działem, którym statek jeszcze nie atakował (broń główna odrzucona).
+    "upgrades.stabilizedsfoils": [(
+        name: "s-foils: bonus cannon attack",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 4, tokens: [Lock(target: 2)],
+             upgrades: [
+                (key: "upgrades.stabilizedsfoils", slot: "Configuration", dual: true),
+                (key: "ioncannon", slot: "Cannon",
+                 attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3,
+                    ordnance: false, requires: (lock: false, focus: false, calculate: false)))),
+             ]),
+            (owner: Guest, at: (0, 150), initiative: 2, hull: 6),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), NotNow),
+            Do(Host, FlipCard(ship: 1, card: 0)),
+            Do(Host, Engage(ship: 1, target: 2)),
+            Roll(Host, Attack(count: 3)),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Roll(Guest, Defense(count: 2)),
+            Do(Host, EndDiceStep),
+            Do(Guest, SetDieFace(roll: 2, die: 0, face: Evade)),
+            Do(Guest, SetDieFace(roll: 2, die: 1, face: Evade)),
+            Do(Host, SetDieFace(roll: 1, die: 0, face: Hit)),
+            Do(Host, SetDieFace(roll: 1, die: 1, face: Hit)),
+            Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Deny(Host, Engage(ship: 1, target: 2), BadInput),
+            Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 1))),
+        ],
+        expect: [Tokens(1, Lock(target: 2), 0), Attacks(1, 2), Waiting(Some(Host))],
+    )],
+
+    // Torani Kulda: po ataku każdy wróg w bullseye zdejmuje zielony żeton albo cierpi 1
+    // obrażenie (wybiera właściciel; bez zielonego żetonu obrażenie bez okna).
+    "pilots.toranikulda": [(
+        name: "torani: green token or damage",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 4, pilot: Some("pilots.toranikulda")),
+            (owner: Guest, at: (0, 150), initiative: 2, tokens: [Focus]),
+            (owner: Guest, at: (0, 300), initiative: 2),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Engage(ship: 1, target: 2)),
+            Roll(Host, Attack(count: 3)),
+            Do(Host, SetDieFace(roll: 1, die: 0, face: Blank)),
+            Do(Host, SetDieFace(roll: 1, die: 1, face: Blank)),
+            Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Roll(Guest, Defense(count: 2)),
+            Do(Host, EndDiceStep),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+            Waiting(Guest),
+            Deny(Host, AbilityInput(input: Option(0)), NotYourInput),
+            Do(Guest, AbilityInput(input: Option(0))),
+            Waiting(Guest),
+            Roll(Guest, Damage(ship: 3, hits: 1, crits: 0)),
+        ],
+        expect: [Tokens(2, Focus, 0), Counter(3, Hull, 2), Waiting(None)],
+    )],
+
+    // Proton Torpedoes: w swoim oknie atakujący zmienia 1 trafienie na krytyk, tylko w ataku tą
+    // bronią (atak bronią główną: warunek niespełniony).
+    "upgrades.protontorpedoes": [
+        (
+            name: "proton: hit to crit",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 4, tokens: [Lock(target: 2)],
+                 upgrades: [(key: "upgrades.protontorpedoes", slot: "Torpedo", charges: 2,
+                    attack: Some((arc: "Front Arc", value: 4, min_range: 2, max_range: 3,
+                        ordnance: true, requires: (lock: true, focus: false, calculate: false),
+                        charge_cost: 1)))]),
+                (owner: Guest, at: (0, 200), initiative: 2),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), NotNow),
+                Roll(Host, Attack(count: 4)),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Hit)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Hit)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Focus)),
+                Do(Host, SetDieFace(roll: 1, die: 3, face: Blank)),
+                Do(Guest, EndDiceStep),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Limit),
+            ],
+            expect: [Faces(1, [Crit, Hit, Focus, Blank]), Counter(1, UpgradeCharges(0), 1)],
+        ),
+        (
+            name: "proton: not with the primary weapon",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 4,
+                 upgrades: [(key: "upgrades.protontorpedoes", slot: "Torpedo", charges: 2,
+                    attack: Some((arc: "Front Arc", value: 4, min_range: 2, max_range: 3,
+                        ordnance: true, requires: (lock: true, focus: false, calculate: false),
+                        charge_cost: 1)))]),
+                (owner: Guest, at: (0, 200), initiative: 2),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Hit)),
+                Do(Guest, EndDiceStep),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+            ],
+            expect: [Counter(1, UpgradeCharges(0), 2)],
+        ),
+    ],
+
+    // Heavy Laser Cannon: po kroku modyfikacji kości ataku wszystkie krytyki na trafienia
+    // (obowiązek w oknie przed rzutem obrony; klik odrzucony, broń główna bez skutku).
+    "upgrades.heavylasercannon": [
+        (
+            name: "hlc: crits to hits",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 4,
+                 upgrades: [(key: "upgrades.heavylasercannon", slot: "Cannon",
+                    attack: Some((arc: "Front Arc", value: 4, min_range: 2, max_range: 3,
+                        ordnance: false, requires: (lock: false, focus: false, calculate: false))))]),
+                (owner: Guest, at: (0, 200), initiative: 2),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Roll(Host, Attack(count: 4)),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Crit)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Crit)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Hit)),
+                Do(Host, SetDieFace(roll: 1, die: 3, face: Focus)),
+                Do(Guest, EndDiceStep),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Mandatory),
+                Do(Host, EndDiceStep),
+            ],
+            expect: [Faces(1, [Hit, Hit, Hit, Focus])],
+        ),
+        (
+            name: "hlc: primary attack keeps crits",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 4,
+                 upgrades: [(key: "upgrades.heavylasercannon", slot: "Cannon",
+                    attack: Some((arc: "Front Arc", value: 4, min_range: 2, max_range: 3,
+                        ordnance: false, requires: (lock: false, focus: false, calculate: false))))]),
+                (owner: Guest, at: (0, 200), initiative: 2),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Crit)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Crit)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Hit)),
+                Do(Guest, EndDiceStep),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Mandatory),
+                Do(Host, EndDiceStep),
+            ],
+            expect: [Faces(1, [Crit, Crit, Hit])],
+        ),
+    ],
+    // --- Krok P.13.5: kod per karta -------------------------------------------------------
+
+    // Aurra Sing: Before you engage, you may spend 1 [Force] to choose 2 enemy ships at range
+    // 0-1. Transfer any number of orange and red tokens between those two ships. (Pytanie
+    // tak/nie o każdy żeton: najpierw pierwszego celu, potem drugiego.)
+    "pilots.aurrasing": [(
+        name: "aurra: swap tokens between two enemies",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 4, pilot: Some("pilots.aurrasing"), force: 1),
+            (owner: Guest, at: (0, 140), tokens: [Stress, Jam]),
+            (owner: Guest, at: (70, 120), tokens: [Ion]),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            Deny(Host, AbilityInput(input: Ships([1])), WrongSide),
+            Do(Host, AbilityInput(input: Ships([2]))),
+            Deny(Host, AbilityInput(input: Ships([2])), BadTarget),
+            Do(Host, AbilityInput(input: Ships([3]))),
+            Deny(Guest, AbilityInput(input: Yes), NotYourInput),
+            Do(Host, AbilityInput(input: Yes)),    // stres 2 -> 3
+            Do(Host, AbilityInput(input: No)),     // zagłuszenie zostaje
+            Do(Host, AbilityInput(input: Yes)),    // jon 3 -> 2
+            Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Limit),
+        ],
+        expect: [
+            Tokens(2, Stress, 0), Tokens(3, Stress, 1), Tokens(2, Jam, 1), Tokens(3, Jam, 0),
+            Tokens(2, Ion, 1), Tokens(3, Ion, 0), Counter(1, Force, 0), Waiting(None),
+        ],
+    )],
+
+    // Maul (pilot): czerwona koordynacja jako biała (stres wraca), dodatkowa koordynacja statku
+    // o niższej inicjatywie, strain dla obu koordynowanych.
+    "pilots.maul": [(
+        name: "maul: white coordinate and one more ship",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 4, pilot: Some("pilots.maul"), force: 1),
+            (owner: Host, at: (60, 0), initiative: 2),
+            (owner: Host, at: (130, 0), initiative: 2),
+            (owner: Guest, at: (0, 300)),
+        ],
+        steps: [
+            Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), NotNow),
+            Do(Host, PerformAction(ship: 1, action: Coordinate(target: 2), difficulty: Red)),
+            Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            Do(Host, AbilityInput(input: Yes)),
+            Do(Host, PerformAction(ship: 3, action: Focus, difficulty: White)),
+            Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Limit),
+        ],
+        expect: [
+            Tokens(1, Stress, 0), Counter(1, Force, 0), Tokens(2, Strain, 1),
+            Tokens(3, Strain, 1), Tokens(3, Focus, 1), Waiting(None),
+        ],
+    )],
+
+    "upgrades.heightenedperception": [(
+        name: "Heightened Perception: initiative 7 for this phase",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 2, force: 1,
+             upgrades: [(key: "upgrades.heightenedperception", slot: "Force Power")]),
+            (owner: Guest, at: (0, 200), initiative: 6),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Fail(Host, Pass(ship: 1)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Fail(Guest, Pass(ship: 2)),
+            Do(Host, Pass(ship: 1)),
+            Do(Guest, Pass(ship: 2)),
+            Do(Host, NextPhase),
+        ],
+        expect: [Counter(1, Force, 0), Phase(End), Waiting(None)],
+    )],
+    "upgrades.proudtradition": [(
+        name: "Proud Tradition: only focus, up to two stress",
+        ships: [
+            (owner: Host, at: (0, 0), tokens: [Stress, Stress, Stress],
+             upgrades: [(key: "upgrades.proudtradition", slot: "Talent", dual: true)]),
+            (owner: Guest, at: (0, 200)),
+        ],
+        phase: Some(Activation),
+        steps: [
+            Fail(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+            Do(Host, RemoveToken(ship: 1, token: Stress)),
+            Fail(Host, PerformAction(ship: 1, action: Evade, difficulty: White)),
+            Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+            Fail(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+        ],
+        expect: [Tokens(1, Focus, 1), Tokens(1, Stress, 2)],
+    )],
+    "upgrades.proudtradition-sideb": [(
+        name: "False Tradition: flip replaces the stress exception with red focus",
+        ships: [
+            (owner: Host, at: (0, 0), tokens: [Stress],
+             upgrades: [(key: "upgrades.proudtradition", slot: "Talent", dual: true)]),
+            (owner: Guest, at: (0, 200)),
+        ],
+        phase: Some(Activation),
+        steps: [
+            Do(Host, FlipCard(ship: 1, card: 0)),
+            Fail(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+            Do(Host, RemoveToken(ship: 1, token: Stress)),
+            Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+        ],
+        expect: [Tokens(1, Focus, 1), Tokens(1, Stress, 1)],
+    )],
+
+    "upgrades.c3po-crew": [(
+        name: "Resistance C-3PO: distant coordinate checks the target bar",
+        ships: [
+            (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.c3po-crew")]),
+            (owner: Host, at: (0, 300), tokens: [Calculate]),
+            (owner: Host, at: (100, 300), bar: Some([(kind: Standard(Calculate), color: White)])),
+        ],
+        phase: Some(Activation),
+        steps: [
+            Fail(Host, PerformAction(ship: 1, action: Coordinate(target: 2), difficulty: Red)),
+            Do(Host, PerformAction(ship: 1, action: Calculate, difficulty: White)),
+            Do(Host, PerformAction(ship: 1, action: Coordinate(target: 3), difficulty: Red)),
+        ],
+        expect: [Tokens(1, Calculate, 3), Tokens(1, Stress, 1), Waiting(None)],
+    )],
+    "upgrades.automatedtargetpriority": [(
+        name: "ATP: nearest valid band, calculate after missing",
+        ships: [
+            (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.automatedtargetpriority", slot: "Tech")]),
+            (owner: Guest, at: (0, 180)),
+            (owner: Guest, at: (0, 270)),
+            (owner: Guest, at: (0, -90)),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Fail(Host, Engage(ship: 1, target: 3)),
+            Do(Host, Engage(ship: 1, target: 2)),
+            Roll(Host, Attack(count: 3)),
+            Do(Host, SetDieFace(roll: 1, die: 0, face: Blank)),
+            Do(Host, SetDieFace(roll: 1, die: 1, face: Blank)),
+            Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Roll(Guest, Defense(count: 2)),
+            Do(Host, EndDiceStep),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+        ],
+        expect: [CardTokens(1, Upgrade(0), Calculate, 1), Waiting(None)],
+    )],
+    "pilots.corranhorn": [(
+        name: "Corran: initiative zero, primary in bullseye and delayed disarm",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 5, pilot: Some("pilots.corranhorn")),
+            (owner: Guest, at: (0, 180)),
+            (owner: Guest, at: (80, 180)),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Pass(ship: 1)),
+            Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), NotNow),
+            Do(Guest, Pass(ship: 2)),
+            Do(Guest, Pass(ship: 3)),
+            Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            Fail(Host, AbilityInput(input: Ships([3]))),
+            Do(Host, AbilityInput(input: Ships([2]))),
+            Deny(Host, Engage(ship: 1, target: 3), BadTarget),
+            Do(Host, Engage(ship: 1, target: 2)),
+            Roll(Host, Attack(count: 3)),
+            Do(Host, SetDieFace(roll: 1, die: 0, face: Blank)),
+            Do(Host, SetDieFace(roll: 1, die: 1, face: Blank)),
+            Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Roll(Guest, Defense(count: 2)),
+            Do(Host, EndDiceStep),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Do(Guest, EndDiceStep),
+            Do(Host, EndDiceStep),
+            Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+            Do(Host, NextPhase),
+            Do(Host, NextPhase),
+        ],
+        expect: [Phase(Planning), Tokens(1, Disarm, 1), Waiting(None)],
+    ), (
+        name: "Corran: no disarm after declining the bonus",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 5, pilot: Some("pilots.corranhorn")),
+            (owner: Guest, at: (0, 180)),
+            (owner: Guest, at: (80, 180)),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Pass(ship: 1)),
+            Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), NotNow),
+            Do(Guest, Pass(ship: 2)),
+            Do(Guest, Pass(ship: 3)),
+            Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            Fail(Host, AbilityInput(input: Ships([3]))),
+            Do(Host, AbilityInput(input: Ships([2]))),
+            Do(Host, AbilityInput(input: Done)),
+            Do(Host, NextPhase),
+            Do(Host, NextPhase),
+        ],
+        expect: [Phase(Planning), Tokens(1, Disarm, 0), Waiting(None)],
+    )],
+    "ship_abilities.imposingbehemoth": [(
+        name: "Reinforced ally touching the defender",
+        ships: [
+            (owner: Host, at: (0, 0)),
+            (owner: Host, at: (0, 140), ship_ability: Some("ship_abilities.imposingbehemoth"), tokens: [ReinforceFore]),
+            (owner: Guest, at: (0, 180)),
+        ],
+        phase: Some(Engagement),
+        steps: [Do(Host, Engage(ship: 1, target: 3))],
+        expect: [Dice(3, 1)],
+    )],
+    "conditions.guarded": [
+        (
+            name: "Guarded outside bullseye",
+            ships: [
+                (owner: Host, at: (0, 0)),
+                (owner: Guest, at: (60, 180)),
+                (owner: Guest, at: (-60, 180), pilot: Some("pilots.magnaguardprotector"),
+                 pilot_name: Some("MagnaGuard Protector"), tokens: [Calculate]),
+                (owner: Guest, at: (-110, 180), pilot_name: Some("MagnaGuard Protector"), tokens: [Evade]),
+            ],
+            extras: [(Guest, "guarded")],
+            steps: [
+                Do(Host, NextPhase),
+                Do(Guest, AbilityInput(input: Ships([2]))),
+                Do(Host, SetPhase(phase: Engagement, round: 1)),
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Condition(2, "guarded"), Dice(3, 4)],
+        ),
+        (
+            name: "Guarded in bullseye",
+            ships: [
+                (owner: Host, at: (0, 0)),
+                (owner: Guest, at: (0, 180)),
+                (owner: Guest, at: (-60, 180), pilot: Some("pilots.magnaguardprotector"),
+                 pilot_name: Some("MagnaGuard Protector"), tokens: [Calculate]),
+                (owner: Guest, at: (-110, 180), pilot_name: Some("MagnaGuard Protector"), tokens: [Evade]),
+            ],
+            extras: [(Guest, "guarded")],
+            steps: [
+                Do(Host, NextPhase),
+                Do(Guest, AbilityInput(input: Ships([2]))),
+                Do(Host, SetPhase(phase: Engagement, round: 1)),
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Condition(2, "guarded"), Dice(3, 2)],
+        ),
+    ],
+}

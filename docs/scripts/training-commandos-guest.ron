@@ -1,0 +1,6 @@
+(steps: [
+    Camera(focus: (0.0, -65.0), heading: 0.0, pitch: 86.0, distance: 820.0),
+    WaitSeq(2), Squad("uip-ability-fo.json"), WaitShips(2),
+    Act(SetPose(object: 2, pose: (x: 0, y: -150000, heading: 0))),
+    WaitSeq(7), ExpectDevices([(Commando(ClanWren), 0)]), CloseMenu, PrintHash,
+])

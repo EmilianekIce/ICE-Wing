@@ -1,0 +1,21 @@
+// Krok 10b.4: podgląd beczki w stronę sąsiedniego statku: obrys czerwony z krzyżykiem
+// i napis "Blocked" w menu; nic nie trafia do logu (`seq` przed i po ten sam).
+// icewing --offline --data-dir scratch\ds10b --pack pack
+//         --script docs\scripts\e10b-roll-blocked.ron --screenshot scratch\e10b\roll-blocked.png --exit-after 180
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, -200.0), heading: 0.0, pitch: 62.0, distance: 760.0),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Act(SetPose(object: 1, pose: (x: -20000, y: -250000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: 65000, y: -255000, heading: 0))),
+        Guest(Act(SetPose(object: 5, pose: (x: -40000, y: 60000, heading: 180000)))),
+        PrintHash,
+        PreviewAlign(ship: 1, code: "rr2"),
+        Sleep(300),
+        PrintHash,
+    ],
+)

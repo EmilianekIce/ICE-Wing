@@ -1,0 +1,1135 @@
+//! Stół: mata, światło, statki (modele z paczki albo zastępcze bryły), wybór
+//! kliknięciem i przeciąganie statku myszą.
+//!
+//! Statki gry odpowiadają statkom w `GameState` (pole [`Ship::game`]); ich poza pochodzi
+//! ze stanu sesji, z animacji ruchu albo (chwilowo) z przeciągania. Statki ze skryptu
+//! (kroki `Ship`) są lokalne i nie trafiają do rdzenia.
+
+use std::collections::BTreeSet;
+
+use bevy::prelude::*;
+use bevy_egui::input::EguiWantsInput;
+use icewing_core::action::{Action, POSE_LIMIT};
+use icewing_core::geometry::{FULL_TURN, ObjectId, Pose};
+
+use crate::bases;
+use crate::camera::{FOV_Y, OrbitCamera};
+use crate::coords::{
+    MAT_SIZE_MM, SMALL_BASE_MM, bevy_to_core_mm, heading_deg_to_rotation, point_in_base,
+    pose_to_transform,
+};
+use crate::game::{Game, GameCmd, GameInbox, GameSet};
+use crate::media::{MediaLoads, PendingModel, TrackedTexture};
+use crate::pack::Pack;
+use crate::pointer::{Gesture, PointerGesture, gesture_signal};
+use crate::scene::{self, SceneGlow};
+use crate::testships;
+use crate::ui2::anim::UiClock;
+use crate::ui2::console::ConsoleState;
+use crate::ui2::theme;
+
+/// Ruch kursora (px), po którym wciśnięty przycisk zaczyna przeciąganie.
+const DRAG_THRESHOLD_PX: f32 = 5.0;
+/// Obrót statku klawiszem Q/E w czasie przeciągania (stopnie).
+const DRAG_ROTATE_DEG: f32 = 15.0;
+/// Po tylu sekundach poza z przeciągania ustępuje stanowi, jeśli nic już nie czeka na `Commit`.
+const HELD_TIMEOUT_S: f32 = 0.5;
+
+/// Grubość bazy w mm.
+const BASE_HEIGHT: f32 = 3.0;
+/// Statek na bazie (model z paczki albo zastępcza bryła).
+#[derive(Component, Debug)]
+pub struct Ship {
+    pub name: String,
+    pub base_mm: f32,
+    /// `xws` statku z paczki.
+    pub ship: Option<String>,
+    /// `xws` pilota z paczki.
+    pub pilot: Option<String>,
+    /// Identyfikator statku w stanie gry (`None`: statek lokalny ze skryptu).
+    pub game: Option<ObjectId>,
+}
+
+/// Animacja ruchu statku gry (czysto wizualna: stan zmienił się od razu).
+#[derive(Component, Debug)]
+pub struct ShipAnim {
+    samples: Vec<Pose>,
+    elapsed: f32,
+    seconds: f32,
+}
+
+/// Poza z przeciągania wysłana jako `SetPose`, trzymana do potwierdzenia.
+#[derive(Component, Debug)]
+struct HeldPose {
+    pose: Pose,
+    age: f32,
+}
+
+/// Przeciąganie statku myszą.
+#[derive(Resource, Default, Debug)]
+struct Drag(Option<DragState>);
+
+#[derive(Debug)]
+struct DragState {
+    /// Statek pod kursorem przy wciśnięciu (`None`: puste miejsce stołu).
+    entity: Option<Entity>,
+    /// Statek gry pod kursorem przy wciśnięciu.
+    game: Option<ObjectId>,
+    /// Trafione obiekty w trybie wskazywania celu.
+    hits: Vec<ObjectId>,
+    start_cursor: Vec2,
+    shift: bool,
+    /// Środek statku minus punkt chwycenia (Bevy).
+    offset: Vec3,
+    heading_deg: f32,
+    /// Statek wolno przeciągać (rozstawienie albo statek lokalny).
+    draggable: bool,
+    /// Przeciąganie trwa.
+    active: bool,
+    /// Kursor przeszedł próg bez przeciągania: puszczenie nie jest kliknięciem.
+    moved: bool,
+}
+
+/// Prośba o wybór statku gry (skrypt); spełniana, gdy encja już istnieje.
+#[derive(Resource, Default, Debug)]
+pub struct SelectGameShip(pub Option<ObjectId>);
+
+/// Statki gry, dla których zlecono już postawienie encji.
+#[derive(Resource, Default)]
+struct SpawnedGameShips(BTreeSet<ObjectId>);
+
+/// Baza statku (dziecko encji `Ship`), podświetlana po wyborze.
+#[derive(Component)]
+struct BaseMesh;
+
+/// Aktualnie wybrany obiekt.
+#[derive(Resource, Default, Debug)]
+pub struct Selection(pub Option<Entity>);
+
+#[derive(Resource)]
+struct SelectionMaterials {
+    normal: Vec<(Entity, Handle<StandardMaterial>)>,
+    highlight: Handle<StandardMaterial>,
+}
+
+pub struct TablePlugin;
+
+impl Plugin for TablePlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Selection>()
+            .init_resource::<PendingSpawns>()
+            .init_resource::<Drag>()
+            .init_resource::<SelectGameShip>()
+            .init_resource::<SpawnedGameShips>()
+            .insert_resource(ClearColor(Color::srgb(0.08, 0.08, 0.1)))
+            .insert_resource(GlobalAmbientLight {
+                brightness: 300.0,
+                ..default()
+            })
+            .init_gizmo_group::<SelectRing>()
+            .add_systems(Startup, (setup_table, configure_select_ring))
+            .add_systems(
+                Update,
+                (
+                    sync_game_ships,
+                    spawn_pending,
+                    start_anims,
+                    drive_game_poses,
+                    select_requested,
+                    pick_and_drag.after(crate::measure::ToolInput),
+                    deployment_guide,
+                    highlight_selection,
+                    highlight_glow,
+                    selection_ping,
+                )
+                    .chain()
+                    .after(GameSet),
+            );
+    }
+}
+
+/// Pierścień wyboru (UI.7, D7): przy wyborze statku od krawędzi bazy rozchodzi się obrys
+/// w kolorze akcentu motywu (P.10) i gaśnie. Stały znak wyboru to podświetlona baza ([`highlight_selection`]).
+#[derive(Default, Reflect, GizmoConfigGroup)]
+struct SelectRing;
+
+/// Grubość linii pierścienia wyboru (px), odległość, na którą się rozchodzi (mm), wysokość nad
+/// matą (mm) i zaokrąglenie narożnika (mm).
+const PING_PX: f32 = 3.0;
+const PING_SPREAD_MM: f32 = 18.0;
+const PING_Y_MM: f32 = 1.0;
+const PING_CORNER_MM: f32 = 6.0;
+
+fn configure_select_ring(mut store: ResMut<GizmoConfigStore>) {
+    let cfg = store.config_mut::<SelectRing>().0;
+    cfg.line.width = PING_PX;
+    cfg.line.joints = GizmoLineJoint::Round(4);
+}
+
+/// Kolor podświetlenia bazy wybranego statku (pierścień wyboru: akcent motywu).
+pub const SELECT_COLOR: Color = Color::srgb(1.0, 0.85, 0.2);
+
+/// Postęp pierścienia 0..1: rozmiar obrysu (bok, mm) i krycie.
+fn ping_ring(base_mm: f32, p: f32, ease: fn(f32) -> f32) -> (f32, f32) {
+    let p = p.clamp(0.0, 1.0);
+    let side = base_mm + 2.0 * (1.5 + PING_SPREAD_MM * ease(p));
+    (side, 1.0 - p)
+}
+
+/// Rysuje pierścień po zmianie wyboru (przy zamrożonym zegarze: tryb zrzutu, `Animations`
+/// off, go nie ma).
+fn selection_ping(
+    selection: Res<Selection>,
+    time: Res<Time>,
+    clock: Res<UiClock>,
+    ships: Query<(&Ship, &GlobalTransform)>,
+    mut ping: Local<Option<(Entity, f32)>>,
+    mut gizmos: Gizmos<SelectRing>,
+) {
+    if selection.is_changed() {
+        *ping = selection.0.filter(|_| !clock.instant()).map(|e| (e, 0.0));
+    }
+    let Some((e, elapsed)) = ping.as_mut() else {
+        return;
+    };
+    *elapsed += time.delta_secs();
+    let th = theme::get();
+    let p = *elapsed / th.dur.slow;
+    let found = ships.get(*e).ok().filter(|_| p < 1.0);
+    let Some((ship, gt)) = found else {
+        *ping = None;
+        return;
+    };
+    let (side, alpha) = ping_ring(ship.base_mm, p, th.dur.easing);
+    let (_, rot, pos) = gt.to_scale_rotation_translation();
+    let iso = Isometry3d::new(
+        Vec3::new(pos.x, PING_Y_MM, pos.z),
+        rot * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
+    );
+    // Akcent motywu bez mnożenia przez poświatę (P.10): składowe <= 1,0, bez przepalenia.
+    let a = th.col.accent;
+    let color = Color::srgba_u8(a.r(), a.g(), a.b(), 255).with_alpha(alpha);
+    gizmos
+        .rounded_rect(iso, Vec2::splat(side), color)
+        .corner_radius(PING_CORNER_MM)
+        .arc_resolution(4);
+}
+
+/// Krzywa czasu ruchu statku: łagodny start i koniec (bez skoku prędkości z miejsca), ten sam
+/// czas całkowity, przejście przez połowę drogi w połowie czasu.
+fn move_ease(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn setup_table(
+    mut commands: Commands,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    // Mata, blat, światła i tło: `scene.rs` (UI.7b).
+    // Kamera orbitalna.
+    let cam = OrbitCamera::default();
+    commands.spawn((
+        Camera3d::default(),
+        Projection::Perspective(PerspectiveProjection {
+            fov: FOV_Y,
+            near: 5.0,
+            far: 20_000.0,
+            ..default()
+        }),
+        cam.transform(),
+        cam,
+    ));
+
+    let highlight = materials.add(StandardMaterial {
+        base_color: SELECT_COLOR,
+        emissive: HIGHLIGHT_EMISSIVE,
+        ..default()
+    });
+    commands.insert_resource(SelectionMaterials {
+        normal: Vec::new(),
+        highlight,
+    });
+    let contact = images.add(scene::contact_image());
+    commands.insert_resource(ContactShadow(
+        materials.add(scene::contact_material(contact)),
+    ));
+}
+
+/// Materiał miękkiego cienia styku pod bazą (UI.7b).
+#[derive(Resource)]
+struct ContactShadow(Handle<StandardMaterial>);
+
+/// Podświetlenie wyboru: przy poświacie świeci mocniej (aureola bloomu), bez niej jak dawniej.
+fn highlight_glow(
+    glow: Res<SceneGlow>,
+    mats: Res<SelectionMaterials>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    if !glow.is_changed() {
+        return;
+    }
+    if let Some(mut m) = materials.get_mut(&mats.highlight) {
+        m.emissive = HIGHLIGHT_EMISSIVE * glow.0;
+    }
+}
+
+/// Świecenie podświetlonej bazy wybranego statku (bez poświaty).
+const HIGHLIGHT_EMISSIVE: LinearRgba = LinearRgba::rgb(0.6, 0.45, 0.05);
+
+/// Statek do postawienia na stole: statek gry albo lokalny ze skryptu.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShipSpec {
+    pub name: String,
+    /// Statek gry o tym identyfikatorze (`None`: lokalny).
+    pub game: Option<ObjectId>,
+    /// Bok bazy (statki gry: z rdzenia); `None`: z paczki albo mała baza.
+    pub base_mm: Option<f32>,
+    /// `xws` statku z paczki; `None` albo nieznany = zastępcza bryła na małej bazie.
+    pub ship: Option<String>,
+    /// `xws` pilota (tekstura, własny model, karta w panelu).
+    pub pilot: Option<String>,
+    /// 1 albo 2 (kolor zamiennika i bazy).
+    pub player: u8,
+    /// Poza rdzenia: mikrometry, milistopnie.
+    pub pose: (i32, i32, i32),
+    /// Nadruk podstawki (UI.7c); `None`: z danych kart po `ship`/`pilot` (statki skryptu).
+    pub plate: Option<bases::PlateSpec>,
+}
+
+/// Statki czekające na postawienie i wybór po postawieniu (indeks w kolejności dodania).
+#[derive(Resource, Default)]
+pub struct PendingSpawns {
+    pub ships: Vec<ShipSpec>,
+    pub select: Option<usize>,
+}
+
+pub fn player_color(player: u8) -> Color {
+    if player == 2 {
+        Color::srgb(0.2, 0.45, 0.9)
+    } else {
+        Color::srgb(0.85, 0.2, 0.15)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_pending(
+    mut commands: Commands,
+    mut spawns: ResMut<PendingSpawns>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut sel_mats: ResMut<SelectionMaterials>,
+    mut selection: ResMut<Selection>,
+    mut loads: ResMut<MediaLoads>,
+    server: Res<AssetServer>,
+    pack: Res<Pack>,
+    contact: Res<ContactShadow>,
+    mut images: ResMut<Assets<Image>>,
+    mut plates: Local<Option<bases::Plates>>,
+) {
+    if spawns.ships.is_empty() {
+        return;
+    }
+    let plates = plates.get_or_insert_with(|| bases::Plates::new(&pack));
+    let mut spawned = Vec::new();
+    for spec in std::mem::take(&mut spawns.ships) {
+        let color = player_color(spec.player);
+        let ship_xws = spec.ship.as_deref();
+        let known = ship_xws.and_then(|s| pack.base_mm(s));
+        if let Some(s) = ship_xws
+            && known.is_none()
+            && spec.game.is_none()
+        {
+            warn!("statek '{s}' nieznany w paczce: zastępcza bryła");
+        }
+        let base_mm = spec.base_mm.or(known).unwrap_or(SMALL_BASE_MM);
+        // Statek gry z kluczem spoza danych w użyciu (inna wersja) dostaje model z indeksu
+        // grafik po samym kluczu, jeśli jest.
+        let (model, texture) = match ship_xws {
+            Some(s) if known.is_some() || spec.game.is_some() => {
+                pack.ship_visual(s, spec.pilot.as_deref())
+            }
+            _ => (None, None),
+        };
+        // Podstawka: plastik z lekkim połyskiem (odbija mapę otoczenia przy `High`).
+        let base_mat = materials.add(StandardMaterial {
+            base_color: color.darker(0.15),
+            perceptual_roughness: 0.45,
+            reflectance: 0.5,
+            ..default()
+        });
+        let white = materials.add(Color::srgb(0.95, 0.95, 0.95));
+        let base = commands
+            .spawn((
+                BaseMesh,
+                Mesh3d(meshes.add(Cuboid::new(base_mm, BASE_HEIGHT, base_mm))),
+                MeshMaterial3d(base_mat.clone()),
+                Transform::from_xyz(0.0, BASE_HEIGHT / 2.0, 0.0),
+            ))
+            .id();
+        sel_mats.normal.push((base, base_mat));
+        let model_y = pack.ship_height_mm;
+        let peg_h = model_y - BASE_HEIGHT;
+        // Zastępcza bryła: stożek z czubkiem w stronę kursu (lokalne -Z).
+        let cone = meshes.add(Cone::new(11.0, 34.0));
+        let body_mat = materials.add(StandardMaterial {
+            base_color: color,
+            perceptual_roughness: 0.4,
+            // Lakier (clearcoat) ustawia `scene::apply_gloss` wg przełącznika odbić.
+            ..default()
+        });
+        let cone_transform = Transform::from_xyz(0.0, model_y, 0.0)
+            .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2));
+        let body = match model {
+            Some(path) => {
+                // Osie OBJ modu odpowiadają lokalnym osiom Bevy (Y w górę, przód -Z,
+                // +X prawa burta), więc wystarczy skala i wysokość trzpienia.
+                let mesh: Handle<Mesh> = server.load(
+                    GltfAssetLabel::Primitive {
+                        mesh: 0,
+                        primitive: 0,
+                    }
+                    .from_asset(path),
+                );
+                let material = match texture {
+                    Some(tex) => {
+                        let image: Handle<Image> = server.load(tex);
+                        // Kadłub jak malowana figurka: farba półmatowa; cienki lakier
+                        // (clearcoat, połysk z mapy otoczenia i od świateł) dokłada
+                        // `scene::apply_gloss` przy włączonych odbiciach (UI.7b). Słaby
+                        // odblask farby (UI.7e: przy 0,5 szara mgiełka odbić zjadała kontrast
+                        // tekstury, zmierzone na zbliżeniu; jak przed UI.7b).
+                        let m = materials.add(StandardMaterial {
+                            base_color_texture: Some(image.clone()),
+                            perceptual_roughness: 0.55,
+                            reflectance: 0.3,
+                            ..default()
+                        });
+                        loads.textures.push(TrackedTexture {
+                            image,
+                            material: m.clone(),
+                            fallback_color: color,
+                            done: false,
+                        });
+                        m
+                    }
+                    None => body_mat.clone(),
+                };
+                commands
+                    .spawn((
+                        Mesh3d(mesh.clone()),
+                        MeshMaterial3d(material),
+                        scene::HullGloss,
+                        Transform::from_xyz(0.0, model_y, 0.0)
+                            .with_scale(Vec3::splat(pack.model_scale)),
+                        PendingModel {
+                            mesh,
+                            fallback_mesh: cone,
+                            fallback_material: body_mat,
+                            fallback_transform: cone_transform,
+                        },
+                    ))
+                    .id()
+            }
+            None => commands
+                .spawn((
+                    Mesh3d(cone),
+                    MeshMaterial3d(body_mat),
+                    scene::HullGloss,
+                    cone_transform,
+                ))
+                .id(),
+        };
+        let (x, y, h) = spec.pose;
+        let ship = commands
+            .spawn((
+                Name::new(spec.name.clone()),
+                Ship {
+                    name: spec.name.clone(),
+                    base_mm,
+                    ship: spec.ship.clone(),
+                    pilot: spec.pilot.clone(),
+                    game: spec.game,
+                },
+                pose_to_transform(x, y, h),
+                Visibility::default(),
+            ))
+            .add_children(&[base, body])
+            .with_children(|p| {
+                // Przód bazy pokazuje nadruk łuków (UI.7c; dawny biały znacznik przodu
+                // zasłaniał nadruk). Trzpień do wysokości modelu.
+                p.spawn((
+                    Mesh3d(meshes.add(Cylinder::new(1.5, peg_h))),
+                    MeshMaterial3d(white.clone()),
+                    Transform::from_xyz(0.0, BASE_HEIGHT + peg_h / 2.0, 0.0),
+                ));
+                // Miękki cień styku podstawki z matą (UI.7b).
+                let side = base_mm * scene::CONTACT_SCALE;
+                p.spawn((
+                    Name::new("Cień styku"),
+                    Mesh3d(meshes.add(Plane3d::default().mesh().size(side, side))),
+                    MeshMaterial3d(contact.0.clone()),
+                    Transform::from_xyz(0.0, 0.25, 0.0),
+                    scene::contact_bundle(),
+                ));
+            })
+            .id();
+        // Nadruk podstawki: grafika frakcji z łukami, inicjatywa, sylwetka, nazwa (UI.7c).
+        let plate = spec.plate.clone().unwrap_or_else(|| match ship_xws {
+            Some(s) => bases::PlateSpec::from_data(&pack, s, spec.pilot.as_deref(), &spec.name),
+            None => bases::PlateSpec::plain(&spec.name, None),
+        });
+        let mut ctx = bases::PlateCtx {
+            plates,
+            meshes: &mut meshes,
+            materials: &mut materials,
+            images: &mut images,
+            loads: &mut loads,
+            server: &server,
+            pack: &pack,
+        };
+        let parts = bases::spawn_plate(&mut commands, &mut ctx, &plate, base_mm, BASE_HEIGHT);
+        commands.entity(ship).add_children(&parts);
+        spawned.push(ship);
+    }
+    if let Some(i) = spawns.select.take() {
+        selection.0 = spawned.get(i).copied();
+    }
+}
+
+/// Statki stanu gry bez encji dostają encję; encje statków, których w stanie nie ma
+/// (inna partia po migawce, koniec gry), znikają.
+fn sync_game_ships(
+    mut commands: Commands,
+    game: Res<Game>,
+    mut spawned: ResMut<SpawnedGameShips>,
+    mut spawns: ResMut<PendingSpawns>,
+    mut selection: ResMut<Selection>,
+    ships: Query<(Entity, &Ship)>,
+) {
+    let state = game.state();
+    for (e, ship) in &ships {
+        let Some(id) = ship.game else { continue };
+        if state.is_none_or(|st| !st.ships.contains_key(&id)) {
+            commands.entity(e).despawn();
+            spawned.0.remove(&id);
+            if selection.0 == Some(e) {
+                selection.0 = None;
+            }
+        }
+    }
+    let Some(state) = state else {
+        spawned.0.clear();
+        return;
+    };
+    for (&id, ship) in &state.ships {
+        if !spawned.0.insert(id) {
+            continue;
+        }
+        // Eskadra: model i tekstura po kluczach z karty; statek testowy: model z katalogu.
+        let plate = Some(match &ship.card {
+            Some(c) => bases::PlateSpec::from_card(c),
+            None => bases::PlateSpec::plain(&ship.name, Some(ship.initiative())),
+        });
+        let (visual, pilot) = match &ship.card {
+            Some(c) => (Some(c.ship.xws.clone()), Some(c.pilot.xws.clone())),
+            None => (
+                testships::by_name(&ship.name)
+                    .and_then(|t| t.visual)
+                    .map(str::to_string),
+                None,
+            ),
+        };
+        spawns.ships.push(ShipSpec {
+            name: format!("#{id} {}", ship.name),
+            game: Some(id),
+            base_mm: Some(ship.size.mm() as f32),
+            ship: visual,
+            pilot,
+            player: ship.owner.index() + 1,
+            pose: (ship.pose.x, ship.pose.y, ship.pose.heading),
+            plate,
+        });
+    }
+}
+
+fn select_requested(
+    mut req: ResMut<SelectGameShip>,
+    mut selection: ResMut<Selection>,
+    ships: Query<(Entity, &Ship)>,
+) {
+    let Some(id) = req.0 else { return };
+    if let Some((e, _)) = ships.iter().find(|(_, s)| s.game == Some(id)) {
+        selection.0 = Some(e);
+        req.0 = None;
+    }
+}
+
+fn start_anims(mut commands: Commands, mut game: ResMut<Game>, ships: Query<(Entity, &Ship)>) {
+    if game.anims.is_empty() {
+        return;
+    }
+    for req in std::mem::take(&mut game.anims) {
+        if let Some((e, _)) = ships.iter().find(|(_, s)| s.game == Some(req.ship)) {
+            commands.entity(e).remove::<HeldPose>().insert(ShipAnim {
+                samples: req.samples,
+                elapsed: 0.0,
+                seconds: req.seconds.max(0.01),
+            });
+        }
+    }
+}
+
+fn pose_transform(p: Pose) -> Transform {
+    pose_to_transform(p.x, p.y, p.heading)
+}
+
+/// Poza w chwili `t` (0..=1) animacji: liniowo między próbkami, kurs najkrótszą drogą.
+fn sample_pose(samples: &[Pose], t: f32) -> Pose {
+    let Some(last) = samples.last() else {
+        return Pose::default();
+    };
+    if samples.len() == 1 || t >= 1.0 {
+        return *last;
+    }
+    let pos = t.max(0.0) * (samples.len() - 1) as f32;
+    let i = (pos.floor() as usize).min(samples.len() - 2);
+    let f = pos - i as f32;
+    let (a, b) = (samples[i], samples[i + 1]);
+    let lerp = |x: i32, y: i32| x + ((y - x) as f32 * f).round() as i32;
+    let mut dh = (b.heading - a.heading).rem_euclid(FULL_TURN);
+    if dh > FULL_TURN / 2 {
+        dh -= FULL_TURN;
+    }
+    Pose::new(
+        lerp(a.x, b.x),
+        lerp(a.y, b.y),
+        a.heading + (dh as f32 * f).round() as i32,
+    )
+}
+
+/// Poza statków gry: animacja, poza z przeciągania albo stan sesji.
+#[allow(clippy::type_complexity)] // zapytanie systemu Bevy
+fn drive_game_poses(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut game: ResMut<Game>,
+    drag: Res<Drag>,
+    mut ships: Query<(
+        Entity,
+        &Ship,
+        &mut Transform,
+        Option<&mut ShipAnim>,
+        Option<&mut HeldPose>,
+    )>,
+) {
+    let dt = time.delta_secs();
+    let rejected = std::mem::take(&mut game.rejected_poses);
+    let pending = game.session.as_ref().map_or(0, |s| s.pending_proposals());
+    let Some(state) = game.state() else {
+        return;
+    };
+    let dragged = drag.0.as_ref().filter(|d| d.active).and_then(|d| d.entity);
+    for (e, ship, mut transform, anim, held) in &mut ships {
+        let Some(id) = ship.game else { continue };
+        let Some(current) = state.ship(id).map(|s| s.pose) else {
+            continue;
+        };
+        if dragged == Some(e) {
+            continue;
+        }
+        if let Some(mut a) = anim {
+            a.elapsed += dt;
+            let t = a.elapsed / a.seconds;
+            *transform = pose_transform(sample_pose(&a.samples, move_ease(t)));
+            if t >= 1.0 {
+                commands.entity(e).remove::<ShipAnim>();
+            }
+            continue;
+        }
+        if let Some(mut h) = held {
+            h.age += dt;
+            let release = current == h.pose
+                || rejected.contains(&id)
+                || (h.age > HELD_TIMEOUT_S && pending == 0);
+            if release {
+                commands.entity(e).remove::<HeldPose>();
+                *transform = pose_transform(current);
+            } else {
+                *transform = pose_transform(h.pose);
+            }
+            continue;
+        }
+        let want = pose_transform(current);
+        if *transform != want {
+            *transform = want;
+        }
+    }
+}
+
+/// Kursor i punkt stołu (Bevy, wierzch maty `scene::MAT_SURFACE_Y`) pod nim.
+fn cursor_on_table(
+    window: &Window,
+    camera: &Camera,
+    cam: &GlobalTransform,
+) -> Option<(Vec2, Vec3)> {
+    let cursor = window.cursor_position()?;
+    let ray = camera.viewport_to_world(cam, cursor).ok()?;
+    let point = ray.plane_intersection_point(
+        Vec3::Y * scene::MAT_SURFACE_Y,
+        InfinitePlane3d::new(Vec3::Y),
+    )?;
+    Some((cursor, point))
+}
+
+/// Kurs w stopniach (0 = +Y rdzenia, zgodnie z zegarem) z obrotu Bevy.
+fn heading_of(t: &Transform) -> f32 {
+    let f = t.forward().as_vec3();
+    // Przód -Z to +Y rdzenia, +X to kurs 90.
+    f.x.atan2(-f.z).to_degrees().rem_euclid(360.0)
+}
+
+/// Lewy przycisk: wybór statku, którego baza zawiera punkt trafienia (konsola statku pokazuje
+/// wybrany statek; klik w pusty stół bez przeciągania i `Esc` zdejmują wybór, P.2/UI.7e).
+/// W trybie wyboru celu (atak, akcja z celem) puszczenie bez przekroczenia progu na statku
+/// trafia do konsoli ([`ConsoleState::target_clicks`]), a wybór się nie zmienia. Przytrzymanie
+/// i ruch przeciąga statek; Q/E obracają go o 15 stopni. Po
+/// puszczeniu statek gry dostaje `SetPose`. Statki gry przeciąga się tylko w rozstawieniu
+/// (decyzja użytkownika 2026-11-29: "nie przeciągamy statków"; rdzeń i tak odrzuca `SetPose`
+/// poza nim).
+///
+/// Z wciśniętym `Alt` lewy przycisk tylko wskazuje (krok 10b.5, [`alt_gesture`]): bez wyboru,
+/// przeciągania i celowania. Utrata fokusu okna (np. `Alt` + `Tab`) przerywa
+/// przeciąganie i gest.
+#[allow(clippy::too_many_arguments)] // parametry systemu Bevy
+fn pick_and_drag(
+    mut commands: Commands,
+    mouse: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    egui_input: Res<EguiWantsInput>,
+    window: Single<&Window>,
+    camera: Single<(&Camera, &GlobalTransform), With<OrbitCamera>>,
+    mut ships: Query<(Entity, &mut Transform, &Ship)>,
+    mut selection: ResMut<Selection>,
+    mut drag: ResMut<Drag>,
+    mut inbox: ResMut<GameInbox>,
+    mut console: ResMut<ConsoleState>,
+    game: Option<Res<crate::game::Game>>,
+    mut gesture: ResMut<PointerGesture>,
+    mut was_focused: Local<bool>,
+    measure: Res<crate::measure::Measure>,
+) {
+    let (camera, cam_transform) = *camera;
+    if *was_focused && !window.focused {
+        drag.0 = None;
+        gesture.0 = None;
+    }
+    *was_focused = window.focused;
+    let hit = cursor_on_table(&window, camera, cam_transform);
+    let alt = keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
+    let pressed = mouse.just_pressed(MouseButton::Left) && !egui_input.wants_pointer_input();
+    if gesture.0.is_some() || (pressed && alt && drag.0.is_none()) {
+        let ship_at = |point: Vec3| {
+            ships
+                .iter()
+                .find(|(_, t, s)| s.game.is_some() && point_in_base(t, s.base_mm, point))
+                .and_then(|(_, _, s)| s.game)
+        };
+        alt_gesture(
+            &mut gesture,
+            &mut inbox,
+            hit,
+            &window,
+            pressed,
+            mouse.pressed(MouseButton::Left),
+            ship_at,
+        );
+        return;
+    }
+    // Miarka czeka na kliknięcia (etap 11): stół nie wybiera ani nie przeciąga.
+    if (measure.captures_clicks() || measure.consumed) && drag.0.is_none() {
+        return;
+    }
+    let locked = game
+        .as_ref()
+        .and_then(|g| g.state())
+        .is_some_and(|s| s.phase != icewing_core::state::Phase::Setup);
+    if mouse.just_pressed(MouseButton::Left) && !egui_input.wants_pointer_input() {
+        let Some((cursor, point)) = hit else {
+            return;
+        };
+        let found = ships
+            .iter()
+            .find(|(_, t, ship)| point_in_base(t, ship.base_mm, point))
+            .map(|(e, t, s)| (e, t.translation - point, heading_of(t), s.game));
+        let targeting = console.picking();
+        if !targeting && let Some(f) = found {
+            selection.0 = Some(f.0);
+        }
+        let ship = found.and_then(|f| f.3);
+        let hits = if targeting && let Some(st) = game.as_ref().and_then(|g| g.state()) {
+            let p = icewing_core::geometry::Vec2::new(f64::from(point.x), -f64::from(point.z));
+            console.point_targets(st, p, ship)
+        } else {
+            Vec::new()
+        };
+        drag.0 = Some(DragState {
+            entity: found.map(|f| f.0),
+            game: ship,
+            hits,
+            start_cursor: cursor,
+            shift: keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]),
+            offset: found.map_or(Vec3::ZERO, |f| f.1),
+            heading_deg: found.map_or(0.0, |f| f.2),
+            draggable: found.is_some_and(|f| !(locked && f.3.is_some())) && !targeting,
+            active: false,
+            moved: false,
+        });
+        return;
+    }
+    let Some(d) = drag.0.as_mut() else {
+        return;
+    };
+    if mouse.pressed(MouseButton::Left) {
+        // Próg w pikselach ekranu od wciśnięcia, także gdy kursor zszedł ze stołu; kursor poza
+        // oknem liczy się jak przekroczenie progu (takie puszczenie nie jest kliknięciem).
+        let past = window
+            .cursor_position()
+            .is_none_or(|c| c.distance(d.start_cursor) > DRAG_THRESHOLD_PX);
+        if past && !d.active && !d.moved {
+            if d.draggable && hit.is_some() {
+                d.active = true;
+            } else {
+                d.moved = true;
+            }
+        }
+    } else {
+        // Puszczone bez przeciągania: przy wyborze celu klik w obiekt idzie do konsoli.
+        if !d.active {
+            if !d.moved
+                && console.picking()
+                && let Some(st) = game.as_ref().and_then(|g| g.state())
+                && !hit.is_some_and(|(_, p)| {
+                    console
+                        .ability
+                        .device_click(f64::from(p.x), -f64::from(p.z))
+                })
+            {
+                console.point_click(st, std::mem::take(&mut d.hits), d.shift);
+            }
+            // Klik w pusty stół (bez przeciągania, poza wyborem celu) zdejmuje wybór, więc
+            // konsola statku się chowa (P.2). Klik w panel egui tu nie dochodzi (sprawdzane
+            // przy wciśnięciu), przeciąganie kamery przekracza próg (`moved`).
+            if !d.moved && d.entity.is_none() && !console.picking() {
+                selection.0 = None;
+            }
+            drag.0 = None;
+            return;
+        }
+    }
+    let Some(entity) = d.entity else {
+        return;
+    };
+    let Ok((_, mut transform, ship)) = ships.get_mut(entity) else {
+        drag.0 = None;
+        return;
+    };
+    if mouse.pressed(MouseButton::Left) {
+        if let Some((_, point)) = hit
+            && d.active
+        {
+            if !egui_input.wants_keyboard_input() {
+                if keys.just_pressed(KeyCode::KeyQ) {
+                    d.heading_deg -= DRAG_ROTATE_DEG;
+                }
+                if keys.just_pressed(KeyCode::KeyE) {
+                    d.heading_deg += DRAG_ROTATE_DEG;
+                }
+            }
+            let limit = POSE_LIMIT as f32 / 1000.0;
+            let mut at = point + d.offset;
+            at.x = at.x.clamp(-limit, limit);
+            at.z = at.z.clamp(-limit, limit);
+            at.y = 0.0;
+            *transform = Transform::from_translation(at)
+                .with_rotation(heading_deg_to_rotation(d.heading_deg));
+        }
+        return;
+    }
+    // Przycisk puszczony.
+    let game_id = ship.game;
+    let translation = transform.translation;
+    let Some(d) = drag.0.take().filter(|d| d.active) else {
+        return;
+    };
+    let Some(id) = game_id else {
+        return;
+    };
+    let pose = dragged_pose(translation, d.heading_deg);
+    inbox
+        .0
+        .push(GameCmd::Propose(Action::SetPose { object: id, pose }));
+    commands.entity(entity).insert(HeldPose { pose, age: 0.0 });
+}
+
+fn dragged_pose(translation: Vec3, heading: f32) -> Pose {
+    let p = bevy_to_core_mm(translation);
+    Pose::from_mm(
+        f64::from(p.x),
+        f64::from(p.y),
+        f64::from(heading.rem_euclid(360.0)),
+    )
+}
+
+/// W rozstawieniu wolno pokazać strefę i legalność faktycznie przeciąganej bazy.
+/// Koniec przeciągania oddaje kontrolę sesji, która sprawdza tę samą pozę.
+fn deployment_guide(
+    game: Res<Game>,
+    drag: Res<Drag>,
+    ships: Query<&Transform, With<Ship>>,
+    mut gizmos: Gizmos<crate::measure::MeasureGizmos>,
+) {
+    use icewing_core::rules::{RANGE_BAND_UM, deployment};
+    use icewing_core::state::PlayerId;
+    let Some(s) = &game.session else { return };
+    let Some(d) = drag.0.as_ref().filter(|d| d.active) else {
+        return;
+    };
+    let (Some(entity), Some(id)) = (d.entity, d.game) else {
+        return;
+    };
+    let st = s.state();
+    let Some(ship) = st.ship(id) else { return };
+    if ship.card.is_none() || !deployment::active(st) {
+        return;
+    }
+    let Ok(tr) = ships.get(entity) else { return };
+    let pose = dragged_pose(tr.translation, d.heading_deg);
+    let color = if deployment::check(st, s.me(), id, pose).is_ok() {
+        Color::srgb(0.35, 1., 0.72)
+    } else {
+        Color::srgb(1., 0.35, 0.28)
+    };
+    if !deployment::reserve(ship) {
+        let half = MAT_SIZE_MM * 0.5;
+        let side = if s.me() == PlayerId::Host { 1. } else { -1. };
+        let z = side * (half - RANGE_BAND_UM as f32 / 1000.);
+        gizmos.line(Vec3::new(-half, 0.5, z), Vec3::new(half, 0.5, z), color);
+    }
+    let h = ship.size.mm() as f32 * 0.5;
+    gizmos.linestrip(
+        [(-h, -h), (h, -h), (h, h), (-h, h), (-h, -h)]
+            .map(|(x, z)| tr.transform_point(Vec3::new(x, BASE_HEIGHT, z))),
+        color,
+    );
+}
+
+/// Gest `Alt` + lewy przycisk: wciśnięcie zapamiętuje punkt i statek, puszczenie wysyła
+/// jeden sygnał (`GameCmd::Signal`; klik = `Spot` albo `Ship`, przeciągnięcie ze statku na
+/// statek = `Arrow`). Próg przeciągnięcia jak przy statkach, w pikselach ekranu.
+fn alt_gesture(
+    gesture: &mut PointerGesture,
+    inbox: &mut GameInbox,
+    hit: Option<(Vec2, Vec3)>,
+    window: &Window,
+    pressed: bool,
+    held: bool,
+    ship_at: impl Fn(Vec3) -> Option<ObjectId>,
+) {
+    if pressed {
+        gesture.0 = hit.map(|(cursor, point)| Gesture {
+            start_cursor: cursor,
+            start: point,
+            from: ship_at(point),
+            moved: false,
+            current: Some(point),
+        });
+        return;
+    }
+    let Some(g) = gesture.0.as_mut() else {
+        return;
+    };
+    if held {
+        if window
+            .cursor_position()
+            .is_none_or(|c| c.distance(g.start_cursor) > DRAG_THRESHOLD_PX)
+        {
+            g.moved = true;
+        }
+        g.current = hit.map(|(_, p)| p);
+        return;
+    }
+    let Some(g) = gesture.0.take() else {
+        return;
+    };
+    let to = hit.and_then(|(_, p)| ship_at(p));
+    let mm = bevy_to_core_mm(g.start);
+    let start_um = (
+        (mm.x * 1000.0).round() as i32,
+        (mm.y * 1000.0).round() as i32,
+    );
+    if let Some(signal) = gesture_signal(start_um, g.from, to, g.moved) {
+        inbox.0.push(GameCmd::Signal(signal));
+    }
+}
+
+fn highlight_selection(
+    selection: Res<Selection>,
+    mats: Res<SelectionMaterials>,
+    ships: Query<&Children, With<Ship>>,
+    mut bases: Query<&mut MeshMaterial3d<StandardMaterial>, With<BaseMesh>>,
+) {
+    if !selection.is_changed() {
+        return;
+    }
+    for (base, normal) in &mats.normal {
+        if let Ok(mut m) = bases.get_mut(*base) {
+            m.0 = normal.clone();
+        }
+    }
+    let Some(children) = selection.0.and_then(|e| ships.get(e).ok()) else {
+        return;
+    };
+    for child in children.iter() {
+        if let Ok(mut m) = bases.get_mut(child) {
+            m.0 = mats.highlight.clone();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn animation_interpolates_and_wraps_heading() {
+        let s = [Pose::new(0, 0, 350_000), Pose::new(10_000, 20_000, 10_000)];
+        assert_eq!(sample_pose(&s, 0.0), s[0]);
+        assert_eq!(sample_pose(&s, 1.0), s[1]);
+        // Kurs idzie najkrótszą drogą przez 0 (350 -> 0 -> 10), nie przez 180.
+        assert_eq!(sample_pose(&s, 0.5), Pose::new(5_000, 10_000, 0));
+        assert_eq!(sample_pose(&[], 0.5), Pose::default());
+    }
+
+    #[test]
+    fn alt_gesture_sends_one_signal_on_release() {
+        use icewing_core::signal::Signal;
+        // Okno bez kursora: przytrzymanie liczy się jak przekroczenie progu.
+        let window = Window::default();
+        let ship_at = |p: Vec3| match p.x {
+            x if x < -50.0 => None,
+            x if x < 50.0 => Some(1),
+            _ => Some(2),
+        };
+        let (on_1, on_2, empty) = (
+            Vec3::ZERO,
+            Vec3::new(100.0, 0.0, 0.0),
+            Vec3::new(-100.0, 0.0, -20.0),
+        );
+        let mut g = PointerGesture::default();
+        let mut inbox = GameInbox::default();
+        // Przeciągnięcie ze statku 1 na statek 2: jeden sygnał dopiero po puszczeniu.
+        alt_gesture(
+            &mut g,
+            &mut inbox,
+            Some((Vec2::ZERO, on_1)),
+            &window,
+            true,
+            true,
+            ship_at,
+        );
+        alt_gesture(
+            &mut g,
+            &mut inbox,
+            Some((Vec2::X, on_2)),
+            &window,
+            false,
+            true,
+            ship_at,
+        );
+        alt_gesture(
+            &mut g,
+            &mut inbox,
+            Some((Vec2::X, on_2)),
+            &window,
+            false,
+            true,
+            ship_at,
+        );
+        assert!(inbox.0.is_empty());
+        alt_gesture(
+            &mut g,
+            &mut inbox,
+            Some((Vec2::X, on_2)),
+            &window,
+            false,
+            false,
+            ship_at,
+        );
+        assert!(matches!(
+            inbox.0.as_slice(),
+            [GameCmd::Signal(Signal::Arrow { from: 1, to: 2 })]
+        ));
+        assert!(g.0.is_none());
+        // Klik w pusty stół: punkt w mikrometrach rdzenia (Bevy -Z to +Y rdzenia).
+        inbox.0.clear();
+        alt_gesture(
+            &mut g,
+            &mut inbox,
+            Some((Vec2::ZERO, empty)),
+            &window,
+            true,
+            true,
+            ship_at,
+        );
+        alt_gesture(
+            &mut g,
+            &mut inbox,
+            Some((Vec2::ZERO, empty)),
+            &window,
+            false,
+            false,
+            ship_at,
+        );
+        assert!(matches!(
+            inbox.0.as_slice(),
+            [GameCmd::Signal(Signal::Spot {
+                x: -100_000,
+                y: 20_000
+            })]
+        ));
+        // Puszczenie bez trwającego gestu nic nie wysyła.
+        inbox.0.clear();
+        alt_gesture(&mut g, &mut inbox, None, &window, false, false, ship_at);
+        assert!(inbox.0.is_empty());
+    }
+
+    #[test]
+    fn move_ease_keeps_ends_and_midpoint() {
+        assert_eq!(move_ease(0.0), 0.0);
+        assert_eq!(move_ease(1.0), 1.0);
+        assert_eq!(move_ease(0.5), 0.5);
+        assert_eq!(move_ease(2.0), 1.0);
+        // Łagodny start: na początku wolniej niż ruch jednostajny.
+        assert!(move_ease(0.1) < 0.1);
+        assert!(move_ease(0.9) > 0.9);
+    }
+
+    #[test]
+    fn ping_ring_grows_and_fades() {
+        let ease = theme::get().dur.easing;
+        let (s0, a0) = ping_ring(40.0, 0.0, ease);
+        let (s1, a1) = ping_ring(40.0, 1.0, ease);
+        assert!(s0 > 40.0 && s1 > s0);
+        assert_eq!((a0, a1), (1.0, 0.0));
+    }
+
+    #[test]
+    fn heading_roundtrip_through_transform() {
+        for h in [0, 45_000, 90_000, 180_000, 270_000] {
+            let t = pose_to_transform(0, 0, h);
+            assert!((heading_of(&t) - h as f32 / 1000.0).abs() < 0.01, "{h}");
+        }
+    }
+}

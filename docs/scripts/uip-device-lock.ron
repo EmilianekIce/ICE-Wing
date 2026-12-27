@@ -1,0 +1,17 @@
+// Namierzamy zrzut po wykonaniu manewru, potem sprawdzamy usunięcie obu połówek po detonacji.
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, -60.0), heading: 0.0, pitch: 80.0, distance: 685.0),
+    Squad("uip-device-punisher.json"), Guest(Squad("uip-ability-fo.json")), WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: -50000, heading: 0))),
+    Act(SetPhase(phase: System, round: 1)),
+    ClickCard(ship: 1, slot: Upgrade(0)),
+    ExpectDevices([(ProtonBomb, 0)]),
+    NextPhase, Dial(ship: 1, code: "s1"), Reveal(ship: 1), Move(ship: 1, code: "s1"),
+    OpenMenu(1), Sleep(200), ArmAction(ship: 1, action: Lock), ClickTarget(3), WaitSeq(10),
+    ExpectToken(ship: 1, token: Lock(target: 3), count: 1),
+    Guest(Pass(2)), NextPhase, ExpectDevices([]),
+    ExpectToken(ship: 1, token: Lock(target: 3), count: 0),
+    Act(Undo), ExpectDevices([(ProtonBomb, 0)]),
+    ExpectToken(ship: 1, token: Lock(target: 3), count: 1),
+    PrintHash,
+])

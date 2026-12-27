@@ -1,0 +1,18 @@
+(host: true, steps: [
+    Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 81.0, distance: 815.0),
+    Squad("training-detonations.json"), WaitShips(3),
+    Act(SetPose(object: 1, pose: (x: -150000, y: -135000, heading: 0))),
+    Act(SetPose(object: 2, pose: (x: 40000, y: -175000, heading: 0))),
+    Act(SetPose(object: 3, pose: (x: 150000, y: 170000, heading: 0))),
+    WaitSeq(6),
+    Act(SetPhase(phase: System, round: 1)),
+    ClickCard(ship: 1, slot: Upgrade(1), pick: Some(0)),
+    ClickCard(ship: 2, slot: Upgrade(0), pick: Some(1)),
+    ClickCard(ship: 3, slot: Pilot, pick: Some(0)),
+    ClickCard(ship: 3, slot: Upgrade(0), pick: Some(2)),
+    Act(ResolveDevice(target: 3)),
+    NextPhase, Pass(1), Pass(2), Pass(3), WaitSeq(17), NextPhase,
+    WaitSeq(18),
+    ExpectDevices([(BlazerBomb, 0), (ElectroChaff, 1), (ThermalDetonator, 0), (ThermalDetonator, 0)]),
+    CloseMenu, PrintHash,
+])

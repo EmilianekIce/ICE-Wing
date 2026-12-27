@@ -1,0 +1,19 @@
+{
+  "name": "difficulty",
+  "faction": "rebelalliance",
+  "ruleset": "xwa",
+  "points": 0,
+  "version": "50P-2.1.1",
+  "pilots": [
+    {
+      "id": "redsquadronveteran",
+      "ship": "t65xwing",
+      "points": 0,
+      "upgrades": {
+        "astromech": [
+          "r4astromech"
+        ]
+      }
+    }
+  ]
+}

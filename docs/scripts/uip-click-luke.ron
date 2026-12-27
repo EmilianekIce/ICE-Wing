@@ -1,0 +1,16 @@
+(host: true, bot: true, steps: [
+    Squad("ui-cards-rebels.json"),
+    Guest(Squad("uip-ability-fo.json")),
+    WaitShips(3),
+    Act(SetPose(object: 1, pose: (x: 0, y: -100000, heading: 0))),
+    Act(SetPose(object: 2, pose: (x: 200000, y: -100000, heading: 0))),
+    Guest(Act(SetPose(object: 3, pose: (x: 0, y: 100000, heading: 180000)))),
+    Act(SetPhase(phase: Engagement, round: 1)),
+    OpenMenu(1),
+    ClickForce(1),
+    ExpectCounter(ship: 1, counter: Force, value: 1),
+    Guest(Engage(ship: 3, target: 1)),
+    ClickCard(ship: 1, slot: Pilot),
+    ExpectCounter(ship: 1, counter: Force, value: 2),
+    PrintHash,
+])

@@ -1,0 +1,18 @@
+{
+  "Test Wing": {
+    "veteran-lsl": {
+      "name": "Veteran",
+      "subtitle": "",
+      "limited": 0,
+      "cost": 40,
+      "slots": [
+        "Talent"
+      ],
+      "standardLoadout": [
+        "boostcoil"
+      ],
+      "standard": "Yes",
+      "wildspace": "Yes"
+    }
+  }
+}

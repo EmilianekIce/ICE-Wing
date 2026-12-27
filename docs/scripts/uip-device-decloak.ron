@@ -1,0 +1,18 @@
+// Limit wspólny dla zrzutu i wyjścia z maskowania. Kontrolujemy oba kierunki i cofanie.
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 80.0, distance: 610.0),
+    Squad("uip-device.json"), Guest(Squad("uip-ability-fo.json")), WaitShips(4),
+    Act(SetPose(object: 1, pose: (x: 0, y: 0, heading: 0))),
+    Act(SetPhase(phase: System, round: 1)),
+    ExpectRejected(Move(ship: 1, code: "cs")),
+    Act(AddToken(ship: 1, token: Cloak)), Move(ship: 1, code: "cs"),
+    ExpectToken(ship: 1, token: Cloak, count: 0),
+    ExpectRejected(ClickCard(ship: 1, slot: Upgrade(0))),
+    ExpectCounter(ship: 1, counter: UpgradeCharges(0), value: 2), ExpectDevices([]),
+    Act(Undo), ExpectToken(ship: 1, token: Cloak, count: 1),
+    ClickCard(ship: 1, slot: Upgrade(0)),
+    ExpectRejected(Move(ship: 1, code: "cs")),
+    ExpectToken(ship: 1, token: Cloak, count: 1),
+    ExpectDevices([(ProtonBomb, 0)]),
+    PrintHash,
+])

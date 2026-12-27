@@ -1,0 +1,35 @@
+{
+  "id": "X2PO",
+  "revision": "r1",
+  "effective_date": "2026-01-01",
+  "format": "X2PO fixture",
+  "pilots": {
+    "veteran-lsl": {
+      "cost": 40,
+      "standard_loadout": [
+        "boostcoil"
+      ],
+      "legal": {
+        "standard": true,
+        "wildspace": true
+      }
+    }
+  },
+  "upgrades": {
+    "boostcoil": {
+      "cost": {
+        "variable": "agility",
+        "values": {
+          "0": 1,
+          "1": 2,
+          "2": 3,
+          "3": 4
+        }
+      },
+      "legal": {
+        "standard": true,
+        "wildspace": true
+      }
+    }
+  }
+}

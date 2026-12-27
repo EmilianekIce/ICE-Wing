@@ -1,0 +1,19 @@
+(
+    name: "Docking", faction: "rebelalliance", points_set: "XWA", points: 8,
+    ships: [
+        (
+            pilot: (xws: "carrier", name: "Carrier"), ship: (xws: "vcx100lightfreighter", name: "Carrier"),
+            faction: "rebelalliance", size: Large, initiative: 5, points: 6, loadout: 0,
+            limited: 0, attacks: [(arc: "Front Arc", value: 4)], ship_ability_name: Some("Tail Gun"),
+            agility: 0, hull: 4, shields: 0, charges: 0, force: 0, dial: [],
+            upgrades: [(card: (xws: "ghost", name: "Ghost"), slot: "Title", points: 0, charges: 0, dual: false)],
+        ),
+        (
+            pilot: (xws: "passenger", name: "Shuttle"), ship: (xws: "attackshuttle", name: "Shuttle"),
+            faction: "rebelalliance", size: Small, initiative: 1, points: 2, loadout: 0,
+            limited: 0, attacks: [(arc: "Front Arc", value: 3)],
+            agility: 2, hull: 2, shields: 1, charges: 0, force: 0, upgrades: [],
+            dial: [(maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White)],
+        ),
+    ],
+)

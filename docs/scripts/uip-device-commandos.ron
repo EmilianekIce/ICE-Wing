@@ -1,0 +1,14 @@
+// Obiekt zdalny jako atakujący. Kolejne okna zamykają obaj gracze.
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, -65.0), heading: 0.0, pitch: 86.0, distance: 820.0),
+    Squad("training-commandos.json"), Guest(Squad("uip-ability-fo.json")), WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: 160000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 0, y: -150000, heading: 0)))),
+    Act(SetPhase(phase: System, round: 1)),
+    ClickCard(ship: 1, slot: Upgrade(0), pick: Some(0)), WaitSeq(6),
+    ExpectDevices([(Commando(ClanWren), 0)]), NextPhase,
+    Act(RelocateTeam(device: 3, template: Some((bearing: Straight, speed: 2, direction: None, extra: None)))),
+    Pass(1), Guest(Pass(2)), NextPhase, Guest(Pass(2)), Pass(1),
+    Engage(ship: 3, target: 2), AttackRoll, Guest(EndDice),
+    ExpectBands([(Front,1), (Front,2)]), CloseMenu, PrintHash,
+])

@@ -1,0 +1,13 @@
+// Cad Bane. Pilot po zrzucie klika kartę i wykonuje czerwony Boost w fazie System.
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 87.0, distance: 620.0),
+    Squad("uip-device-cad.json"), Guest(Squad("uip-ability-fo.json")), WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: -30000, heading: 0))),
+    Act(SetPhase(phase: System, round: 1)),
+    ClickCard(ship: 1, slot: Upgrade(1)),
+    ExpectDevices([(IonBomb, 0)]),
+    ClickCard(ship: 1, slot: Upgrade(0)),
+    Act(PerformAction(ship: 1, action: Reposition(Boost(bearing: Straight, direction: None, speed: 1)), difficulty: Red)),
+    ExpectToken(ship: 1, token: Stress, count: 1),
+    CloseMenu, PrintHash,
+])

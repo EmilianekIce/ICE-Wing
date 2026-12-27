@@ -1,0 +1,32 @@
+// Baza skryptow etapu UI-P (demo na eskadrach XWS, nie TestShip): faza System, wybrany statek 1
+// (Luke z Moca i dwoma ulepszeniami), statek 3 = Captain Oicunn (duza baza, kadlub 13 + tarcze 4
+// po Hull Upgrade). Statki: host 1 Luke, 2 Red Sq. Veteran; gosc 3 Oicunn, 4 Countess Ryad,
+// 5 Ved Foslo.
+// Zrzuty w dwoch rozmiarach: docs\scripts\shots.ps1 -Script docs\scripts\uip-base.ron -Name base
+// Pokaz na zywo: docs\scripts\uip-live.ron (ten sam przebieg).
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, -90.0), heading: 0.0, pitch: 62.0, distance: 1150.0),
+        Squad("ui-cards-rebels.json"),
+        Guest(Squad("uip-empire.json")),
+        WaitShips(5),
+        Act(SetPose(object: 1, pose: (x: -120000, y: -200000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: 60000, y: -200000, heading: 0))),
+        Guest(Act(SetPose(object: 3, pose: (x: -60000, y: 120000, heading: 180000)))),
+        Guest(Act(SetPose(object: 4, pose: (x: 100000, y: 160000, heading: 180000)))),
+        Guest(Act(SetPose(object: 5, pose: (x: 220000, y: 80000, heading: 180000)))),
+        Act(SetCounter(ship: 1, counter: Force, value: 2)),
+        NextPhase,                              // Planning
+        Dial(ship: 1, code: "s2"),
+        Dial(ship: 2, code: "s2"),
+        Guest(Dial(ship: 3, code: "s2")),
+        Guest(Dial(ship: 4, code: "s2")),
+        Guest(Dial(ship: 5, code: "s2")),
+        RollFirstPlayer,
+        NextPhase,                              // System
+        SelectShip(1),
+        PrintHash,
+    ],
+)

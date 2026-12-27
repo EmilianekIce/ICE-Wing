@@ -1,0 +1,13 @@
+-- Syntetyczna fikstura w układzie LegacyShipDb.ttslua (statek tylko w modzie, bez ataku i akcji).
+masterShipDB = {}
+masterShipDB['gizmowing2023'] = {
+    name = 'Gizmo Wing',
+    hull = 2,
+    shield = 0,
+    size = 'small',
+    agility = 2,
+    factions = { ['rebelalliance'] = true },
+    move_set = { 'ws1', 'ws2' }
+}
+
+return masterShipDB

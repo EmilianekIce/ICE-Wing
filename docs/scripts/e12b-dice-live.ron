@@ -1,0 +1,27 @@
+// Krok 12b.7, bramka na żywo (bez --screenshot kości się toczą): gość w tym samym procesie,
+// kilka rzutów co parę sekund, potem dalsze rzuty z okienek tacy (lewa kolumna: `Attack`
+// wyżej, `Defense` niżej, każde z własnym `Roll`; gość dorzuca swoją część losowania sam).
+// Kości lecą do tacki w okienku swojego koloru; typ kości w Settings > Dice.
+// icewing --script docs\scripts\e12b-dice-live.ron --offline --data-dir scratch\ds12b-live
+//         --pack pack
+(
+    host: true,
+    bot: true,
+    steps: [
+        TestShip(0),
+        Guest(TestShip(1)),
+        WaitShips(2),
+        Sleep(1500),
+        Roll(red: 3),
+        Sleep(2500),
+        Guest(Roll(green: 2)),
+        Sleep(2500),
+        Roll(red: 4),
+        Sleep(2500),
+        Guest(Roll(green: 3)),
+        Sleep(2500),
+        Roll(red: 6),
+        Sleep(2500),
+        Act(SetDieFace(roll: 5, die: 0, face: Crit)),
+    ],
+)

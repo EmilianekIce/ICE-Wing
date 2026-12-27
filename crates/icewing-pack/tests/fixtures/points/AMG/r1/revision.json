@@ -1,0 +1,8 @@
+{
+  "effective_date": "2026-01-01",
+  "format": "AMG fixture ",
+  "files": {
+    "rebelalliance": "AMG/r1/rebelalliance.json",
+    "upgrades": "AMG/r1/upgrades.json"
+  }
+}

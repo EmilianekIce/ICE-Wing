@@ -1,0 +1,17 @@
+// Krok 10b.4, widok gościa (dwa procesy): host wybiera manewr statku 1 i czeka, aż gość zrobi
+// zrzut. Gość: e10b-menu-guest.ron. Razem 6 wpisów logu.
+// icewing --offline --data-dir scratch\e10b\gh --pack pack --host --no-relay
+//         --bind 127.0.0.1:0 --ticket-file scratch\e10b\ticket-menu.txt
+//         --script docs\scripts\e10b-menu-guest-host.ron --exit-after 60
+(
+    steps: [
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),   // 1
+        WaitShips(9),                                                             // gość: 2
+        Act(SetPose(object: 1, pose: (x: -60000, y: -250000, heading: 0))),       // 3
+        Act(SetPose(object: 2, pose: (x: 90000, y: -260000, heading: 0))),        // 4
+        Dial(ship: 1, code: "bl2"),                                               // 5
+        WaitSeq(6),                                                               // gość: 6
+        PrintHash,
+        Sleep(10000),           // gość robi zrzut, zanim host się zamknie
+    ],
+)

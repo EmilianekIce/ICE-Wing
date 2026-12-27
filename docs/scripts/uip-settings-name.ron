@@ -1,0 +1,8 @@
+// Etap UI-P, P.9: okno ustawien z polem nazwy (na gorze sekcji Interface).
+// docs\scripts\shots.ps1 -Script docs\scripts\uip-settings-name.ron -Name settings-name -Frames 60
+(
+    steps: [
+        Setting("player_name", "Wedge"),
+        UiOpen("settings"),
+    ],
+)

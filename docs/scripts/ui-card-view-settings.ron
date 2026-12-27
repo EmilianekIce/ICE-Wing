@@ -1,0 +1,9 @@
+(host: true, bot: true, steps: [
+    Squad("ui-cards-rebels.json"),
+    Guest(Squad("uip-empire.json")),
+    WaitShips(5),
+    Act(FlipCard(ship: 1, card: 1)),
+    SelectShip(1),
+    Setting("hover_cards", "false"),
+    UiOpen("settings"),
+])

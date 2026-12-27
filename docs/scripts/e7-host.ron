@@ -1,0 +1,23 @@
+// Etap 7, kryterium (2): host, 10 akcji. Razem z e7-guest.ron daje 28 wpisów logu.
+// icewing --host --no-relay --bind 127.0.0.1:0 --ticket-file scratch\ticket.txt
+//         --script docs\scripts\e7-host.ron --screenshot scratch\e7-host.png --exit-after 60
+(
+    steps: [
+        TopView,
+        TestShip(0),
+        WaitShips(2),
+        Dial(ship: 1, code: "s3"),
+        Reveal(ship: 1),
+        Move(ship: 1, code: "s3"),
+        Move(ship: 1, code: "rr"),
+        Act(Undo),
+        Roll(red: 3),
+        Chat("host ready"),
+        Act(SetCounter(ship: 1, counter: Shields, value: 1)),
+        Move(ship: 1, code: "bl1"),
+        WaitSeq(28),
+        SelectShip(1),
+        PrintHash,
+        Sleep(2500),            // gość robi zrzut, zanim host się zamknie
+    ],
+)

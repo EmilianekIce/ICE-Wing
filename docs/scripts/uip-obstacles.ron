@@ -1,0 +1,30 @@
+// Gotowe eskadry, P1 potwierdza przeszkody z XWS, P2 wybiera trzy ręcznie.
+// Rozstawienie sześciu żetonów ze wspólnej puli zaczyna zwycięzca rzutu.
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, 55.0), heading: 0.0, pitch: 81.0, distance: 1530.0),
+    SquadWithObstacles("training-rebels.json"),
+    Guest(Squad("training-empire.json")),
+    Guest(Act(SelectObstacles(xws: ["yt2400debris2", "gascloud5", "pomdebris3"]))),
+    WaitShips(10),
+    Act(SetScenario(scenario: ChanceEngagement)),
+    RollFirstPlayer,
+    PlaceObstacle(id: 10001, pose: (x: -187000, y: -193000, heading: 35000)),
+    PlaceObstacle(id: 10004, pose: (x: -21000, y: -119000, heading: 310000)),
+    PlaceObstacle(id: 10002, pose: (x: 168000, y: -160000, heading: 0)),
+    PlaceObstacle(id: 10005, pose: (x: -183000, y: 92000, heading: 74000)),
+    PlaceObstacle(id: 10003, pose: (x: -10000, y: 193000, heading: 190000)),
+    PlaceObstacle(id: 10006, pose: (x: 190000, y: 84000, heading: 23000)),
+    DeployShips([
+        (1, (x: -154000, y: -402000, heading: 0)),
+        (2, (x: -58000, y: -396000, heading: 0)),
+        (3, (x: 38000, y: -410000, heading: 0)),
+        (4, (x: 147000, y: -399000, heading: 0)),
+        (5, (x: 188000, y: 396000, heading: 180000)),
+        (6, (x: -34000, y: 424000, heading: 180000)),
+        (7, (x: 44000, y: 424000, heading: 180000)),
+        (8, (x: -112000, y: 424000, heading: 180000)),
+        (9, (x: -73000, y: 380000, heading: 180000)),
+        (10, (x: 5000, y: 380000, heading: 180000)),
+    ]),
+    WaitSeq(24), PrintHash,
+])

@@ -1,0 +1,8 @@
+(host: true, steps: [
+    Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 86.0, distance: 940.0),
+    Squad("training-docking.json"), WaitShips(2),
+    Act(Dock(ship: 2, carrier: 1)),
+    Act(SetPose(object: 1, pose: (x: 0, y: 120000, heading: 0))),
+    WaitSeq(5), Act(SetPhase(phase: System, round: 1)), WaitSeq(6),
+    CloseMenu, PrintHash,
+])

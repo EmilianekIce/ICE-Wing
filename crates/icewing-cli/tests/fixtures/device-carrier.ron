@@ -1,0 +1,59 @@
+// Minimalna eskadra do prób wznawiania bez paczki. Po wybuchu pozostaje
+// obowiązkowy rzut. Żeton stresu zaznacza ofiarę miny niezależnie od wyniku.
+(
+    name: "Device test", faction: "rebelalliance", points_set: "XWA", points: 4,
+    ships: [(
+        pilot: (xws: "testpilot", name: "A"), ship: (xws: "testship", name: "A"),
+        faction: "rebelalliance", size: Small, initiative: 1, points: 4, loadout: 0,
+        limited: 0, attacks: [(arc: "Front Arc", value: 2)],
+        agility: 1, hull: 4, shields: 2, charges: 0, force: 0, dial: [],
+        upgrades: [
+            (card: (xws: "thermaldetonators", name: "Thermal Detonators"), slot: "Device",
+             points: 0, charges: 4, dual: false, program: (abilities: [(
+                 label: "Drop both", when: Phase(System, During), cost: [Charge(2)],
+                 steps: [Drop(kind: ThermalDetonator, speed: 1), Drop(kind: ThermalDetonator, speed: 2)],
+             )])),
+            (card: (xws: "clustermines", name: "Cluster Mines"), slot: "Device",
+             points: 0, charges: 1, dual: false, program: (abilities: [(
+                 label: "Drop set", when: Phase(System, During), cost: [Charge(1)],
+                 steps: [Drop(kind: ClusterMine, speed: 1)],
+             )])),
+            (card: (xws: "discordmissiles", name: "Discord Missiles"), slot: "Missile",
+             points: 0, charges: 1, dual: false, program: (abilities: [(
+                 label: "Launch swarm", when: Phase(Engagement, Start), cost: [Charge(1)],
+                 steps: [LaunchSwarm(None)],
+             )])),
+            (card: (xws: "repairtest", name: "Repair test"), slot: "Crew",
+             points: 0, charges: 0, dual: false, program: (abilities: [(
+                 label: "Repair", when: Setup,
+                 steps: [Repair(who: This, what: Any), Gain(This, Focus, N(1))],
+             )])),
+            (card: (xws: "clanwrencommandos", name: "Team"), slot: "Crew",
+             points: 0, charges: 2, dual: false, program: (abilities: [(
+                 label: "Drop team", when: Phase(System, During), cost: [Charge(1)],
+                 steps: [DropCommando(team: ClanWren, front: false)],
+             )])),
+        ],
+    )],
+    extras: [
+        (xws: "clanwrencommandos", name: "Team", kind: Remote, program: (abilities: [(
+            label: "Contact", when: Event(Overlapped, This), mode: Must,
+            steps: [Gain(This, Strain, N(1))],
+        )])),
+        (xws: "buzzdroidswarm", name: "Swarm", kind: Remote, program: (abilities: [(
+            label: "Contact", when: Event(Overlapped, This), mode: Must,
+            steps: [Choose([
+                (label: "Front", steps: [AlignSwarm(true)]),
+                (label: "Rear", steps: [AlignSwarm(false)]),
+            ])],
+        )])),
+        (xws: "thermaldetonator", name: "Thermal Detonator", kind: Device, program: (abilities: [(
+            label: "Detonate", when: Event(Detonated, This), mode: Must,
+            steps: [Roll(color: Red, count: N(1))],
+        )])),
+        (xws: "clustermine", name: "Cluster Mine", kind: Device, program: (abilities: [(
+            label: "Detonate", when: Event(Detonated, This), mode: Must,
+            steps: [Roll(color: Red, count: N(2)), Gain(This, Stress, N(1))],
+        )])),
+    ],
+)

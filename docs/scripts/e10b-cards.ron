@@ -1,0 +1,20 @@
+// Etap 10b.3: karty jako nakładka ekranu. Host i bot z dwiema eskadrami; wybrany własny
+// statek (Luke) z ulepszeniem dwustronnym po FlipCard: pasek własny na dole, pasek
+// przeciwnika u góry, panel statku po prawej (obraz pilota, liczniki z -/+, ulepszenia).
+// icewing --offline --data-dir scratch\ds10b --pack pack
+//         --script docs\scripts\e10b-cards.ron --screenshot scratch\e10b\cards.png --exit-after 180
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, -110.0), heading: 0.0, pitch: 72.0, distance: 2050.0),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Act(FlipCard(ship: 1, card: 0)),
+        Act(SetCounter(ship: 1, counter: Shields, value: 1)),
+        Guest(Act(SetCounter(ship: 5, counter: Force, value: 2))),
+        SelectShip(1),
+        PrintHash,
+    ],
+)

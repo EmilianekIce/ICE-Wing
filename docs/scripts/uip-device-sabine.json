@@ -1,0 +1,10 @@
+{
+  "name": "Sabine Wren",
+  "faction": "rebelalliance",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {"id": "graysquadronbomber", "ship": "btla4ywing", "upgrades": {"device": ["ionbombs"]}},
+    {"id": "cassianandor", "ship": "ut60duwing", "upgrades": {"crew": ["sabinewren"]}}
+  ]
+}

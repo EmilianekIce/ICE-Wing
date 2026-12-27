@@ -1,0 +1,19 @@
+// Etap 10b.3: nakładka bez paczki i bez danych kart (statki testowe): kafelki tekstowe,
+// panel z nazwą i licznikami. Uruchamiać z --no-pack. Krok Squad wymaga danych kart,
+// dlatego to osobny skrypt zamiast e10b-cards.ron z --no-pack.
+// icewing --offline --data-dir scratch\ds10b --no-pack
+//         --script docs\scripts\e10b-cards-nopack.ron --screenshot scratch\e10b\cards-nopack.png --exit-after 180
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, -110.0), heading: 0.0, pitch: 72.0, distance: 2050.0),
+        TestShip(0),
+        TestShip(1),
+        Guest(TestShip(1)),
+        WaitShips(3),
+        Act(SetCounter(ship: 1, counter: Shields, value: 1)),
+        SelectShip(1),
+        PrintHash,
+    ],
+)

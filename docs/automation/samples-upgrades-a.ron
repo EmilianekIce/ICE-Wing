@@ -1,0 +1,282 @@
+// Próbka P.14.0 krok 2 (upgrades-a): pełne wpisy wg P-D14 dla 15 kart klasy D spoza P.11.
+// Losowanie: scratch\tools\classify_upgrades_a.py, random.Random(1400).sample(pula, 15); pula = karty D
+// bez P.11, bez W0, z etap_silnika P.13.1-P.13.4 (ruch, urządzenia i przeszkody słownik dziś zostawia
+// etapom 13-14), 145 kart.
+// Składnia jak overrides\abilities\samples.ron z P.13.0 (typy: crates\icewing-core\src\ability.rs).
+// Warianty spoza słownika P-D14 są wpisane tak, jak wyglądałyby po dodaniu, i oznaczone "// NEW:<nazwa>"
+// (ta sama nazwa co w kolumnie potrzeby w upgrades-a.csv); dopóki ich nie ma, ten plik się nie wczyta.
+// Teksty kart: kolumna `tekst` w docs\automation\upgrades-a.csv (XWA).
+(
+    upgrades: {
+        // Agent Kallus: Setup: After placing forces, assign the Hunted condition to 1 enemy ship.
+        // While you perform an attack against the ship with the Hunted condition, you may change 1
+        // of your [Focus] results to a [Hit] result.
+        "agentkallus": Program((
+            abilities: [
+                (
+                    label: "Assign Hunted",
+                    when: Setup,
+                    mode: Must,
+                    targets: [(side: Enemy)],
+                    steps: [Condition(Assign, "hunted", Target(0))],
+                ),
+                (
+                    label: "Focus to hit vs Hunted",
+                    when: Window(ModifyAttackDice),
+                    cond: All([Is(Attacker, This), HasCondition(Defender, "hunted")]), // NEW:Cond.HasCondition
+                    steps: [DiceChange(from: Focus, to: Hit, count: 1)],
+                ),
+            ],
+        )),
+
+        // Darth Sidious (strona B Chancellor Palpatine): After you perform a purple [Coordinate]
+        // action, the ship you coordinated gains 1 stress token. Then, it gains 1 focus token or
+        // recovers 1 [Force].
+        "chancellorpalpatine-sideb": Program((
+            abilities: [(
+                label: "Sidious: stress, then focus or Force",
+                when: Event(Coordinated, This),
+                mode: Must,
+                cond: EvActionColor(Purple), // NEW:Cond.EvAction (kolor akcji momentu)
+                steps: [
+                    Gain(EvOther, Stress, N(1)),
+                    Choose([
+                        (label: "Gain focus", steps: [Gain(EvOther, Focus, N(1))]),
+                        (label: "Recover Force", steps: [Recover(EvOther, Force, N(1))]),
+                    ]),
+                ],
+            )],
+        )),
+
+        // Fanatic (Battle of Yavin, pusty rulesets): While you perform a primary attack, if you are
+        // damaged, you may change 1 [Focus] result to a [Hit] result.
+        "fanatic-battleofyavin": Program((
+            abilities: [(
+                label: "Focus to hit",
+                when: Window(ModifyAttackDice),
+                cond: All([Is(Attacker, This), Attack(weapon: Primary), Damaged(This)]),
+                steps: [DiceChange(from: Focus, to: Hit, count: 1)],
+            )],
+        )),
+
+        // Heavy Plasma Missiles (pusty rulesets): Attack ([Lock]): Spend 1 [Charge]. After this
+        // attack hits, the defender loses 1 shield.
+        // Wymaganie [Lock] i koszt 1 [Charge]: CardAttack (12b.4), nie program.
+        "heavyplasmamissiles-alphaclassstarwing": Program((
+            abilities: [(
+                label: "Defender loses 1 shield",
+                when: Event(AttackHit, This),
+                mode: Must,
+                cond: Attack(weapon: ThisCard),
+                steps: [Lose(Defender, Shield, N(1))],
+            )],
+        )),
+
+        // Heroic: While you defend or perform an attack, if you have only blank results and have 2
+        // or more results, you may reroll any number of your dice.
+        "heroic": Program((
+            abilities: [
+                (
+                    label: "Reroll blanks (attack)",
+                    when: Window(ModifyAttackDice),
+                    cond: All([
+                        Is(Attacker, This),
+                        Cmp(DiceCount, Ge, N(2)),              // NEW:Cond.Cmp, NEW:Num.DiceCount
+                        Cmp(Dice(Blank), Eq, DiceCount),       // NEW:Num.DiceCount (wyniki bieżącego rzutu)
+                    ]),
+                    steps: [DiceReroll(max: N(8))],
+                ),
+                (
+                    label: "Reroll blanks (defense)",
+                    when: Window(ModifyDefenseDice),
+                    cond: All([
+                        Is(Defender, This),
+                        Cmp(DiceCount, Ge, N(2)),              // NEW:Cond.Cmp, NEW:Num.DiceCount
+                        Cmp(Dice(Blank), Eq, DiceCount),
+                    ]),
+                    steps: [DiceReroll(max: N(8))],
+                ),
+            ],
+        )),
+
+        // "Leebo" (swz103, pusty rulesets): After you repair a damage card, you may perform an
+        // action from your action bar.
+        "leebo-swz103": Program((
+            abilities: [(
+                label: "Action after repair",
+                when: Event(Repaired, This), // NEW:Ev.Repaired
+                steps: [GrantAction(who: This, filter: OnBarOf(This))],
+            )],
+        )),
+
+        // Lone Wolf: While you defend or perform an attack, if there are no other friendly ships
+        // at range 0-2, you may spend 1 [Charge] to reroll 1 of your dice.
+        "lonewolf": Program((
+            abilities: [
+                (
+                    label: "Reroll 1 die (attack)",
+                    when: Window(ModifyAttackDice),
+                    cond: All([
+                        Is(Attacker, This),
+                        Cmp(Count((side: Friendly, other: true, range: Some((0, 2)))), Eq, N(0)), // NEW:Cond.Cmp
+                    ]),
+                    cost: [Charge(1)],
+                    steps: [DiceReroll(max: N(1))],
+                ),
+                (
+                    label: "Reroll 1 die (defense)",
+                    when: Window(ModifyDefenseDice),
+                    cond: All([
+                        Is(Defender, This),
+                        Cmp(Count((side: Friendly, other: true, range: Some((0, 2)))), Eq, N(0)), // NEW:Cond.Cmp
+                    ]),
+                    cost: [Charge(1)],
+                    steps: [DiceReroll(max: N(1))],
+                ),
+            ],
+        )),
+
+        // Nien Nunb: Decrease the difficulty of your bank maneuvers ([Bank Left] and [Bank Right]).
+        "niennunb": Program((
+            passives: [
+                (hook: DialColor(bearing: Some(Bank), from: Some(Red), to: White)),
+                (hook: DialColor(bearing: Some(Bank), from: Some(White), to: Blue)),
+            ],
+        )),
+
+        // Outmaneuver: While you perform a [Front Arc] attack, if you are not in the defender's
+        // firing arc, the defender rolls 1 fewer defense die.
+        "outmaneuver": Program((
+            abilities: [(
+                label: "Defender rolls 1 fewer die",
+                when: Event(AttackDeclared, This),
+                mode: Must,
+                cond: All([
+                    AttackArc(Front),                                  // NEW:Cond.AttackArc
+                    Not(InArc(of: Defender, target: This, arc: Firing)),
+                ]),
+                steps: [DefenseDiceMod(-1)],
+            )],
+        )),
+
+        // Passive Sensors: Action: Spend 1 [Charge]. You can only perform this action in your
+        // Perform Action step. While your [Charge] is inactive, you cannot be coordinated. Before
+        // you engage, if your [Charge] is inactive, you may perform a [Calculate] or [Lock] action.
+        "passivesensors": Program((
+            abilities: [
+                (
+                    label: "Go passive",
+                    when: Action(White),
+                    cond: PerformActionStep, // NEW:Cond.PerformActionStep
+                    cost: [Charge(1)],
+                ),
+                (
+                    label: "Calculate or lock",
+                    when: Window(BeforeEngage),
+                    cond: Counter(This, Charge, Eq, N(0)),
+                    steps: [GrantAction(who: This, filter: Kinds([Calculate, Lock]))],
+                ),
+            ],
+            passives: [
+                (hook: CannotBeCoordinated, cond: Counter(This, Charge, Eq, N(0))), // NEW:Hook.CannotBeCoordinated
+            ],
+        )),
+
+        // Prime Minister Almec (strona A): Setup: Equip this side faceup. After a friendly ship at
+        // range 0-2 reveals a white maneuver, if it has no green tokens, it may gain 1 stress token
+        // to gain 1 calculate token. During the End Phase, if you have 2 or more stress tokens,
+        // flip this card. (Strona B: osobny wiersz primeministeralmec-sideb.)
+        "primeministeralmec": Program((
+            abilities: [
+                (
+                    label: "Stress for calculate",
+                    when: Event(DialRevealed, Friendly((range: Some((0, 2))))),
+                    cond: All([
+                        Maneuver(color: Some(White)),
+                        HasToken(Ev, Color(Green), Eq, 0),
+                    ]),
+                    steps: [Gain(Ev, Stress, N(1)), Gain(Ev, Calculate, N(1))],
+                ),
+                (
+                    label: "Flip to Almec, Maul's Puppet",
+                    when: Phase(End, During),
+                    mode: Must,
+                    limit: PerPhase,
+                    cond: HasToken(This, Kind(Stress), Ge, 2),
+                    steps: [Flip(This)],
+                ),
+            ],
+        )),
+
+        // Push The Limit (Battle over Endor, pusty rulesets): After you fully execute a red maneuver
+        // or perform a red action, if you are not strained, you may gain 1 strain token to remove 1
+        // stress token.
+        "pushthelimit-battleoverendor": Program((
+            abilities: [
+                (
+                    label: "Strain for stress (maneuver)",
+                    when: Event(ManeuverExecuted, This),
+                    cond: All([
+                        Maneuver(color: Some(Red), full: true),
+                        HasToken(This, Kind(Strain), Eq, 0),
+                    ]),
+                    steps: [Gain(This, Strain, N(1)), Remove(This, Kind(Stress), N(1))],
+                ),
+                (
+                    label: "Strain for stress (action)",
+                    when: Event(ActionPerformed, This),
+                    cond: All([
+                        EvActionColor(Red),                    // NEW:Cond.EvAction (kolor akcji)
+                        HasToken(This, Kind(Strain), Eq, 0),
+                    ]),
+                    steps: [Gain(This, Strain, N(1)), Remove(This, Kind(Stress), N(1))],
+                ),
+            ],
+        )),
+
+        // The Child (crew): After you defend, if you suffered damage during that attack, recover
+        // 1 [Force].
+        "thechild-crew": Program((
+            abilities: [(
+                label: "Recover Force",
+                when: Event(Defended, This),
+                mode: Must,
+                cond: DamagedThisAttack(This), // NEW:Cond.DamagedThisAttack (Attack(hit) nie wystarcza: jon/wiązka)
+                steps: [Recover(This, Force, N(1))],
+            )],
+        )),
+
+        // Unkar Plutt: After you partially execute a maneuver, you may suffer 1 [Hit] damage to
+        // perform 1 white action.
+        "unkarplutt": Program((
+            abilities: [(
+                label: "Damage for white action",
+                when: Event(ManeuverExecuted, This),
+                cond: ManeuverPartial, // NEW:Cond.ManeuverPartial (Maneuver.full=false znaczy "bez wymogu")
+                steps: [
+                    Damage(who: This, hits: N(1)),
+                    GrantAction(who: This, filter: Color(White)), // NEW:ActionFilter.Color
+                ],
+            )],
+        )),
+
+        // XX-23 S-Thread Tracers: Attack: [[Focus], [Calculate], or [Lock]]Spend 1 [Charge]. If
+        // this attack hits, each friendly ship at range 1-3 of the defender may acquire a lock on
+        // the defender. Then cancel all dice results.
+        // Wymaganie i koszt: CardAttack (12b.4; sprawdzić, czy attack_terms rozpoznaje ten zapis).
+        "xx23sthreadtracers": Program((
+            abilities: [(
+                label: "Tracers: friendly locks",
+                when: Event(AttackHit, This),
+                mode: Must,
+                cond: Attack(weapon: ThisCard),
+                steps: [
+                    ForEach(Where((side: Friendly, range: Some((1, 3)), from: Defender)), [
+                        May("Acquire a lock on the defender", [Lock(Acquire(who: Each, on: Defender))]),
+                    ]),
+                    AttackFlag(CancelAllResults),
+                ],
+            )],
+        )),
+    },
+)

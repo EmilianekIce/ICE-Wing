@@ -1,0 +1,17 @@
+// Etap 10b.3: panel w widoku tekstowym (tekst z danych w użyciu zamiast obrazów).
+// icewing --offline --data-dir scratch\ds10b --pack pack
+//         --script docs\scripts\e10b-cards-text.ron --screenshot scratch\e10b\cards-text.png --exit-after 180
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, -110.0), heading: 0.0, pitch: 72.0, distance: 2050.0),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Act(FlipCard(ship: 1, card: 0)),
+        SelectShip(1),
+        CardText(true),
+        PrintHash,
+    ],
+)

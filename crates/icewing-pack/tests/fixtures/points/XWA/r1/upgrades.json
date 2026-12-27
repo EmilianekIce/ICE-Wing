@@ -1,0 +1,18 @@
+{
+  "boostcoil": {
+    "name": "Boost Coil",
+    "cost": 3
+  },
+  "boostcoil2": {
+    "name": "Boost Coil Two",
+    "cost": 1
+  },
+  "fluxcap-xwa": {
+    "name": "Flux Capacitor",
+    "cost": 1
+  },
+  "wingcommand": {
+    "name": "Wing Command",
+    "cost": 2
+  }
+}

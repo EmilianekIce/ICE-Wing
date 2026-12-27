@@ -1,0 +1,19 @@
+{
+  "name": "crew",
+  "faction": "galacticempire",
+  "ruleset": "xwa",
+  "points": 0,
+  "version": "50P-2.1.1",
+  "pilots": [
+    {
+      "id": "captainoicunn",
+      "ship": "vt49decimator",
+      "points": 0,
+      "upgrades": {
+        "crew": [
+          "darthvader"
+        ]
+      }
+    }
+  ]
+}

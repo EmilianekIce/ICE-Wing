@@ -1,0 +1,2949 @@
+{
+    "pilots.nashwindrider": [
+        (
+            name: "Nash lets the low initiative victim attack before his own initiative four",
+            ships: [
+                (owner: Host, at: (-100, 0), pilot: Some("pilots.nashwindrider"), initiative: 4, charges: 1),
+                (owner: Host, at: (0, 0), initiative: 1, hull: 1),
+                (owner: Guest, at: (0, 180), initiative: 6),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Guest, Pass(ship: 3)),
+                Roll(Host, Damage(ship: 2, hits: 1, crits: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, Engage(ship: 2, target: 3)),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 3, hits: 0, crits: 0)),
+            ],
+            expect: [Removed(2), Counter(1, Charges, 0), Waiting(None)],
+        ),
+        (
+            name: "The victim may pass after Nash spends a charge",
+            ships: [
+                (owner: Host, at: (-100, 0), pilot: Some("pilots.nashwindrider"), initiative: 4, charges: 1),
+                (owner: Host, at: (0, 0), initiative: 1, hull: 1),
+                (owner: Guest, at: (0, 180), initiative: 6),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Guest, Pass(ship: 3)),
+                Roll(Host, Damage(ship: 2, hits: 1, crits: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, Pass(ship: 2)),
+            ],
+            expect: [Removed(2), Counter(1, Charges, 0), Waiting(None)],
+        ),
+        (
+            name: "Declining Nash removes the victim as usual",
+            ships: [
+                (owner: Host, at: (-100, 0), pilot: Some("pilots.nashwindrider"), initiative: 4, charges: 1),
+                (owner: Host, at: (0, 0), initiative: 1, hull: 1),
+                (owner: Guest, at: (0, 180), initiative: 6),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Guest, Pass(ship: 3)),
+                Roll(Host, Damage(ship: 2, hits: 1, crits: 0)),
+                Do(Host, AbilityInput(input: Done)),
+            ],
+            expect: [Removed(2), Counter(1, Charges, 1), Waiting(None)],
+        ),
+    ],
+    "pilots.lieutenantsai": [
+        (
+            name: "Sai may copy the action but cannot switch to a different one",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.lieutenantsai"), bar: Some([(kind: Standard(Focus), color: White), (kind: Standard(Coordinate), color: White)])),
+                (owner: Host, at: (90, 0)),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, PerformAction(ship: 1, action: Coordinate(target: 2), difficulty: White)),
+                Do(Host, PerformAction(ship: 2, action: Focus, difficulty: White)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 1)),
+                Fail(Host, PerformAction(ship: 1, action: Evade, difficulty: White)),
+                Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+            ],
+            expect: [Tokens(1, Focus, 1), Tokens(2, Focus, 1), Waiting(None)],
+        ),
+        (
+            name: "Sai cannot copy an action absent from his action bar",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.lieutenantsai"), bar: Some([(kind: Standard(Focus), color: White), (kind: Standard(Coordinate), color: White)])),
+                (owner: Host, at: (90, 0)),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, PerformAction(ship: 1, action: Coordinate(target: 2), difficulty: White)),
+                Do(Host, PerformAction(ship: 2, action: Evade, difficulty: White)),
+                Fail(Host, UseCardAbility(ship: 1, card: Pilot, ability: 1)),
+            ],
+            expect: [Tokens(2, Evade, 1), Tokens(1, Evade, 0), Waiting(None)],
+        ),
+        (
+            name: "A declined coordination grants Sai no action",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.lieutenantsai"), bar: Some([(kind: Standard(Focus), color: White), (kind: Standard(Coordinate), color: White)])),
+                (owner: Host, at: (90, 0)),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, PerformAction(ship: 1, action: Coordinate(target: 2), difficulty: White)),
+                Do(Host, AbilityInput(input: Done)),
+                Fail(Host, UseCardAbility(ship: 1, card: Pilot, ability: 1)),
+            ],
+            expect: [Waiting(None)],
+        ),
+    ],
+    "pilots.coloneljendon": [(
+        name: "Colonel Jendon replaces the normal lock range for all friendly ships",
+        ships: [(owner: Host, at: (0,0), pilot: Some("pilots.coloneljendon"),charges: 2), (owner: Host, at: (0,-140)),
+            (owner: Guest, at: (0,130)), (owner: Guest, at: (0,400))],
+        phase: Some(Activation),
+        steps: [
+            Do(Host,UseCardAbility(ship: 1,card: Pilot,ability: 0)),
+            Fail(Host,PerformAction(ship: 2,action: Lock(target: 3),difficulty: White)),
+            Do(Host,PerformAction(ship: 2,action: Lock(target: 4),difficulty: White)),
+        ],
+        expect: [Tokens(2,Lock(target: 4),1),Counter(1,Charges,1)],
+    )],
+    "pilots.echo": [
+        (
+            name: "Echo must use a bank to decloak forward",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.echo"), tokens: [Cloak]),
+            ],
+            phase: Some(System),
+            steps: [
+                Fail(Host, ExecuteActionMove(ship: 1, action_move: DecloakForward)),
+                Do(Host, ExecuteActionMove(ship: 1, action_move: EchoDecloakForward(direction: Right))),
+            ],
+            expect: [Heading(1, 45), Tokens(1, Cloak, 0)],
+        ),
+        (
+            name: "Echo must use a bank to decloak sideways",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.echo"), tokens: [Cloak]),
+            ],
+            phase: Some(System),
+            steps: [
+                Fail(Host, ExecuteActionMove(ship: 1, action_move: Decloak(direction: Left, offset: Center))),
+                Do(Host, ExecuteActionMove(ship: 1, action_move: EchoDecloak(direction: Left, slant: Forward, offset: Center))),
+            ],
+            expect: [Tokens(1, Cloak, 0)],
+        ),
+    ],
+    "pilots.colonelvessery": [
+        (
+            name: "Vessery acquires the lock before the defender modifies attack dice",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.colonelvessery"), initiative: 6),
+                (owner: Host, at: (90, 0), tokens: [Lock(target: 3)]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 3)),
+                Roll(Host, Attack(count: 3)),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Hit)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Focus)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            ],
+            expect: [Tokens(1, Lock(target: 3), 1), Tokens(2, Lock(target: 3), 1)],
+        ),
+        (
+            name: "Vessery requires an existing lock",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.colonelvessery"), initiative: 6),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Hit)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Focus)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
+                Fail(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            ],
+            expect: [Tokens(1, Lock(target: 2), 0)],
+        ),
+    ],
+    "pilots.redline": [
+        (
+            name: "Redline acquires a second lock after focusing",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.redline"), tokens: [Lock(target: 2)]),
+                (owner: Guest, at: (0, 180)),
+                (owner: Guest, at: (100, 180)),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, AbilityInput(input: Ships([3]))),
+            ],
+            expect: [Tokens(1, Focus, 1), Tokens(1, Lock(target: 2), 1), Tokens(1, Lock(target: 3), 1)],
+        ),
+        (
+            name: "Redline must select which lock to break at three",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.redline"), tokens: [Lock(target: 2), Lock(target: 3)]),
+                (owner: Guest, at: (0, 180)),
+                (owner: Guest, at: (100, 180)),
+                (owner: Guest, at: (-100, 180)),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, PerformAction(ship: 1, action: Lock(target: 4), difficulty: White)),
+                Do(Host, AbilityInput(input: Ships([3]))),
+            ],
+            expect: [Tokens(1, Lock(target: 2), 1), Tokens(1, Lock(target: 3), 0), Tokens(1, Lock(target: 4), 1)],
+        ),
+    ],
+    "pilots.majorvynder-ssl": [
+        (
+            name: "Vynder follows a missile attack with a cannon shot and changes a focus",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.majorvynder-ssl"), initiative: 6, upgrades: [(key: "warheadmissile", slot: "Missile", charges: 2, attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: true, requires: (lock: false, focus: false, calculate: false), charge_cost: 1))), (key: "warheadcannon", slot: "Cannon", charges: 2, attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: true, requires: (lock: false, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]), Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Fail(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 1))),
+                Roll(Host, Attack(count: 3)), Do(Guest, EndDiceStep),
+                Do(Host, SetDieFace(roll: 4, die: 0, face: Focus)),
+                Do(Host, SetDieFace(roll: 4, die: 1, face: Hit)),
+                Do(Host, SetDieFace(roll: 4, die: 2, face: Blank)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 1)),
+            ],
+            expect: [Faces(4, [Hit, Hit, Blank])],
+        ),
+        (
+            name: "A normal cannon attack does not trigger Vynder's conversion",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.majorvynder-ssl"), initiative: 6, upgrades: [(key: "warheadcannon", slot: "Cannon", charges: 2, attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: true, requires: (lock: false, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Roll(Host, Attack(count: 3)), Do(Guest, EndDiceStep),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Focus)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Blank)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
+                Fail(Host, UseCardAbility(ship: 1, card: Pilot, ability: 1)),
+            ],
+            expect: [Faces(1, [Focus, Blank, Blank])],
+        ),
+    ],
+    "pilots.majorrhymer": [
+        (
+            name: "Rhymer decreases torpedo minimum by one, without changing cannon range",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.majorrhymer"), initiative: 6, upgrades: [(key: "warheadtorpedo", slot: "Torpedo", charges: 2, attack: Some((arc: "Front Arc", value: 3, min_range: 2, max_range: 3, ordnance: true, requires: (lock: false, focus: false, calculate: false), charge_cost: 1))), (key: "warheadcannon", slot: "Cannon", charges: 2, attack: Some((arc: "Front Arc", value: 3, min_range: 2, max_range: 3, ordnance: true, requires: (lock: false, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 90)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Fail(Host, Engage(ship: 1, target: 2, weapon: Card(card: 1))),
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+            ],
+            expect: [Dice(3, 2), Counter(1, UpgradeCharges(0), 1)],
+        ),
+        (
+            name: "Rhymer increases missile maximum by one but cannot exceed range three",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.majorrhymer"), initiative: 6, upgrades: [(key: "warheadmissile", slot: "Missile", charges: 2, attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 2, ordnance: true, requires: (lock: false, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 300)),
+                (owner: Guest, at: (0, 400)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Fail(Host, Engage(ship: 1, target: 3, weapon: Card(card: 0))),
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+            ],
+            expect: [Dice(3, 2)],
+        ),
+        (
+            name: "A missile with range one minimum can be fired at contact",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.majorrhymer"), initiative: 6, upgrades: [(key: "warheadmissile", slot: "Missile", charges: 2, attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: true, requires: (lock: false, focus: false, calculate: false), charge_cost: 1)))]),
+                (owner: Guest, at: (0, 40)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+            ],
+            expect: [Dice(3, 2)],
+        ),
+    ],
+    "pilots.captainoicunn": [
+        (
+            name: "Oicunn uses range one dice and focus at contact",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.captainoicunn"), initiative: 6, tokens: [Focus]),
+                (owner: Guest, at: (0, 40)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 4)),
+                Do(Guest, EndDiceStep),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Focus)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Blank)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
+                Do(Host, SetDieFace(roll: 1, die: 3, face: Hit)),
+                Do(Host, ModifyDice(source: Token(Focus), dice: [])),
+            ],
+            expect: [Faces(1, [Hit, Blank, Blank, Hit]), Dice(4, 2)],
+        ),
+        (
+            name: "Oicunn keeps the normal range two attack",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.captainoicunn"), initiative: 6),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(3, 2)],
+        ),
+    ],
+    "pilots.vedfoslo": [
+        (
+            name: "Ved changes only the speed, keeping bearing and dial",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.vedfoslo"), dial: [(maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White), (maneuver: (bearing: Straight, speed: 2, direction: None, extra: None), difficulty: White), (maneuver: (bearing: Bank, speed: 1, direction: Some(Right), extra: None), difficulty: White), (maneuver: (bearing: Straight, speed: 3, direction: None, extra: None), difficulty: White)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Fail(Host, AbilityInput(input: Option(1))),
+                Do(Host, AbilityInput(input: Option(0))),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+            ],
+            expect: [Heading(1, 0), Waiting(None)],
+        ),
+    ],
+    "pilots.mornakee": [
+        (
+            name: "Morna flips one reinforce while other green tokens expire",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.mornakee"), charges: 1, tokens: [ReinforceFore, Focus]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Pass(ship: 1)), Do(Host, NextPhase),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, NextPhase),
+            ],
+            expect: [Tokens(1, ReinforceAft, 1), Tokens(1, ReinforceFore, 0), Tokens(1, Focus, 0), Counter(1, Charges, 0)],
+        ),
+    ],
+    "pilots.soontirfel-battleoverendor": [
+        (
+            name: "Soontir may boost without an action after a miss even when stressed",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.soontirfel-battleoverendor"), initiative: 6, charges: 1, tokens: [Stress]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep), Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, AbilityInput(input: Option(0))),
+                Do(Host, AbilityInput(input: Option(1))),
+            ],
+            expect: [Counter(1, Charges, 0), Tokens(1, Deplete, 1), Tokens(1, Stress, 1), Waiting(None)],
+        ),
+    ],
+    "pilots.lieutenantlorrir": [
+        (
+            name: "Lorrir must roll with a bank and cannot use a straight template",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.lieutenantlorrir")),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Fail(Host, PerformAction(ship: 1, action: Reposition(BarrelRoll(direction: Right, length: 1, offset: Center)), difficulty: White)),
+                Do(Host, PerformAction(ship: 1, action: Reposition(ViperRoll(direction: Right, slant: Forward, length: 1, offset: Center)), difficulty: White)),
+            ],
+            expect: [Heading(1, 315)],
+        ),
+    ],
+    "pilots.countessryad": [
+        (
+            name: "Ryad increases difficulty of a white straight to execute a red K-turn",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.countessryad"), dial: [(maneuver: (bearing: Straight, speed: 3, direction: None, extra: None), difficulty: White)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 3, direction: None, extra: None)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 3, direction: None, extra: None))),
+            ],
+            expect: [Heading(1, 180), Tokens(1, Stress, 1)],
+        ),
+        (
+            name: "Ryad cannot increase red difficulty further",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.countessryad"), dial: [(maneuver: (bearing: Straight, speed: 3, direction: None, extra: None), difficulty: Red)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 3, direction: None, extra: None)),
+                Fail(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 3, direction: None, extra: None))),
+            ],
+            expect: [Heading(1, 0), Tokens(1, Stress, 1)],
+        ),
+    ],
+    "pilots.scimitar3-battleoverendor": [
+        (
+            name: "Scimitar 3 performs a boost action after dropping a bomb",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.scimitar3-battleoverendor"), charges: 1, upgrades: [(key: "upgrades.protonbombs", slot: "Device", charges: 2)]),
+            ],
+            phase: Some(System),
+            steps: [
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Fail(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+                Do(Host, PerformAction(ship: 1, action: Reposition(Boost(bearing: Straight, direction: None, speed: 1)), difficulty: White)),
+            ],
+            expect: [Counter(1, Charges, 0), Waiting(None)],
+        ),
+        (
+            name: "Scimitar 3 cannot spend a charge after dropping a mine",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.scimitar3-battleoverendor"), charges: 1, upgrades: [(key: "upgrades.proximitymines", slot: "Device", charges: 2)]),
+            ],
+            phase: Some(System),
+            steps: [
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Fail(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            ],
+            expect: [Counter(1, Charges, 1)],
+        ),
+    ],
+    "pilots.lieutenantkarsabi-ssl": [
+        (
+            name: "Karsabi reloads from 0 up to capacity",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.lieutenantkarsabi-ssl"), upgrades: [(key: "upgrades.protonbombs", slot: "Device", charges: 2)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, SetCounter(ship: 1, counter: UpgradeCharges(0), value: 0)),
+                Do(Host, PerformAction(ship: 1, action: Reload(card: 0), difficulty: White)),
+            ],
+            expect: [Tokens(1, Disarm, 1), Counter(1, UpgradeCharges(0), 2)],
+        ),
+        (
+            name: "Karsabi reloads from 1 up to capacity",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.lieutenantkarsabi-ssl"), upgrades: [(key: "upgrades.protonbombs", slot: "Device", charges: 2)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, SetCounter(ship: 1, counter: UpgradeCharges(0), value: 1)),
+                Do(Host, PerformAction(ship: 1, action: Reload(card: 0), difficulty: White)),
+            ],
+            expect: [Tokens(1, Disarm, 1), Counter(1, UpgradeCharges(0), 2)],
+        ),
+    ],
+    "pilots.grandinquisitor": [
+        (
+            name: "Grand Inquisitor prevents the range one attack die",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6),
+                (owner: Guest, at: (0, 100), pilot: Some("pilots.grandinquisitor"), force: 2),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Do(Guest, UseCardAbility(ship: 2, card: Pilot, ability: 0)),
+            ],
+            expect: [Counter(2, Force, 1), Dice(3, 2)],
+        ), (
+            name: "Grand Inquisitor adds an attack die at range three and retains the defender bonus",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.grandinquisitor"), initiative: 6, force: 1),
+                (owner: Guest, at: (0, 300)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Condition),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 1)),
+            ],
+            expect: [Counter(1, Force, 0), Dice(4, 3)],
+        ), (
+            name: "Grand Inquisitor cannot apply a range bonus to ordnance",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.grandinquisitor"), initiative: 6, force: 2,
+                    upgrades: [(key: "warhead", slot: "Missile", attack: Some((arc: "Front Arc", value: 4, min_range: 1, max_range: 3, ordnance: true)))]),
+                (owner: Guest, at: (0, 300)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 1), Condition),
+            ],
+            expect: [Counter(1, Force, 2), Dice(4, 2)],
+        ), (
+            name: "Grand Inquisitor cannot pay for the bonus with depleted Force",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.grandinquisitor"), initiative: 6),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 1), CannotPay),
+            ],
+            expect: [Dice(3, 2)],
+        ),
+    ],
+    "pilots.darthvader-tieddefender": [
+        (
+            name: "Vader may change a blank and spend a second Force on focus while attacking",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.darthvader-tieddefender"), initiative: 6, force: 2),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)), Roll(Host, Attack(count: 3)),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Blank)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Focus)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
+                Do(Guest, EndDiceStep),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, ModifyDice(source: Force, dice: [1])),
+            ],
+            expect: [Faces(1, [Hit, Hit, Blank]), Counter(1, Force, 0)],
+        ), (
+            name: "Defending Vader cannot spend active Force to change a focus",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6),
+                (owner: Guest, at: (0, 180), pilot: Some("pilots.darthvader-tieddefender"), force: 2),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)), Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep), Do(Host, EndDiceStep), Roll(Guest, Defense(count: 2)),
+                Do(Guest, SetDieFace(roll: 2, die: 0, face: Focus)),
+                Do(Host, EndDiceStep), Fail(Guest, ModifyDice(source: Force, dice: [0])),
+            ],
+            expect: [Counter(2, Force, 2)],
+        ), (
+            name: "Vader cannot pay for a purple action outside combat",
+            ships: [(owner: Host, at: (0, 0), pilot: Some("pilots.darthvader-tieddefender"), force: 1)],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Fail(Host, PerformAction(ship: 1, action: Evade, difficulty: Purple)),
+            ],
+            expect: [Counter(1, Force, 1), Tokens(1, Evade, 0)],
+        ),
+    ],
+    "pilots.echo-ssl": [
+        (
+            name: "echo-ssl copies only the action performed by the ship at range one",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 1, bar: Some([(kind: Standard(Focus), color: White)])),
+                (owner: Guest, at: (0, 190), pilot: Some("pilots.echo-ssl"), charges: 1, bar: Some([])),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuverAs(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White)),
+                Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+                Do(Guest, UseCardAbility(ship: 2, card: Pilot, ability: 0)),
+                Fail(Guest, PerformAction(ship: 2, action: Evade, difficulty: White)),
+                Do(Guest, PerformAction(ship: 2, action: Focus, difficulty: Red)),
+            ],
+            expect: [Counter(2, Charges, 0), Tokens(2, Stress, 0), Tokens(2, Focus, 1), Waiting(None)],
+        ),(
+            name: "echo-ssl refuses a missing action without spending a charge",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 1, bar: Some([(kind: Standard(Focus), color: White)])),
+                (owner: Guest, at: (0, 190), pilot: Some("pilots.echo-ssl"), charges: 1, bar: Some([])),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuverAs(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White)),
+                Do(Host, PerformAction(ship: 1, action: Evade, difficulty: White)),
+                Deny(Guest, UseCardAbility(ship: 2, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Counter(2, Charges, 1), Waiting(None)],
+        ),
+    ],
+    "pilots.magnatolvan": [
+        (
+            name: "Tolvan performs a white action after stress and retains her ordinary step",
+            ships: [(owner: Host, at: (0, 0), pilot: Some("pilots.magnatolvan"),
+                bar: Some([(kind: Standard(Focus), color: White), (kind: Standard(Evade), color: White), (kind: Standard(Calculate), color: Red)]))],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuverAs(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: Red)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Fail(Host, PerformAction(ship: 1, action: Calculate, difficulty: White)),
+                Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+                Fail(Host, PerformAction(ship: 1, action: Calculate, difficulty: Red)),
+                Do(Host, PerformAction(ship: 1, action: Evade, difficulty: White)),
+            ],
+            expect: [Tokens(1, Focus, 1), Tokens(1, Evade, 1), Tokens(1, Stress, 1), Waiting(None)],
+        ),(
+            name: "Tolvan cannot take a white action with three stress",
+            ships: [(owner: Host, at: (0, 0), pilot: Some("pilots.magnatolvan"), tokens: [Stress, Stress, Stress])],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuverAs(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White)),
+                Fail(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+            ],
+            expect: [Tokens(1, Focus, 0), Tokens(1, Stress, 3)],
+        ),
+    ],
+    "pilots.darthvader": [
+        (
+            name: "Vader pays Force for another action but cannot repeat focus",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.darthvader"), force: 3),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Fail(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+                Do(Host, PerformAction(ship: 1, action: Evade, difficulty: White)),
+            ],
+            expect: [Counter(1, Force, 2), Tokens(1, Focus, 1), Tokens(1, Evade, 1), Waiting(None)],
+        ),
+    ],
+    "pilots.wampa": [
+        (
+            name: "Wampa can spend a charge to roll a fourth die",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.wampa"), initiative: 5, charges: 1),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            ],
+            expect: [Counter(1, Charges, 0), Dice(4, 2)],
+        ),
+        (
+            name: "Defending costs Wampa a charge even on a miss",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5),
+                (owner: Guest, at: (0, 180), pilot: Some("pilots.wampa"), charges: 1),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+            ],
+            expect: [Counter(2, Charges, 0), Waiting(None)],
+        ),
+    ],
+    "pilots.whisper": [
+        (
+            name: "Whisper gains evade after hitting",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.whisper"), initiative: 5),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Hit, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+            ],
+            expect: [Tokens(1, Evade, 1), Waiting(None)],
+        ),
+        (
+            name: "Whisper gains no evade on a miss",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.whisper"), initiative: 5),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+            ],
+            expect: [Tokens(1, Evade, 0), Waiting(None)],
+        ),
+    ],
+    "pilots.whisper-ssl": [
+        (
+            name: "Whisper pays a pilot charge to cloak after attacking",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.whisper-ssl"), initiative: 5, charges: 2),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Waiting(Host),
+                Fail(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+                Do(Host, PerformAction(ship: 1, action: Cloak, difficulty: White)),
+            ],
+            expect: [Tokens(1, Cloak, 1), Counter(1, Charges, 1), Waiting(None)],
+        ),
+    ],
+    "pilots.lieutenanthebsly-battleoverendor": [
+        (
+            name: "Hebsly can red boost after defending while already stressed",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5),
+                (owner: Guest, at: (0, 180), pilot: Some("pilots.lieutenanthebsly-battleoverendor"), tokens: [Stress]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Do(Guest, UseCardAbility(ship: 2, card: Pilot, ability: 0)),
+                Do(Guest, PerformAction(ship: 2, action: Reposition(Boost(bearing: Straight, direction: None, speed: 1)), difficulty: White)),
+            ],
+            expect: [Tokens(2, Stress, 2), Waiting(None)],
+        ),
+    ],
+    "pilots.turrphennir": [
+        (
+            name: "Turr Phennir may barrel roll after attacking under stress",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.turrphennir"), initiative: 5, tokens: [Stress]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Waiting(Host),
+                Fail(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+                Do(Host, PerformAction(ship: 1, action: Reposition(BarrelRoll(direction: Right, length: 1, offset: Center)), difficulty: White)),
+            ],
+            expect: [Tokens(1, Stress, 1), Waiting(None)],
+        ),
+    ],
+    "pilots.sigma5-battleofyavin": [
+        (
+            name: "Sigma 5 pays for an evade after a hit",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.sigma5-battleofyavin"), initiative: 5, charges: 2),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Hit, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Waiting(Host),
+                Fail(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+                Do(Host, PerformAction(ship: 1, action: Evade, difficulty: White)),
+            ],
+            expect: [Tokens(1, Evade, 1), Counter(1, Charges, 1), Waiting(None)],
+        ),
+    ],
+    "pilots.valenrudor": [
+        (
+            name: "Valen Rudor may act after defending",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5),
+                (owner: Guest, at: (0, 180), pilot: Some("pilots.valenrudor")),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Do(Guest, UseCardAbility(ship: 2, card: Pilot, ability: 0)),
+                Do(Guest, PerformAction(ship: 2, action: Evade, difficulty: White)),
+            ],
+            expect: [Tokens(2, Evade, 1), Waiting(None)],
+        ),
+    ],
+    "pilots.captainjonus": [
+        (
+            name: "Jonus may reroll two missile dice from his own attack",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.captainjonus"), initiative: 5, upgrades: [(key: "missiles", slot: "Missile", attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: true)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Roll(Host, ModReroll(source: Card(card: Pilot, ability: 0), dice: [0, 1])),
+            ],
+            expect: [Faces(1, [Hit, Hit, Hit]), Waiting(None)],
+        ),
+        (
+            name: "Jonus cannot reroll a primary attack",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.captainjonus"), initiative: 5),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Waiting(None)],
+        ),
+    ],
+    "pilots.junoeclipse": [
+        (
+            name: "Juno Eclipse performs a red boost after focus",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.junoeclipse")),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Waiting(Host),
+                Fail(Host, PerformAction(ship: 1, action: Evade, difficulty: White)),
+                Do(Host, PerformAction(ship: 1, action: Reposition(Boost(bearing: Straight, direction: None, speed: 1)), difficulty: White)),
+            ],
+            expect: [Tokens(1, Focus, 1), Tokens(1, Stress, 1), Waiting(None)],
+        ),
+    ],
+    "pilots.mausmonare-battleoverendor": [
+        (
+            name: "Maus Monare gains calculate with the evade action",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.mausmonare-battleoverendor")),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, PerformAction(ship: 1, action: Evade, difficulty: White)),
+            ],
+            expect: [Tokens(1, Evade, 1), Tokens(1, Calculate, 1), Waiting(None)],
+        ),
+    ],
+    "pilots.nightbeast": [
+        (
+            name: "Night Beast may focus after a full blue maneuver",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.nightbeast")),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuverAs(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: Blue, keep_red: false)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Waiting(Host),
+                Fail(Host, PerformAction(ship: 1, action: Evade, difficulty: White)),
+                Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+            ],
+            expect: [Tokens(1, Focus, 1), Tokens(1, Stress, 0), Waiting(None)],
+        ),
+    ],
+    "pilots.sigma4-battleofyavin": [
+        (
+            name: "Sigma 4 spends a pilot charge after barrel roll",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.sigma4-battleofyavin"), charges: 2),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, PerformAction(ship: 1, action: Reposition(BarrelRoll(direction: Right, length: 1, offset: Center)), difficulty: White)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Waiting(Host),
+                Fail(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+                Do(Host, PerformAction(ship: 1, action: Reposition(Boost(bearing: Straight, direction: None, speed: 1)), difficulty: White)),
+            ],
+            expect: [Counter(1, Charges, 1), Tokens(1, Stress, 0), Waiting(None)],
+        ),
+    ],
+    "pilots.soontirfel": [
+        (
+            name: "Soontir Fel gains a single focus even with two enemies in bullseye",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.soontirfel")),
+                (owner: Guest, at: (0, 180)),
+                (owner: Guest, at: (0, 250)),
+            ],
+            steps: [
+                Do(Host, SetPhase(phase: Engagement, round: 1)),
+            ],
+            expect: [Tokens(1, Focus, 1), Waiting(None)],
+        ),
+        (
+            name: "Soontir Fel needs an enemy in bullseye",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.soontirfel")),
+                (owner: Guest, at: (95, 180)),
+            ],
+            steps: [
+                Do(Host, SetPhase(phase: Engagement, round: 1)),
+            ],
+            expect: [Tokens(1, Focus, 0), Waiting(None)],
+        ),
+    ],
+    "pilots.sapphire2-battleoverendor": [
+        (
+            name: "Sapphire 2 defends with a focus token",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5),
+                (owner: Guest, at: (0, 180), pilot: Some("pilots.sapphire2-battleoverendor"), tokens: [Focus]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(3, 3)],
+        ),
+    ],
+    "pilots.scythe6-battleoverendor": [
+        (
+            name: "Scythe 6 gains a die at range two",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.scythe6-battleoverendor"), initiative: 5),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(4, 2)],
+        ),
+        (
+            name: "Scythe 6 has no extra die at range three",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.scythe6-battleoverendor"), initiative: 5),
+                (owner: Guest, at: (0, 300)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(3, 3)],
+        ),
+    ],
+    "pilots.darthvader-battleofyavin": [
+        (
+            name: "Battle of Yavin Vader spends exactly one Force for one blank",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, pilot: Some("pilots.darthvader-battleofyavin"), force: 2),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Blank)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Blank)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Focus)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            ],
+            expect: [Faces(1, [Hit, Blank, Focus]), Counter(1, Force, 1), Waiting(None)],
+        ),
+        (
+            name: "Battle of Yavin Vader cannot change a blank with no Force",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, pilot: Some("pilots.darthvader-battleofyavin")),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Blank)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Hit)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Focus)),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), CannotPay),
+            ],
+            expect: [Faces(1, [Blank, Hit, Focus]), Counter(1, Force, 0)],
+        ),
+    ],
+    "pilots.howlrunner": [
+        (
+            name: "Howlrunner grants one reroll on a nearby friendly primary attack",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5),
+                (owner: Host, at: (75, 0), pilot: Some("pilots.howlrunner")),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 3)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Hit)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Blank)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Crit)),
+                Do(Host, UseCardAbility(ship: 2, card: Pilot, ability: 0)),
+                Waiting(Host),
+                Fail(Host, RollCommit(spec: ModReroll(source: Card(card: Pilot, ability: 0), dice: [0,1]), commit: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))),
+                Roll(Host, ModReroll(source: Card(card: Pilot, ability: 0), dice: [1])),
+            ],
+            expect: [Faces(1, [Hit, Hit, Crit]), Waiting(None)],
+        ),
+        (
+            name: "Howlrunner does not modify a nearby friendly cannon attack",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [
+                    (key: "ioncannon", slot: "Cannon", attack: Some((arc: "Front Arc", value: 3,
+                        min_range: 1, max_range: 3, ordnance: false,
+                        requires: (lock: false, focus: false, calculate: false)))),
+                ]),
+                (owner: Host, at: (75, 0), pilot: Some("pilots.howlrunner")),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 3, weapon: Card(card: 0))),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Deny(Host, UseCardAbility(ship: 2, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Waiting(None), Dice(3, 2)],
+        ),
+        (
+            name: "Howlrunner cannot grant a reroll beyond range one",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5),
+                (owner: Host, at: (180, 0), pilot: Some("pilots.howlrunner")),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 3)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Deny(Host, UseCardAbility(ship: 2, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Waiting(None), Dice(3, 2)],
+        ),
+    ],
+    "pilots.seventhsister": [
+        (
+            name: "Seventh Sister: 1 Force, no bullseye required",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, pilot: Some("pilots.seventhsister"), force: 1),
+                (owner: Guest, at: (65, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                BeforeNeutralize([Hit, Crit, Blank], [Evade, Blank]),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), CannotPay),
+                Do(Host, EndDiceStep),
+                Do(Guest, EndDiceStep),
+            ],
+            expect: [Results(0, 1), Counter(1, Force, 1)],
+        ),
+        (
+            name: "Seventh Sister: 2 Force, no bullseye required",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, pilot: Some("pilots.seventhsister"), force: 2),
+                (owner: Guest, at: (65, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                BeforeNeutralize([Hit, Crit, Blank], [Evade, Blank]),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, EndDiceStep),
+                Do(Guest, EndDiceStep),
+            ],
+            expect: [Results(1, 1), Counter(1, Force, 0)],
+        ),
+    ],
+    "pilots.captaindobbs": [
+        (
+            name: "Dobbs: takes ion and loses lock",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5),
+                (owner: Guest, at: (0, 180)),
+                (owner: Guest, at: (60, 180), pilot: Some("pilots.captaindobbs"), tokens: [Lock(target: 1)]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                BeforeNeutralize([Hit, Crit, Blank], [Focus, Blank]),
+                Do(Host, EndDiceStep),
+                Do(Guest, UseCardAbility(ship: 3, card: Pilot, ability: 0)),
+                Do(Guest, EndDiceStep),
+            ],
+            expect: [Results(0, 1), Tokens(3, Ion, 1), Tokens(3, Lock(target: 1), 0)],
+        ),
+        (
+            name: "Dobbs: already ionized",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5),
+                (owner: Guest, at: (0, 180)),
+                (owner: Guest, at: (60, 180), pilot: Some("pilots.captaindobbs"), tokens: [Ion]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                BeforeNeutralize([Hit, Crit, Blank], [Focus, Blank]),
+                Do(Host, EndDiceStep),
+                Deny(Guest, UseCardAbility(ship: 3, card: Pilot, ability: 0), Condition),
+                Do(Guest, EndDiceStep),
+            ],
+            expect: [Results(1, 1)],
+        ),
+        (
+            name: "Dobbs: outside attack arc",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5),
+                (owner: Guest, at: (65, 180)),
+                (owner: Guest, at: (165, 100), pilot: Some("pilots.captaindobbs")),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                BeforeNeutralize([Hit, Crit, Blank], [Focus, Blank]),
+                Do(Host, EndDiceStep),
+                Deny(Guest, UseCardAbility(ship: 3, card: Pilot, ability: 0), Condition),
+                Do(Guest, EndDiceStep),
+            ],
+            expect: [Results(1, 1)],
+        ),
+    ],
+    "pilots.maulermithel": [
+        (
+            name: "maulermithel 1",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.maulermithel")),
+                (owner: Guest, at: (0, 100)),
+            ],
+            phase: Some(Engagement),
+            steps: [Do(Host, Engage(ship: 1, target: 2))],
+            expect: [Dice(5, 2)],
+        ),
+        (
+            name: "maulermithel 2",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.maulermithel")),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [Do(Host, Engage(ship: 1, target: 2))],
+            expect: [Dice(3, 2)],
+        ),
+    ],
+    "pilots.scourgeskutu": [
+        (
+            name: "scourgeskutu 1",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.scourgeskutu")),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [Do(Host, Engage(ship: 1, target: 2))],
+            expect: [Dice(4, 2)],
+        ),
+        (
+            name: "scourgeskutu 2",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.scourgeskutu")),
+                (owner: Guest, at: (70, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [Do(Host, Engage(ship: 1, target: 2))],
+            expect: [Dice(3, 2)],
+        ),
+    ],
+    "pilots.majorvynder": [
+        (
+            name: "majorvynder 1",
+            ships: [
+                (owner: Host, at: (0, 0)),
+                (owner: Guest, at: (0, 180), pilot: Some("pilots.majorvynder"), tokens: [Disarm]),
+            ],
+            phase: Some(Engagement),
+            steps: [Do(Host, Engage(ship: 1, target: 2))],
+            expect: [Dice(3, 3)],
+        ),
+        (
+            name: "majorvynder 2",
+            ships: [
+                (owner: Host, at: (0, 0)),
+                (owner: Guest, at: (0, 180), pilot: Some("pilots.majorvynder")),
+            ],
+            phase: Some(Engagement),
+            steps: [Do(Host, Engage(ship: 1, target: 2))],
+            expect: [Dice(3, 2)],
+        ),
+    ],
+    "pilots.fifthbrother": [
+        (
+            name: "fifthbrother ",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, pilot: Some("pilots.fifthbrother"), force: 2),
+                (owner: Guest, at: (0, 150), initiative: 2),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Hit, Hit, Crit], [Evade, Blank]),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            ],
+            expect: [Results(1, 2), Counter(1, Force, 0)],
+        ),
+        (
+            name: "fifthbrother Condition",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, pilot: Some("pilots.fifthbrother"), force: 2),
+                (owner: Guest, at: (0, 150), initiative: 2),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Hit, Blank, Blank], [Evade, Blank]),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Results(0, 0), Counter(1, Force, 2)],
+        ),
+    ],
+    "pilots.secondsister": [
+        (
+            name: "secondsister ",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, pilot: Some("pilots.secondsister"), force: 2),
+                (owner: Guest, at: (0, 150), initiative: 2),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Hit, Hit, Crit], [Evade, Blank]),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            ],
+            expect: [Results(0, 2), Counter(1, Force, 0)],
+        ),
+        (
+            name: "secondsister Condition",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, pilot: Some("pilots.secondsister"), force: 2),
+                (owner: Guest, at: (0, 150), initiative: 2),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Hit, Blank, Blank], [Evade, Blank]),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Results(0, 0), Counter(1, Force, 2)],
+        ),
+    ],
+    "pilots.countdown": [
+        (
+            name: "countdown ",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5),
+                (owner: Guest, at: (0, 150), initiative: 2, pilot: Some("pilots.countdown")),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Hit, Hit, Crit], [Evade, Blank]),
+                Do(Host, EndDiceStep),
+                Do(Guest, UseCardAbility(ship: 2, card: Pilot, ability: 0)),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+            ],
+            expect: [Tokens(2, Stress, 1), Counter(2, Hull, 2), Waiting(None)],
+        ),
+    ],
+    "pilots.gideonhask": [
+        (
+            name: "A damage card gives the attacker an extra die",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.gideonhask"), initiative: 6),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(4, 2)],
+        ),
+        (
+            name: "A lost shield alone does not count",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.gideonhask"), initiative: 6),
+                (owner: Guest, at: (0, 180), shields: 1),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(3, 2), Counter(2, Shields, 0)],
+        ),
+    ],
+    "pilots.gideonhask-tieininterceptor": [
+        (
+            name: "A damage card gives the attacker an extra die",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.gideonhask-tieininterceptor"), initiative: 6),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(4, 2)],
+        ),
+        (
+            name: "A lost shield alone does not count",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.gideonhask-tieininterceptor"), initiative: 6),
+                (owner: Guest, at: (0, 180), shields: 1),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(3, 2), Counter(2, Shields, 0)],
+        ),
+    ],
+    "pilots.captainferoph": [
+        (
+            name: "Choose focus while both results are available",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6),
+                (owner: Guest, at: (0, 180), pilot: Some("pilots.captainferoph")),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Deny(Guest, UseCardAbility(ship: 2, card: Pilot, ability: 0), NotNow),
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Defense(count: 2)),
+                Do(Guest, SetDieFace(roll: 2, die: 0, face: Blank)),
+                Do(Guest, SetDieFace(roll: 2, die: 1, face: Focus)),
+                Do(Host, EndDiceStep),
+                Do(Guest, UseCardAbility(ship: 2, card: Pilot, ability: 0)),
+                Do(Guest, AbilityInput(input: Option(1))),
+            ],
+            expect: [Faces(2, [Blank, Evade])],
+        ),
+        (
+            name: "An enemy calculate token prevents changing a die",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6, tokens: [Calculate]),
+                (owner: Guest, at: (0, 180), pilot: Some("pilots.captainferoph")),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Defense(count: 2)),
+                Do(Guest, SetDieFace(roll: 2, die: 0, face: Focus)),
+                Do(Guest, SetDieFace(roll: 2, die: 1, face: Blank)),
+                Do(Host, EndDiceStep),
+                Deny(Guest, UseCardAbility(ship: 2, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Faces(2, [Focus, Blank])],
+        ),
+    ],
+    "pilots.majorvermeil": [
+        (
+            name: "Choose focus while both results are available",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.majorvermeil"), initiative: 6),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), NotNow),
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Blank)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Focus)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Hit)),
+                Do(Guest, EndDiceStep),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, AbilityInput(input: Option(1))),
+            ],
+            expect: [Faces(1, [Blank, Hit, Hit])],
+        ),
+        (
+            name: "An enemy calculate token prevents changing a die",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.majorvermeil"), initiative: 6),
+                (owner: Guest, at: (0, 180), tokens: [Calculate]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Focus)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Blank)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
+                Do(Guest, EndDiceStep),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Faces(1, [Focus, Blank, Blank])],
+        ),
+    ],
+    "pilots.coloneljendon-battleoverendor": [
+        (
+            name: "The last shield has been lost",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6),
+                (owner: Guest, at: (0, 180), pilot: Some("pilots.coloneljendon-battleoverendor"), shields: 1),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Deny(Guest, UseCardAbility(ship: 2, card: Pilot, ability: 0), NotNow),
+                Do(Guest, SetCounter(ship: 2, counter: Shields, value: 0)),
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Defense(count: 2)),
+                Do(Guest, SetDieFace(roll: 2, die: 0, face: Focus)),
+                Do(Guest, SetDieFace(roll: 2, die: 1, face: Blank)),
+                Do(Host, EndDiceStep),
+                Do(Guest, UseCardAbility(ship: 2, card: Pilot, ability: 0)),
+            ],
+            expect: [Faces(2, [Focus, Focus])],
+        ),
+        (
+            name: "Shielded Jendon cannot change a blank",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6),
+                (owner: Guest, at: (0, 180), pilot: Some("pilots.coloneljendon-battleoverendor"), shields: 1),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Defense(count: 2)),
+                Do(Guest, SetDieFace(roll: 2, die: 0, face: Focus)),
+                Do(Guest, SetDieFace(roll: 2, die: 1, face: Blank)),
+                Do(Host, EndDiceStep),
+                Deny(Guest, UseCardAbility(ship: 2, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Faces(2, [Focus, Blank])],
+        ),
+    ],
+    "pilots.rearadmiralchiraneau": [
+        (
+            name: "Fore reinforce covers the defender",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.rearadmiralchiraneau"), initiative: 6, tokens: [ReinforceFore]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), NotNow),
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Focus)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Blank)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
+                Do(Guest, EndDiceStep),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            ],
+            expect: [Faces(1, [Crit, Blank, Blank])],
+        ),
+        (
+            name: "Aft reinforce does not cover the front",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.rearadmiralchiraneau"), initiative: 6, tokens: [ReinforceAft]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Focus)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Blank)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
+                Do(Guest, EndDiceStep),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Faces(1, [Focus, Blank, Blank])],
+        ),
+    ],
+    "pilots.commandantgoran": [
+        (
+            name: "Goran must choose a lower initiative ally and leave its stress",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.commandantgoran"), initiative: 4),
+                (owner: Host, at: (190, 0), initiative: 1, tokens: [Stress, Deplete]),
+                (owner: Host, at: (90, 0), initiative: 4),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Waiting(Host),
+                Deny(Host, AbilityInput(input: Ships([3])), BadTarget),
+                Do(Host, AbilityInput(input: Ships([2]))),
+            ],
+            expect: [Tokens(2, Evade, 1), Tokens(2, Stress, 1), Tokens(2, Deplete, 0), Waiting(None)],
+        ),
+        (
+            name: "No mandatory choice without a valid ally",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.commandantgoran")),
+                (owner: Host, at: (90, 0), initiative: 6),
+            ],
+            steps: [
+                Do(Host, SetPhase(phase: Engagement, round: 1)),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Mandatory),
+            ],
+            expect: [Tokens(2, Evade, 0), Waiting(None)],
+        ),
+        (
+            name: "Goran removes one of two locks without losing stress",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.commandantgoran"), initiative: 4),
+                (owner: Host, at: (90, 0), initiative: 1, tokens: [Stress]),
+                (owner: Guest, at: (0, 180), tokens: [Lock(target: 2)]),
+                (owner: Guest, at: (90, 180), tokens: [Lock(target: 2)]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, AbilityInput(input: Ships([2]))),
+                Do(Host, AbilityInput(input: Ships([4]))),
+            ],
+            expect: [Tokens(2, Stress, 1), Tokens(3, Lock(target: 2), 1), Tokens(4, Lock(target: 2), 0), Tokens(2, Evade, 1), Waiting(None)],
+        ),
+        (
+            name: "Goran may remove strain instead of a lock",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.commandantgoran"), initiative: 4),
+                (owner: Host, at: (90, 0), initiative: 1, tokens: [Strain]),
+                (owner: Guest, at: (0, 180), tokens: [Lock(target: 2)]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, AbilityInput(input: Ships([2]))),
+                Do(Host, AbilityInput(input: Option(1))),
+            ],
+            expect: [Tokens(2, Strain, 0), Tokens(3, Lock(target: 2), 1), Tokens(2, Evade, 1), Waiting(None)],
+        ),
+    ],
+    "pilots.sigma7-battleofyavin": [
+        (
+            name: "Sigma Seven locks only a nearby enemy",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.sigma7-battleofyavin"), charges: 2),
+                (owner: Guest, at: (0, 100)),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(System),
+            steps: [
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Deny(Host, AbilityInput(input: Ships([3])), OutOfRange),
+                Do(Host, AbilityInput(input: Ships([2]))),
+            ],
+            expect: [Counter(1, Charges, 1), Tokens(1, Lock(target: 2), 1)],
+        ),
+    ],
+    "pilots.captainjonus-swz98": [
+        (
+            name: "Jonus gains evade when dropping a device",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.captainjonus-swz98"), upgrades: [(key: "upgrades.protonbombs", slot: "Device", charges: 2)]),
+            ],
+            phase: Some(System),
+            steps: [
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Mandatory),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            ],
+            expect: [Tokens(1, Evade, 1), Counter(1, UpgradeCharges(0), 1)],
+        ),
+    ],
+    "pilots.deathrain": [
+        (
+            name: "Deathrain can act after deploying a bomb",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.deathrain"), upgrades: [(key: "upgrades.protonbombs", slot: "Device", charges: 2)]),
+            ],
+            phase: Some(System),
+            steps: [
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), NotNow),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Waiting(Host),
+                Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+            ],
+            expect: [Tokens(1, Focus, 1), Waiting(None)],
+        ),
+    ],
+    "pilots.lieutenantkarsabi": [
+        (
+            name: "Karsabi exchanges the disarm gained on reload",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.lieutenantkarsabi"), upgrades: [(key: "upgrades.protonbombs", slot: "Device", charges: 2)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, SetCounter(ship: 1, counter: UpgradeCharges(0), value: 0)),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), NotNow),
+                Do(Host, PerformAction(ship: 1, action: Reload(card: 0), difficulty: White)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            ],
+            expect: [Tokens(1, Stress, 1), Tokens(1, Disarm, 0), Counter(1, UpgradeCharges(0), 1)],
+        ),
+        (
+            name: "Already stressed Karsabi keeps disarm",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.lieutenantkarsabi"), tokens: [Stress]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, AddToken(ship: 1, token: Disarm)),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Tokens(1, Stress, 1), Tokens(1, Disarm, 1)],
+        ),
+    ],
+    "pilots.tomaxbren": [
+        (
+            name: "Tomax recovers a Talent charge on reload",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.tomaxbren"), upgrades: [(key: "protonbombs", slot: "Device", charges: 2), (key: "crackshot", slot: "Talent", charges: 1)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, SetCounter(ship: 1, counter: UpgradeCharges(0), value: 0)),
+                Do(Host, SetCounter(ship: 1, counter: UpgradeCharges(1), value: 0)),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), NotNow),
+                Do(Host, PerformAction(ship: 1, action: Reload(card: 0), difficulty: White)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            ],
+            expect: [Counter(1, UpgradeCharges(0), 1), Counter(1, UpgradeCharges(1), 1), Waiting(None)],
+        ),
+        (
+            name: "Evade does not trigger the Talent recovery",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.tomaxbren")),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, PerformAction(ship: 1, action: Evade, difficulty: White)),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Waiting(None)],
+        ),
+    ],
+    "pilots.tomaxbren-swz105": [
+        (
+            name: "Tomax recovers a Talent charge on reload",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.tomaxbren-swz105"), upgrades: [(key: "protonbombs", slot: "Device", charges: 2), (key: "crackshot", slot: "Talent", charges: 1)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, SetCounter(ship: 1, counter: UpgradeCharges(0), value: 0)),
+                Do(Host, SetCounter(ship: 1, counter: UpgradeCharges(1), value: 0)),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), NotNow),
+                Do(Host, PerformAction(ship: 1, action: Reload(card: 0), difficulty: White)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            ],
+            expect: [Counter(1, UpgradeCharges(0), 1), Counter(1, UpgradeCharges(1), 1), Waiting(None)],
+        ),
+        (
+            name: "Evade does not trigger the Talent recovery",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.tomaxbren-swz105")),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, PerformAction(ship: 1, action: Evade, difficulty: White)),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Waiting(None)],
+        ),
+    ],
+    "pilots.tomaxbren-swz98": [
+        (
+            name: "Tomax gets focus after rolling",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.tomaxbren-swz98"), charges: 2),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), NotNow),
+                Do(Host, PerformAction(ship: 1, action: Reposition(BarrelRoll(direction: Right, length: 1, offset: Center)), difficulty: White)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            ],
+            expect: [Counter(1, Charges, 0), Tokens(1, Focus, 1)],
+        ),
+        (
+            name: "A boost is not a roll",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.tomaxbren-swz98"), charges: 2),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, PerformAction(ship: 1, action: Reposition(Boost(bearing: Straight, direction: None, speed: 1)), difficulty: White)),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Counter(1, Charges, 2), Tokens(1, Focus, 0)],
+        ),
+    ],
+    "pilots.yricaquell": [
+        (
+            name: "Yrica picks a ship in her bullseye",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.yricaquell"), initiative: 1),
+                (owner: Guest, at: (0, 200)),
+                (owner: Guest, at: (100, 200)),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), NotNow),
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuverAs(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Deny(Host, AbilityInput(input: Ships([3])), OutOfRange),
+                Do(Host, AbilityInput(input: Ships([2]))),
+            ],
+            expect: [Tokens(1, Lock(target: 2), 1)],
+        ),
+    ],
+    "pilots.backstabber-battleofyavin": [
+        (
+            name: "A wingmate in a side arc grants one extra die",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.backstabber-battleofyavin"), initiative: 6),
+                (owner: Host, at: (100, 0), pilot_name: Some("“Mauler” Mithel")),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 3)),
+            ],
+            expect: [Dice(4, 2)],
+        ),
+        (
+            name: "Darth Vader in front does not count",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.backstabber-battleofyavin"), initiative: 6),
+                (owner: Host, at: (0, 100), pilot_name: Some("Darth Vader")),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 3)),
+            ],
+            expect: [Dice(3, 2)],
+        ),
+        (
+            name: "Darth Vader and a wingmate give a single bonus",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.backstabber-battleofyavin"), initiative: 6),
+                (owner: Host, at: (-100, 0), pilot_name: Some("Darth Vader")),
+                (owner: Host, at: (100, 0), pilot_name: Some("“Mauler” Mithel")),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 4)),
+            ],
+            expect: [Dice(4, 2)],
+        ),
+    ],
+    "pilots.maulermithel-battleofyavin": [
+        (
+            name: "A wingmate in a side arc grants one extra die",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.maulermithel-battleofyavin"), initiative: 6),
+                (owner: Host, at: (100, 0), pilot_name: Some("“Backstabber”")),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 3)),
+            ],
+            expect: [Dice(4, 2)],
+        ),
+        (
+            name: "Darth Vader in front does not count",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.maulermithel-battleofyavin"), initiative: 6),
+                (owner: Host, at: (0, 100), pilot_name: Some("Darth Vader")),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 3)),
+            ],
+            expect: [Dice(3, 2)],
+        ),
+        (
+            name: "Darth Vader and a wingmate give a single bonus",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.maulermithel-battleofyavin"), initiative: 6),
+                (owner: Host, at: (-100, 0), pilot_name: Some("Darth Vader")),
+                (owner: Host, at: (100, 0), pilot_name: Some("“Backstabber”")),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 4)),
+            ],
+            expect: [Dice(4, 2)],
+        ),
+    ],
+    "pilots.delmeeko": [
+        (
+            name: "Del supports a defender against a damaged attacker",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6),
+                (owner: Guest, at: (0, 180)),
+                (owner: Guest, at: (90, 180), pilot: Some("pilots.delmeeko")),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Deny(Guest, UseCardAbility(ship: 3, card: Pilot, ability: 0), NotNow),
+                Roll(Host, Damage(ship: 1, hits: 1, crits: 0)),
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Defense(count: 2)),
+                Do(Host, EndDiceStep),
+                Do(Guest, UseCardAbility(ship: 3, card: Pilot, ability: 0)),
+                Waiting(Guest),
+                Roll(Guest, ModReroll(source: Card(card: Pilot, ability: 0), dice: [0])),
+            ],
+            expect: [Waiting(None)],
+        ),
+        (
+            name: "No reroll against an undamaged attacker",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6),
+                (owner: Guest, at: (0, 180), pilot: Some("pilots.delmeeko")),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Defense(count: 2)),
+                Do(Guest, SetDieFace(roll: 2, die: 0, face: Focus)),
+                Do(Guest, SetDieFace(roll: 2, die: 1, face: Blank)),
+                Do(Host, EndDiceStep),
+                Deny(Guest, UseCardAbility(ship: 2, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Faces(2, [Focus, Blank])],
+        ),
+    ],
+    "pilots.lyttandree": [
+        (
+            name: "Lyttan flanks the defender",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6),
+                (owner: Host, at: (100, 180), pilot: Some("pilots.lyttandree")),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Deny(Host, UseCardAbility(ship: 2, card: Pilot, ability: 0), NotNow),
+                Do(Host, Engage(ship: 1, target: 3)),
+                Roll(Host, Attack(count: 3)),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Blank)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Focus)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Hit)),
+                Do(Guest, EndDiceStep),
+                Do(Host, UseCardAbility(ship: 2, card: Pilot, ability: 0)),
+                Waiting(Host),
+                Roll(Host, ModReroll(source: Card(card: Pilot, ability: 0), dice: [0])),
+            ],
+            expect: [Waiting(None)],
+        ),
+        (
+            name: "Lyttan is in the front arc",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6),
+                (owner: Host, at: (90, 0), pilot: Some("pilots.lyttandree")),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 3)),
+                Roll(Host, Attack(count: 3)),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Blank)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Focus)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Hit)),
+                Do(Guest, EndDiceStep),
+                Deny(Host, UseCardAbility(ship: 2, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Faces(1, [Blank, Focus, Hit])],
+        ),
+    ],
+    "pilots.puresabacc": [
+        (
+            name: "Pure Sabacc can still add a die with one damage card",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.puresabacc"), initiative: 6),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Roll(Host, Damage(ship: 1, hits: 1, crits: 0)),
+                Do(Host, Engage(ship: 1, target: 2)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            ],
+            expect: [Dice(4, 2)],
+        ),
+        (
+            name: "Two damage cards disable the bonus",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.puresabacc"), initiative: 6),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Roll(Host, Damage(ship: 1, hits: 2, crits: 0)),
+                Do(Host, Engage(ship: 1, target: 2)),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Dice(3, 2)],
+        ),
+    ],
+    "pilots.darkcurse-battleofyavin": [
+        (
+            name: "Dark Curse prevents spending focus to modify red dice",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6, tokens: [Focus]),
+                (owner: Guest, at: (0, 180), pilot: Some("pilots.darkcurse-battleofyavin")),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Focus)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Blank)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
+                Do(Guest, EndDiceStep),
+                Fail(Host, ModifyDice(source: Token(Focus), dice: [])),
+            ],
+            expect: [Faces(1, [Focus, Blank, Blank]), Tokens(1, Focus, 1)],
+        ),
+        (
+            name: "Dark Curse can modify his own defense",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6),
+                (owner: Guest, at: (0, 180), pilot: Some("pilots.darkcurse-battleofyavin"), tokens: [Focus]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Defense(count: 2)),
+                Do(Guest, SetDieFace(roll: 2, die: 0, face: Focus)),
+                Do(Guest, SetDieFace(roll: 2, die: 1, face: Blank)),
+                Do(Host, EndDiceStep),
+                Do(Guest, ModifyDice(source: Token(Focus), dice: [])),
+            ],
+            expect: [Faces(2, [Evade, Blank]), Tokens(2, Focus, 0)],
+        ),
+        (
+            name: "Dark Curse does not protect another ship",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6, tokens: [Focus]),
+                (owner: Guest, at: (0, 180)),
+                (owner: Guest, at: (90, 180), pilot: Some("pilots.darkcurse-battleofyavin")),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Focus)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Blank)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
+                Do(Guest, EndDiceStep),
+                Do(Host, ModifyDice(source: Token(Focus), dice: [])),
+            ],
+            expect: [Faces(1, [Hit, Blank, Blank])],
+        ),
+    ],
+    "pilots.scimitar1-battleoverendor": [
+        (
+            name: "Scimitar locks after another friendly attack",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6),
+                (owner: Host, at: (90, 0), pilot: Some("pilots.scimitar1-battleoverendor"), charges: 1),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 3)),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 3, hits: 0, crits: 0)),
+                Do(Host, UseCardAbility(ship: 2, card: Pilot, ability: 0)),
+            ],
+            expect: [Tokens(2, Lock(target: 3), 1), Counter(2, Charges, 0)],
+        ),
+        (
+            name: "Scimitar also locks after its own attack",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.scimitar1-battleoverendor"), initiative: 6, charges: 1),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            ],
+            expect: [Tokens(1, Lock(target: 2), 1), Counter(1, Charges, 0)],
+        ),
+        (
+            name: "Scimitar needs an active charge",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.scimitar1-battleoverendor"), initiative: 6),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), CannotPay),
+            ],
+            expect: [Tokens(1, Lock(target: 2), 0)],
+        ),
+    ],
+    "pilots.captainyorr-battleoverendor": [
+        (
+            name: "captainyorr-battleoverendor limits bonus to cannons",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.captainyorr-battleoverendor"), initiative: 6, upgrades: [(key: "testgun", slot: "Cannon", attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: false)))], charges: 1),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Hit, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Fail(Host, Engage(ship: 1, target: 2)),
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+            ],
+            expect: [Counter(1, Charges, 0), Dice(3, 2)],
+        ),
+        (
+            name: "captainyorr-battleoverendor checks first attack result",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.captainyorr-battleoverendor"), initiative: 6, upgrades: [(key: "testgun", slot: "Cannon", attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: false)))], charges: 1),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Counter(1, Charges, 1)],
+        ),
+    ],
+    "pilots.doubleedge": [
+        (
+            name: "Double Edge after missed Turret",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.doubleedge"), initiative: 6, upgrades: [(key: "testgun", slot: "Turret", attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: false)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Fail(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(3, 2)],
+        ),
+        (
+            name: "Double Edge after missed Missile",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.doubleedge"), initiative: 6, upgrades: [(key: "testgun", slot: "Missile", attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: false)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Fail(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Do(Host, Engage(ship: 1, target: 2)),
+            ],
+            expect: [Dice(3, 2)],
+        ),
+        (
+            name: "Double Edge after missed Cannon",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.doubleedge"), initiative: 6, upgrades: [(key: "testgun", slot: "Cannon", attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: false)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Attacks(1, 1)],
+        ),
+    ],
+    "pilots.flightleaderubbel": [
+        (
+            name: "flightleaderubbel defends an ally",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6),
+                (owner: Guest, at: (0, 180), shields: 0),
+                (owner: Guest, at: (80, 180), pilot: Some("pilots.flightleaderubbel")),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Hit, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+                Do(Guest, UseCardAbility(ship: 3, card: Pilot, ability: 0)),
+                Do(Guest, Engage(ship: 3, target: 1)),
+            ],
+            expect: [Dice(3, 2)],
+        ),
+        (
+            name: "flightleaderubbel lacks the trigger",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6),
+                (owner: Guest, at: (0, 180), shields: 1),
+                (owner: Guest, at: (80, 180), pilot: Some("pilots.flightleaderubbel")),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Hit, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+                Deny(Guest, UseCardAbility(ship: 3, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Attacks(3, 0)],
+        ),
+    ],
+    "pilots.garsaxon": [
+        (
+            name: "Gar Saxon checks defender rear",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6),
+                (owner: Host, at: (100, 0), pilot: Some("pilots.garsaxon"), charges: 1),
+                (owner: Guest, at: (0, 180)),
+            ],
+            steps: [
+                Do(Guest, SetPose(object: 3, pose: (x: 0, y: 180000, heading: 0))),
+                Do(Host, SetPhase(phase: Engagement, round: 1)),
+                Do(Host, Engage(ship: 1, target: 3)),
+                Do(Host, UseCardAbility(ship: 2, card: Pilot, ability: 0)),
+            ],
+            expect: [Counter(2, Charges, 0), Dice(4, 2)],
+        ),
+        (
+            name: "Gar Saxon checks defender front",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6),
+                (owner: Host, at: (100, 0), pilot: Some("pilots.garsaxon"), charges: 1),
+                (owner: Guest, at: (0, 180)),
+            ],
+            steps: [
+                Do(Host, SetPhase(phase: Engagement, round: 1)),
+                Do(Host, Engage(ship: 1, target: 3)),
+                Deny(Host, UseCardAbility(ship: 2, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Counter(2, Charges, 1), Dice(3, 2)],
+        ),
+    ],
+    "pilots.rexlerbrath": [
+        (
+            name: "Rexler after hit with evade",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.rexlerbrath"), initiative: 6, tokens: [Evade]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Hit, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+                Waiting(Guest),
+                Roll(Guest, ExposeDamage(ship: 2)),
+            ],
+            expect: [Tokens(1, Evade, 1), Waiting(None)],
+        ),
+        (
+            name: "Rexler after hit without evade",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.rexlerbrath"), initiative: 6),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Hit, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+            ],
+            expect: [Tokens(1, Evade, 0), Waiting(None)],
+        ),
+    ],
+    "pilots.zertikstrom": [
+        (
+            name: "Zertik spends the lock on the damaged enemy",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.zertikstrom"), initiative: 6, tokens: [Lock(target: 2)]),
+                (owner: Guest, at: (0, 180)),
+                (owner: Guest, at: (100, 180)),
+            ],
+            steps: [
+                Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+                Do(Host, SetPhase(phase: End, round: 1)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Fail(Host, AbilityInput(input: Ships([3]))),
+                Do(Host, AbilityInput(input: Ships([2]))),
+                Waiting(Guest),
+                Roll(Guest, ExposeDamage(ship: 2)),
+            ],
+            expect: [Tokens(1, Lock(target: 2), 0), Waiting(None)],
+        ),
+    ],
+    "pilots.rampage": [
+        (
+            name: "Rampage after speed three with damage",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.rampage"), initiative: 1, attacks: ["Single Turret Arc"]),
+                (owner: Guest, at: (0, 240)),
+                (owner: Guest, at: (115, 220)),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Roll(Host, Damage(ship: 1, hits: 1, crits: 0)),
+                Reveal(1, (bearing: Straight, speed: 3, direction: None, extra: None)),
+                Do(Host, ExecuteManeuverAs(ship: 1, maneuver: (bearing: Straight, speed: 3, direction: None, extra: None), difficulty: White)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Deny(Host, AbilityInput(input: Ships([3])), OutOfRange),
+                Do(Host, AbilityInput(input: Ships([2]))),
+            ],
+            expect: [Tokens(2, Strain, 2), Tokens(3, Strain, 0)],
+        ),
+        (
+            name: "Rampage after speed three without damage",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.rampage"), initiative: 1, attacks: ["Single Turret Arc"]),
+                (owner: Guest, at: (0, 240)),
+                (owner: Guest, at: (115, 220)),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 3, direction: None, extra: None)),
+                Do(Host, ExecuteManeuverAs(ship: 1, maneuver: (bearing: Straight, speed: 3, direction: None, extra: None), difficulty: White)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Deny(Host, AbilityInput(input: Ships([3])), OutOfRange),
+                Do(Host, AbilityInput(input: Ships([2]))),
+            ],
+            expect: [Tokens(2, Strain, 1), Tokens(3, Strain, 0)],
+        ),
+    ],
+    "pilots.seynmarana": [
+        (
+            name: "Seyn bypasses shields and cancels all remaining results",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.seynmarana"), initiative: 6),
+                (owner: Guest, at: (0, 180), shields: 1),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Crit)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Hit)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Hit)),
+                Do(Guest, EndDiceStep),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Defense(count: 2)),
+                Do(Guest, SetDieFace(roll: 2, die: 0, face: Blank)),
+                Do(Guest, SetDieFace(roll: 2, die: 1, face: Blank)),
+                Do(Host, EndDiceStep),
+                Do(Guest, EndDiceStep),
+                Do(Host, EndDiceStep),
+                Do(Guest, EndDiceStep),
+            ],
+            expect: [Counter(2, Hull, 2), Counter(2, Shields, 1), Results(0, 0)],
+        ),
+        (
+            name: "Seyn cannot pay with a normal hit",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.seynmarana"), initiative: 6),
+                (owner: Guest, at: (0, 180), shields: 1),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Hit)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Hit)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Hit)),
+                Do(Guest, EndDiceStep),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), CannotPay),
+            ],
+            expect: [Counter(2, Hull, 3), Faces(1, [Hit, Hit, Hit])],
+        ),
+    ],
+    "pilots.majorrhymer-swz98": [
+        (
+            name: "Rhymer torpedo inside bullseye",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.majorrhymer-swz98"), initiative: 6, upgrades: [(key: "testgun", slot: "Torpedo", attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: false)))]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Roll(Host, Attack(count: 3)),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Focus)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Blank)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
+                Do(Guest, EndDiceStep),
+            ],
+            expect: [Faces(1, [Crit, Blank, Blank])],
+        ),
+        (
+            name: "Rhymer torpedo outside bullseye",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.majorrhymer-swz98"), initiative: 6, upgrades: [(key: "testgun", slot: "Torpedo", attack: Some((arc: "Front Arc", value: 3, min_range: 1, max_range: 3, ordnance: false)))]),
+                (owner: Guest, at: (70, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2, weapon: Card(card: 0))),
+                Roll(Host, Attack(count: 3)),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Focus)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Blank)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
+                Do(Guest, EndDiceStep),
+            ],
+            expect: [Faces(1, [Focus, Blank, Blank])],
+        ),
+    ],
+    "pilots.cienaree": [
+        (
+            name: "Ciena takes stress for a destroyed defender",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.cienaree"), initiative: 6),
+                (owner: Guest, at: (0, 180), hull: 1),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Hit, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+            ],
+            expect: [Tokens(1, Stress, 1)],
+        ),
+        (
+            name: "Ciena recovers stress on friendly destruction",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.cienaree"), initiative: 6, tokens: [Stress, Stress]),
+                (owner: Host, at: (160, 0), hull: 1),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Roll(Host, Damage(ship: 2, hits: 1, crits: 0)),
+            ],
+            expect: [Tokens(1, Stress, 1)],
+        ),
+    ],
+    "pilots.carnorjax-legendsandrelics": [
+        (
+            name: "Carnor locks enemy dice before the roll",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6, tokens: [Focus]),
+                (owner: Host, at: (80, 0)),
+                (owner: Guest, at: (0, 100), pilot: Some("pilots.carnorjax-legendsandrelics"), force: 1),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 3)),
+                Do(Guest, UseCardAbility(ship: 3, card: Pilot, ability: 0)),
+                Fail(Guest, AbilityInput(input: Ships([2]))),
+                Do(Guest, AbilityInput(input: Ships([1]))),
+                Roll(Host, Attack(count: 4)),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Focus)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Hit)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
+                Do(Host, SetDieFace(roll: 1, die: 3, face: Blank)),
+                Do(Guest, EndDiceStep),
+                Fail(Host, ModifyDice(source: Token(Focus), dice: [])),
+            ],
+            expect: [Counter(3, Force, 0), Tokens(1, Focus, 1), Faces(1, [Focus, Hit, Blank, Blank])],
+        ),
+    ],
+    "pilots.isbjingoist": [
+        (
+            name: "ISB Jingoist lets enemy remove green",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.isbjingoist"), initiative: 6),
+                (owner: Guest, at: (0, 95), tokens: [Evade, Focus]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, AbilityInput(input: Ships([2]))),
+                Waiting(Guest),
+                Do(Guest, AbilityInput(input: Option(0))),
+                Do(Guest, AbilityInput(input: Token(Evade))),
+            ],
+            expect: [Tokens(2, Evade, 0), Tokens(2, Strain, 0), Tokens(2, Focus, 1)],
+        ),
+        (
+            name: "ISB Jingoist lets enemy decline before choosing strain",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.isbjingoist"), initiative: 6),
+                (owner: Guest, at: (0, 95), tokens: [Evade, Focus]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, AbilityInput(input: Ships([2]))),
+                Waiting(Guest),
+                Do(Guest, AbilityInput(input: Option(1))),
+                Waiting(Host),
+                Do(Host, AbilityInput(input: Option(1))),
+            ],
+            expect: [Tokens(2, Evade, 1), Tokens(2, Strain, 1), Tokens(2, Focus, 1)],
+        ),
+    ],
+    "pilots.lieutenantkestal": [
+        (
+            name: "Kestal cancels only blank and focus results",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.lieutenantkestal"), initiative: 6, tokens: [Focus]),
+                (owner: Guest, at: (0, 180), agility: 3),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Defense(count: 3)),
+                Do(Guest, SetDieFace(roll: 2, die: 0, face: Focus)),
+                Do(Guest, SetDieFace(roll: 2, die: 1, face: Blank)),
+                Do(Guest, SetDieFace(roll: 2, die: 2, face: Evade)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            ],
+            expect: [Tokens(1, Focus, 0), Faces(2, [Evade])],
+        ),
+    ],
+    "pilots.sigma6-battleofyavin": [
+        (
+            name: "sigma6-battleofyavin SLAM at the same speed",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.sigma6-battleofyavin"), initiative: 6, dial: [(maneuver: (bearing: Straight, speed: 3, direction: None, extra: None), difficulty: White)], bar: Some([]), charges: 2),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 3, direction: None, extra: None)),
+                Do(Host, ExecuteManeuverAs(ship: 1, maneuver: (bearing: Straight, speed: 3, direction: None, extra: None), difficulty: White)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Fail(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+                Do(Host, PerformAction(ship: 1, action: Slam((bearing: Straight, speed: 3, direction: None, extra: None)), difficulty: White)),
+            ],
+            expect: [Counter(1, Charges, 1), Tokens(1, Stress, 0), Tokens(1, Disarm, 1)],
+        ),
+        (
+            name: "Sigma 6 cannot spend for a slow maneuver",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.sigma6-battleofyavin"), initiative: 6, charges: 2),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuverAs(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White)),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Counter(1, Charges, 2)],
+        ),
+    ],
+    "pilots.hansolo-specialoperatives": [
+        (
+            name: "Han needs a nearby obstacle after a roll",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.hansolo-specialoperatives"), initiative: 6, charges: 1),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, PerformAction(ship: 1, action: Reposition(BarrelRoll(direction: Right, length: 1, offset: Center)), difficulty: White)),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 1), Condition),
+            ],
+            expect: [Counter(1, Charges, 1)],
+        ),
+        (
+            name: "Han acts near asteroid after maneuver",
+            ships: [
+                (owner: Host, at: (90, -80), pilot: Some("pilots.hansolo-specialoperatives"), initiative: 6, charges: 1),
+            ],
+            obstacles: [
+                ("coreasteroid0", 0, 0, 0), ("coreasteroid1", -200, -190, 0),
+                ("coreasteroid2", 200, -190, 0), ("coreasteroid0", -200, 190, 0),
+                ("coreasteroid1", 200, 190, 0), ("coreasteroid2", 200, 0, 0),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuverAs(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+            ],
+            expect: [Counter(1, Charges, 0), Tokens(1, Focus, 1)],
+        ),
+        (
+            name: "Han acts near asteroid after barrel roll",
+            ships: [
+                (owner: Host, at: (-170, 0), pilot: Some("pilots.hansolo-specialoperatives"), initiative: 6, charges: 1),
+            ],
+            obstacles: [
+                ("coreasteroid0", 0, 0, 0), ("coreasteroid1", -200, -190, 0),
+                ("coreasteroid2", 200, -190, 0), ("coreasteroid0", -200, 190, 0),
+                ("coreasteroid1", 200, 190, 0), ("coreasteroid2", 200, 0, 0),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, PerformAction(ship: 1, action: Reposition(BarrelRoll(direction: Right, length: 1, offset: Center)), difficulty: White)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 1)),
+                Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+            ],
+            expect: [Counter(1, Charges, 0), Tokens(1, Focus, 1)],
+        ),
+    ],
+    "pilots.majormianda-battleoverendor": [
+        (
+            name: "Mianda limits choice to small allies and still acts herself",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.majormianda-battleoverendor"), initiative: 6),
+                (owner: Host, at: (160, 0)),
+                (owner: Host, at: (-160, 0), size: Medium),
+            ],
+            phase: Some(End),
+            steps: [
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Deny(Host, AbilityInput(input: Ships([3])), BadTarget),
+                Do(Host, AbilityInput(input: Ships([2]))),
+                Do(Host, PerformAction(ship: 1, action: Reposition(BarrelRoll(direction: Right, length: 1, offset: Center)), difficulty: White)),
+                Do(Host, PerformAction(ship: 2, action: Reposition(Boost(bearing: Straight, direction: None, speed: 1)), difficulty: White)),
+            ],
+            expect: [Tokens(1, Stress, 1), Tokens(2, Stress, 1), Tokens(3, Stress, 0)],
+        ),
+    ],
+    "pilots.duchess": [
+        (
+            name: "Duchess can decline the compulsory boost",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.duchess"), ship_ability: Some("ship_abilities.adaptiveailerons"), ship_ability_name: Some("Adaptive Ailerons")),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+            ],
+            expect: [Position(1, 0, 80000), Waiting(None)],
+        ),
+        (
+            name: "Duchess can boost while stressed",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.duchess"), ship_ability: Some("ship_abilities.adaptiveailerons"), ship_ability_name: Some("Adaptive Ailerons"), tokens: [Stress]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, AbilityInput(input: Option(1))),
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+            ],
+            expect: [Position(1, 0, 160000), Tokens(1, Stress, 1), Waiting(None)],
+        ),
+    ],
+    "pilots.vizier": [
+        (
+            name: "Vizier coordinates after a boost then skips the normal action step",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.vizier"), ship_ability: Some("ship_abilities.controlledailerons")),
+                (owner: Host, at: (80, 80)),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, UseCardAbility(ship: 1, card: ShipAbility, ability: 0)),
+                Do(Host, AbilityInput(input: Option(1))),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, PerformAction(ship: 1, action: Coordinate(target: 2), difficulty: White)),
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Fail(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+            ],
+            expect: [Position(1, 0, 160000), Tokens(1, Focus, 0), Waiting(None)],
+        ),
+        (
+            name: "Declining the granted coordinate leaves the normal action step",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.vizier"), ship_ability: Some("ship_abilities.controlledailerons")),
+                (owner: Host, at: (80, 80)),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, UseCardAbility(ship: 1, card: ShipAbility, ability: 0)),
+                Do(Host, AbilityInput(input: Option(1))),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, AbilityInput(input: Done)),
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+            ],
+            expect: [Tokens(1, Focus, 1), Waiting(None)],
+        ),
+    ],
+    "pilots.idenversio": [
+        (
+            name: "Iden prevents a full packet of ordinary and critical damage on a nearby TIE",
+            ships: [
+                (owner: Host, at: (0, 0), ship: Some("tielnfighter"), pilot: Some("pilots.idenversio"), charges: 1),
+                (owner: Host, at: (80, 0), ship: Some("tielnfighter")),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Roll(Host, Damage(ship: 2, hits: 1, crits: 1)),
+                Fail(Guest, AbilityInput(input: Done)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            ],
+            expect: [Counter(1, Charges, 0), Counter(2, Hull, 3), DamageCount(2, 0), Review(None)],
+        ),
+        (
+            name: "Iden cannot protect an X-wing at the same range",
+            ships: [
+                (owner: Host, at: (0, 0), ship: Some("tielnfighter"), pilot: Some("pilots.idenversio"), charges: 1),
+                (owner: Host, at: (80, 0)),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Roll(Host, Damage(ship: 2, hits: 1, crits: 0)),
+            ],
+            expect: [Counter(1, Charges, 1), Counter(2, Hull, 2), Review(None)],
+        ),
+    ],
+    "pilots.idenversio-swz105": [
+        (
+            name: "Iden declines to spend a charge on herself",
+            ships: [
+                (owner: Host, at: (0, 0), ship: Some("tielnfighter"), pilot: Some("pilots.idenversio-swz105"), charges: 1),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Roll(Host, Damage(ship: 1, hits: 1, crits: 0)),
+                Do(Host, AbilityInput(input: Done)),
+            ],
+            expect: [Counter(1, Hull, 2), Counter(1, Charges, 1), Review(None)],
+        ),
+    ],
+    "pilots.idenversio-battleofyavin": [
+        (
+            name: "Yavin Iden spends two charges to prevent only one damage on an interceptor",
+            ships: [
+                (owner: Host, at: (0, 0), ship: Some("tieininterceptor"), pilot: Some("pilots.idenversio-battleofyavin"), charges: 2),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Roll(Host, Damage(ship: 1, hits: 2, crits: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            ],
+            expect: [Counter(1, Charges, 0), Counter(1, Hull, 2), DamageCount(1, 1), Review(None)],
+        ),
+    ],
+    "pilots.maarekstele": [
+        (
+            name: "Each critical card offers three new choices before the attack ends",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6, pilot: Some("pilots.maarekstele")),
+                (owner: Guest, at: (0, 180), hull: 6),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Crit, Crit, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 2)),
+                Do(Host, AbilityInput(input: Option(1))),
+                Fail(Host, NextPhase),
+                Do(Host, AbilityInput(input: Option(0))),
+            ],
+            expect: [Exposed(2, [DamagedSensorArray, DamagedEngine]), Counter(2, Hull, 4), Review(None)],
+        ),
+        (
+            name: "Only Maarek can choose which of three critical cards to deal",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6, pilot: Some("pilots.maarekstele")),
+                (owner: Guest, at: (0, 180), hull: 6),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Crit, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 1)),
+                Fail(Host, AbilityInput(input: Option(3))),
+                Fail(Guest, AbilityInput(input: Option(1))),
+                Do(Host, AbilityInput(input: Option(1))),
+            ],
+            expect: [Known(2, 1), Review(None)],
+        ),
+    ],
+    "pilots.maarekstele-swz105": [
+        (
+            name: "Maarek must select from each new draw after discarding the two unchosen cards",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.maarekstele-swz105"), initiative: 6),
+                (owner: Guest, at: (0, 180), hull: 7),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Crit, Crit, Crit], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 3)),
+                Draw(Host, [BlindedPilot, DamagedSensorArray, ConsoleFire]),
+                Fail(Host, AbilityInput(input: Done)),
+                Do(Host, AbilityInput(input: Option(2))),
+                Draw(Host, [DamagedEngine, LooseStabilizer, HullBreach]),
+                Fail(Guest, AbilityInput(input: Option(1))),
+                Do(Host, AbilityInput(input: Option(0))),
+                Draw(Host, [WoundedPilot, FuelLeak, FuelLeak]),
+                Fail(Host, AbilityInput(input: Option(3))),
+                Do(Host, AbilityInput(input: Option(1))),
+            ],
+            expect: [Exposed(2, [ConsoleFire, DamagedEngine, FuelLeak]), Review(None),
+                     DamagePool(Guest, DamagedSensorArray, 2), DamagePool(Guest, FuelLeak, 3)],
+        ),
+        (
+            name: "A shield absorbs the critical damage without a choice",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6, pilot: Some("pilots.maarekstele-swz105")),
+                (owner: Guest, at: (0, 180), shields: 1),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Crit, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 1)),
+            ],
+            expect: [Counter(2, Shields, 0), DamageCount(2, 0), Review(None)],
+        ),
+    ],
+    "pilots.captainhark": [
+        (
+            name: "Hark changes a red stop to a red sideslip and raises the wing",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, pilot: Some("pilots.captainhark"), dial: [(maneuver: (bearing: Straight, speed: 0, direction: None, extra: None), difficulty: Red)],
+                 upgrades: [(key: "upgrades.swivelwing", slot: "Configuration", dual: true)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 0, direction: None, extra: None)),
+                Do(Host, AbilityInput(input: Option(1))),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 0, direction: None, extra: None))),
+            ],
+            expect: [Heading(1, 45), Tokens(1, Stress, 1), UpgradeFlipped(1, 0, true)],
+        ),
+        (
+            name: "With Swivel Wing up the stop remains a stop",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, pilot: Some("pilots.captainhark"), dial: [(maneuver: (bearing: Straight, speed: 0, direction: None, extra: None), difficulty: Red)],
+                 upgrades: [(key: "upgrades.swivelwing", slot: "Configuration", dual: true)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, FlipCard(ship: 1, card: 0)),
+                Reveal(1, (bearing: Straight, speed: 0, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 0, direction: None, extra: None))),
+            ],
+            expect: [Heading(1, 0), Tokens(1, Stress, 1), UpgradeFlipped(1, 0, true)],
+        ),
+    ],
+    "pilots.deathfire": [
+        (
+            name: "Deathfire completes an actual attack and drops a bomb before the model leaves play",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.deathfire"), hull: 1, upgrades: [(key: "upgrades.protonbombs", slot: "Device", charges: 2)]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Roll(Host, Damage(ship: 1, hits: 1, crits: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, AbilityInput(input: Yes)),
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Do(Host, AbilityInput(input: Yes)),
+                Do(Host, AbilityInput(input: Option(0))),
+            ],
+            expect: [Removed(1), Devices([(ProtonBomb, 1, 0)]), DevicePosition(0, 0, -75500), Waiting(None)],
+        ),
+        (
+            name: "Deathfire launches a mine before removal after declining the attack",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.deathfire"), hull: 1, upgrades: [(key: "upgrades.proximitymines", slot: "Device", charges: 2)]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Roll(Host, Damage(ship: 1, hits: 1, crits: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, AbilityInput(input: No)),
+                Do(Host, AbilityInput(input: Yes)),
+                Do(Host, AbilityInput(input: Option(1))),
+            ],
+            expect: [Removed(1), Devices([(ProximityMine, 1, 0)]), Waiting(None)],
+        ),
+        (
+            name: "Deathfire can launch an Electro-Chaff Cloud from the missile slot",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.deathfire"), hull: 1, upgrades: [(key: "upgrades.electrochaffmissiles", slot: "Missile", charges: 1)]),
+                (owner: Guest, at: (0, 212)),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Roll(Host, Damage(ship: 1, hits: 1, crits: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Do(Host, AbilityInput(input: No)),
+                Do(Host, AbilityInput(input: Yes)),
+                Do(Host, AbilityInput(input: Option(0))),
+                Roll(Guest, Ability(color: Red, count: 1)),
+            ],
+            expect: [Removed(1), Devices([(ElectroChaff, 1, 1)]), Tokens(2, Jam, 1), Waiting(None)],
+        ),
+    ],
+    "pilots.deathfire-swz98": [
+        (
+            name: "Deathfire pays two charges for a speed three launch after the full maneuver",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.deathfire-swz98"), charges: 2, upgrades: [(key: "upgrades.protonbombs", slot: "Device", charges: 2)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 3, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 3, direction: None, extra: None))),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Fail(Host, AbilityInput(input: Option(3))),
+                Do(Host, AbilityInput(input: Option(1))),
+            ],
+            expect: [Counter(1, Charges, 0), DevicePosition(0, 0, 315500), Devices([(ProtonBomb, 1, 0)]), Counter(1, UpgradeCharges(0), 1), Waiting(None)],
+        ),
+        (
+            name: "Speed two does not qualify",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.deathfire-swz98"), charges: 2, upgrades: [(key: "upgrades.protonbombs", slot: "Device", charges: 2)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 2, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 2, direction: None, extra: None))),
+                Fail(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            ],
+            expect: [Counter(1, Charges, 2), Devices([])],
+        ),
+    ],
+    "pilots.vagabond": [
+        (
+            name: "Vagabond drops a bomb after the Adaptive Ailerons move",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.vagabond"), ship_ability: Some("ship_abilities.adaptiveailerons"), upgrades: [(key: "upgrades.protonbombs", slot: "Device", charges: 2)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, AbilityInput(input: Option(1))),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Fail(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+            ],
+            expect: [DevicePosition(0, 0, 4500), Devices([(ProtonBomb, 1, 0)]), Counter(1, UpgradeCharges(0), 1), Waiting(None)],
+        ),
+    ],
+}

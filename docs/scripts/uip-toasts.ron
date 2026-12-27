@@ -1,0 +1,24 @@
+// Krok P.3: toasty przy krawedzi. Cztery zdarzenia (czat przeciwnika, dwa jego rzuty, odrzucona
+// akcja wlasna): widac 3 najnowsze w lewym gornym rogu wolnego stolu, rzut skrocony do
+// "<kto> rolls N <kolor>"; kamera domyslna (bez kroku Camera), toasty nie zaslaniaja maty.
+// Dziennik schowany (domyslnie), wiec zdarzenia przeciwnika ida do toastow.
+// docs\scripts\shots.ps1 -Script docs\scripts\uip-toasts.ron -Name uip-toasts
+(
+    host: true,
+    bot: true,
+    steps: [
+        Squad("ui-cards-rebels.json"),
+        Guest(Squad("uip-empire.json")),
+        WaitShips(5),
+        Act(SetPose(object: 1, pose: (x: -120000, y: -200000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: 60000, y: -200000, heading: 0))),
+        Guest(Act(SetPose(object: 3, pose: (x: -60000, y: 120000, heading: 180000)))),
+        Guest(Act(SetPose(object: 4, pose: (x: 100000, y: 160000, heading: 180000)))),
+        Guest(Act(SetPose(object: 5, pose: (x: 220000, y: 80000, heading: 180000)))),
+        Guest(Chat("gl hf - this is a long chat message that has to wrap onto a second line in the narrow toast and then be cut")),
+        Guest(Roll(red: 3)),
+        Guest(Roll(green: 2)),
+        ExpectRejected(Pass(1)),
+        PrintHash,
+    ],
+)

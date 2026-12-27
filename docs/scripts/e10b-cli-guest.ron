@@ -1,0 +1,12 @@
+// Krok 10b.4: Undo po obu stronach w dwóch procesach icewing-cli (gość); patrz e10b-cli-host.ron.
+// icewing-cli join <ticket> --no-pack --script docs\scripts\e10b-cli-guest.ron
+//     --save scratch\e10b\guest.icesave --no-relay --bind 127.0.0.1:0
+[
+    WaitShips(1),
+    Act(SpawnTestShip(owner: Guest, size: Small, pose: (x: 0, y: 100000, heading: 180000), name: "Wasp")), // 2
+    WaitSeq(7),
+    Move(ship: 2, code: "s1b"),              // 8: dopalacz
+    Act(Undo),                               // 9: cofnięty
+    WaitSeq(11),
+    Chat("gg"),                              // 12
+]

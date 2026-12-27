@@ -1,0 +1,25 @@
+{
+  "name": "rebel",
+  "faction": "rebelalliance",
+  "ruleset": "xwa",
+  "points": 0,
+  "version": "50P-2.1.1",
+  "pilots": [
+    {
+      "id": "garvendreis-t65xwing",
+      "ship": "t65xwing",
+      "points": 0,
+      "upgrades": {
+        "torpedo": [
+          "protontorpedoes"
+        ]
+      }
+    },
+    {
+      "id": "jekporkins",
+      "ship": "t65xwing",
+      "points": 0,
+      "upgrades": {}
+    }
+  ]
+}

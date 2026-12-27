@@ -1,0 +1,19 @@
+// Etap 9: import dwóch list (YASB i Launch Bay Next) i obie eskadry na stole.
+// Jedna instancja, gość w tym samym procesie (bot, tylko 127.0.0.1). Listy to fikstury testów.
+// icewing --pack pack --data-dir scratch\e9\d1 --offline
+//         --script docs\scripts\e9.ron --screenshot scratch\e9\e9.png --exit-after 240
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 90.0, distance: 1640.0),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Act(FlipCard(ship: 1, card: 0)),
+        Act(SetCounter(ship: 3, counter: UpgradeCharges(0), value: 1)),
+        Guest(Act(SetCounter(ship: 5, counter: Force, value: 2))),
+        SelectShip(1),
+        PrintHash,
+    ],
+)

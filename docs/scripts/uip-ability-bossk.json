@@ -1,0 +1,15 @@
+{
+  "name": "Bossk",
+  "faction": "scumandvillainy",
+  "ruleset": "xwa",
+  "points": 0,
+  "version": "50P-2.1.1",
+  "pilots": [
+    {
+      "id": "bossk",
+      "ship": "yv666lightfreighter",
+      "points": 0,
+      "upgrades": {}
+    }
+  ]
+}

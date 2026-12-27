@@ -1,0 +1,16 @@
+{
+  "name": "Imperial patrol",
+  "faction": "galacticempire",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["yt2400debris2", "gascloud5", "pomdebris3"],
+  "pilots": [
+    {"id": "vultskerris", "ship": "tieddefender", "points": 16},
+    {"id": "howlrunner", "ship": "tielnfighter", "points": 8},
+    {"id": "maulermithel", "ship": "tielnfighter", "points": 8},
+    {"id": "scourgeskutu", "ship": "tielnfighter", "points": 8},
+    {"id": "academypilot", "ship": "tielnfighter", "points": 5},
+    {"id": "academypilot", "ship": "tielnfighter", "points": 5}
+  ]
+}

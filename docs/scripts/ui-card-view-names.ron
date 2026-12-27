@@ -1,0 +1,14 @@
+(host: true, bot: true, steps: [
+    Squad("ui-cards-rebels.json"),
+    Guest(Squad("uip-empire.json")),
+    WaitShips(5),
+    Act(FlipCard(ship: 1, card: 1)),
+    Setting("card_view", "names"),
+    SelectShip(1),
+    Act(AddToken(ship: 1, token: Focus)),
+    Act(SetCounter(ship: 1, counter: Force, value: 1)),
+    ClickCharge(ship: 1, slot: Upgrade(0)),
+    Setting("hover_cards", "false"),
+    ExpectCounter(ship: 1, counter: UpgradeCharges(0), value: 2),
+    HoverCard(ship: 1, upgrade: Some(0)),
+])

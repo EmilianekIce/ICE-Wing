@@ -1,0 +1,17 @@
+// Obaj właściciele podejmują własne decyzje po otrzymaniu zakrytej karty.
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 75.0, distance: 555.0),
+    Squad("uip-device-concussion.json"), Guest(Squad("uip-ability-fo.json")), WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: 75500, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 85000, y: -30000, heading: 180000)))),
+    Act(SetPhase(phase: System, round: 1)),
+    ExpectCounter(ship: 1, counter: Shields, value: 2),
+    ClickCard(ship: 1, slot: Upgrade(0)),
+    ExpectDevices([(ConcussionBomb, 0)]),
+    NextPhase, Pass(1), Guest(Pass(2)), NextPhase,
+    ExpectDevices([]),
+    ExpectCounter(ship: 1, counter: Shields, value: 2),
+    Pick(Option(1)), ExpectToken(ship: 1, token: Strain, count: 1),
+    Guest(Pick(Option(0))), Guest(AbilityRoll), WaitSeq(15),
+    PrintHash,
+])

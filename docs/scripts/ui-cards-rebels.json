@@ -1,0 +1,12 @@
+{
+  "name": "UI.5 cards",
+  "description": "Fixture: Luke Skywalker with R2-D2 (grey panel left) and Servomotor S-foils (grey panel right, side B too), plus a Red Squadron Veteran.",
+  "faction": "rebelalliance",
+  "ruleset": "xwa",
+  "points": 0,
+  "version": "50P-2.1.1",
+  "pilots": [
+    {"id": "lukeskywalker", "ship": "t65xwing", "points": 0, "upgrades": {"talent": ["predator"], "force-power": ["instinctiveaim"], "astromech": ["r2d2"], "configuration": ["servomotorsfoils"]}},
+    {"id": "redsquadronveteran", "ship": "t65xwing", "points": 0, "upgrades": {"astromech": ["r5astromech"]}}
+  ]
+}

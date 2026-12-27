@@ -1,0 +1,14 @@
+(steps: [
+    // Po nawiązaniu połączenia aplikacja obraca kamerę gościa o 180 stopni.
+    Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 75.0, distance: 1620.0),
+    WaitSeq(6),
+    Squad("training-empire.json"),
+    WaitShips(10),
+    Act(SetPose(object: 5, pose: (x: 188000, y: 396000, heading: 180000))),
+    Act(SetPose(object: 6, pose: (x: -34000, y: 424000, heading: 180000))),
+    Act(SetPose(object: 7, pose: (x: 44000, y: 424000, heading: 180000))),
+    Act(SetPose(object: 8, pose: (x: -112000, y: 424000, heading: 180000))),
+    Act(SetPose(object: 9, pose: (x: -73000, y: 380000, heading: 180000))),
+    Act(SetPose(object: 10, pose: (x: 5000, y: 380000, heading: 180000))),
+    WaitSeq(13), PrintHash,
+])

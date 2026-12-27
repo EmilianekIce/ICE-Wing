@@ -1,0 +1,11 @@
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 86.0, distance: 940.0),
+    Squad("training-docking.json"), WaitShips(2),
+    Act(Dock(ship: 2, carrier: 1)),
+    Act(SetPose(object: 1, pose: (x: 0, y: 120000, heading: 0))),
+    WaitSeq(3), Guest(Squad("uip-ability-fo.json")), WaitShips(2),
+    Guest(Act(SetPose(object: 3, pose: (x: 0, y: -230000, heading: 180000)))),
+    Act(SetPhase(phase: System, round: 1)), WaitSeq(6),
+    Act(Deploy(ship: 2, rear: true, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+    WaitSeq(7), OpenMenu(2), PrintHash,
+])

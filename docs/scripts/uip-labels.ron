@@ -1,0 +1,32 @@
+// Krok P.3: napisy pod statkami. Trzy statki hosta tuz obok siebie (formacja, bazy prawie sie
+// stykaja) i dwa statki goscia jeden nad drugim: napisy (inicjatywa + kadlub/tarcze + znacznik
+// tarczy) rozsuniete w pionie, czytelne, zaden pod panelem; plakietka = inicjatywa, nie numer.
+// (Napis pod panelem nie jest rysowany: widac to w uip-tabs-open, gdzie statki hosta sa pod
+// zakladkami.)
+// Statki: host 1 Luke (5), 2 Red Sq. Veteran (3), 3 Kestrel (testowy, 0); gosc 4 Oicunn,
+// 5 Ryad, 6 Foslo.
+// docs\scripts\shots.ps1 -Script docs\scripts\uip-labels.ron -Name uip-labels
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, -120.0), heading: 0.0, pitch: 62.0, distance: 900.0),
+        Squad("ui-cards-rebels.json"),
+        WaitShips(2),
+        TestShip(0),
+        WaitShips(3),
+        Guest(Squad("uip-empire.json")),
+        WaitShips(6),
+        Act(SetPose(object: 1, pose: (x: -42000, y: -150000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: 0, y: -150000, heading: 0))),
+        Act(SetPose(object: 3, pose: (x: 42000, y: -150000, heading: 0))),
+        Guest(Act(SetPose(object: 4, pose: (x: -40000, y: 110000, heading: 180000)))),
+        Guest(Act(SetPose(object: 5, pose: (x: 150000, y: 50000, heading: 180000)))),
+        Guest(Act(SetPose(object: 6, pose: (x: 150000, y: 2000, heading: 180000)))),
+        NextPhase,                              // Planning
+        Dial(ship: 1, code: "s2"),
+        Dial(ship: 2, code: "bl2"),
+        Guest(Dial(ship: 4, code: "s2")),
+        PrintHash,
+    ],
+)

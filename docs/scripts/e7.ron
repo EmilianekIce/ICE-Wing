@@ -1,0 +1,31 @@
+// Etap 7, kryterium (1): jedna instancja, gość w tym samym procesie (bot, tylko 127.0.0.1).
+// icewing --script docs\scripts\e7.ron --screenshot scratch\e7.png --exit-after 120
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, -40.0), heading: 0.0, pitch: 60.0, distance: 520.0),
+        TestShip(0),
+        Guest(TestShip(1)),
+        WaitShips(2),
+        Act(NextPhase),                          // 10c.1: Planning, runda 1
+        Dial(ship: 1, code: "s4"),
+        Guest(Dial(ship: 2, code: "s4")),
+        FirstPlayer,                             // rzut o pierwszego gracza (po tarczach)
+        Act(NextPhase),                          // System
+        Guest(Act(NextPhase)),                   // Activation: oba statki testowe mają ini 0
+        Reveal(ship: 1),
+        Guest(Reveal(ship: 2)),
+        Move(ship: 1, code: "s4"),
+        Guest(Move(ship: 2, code: "s4")),
+        Move(ship: 1, code: "br2"),
+        Guest(Move(ship: 2, code: "s4")),
+        Move(ship: 1, code: "rl"),
+        Roll(red: 3),
+        Guest(Roll(green: 2)),
+        Act(SetCounter(ship: 1, counter: Shields, value: 1)),
+        Guest(Chat("good game")),
+        SelectShip(1),
+        PrintHash,
+    ],
+)

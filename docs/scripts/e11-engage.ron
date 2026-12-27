@@ -1,0 +1,72 @@
+// Etap 11: deklaracje ataku sprawdzane przez rdzeń, z zasięgiem i liczbą kości ataku i obrony
+// w dzienniku. Rozstawienie jak w e11-arcs.ron, potem od razu faza walki (SetPhase w Setup).
+// Vader (4) atakuje Luke'a (1) z zasięgu 2; Luke odpowiada bronią główną; atak Wedge'a (3) na
+// TIE/rb (8) poza łukiem jest odrzucony (toast); Wedge strzela torpedami (ulepszenie 2, zasięg 2,
+// ordnance bez premii; krok 12b.4: wymagają namierzenia na cel i zdejmują 1 ładunek). Gość
+// obraca wieżyczkę TIE/rb do tyłu; nakładka łuku wieżyczki statku 8 i menu Biggsa (statek 2)
+// z wyborem broni i sekcją Measure.
+// Krok 12b.2: każdy atak z kartą trzeba dokończyć krok po kroku (rzut ataku, okna kości obrońcy
+// i atakującego, rzut obrony, okna modyfikacji i kroki przed i po neutralizacji, "Apply damage"), zanim pójdzie
+// następne `Engage`; kości są losowe, więc obrażenia i hash różnią się między przebiegami.
+// icewing --offline --data-dir scratch\e11\engage --pack pack
+//         --script docs\scripts\e11-engage.ron --screenshot scratch\e11\engage.png --exit-after 150
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (60.0, 40.0), heading: 0.0, pitch: 90.0, distance: 1150.0),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-yavin-standard.json"),  // 1-3
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),    // 4-8
+        WaitShips(8),
+        Act(SetPose(object: 1, pose: (x: 0, y: -100000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: -150000, y: -150000, heading: 0))),
+        Act(SetPose(object: 3, pose: (x: 150000, y: -120000, heading: 0))),
+        Guest(Act(SetPose(object: 4, pose: (x: 20000, y: 90000, heading: 180000)))),
+        Guest(Act(SetPose(object: 5, pose: (x: -180000, y: 150000, heading: 180000)))),
+        Guest(Act(SetPose(object: 6, pose: (x: 300000, y: 250000, heading: 180000)))),
+        Guest(Act(SetPose(object: 7, pose: (x: -60000, y: 300000, heading: 180000)))),
+        Guest(Act(SetPose(object: 8, pose: (x: 330000, y: -60000, heading: 270000)))),
+        Act(SetPhase(phase: Engagement, round: 1)),                                      // 11
+        Guest(Engage(ship: 4, target: 1)),                                               // 12: inicjatywa 6
+        Guest(AttackRoll),                                                               // 13-15
+        EndDice,                                                                         // 16: okno obrońcy
+        Guest(EndDice),                                                                  // 17: okno atakującego
+        DefenseRoll,                                                                     // 18-20
+        Guest(EndDice),                                                                  // 21: okno atakującego
+        EndDice,
+        Guest(EndDice),
+        EndDice,
+        Guest(EndDice),
+        ApplyDamage,                                                                     // 26-28: okno obrońcy
+        Engage(ship: 1, target: 4),                                                      // 29: inicjatywa 5
+        ExpectRejected(Engage(ship: 3, target: 8)),                                      // atak w toku
+        AttackRoll,                                                                      // 30-32
+        Guest(EndDice),                                                                  // 33
+        EndDice,                                                                         // 34
+        Guest(DefenseRoll),                                                              // 35-37
+        EndDice,                                                                         // 38
+        Guest(EndDice),
+        EndDice,
+        Guest(EndDice),
+        EndDice,
+        Guest(ApplyDamage),                                                              // 43-45
+        ExpectRejected(Engage(ship: 3, target: 8)),                                      // poza łukiem
+        Act(AddToken(ship: 3, token: Lock(target: 4))),                                  // 46: [Lock] torped (12b.4)
+        Engage(ship: 3, target: 4, weapon: Some(Card(card: 2))),                         // 47: torpedy, -1 ładunek
+        AttackRoll,                                                                      // 48-50
+        Guest(EndDice),                                                                  // 51
+        EndDice,                                                                         // 52
+        Guest(DefenseRoll),                                                              // 53-55
+        EndDice,                                                                         // 56
+        Guest(EndDice),
+        EndDice,
+        Guest(EndDice),
+        EndDice,
+        Guest(ApplyDamage),                                                              // 61-63
+        Guest(Act(RotateTurret(ship: 8, facing: Rear))),                                 // 64
+        WaitSeq(64),
+        Measure(ship: 8, arc: "Single Turret Arc"),
+        OpenMenu(2),
+        PrintHash,
+    ],
+)

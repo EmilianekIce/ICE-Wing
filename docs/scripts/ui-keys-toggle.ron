@@ -1,0 +1,28 @@
+// Krok UI.2: klawisze przełączające. Wybrany Luke (`Key("4")`: czwarta zakładka wg inicjatywy),
+// `C` chowa panel kart wybranego statku, `J` pokazuje dziennik (ustawienie `show_journal`),
+// `H` wyłącza karty po najechaniu (`hover_cards`), więc `HoverShip(5)` nic nie pokazuje.
+// Zrzut: menu przy Luke'u, brak panelu kart, dziennik widoczny, brak podglądu kart Vadera.
+// icewing --offline --data-dir scratch\dsui --pack pack
+//         --script docs\scripts\ui-keys-toggle.ron --screenshot scratch\ui\keys-toggle.png --exit-after 240
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, -10.0), heading: 0.0, pitch: 62.0, distance: 1250.0),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Act(SetPose(object: 1, pose: (x: -150000, y: -200000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: -50000, y: -200000, heading: 0))),
+        Act(SetPose(object: 3, pose: (x: 50000, y: -200000, heading: 0))),
+        Act(SetPose(object: 4, pose: (x: 160000, y: -200000, heading: 0))),
+        Guest(Act(SetPose(object: 5, pose: (x: 240000, y: 200000, heading: 180000)))),
+        Chat("gl hf"),
+        Key("4"),                               // Luke (inicjatywa 5)
+        Key("C"),
+        Key("J"),
+        Key("H"),
+        HoverShip(5),
+        PrintHash,
+    ],
+)

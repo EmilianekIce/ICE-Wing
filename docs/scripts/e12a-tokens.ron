@@ -1,0 +1,35 @@
+// Krok 12a: żetony i akcje statku. Host i bot z dwiema eskadrami; w rozstawieniu statek 1
+// (Luke) i statek 5 gościa (Vader) stoją naprzeciw w zasięgu 1. Host: skupienie, namierzenie 5,
+// czerwone wzmocnienie (stres jako koszt); host daje statkowi 5 jon (zjonizowany: tylko
+// skupienie) i promień ściągający; gość: skupienie statku 5. Zrzut: krążki przy bazach (okrągłe
+// zielone i pomarańczowe, kwadratowe czerwone i niebieskie), ikony żetonów w panelu statku 1,
+// menu statku 1 z sekcjami Actions (pasek akcji z danych, Focus i Lock wykonane: wyszarzone,
+// bo stres) i Tokens.
+// Statki: host 1 Luke (5), 2-3 Red Squadron Veteran (3), 4 Garven Dreis (4);
+//         gość 5 Vader (6), 6-7 Black Squadron Ace (3), 8 Oicunn (3), 9 Onyx Sentry (3).
+// icewing --offline --data-dir scratch\ds12a-tokens --pack pack
+//         --script docs\scripts\e12a-tokens.ron --screenshot scratch\e12a\tokens.png --exit-after 200
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (60.0, 0.0), heading: 0.0, pitch: 60.0, distance: 520.0),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Act(SetPose(object: 1, pose: (x: 0, y: -60000, heading: 0))),
+        Guest(Act(SetPose(object: 5, pose: (x: 0, y: 60000, heading: 180000)))),
+        Act(PerformAction(ship: 1, action: Focus, difficulty: White)),
+        Act(PerformAction(ship: 1, action: Lock(target: 5), difficulty: White)),
+        Act(PerformAction(ship: 1, action: Reinforce(aft: false), difficulty: Red)),
+        Act(AddToken(ship: 5, token: Ion)),
+        Act(AddToken(ship: 5, token: Tractor)),
+        Guest(Act(PerformAction(ship: 5, action: Focus, difficulty: White))),
+        // Zjonizowany statek 5: unik odrzucony (tylko skupienie).
+        Guest(ExpectRejected(Act(PerformAction(ship: 5, action: Evade, difficulty: White)))),
+        WaitSeq(10),
+        SelectShip(1),
+        OpenMenu(1),
+        PrintHash,
+    ],
+)

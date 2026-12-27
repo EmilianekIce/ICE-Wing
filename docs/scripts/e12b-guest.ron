@@ -1,0 +1,22 @@
+(
+    steps: [
+        WaitShips(2),
+        Squad("uip-empire.json"),
+        WaitSeq(4),
+        Act(SetPose(object: 3, pose: (x: -60000, y: 120000, heading: 180000))),
+        Act(SetPose(object: 4, pose: (x: 60000, y: 10000, heading: 180000))),
+        Act(SetPose(object: 5, pose: (x: -200000, y: -60000, heading: 180000))),
+        WaitSeq(14),
+        CombatNext,
+        WaitSeq(16),
+        CombatNext,
+        WaitSeq(20),
+        CombatNext,
+        WaitSeq(22),
+        CombatNext,
+        WaitSeq(24),
+        CombatNext,
+        WaitSeq(27),
+        PrintHash,
+    ],
+)

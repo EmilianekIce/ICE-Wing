@@ -1,0 +1,11 @@
+// Etap 9: okno importu z podglądem listy z YASB, której klucz statku jest u nas aliasem
+// (btanr2wywing -> btanr2ywing-wartime); punkty wg zestawu XWA z wersją obok sumy.
+// icewing --pack pack --data-dir scratch\e9\d1 --offline
+//         --script docs\scripts\e9-import.ron --screenshot scratch\e9\e9-import.png --exit-after 120
+(
+    host: true,
+    steps: [
+        TopView,
+        ImportWindow("../../crates/icewing-core/tests/fixtures/xws/yasb-resistance-aliases.json"),
+    ],
+)

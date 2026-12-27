@@ -1,0 +1,212 @@
+// P.14.0 krok 2: probka 15 kart z docs\automation\pilots-b.csv (klasa D, spoza P.11), pelne wpisy wg P-D14.
+// Losowanie: random.Random(140).sample(posortowane xws z klasa D i uwaga bez "P.11", 15), wynik posortowany.
+// Typy i nazwy wg crates\icewing-core\src\ability.rs z worktree P.13.0 (agent-a78e299e774867d9b, niezacommitowane).
+// Elementy spoza tego slownika oznaczone komentarzem "NEW" (pojecie do dodania) albo "E14" (dopisuje etap 14);
+// takie wpisy nie wczytaja sie, dopoki pojecie nie powstanie.
+// Wspolne zalozenie: okna kosci (`Window`) sa otwarte dla kazdego ataku, wiec wpis sam sprawdza,
+// czy statek karty jest atakujacym/obronca (`Is(Attacker, This)` / `Is(Defender, This)`).
+{
+    // After another friendly ship is destroyed, you may perform an action, even while stressed.
+    "avenger": Program((
+        abilities: [(
+            label: "Action after a friendly ship is destroyed",
+            when: Event(ShipDestroyed, Friendly((other: true))),
+            steps: [GrantAction(who: This, filter: Any, even_stressed: true)],
+        )],
+    )),
+
+    // While you perform a [Single Turret Arc] primary attack, if the defender is in your [Rear Arc],
+    // roll 1 additional die.
+    "backdraft": Program((
+        passives: [(
+            hook: AttackDice,
+            cond: All([
+                Attack(weapon: Primary, arc: Some(Turret)), // NEW: Cond::Attack.arc (luk, z ktorego idzie atak)
+                InArc(of: This, target: Defender, arc: Rear),
+            ]),
+            value: 1,
+        )],
+    )),
+
+    // During the System Phase, you may perform a red [Barrel Roll] or [Boost] action.
+    "bb8": Program((
+        abilities: [(
+            label: "Red barrel roll or boost",
+            when: Phase(System, During),
+            steps: [GrantAction(
+                who: This,
+                filter: Kinds([BarrelRoll, Boost]), // E14: ActionKind beczki i boostu (akcje ruchu)
+                color: Some(Red),
+            )],
+        )],
+    )),
+
+    // After another friendly ship defends, if you have a lock on the attacker, you may perform a bonus
+    // attack against the attacker.
+    "bobafett-armedanddangerous": Program((
+        abilities: [(
+            label: "Bonus attack against the attacker",
+            when: Event(Defended, Friendly((other: true))), // Ev = obronca, EvOther = atakujacy
+            cond: CanPay([LockOn(EvOther)]),
+            steps: [BonusAttack(who: This, weapon: Any, target: Some(EvOther))],
+        )],
+    )),
+
+    // While you defend, if there are no other friendly ships at range 0-2, you may change 1 of your
+    // blank results to a [Focus] result.
+    "bobafett-firesprayclasspatrolcraft": Program((
+        abilities: [(
+            label: "Blank to focus",
+            when: Window(ModifyDefenseDice),
+            cond: All([
+                Is(Defender, This),
+                NumCmp(Count((side: Friendly, other: true, range: Some((0, 2)))), Eq, N(0)), // NEW: Cond::NumCmp
+            ]),
+            steps: [DiceChange(from: Blank, to: Focus, count: 1)],
+        )],
+    )),
+
+    // While you perform a primary attack, if the defender is at range 0-1 of at least 1 friendly
+    // device, roll 1 additional die.
+    "cat": Program((
+        passives: [(
+            hook: AttackDice,
+            cond: All([
+                Attack(weapon: Primary),
+                DeviceNear(of: Defender, side: Friendly, range: (0, 1)), // NEW (E14): urzadzenia na stole
+            ]),
+            value: 1,
+        )],
+    )),
+
+    // While you defend or perform an attack, if the attack range is 1, you may roll 1 additional die.
+    "fennrau": Program((
+        abilities: [
+            (
+                label: "Range 1: +1 attack die",
+                when: Window(BeforeAttackRoll),
+                cond: All([Is(Attacker, This), Attack(range: Some((1, 1)))]),
+                steps: [AttackDiceMod(1)],
+            ),
+            (
+                label: "Range 1: +1 defense die",
+                when: Window(BeforeAttackRoll),
+                cond: All([Is(Defender, This), Attack(range: Some((1, 1)))]),
+                steps: [DefenseDiceMod(1)],
+            ),
+        ],
+    )),
+
+    // While you perform a primary attack, if you are not in the defender's firing arc, you may reroll
+    // up to 2 attack dice.
+    "generalgrievous": Program((
+        abilities: [(
+            label: "Reroll up to 2 attack dice",
+            when: Window(ModifyAttackDice),
+            cond: All([
+                Is(Attacker, This),
+                Attack(weapon: Primary),
+                Not(InArc(of: Defender, target: This, arc: Firing)),
+            ]),
+            steps: [DiceReroll(max: N(2))],
+        )],
+    )),
+
+    // After an enemy ship in your [Bullseye Arc] declares a scenario feature or another friendly ship
+    // as the defender, you may perform a [Calculate] or [Lock] action.
+    // (scenario feature pominiete: gra nie ma scenariuszy)
+    "haorchallprototype-siegeofcoruscant": Program((
+        abilities: [(
+            label: "Calculate or lock",
+            when: Event(AttackDeclared, Enemy((arc: Some(Bullseye)))), // Ev = atakujacy, EvOther = obronca
+            cond: All([Side(EvOther, Friendly), Not(Is(EvOther, This))]),
+            steps: [GrantAction(who: This, filter: Kinds([Calculate, Lock]))],
+        )],
+    )),
+
+    // While you boost, you may use the [1 [Turn Left]] or [1 [Turn Right]] template instead.
+    "karekun": Program((
+        passives: [(
+            hook: BoostTemplate(bearing: Turn, speed: 1), // E14: hak szablonu boostu (wybor gracza przy boostcie)
+            value: 0,
+        )],
+    )),
+
+    // Before you engage, if you are not in any enemy ship's [Front Arc], you may acquire a lock on an
+    // enemy ship in your [Full Front Arc].
+    "leemakai": Program((
+        abilities: [(
+            label: "Lock an enemy in full front arc",
+            when: Window(BeforeEngage),
+            cond: NumCmp( // NEW: Cond::NumCmp
+                Count((side: Enemy, cond: InArc(of: Each, target: This, arc: Front))),
+                Eq,
+                N(0),
+            ),
+            targets: [(side: Enemy, arc: Some(FullFront))],
+            steps: [Lock(Acquire(who: This, on: Target(0)))],
+        )],
+    )),
+
+    // Friendly TIE ships can acquire locks onto objects at range 0-3 of you, ignoring range restrictions.
+    // Przy namierzaniu przez inny statek hak pyta karty statkow przyjaznych w poblizu celu, nie tylko
+    // karty namierzajacego; "objects" = takze przeszkody i urzadzenia (etapy 13-14).
+    "omega2-evacuationofdqar": Program((
+        passives: [(
+            hook: LockAnyRangeNear(range: (0, 3)), // NEW: Passive.aura (hak dla innych statkow) + nowy hak
+            cond: All([
+                Side(Each, Friendly),
+                ShipType(Each, "TIE"), // NEW: Cond::ShipType (rodzina statkow)
+            ]),
+            value: 0,
+        )],
+    )),
+
+    // Before a friendly ship at range 1 would gain a disarm token, if that ship is not stressed, you may
+    // spend 1 [Charge]. If you do, that ship gains 1 stress token instead.
+    "overseeryushyn": Program((
+        abilities: [(
+            label: "Stress instead of disarm",
+            when: Event(TokenGained, Friendly((range: Some((1, 1))))),
+            cond: All([EvToken(Kind(Disarm)), Not(Stressed(Ev))]),
+            cost: [Charge(1)],
+            steps: [ReplaceEvent(redirect: None), Gain(Ev, Stress, N(1))],
+        )],
+    )),
+
+    // During the System Phase, you may gain 1 tractor token. At the start of the Engagement Phase, you
+    // may gain 1 deplete token to remove 1 tractor token.
+    "thweek-legendsandrelics": Program((
+        abilities: [
+            (
+                label: "Gain tractor",
+                when: Phase(System, During),
+                steps: [Gain(This, Tractor, N(1))],
+            ),
+            (
+                label: "Deplete: remove tractor",
+                when: Phase(Engagement, Start),
+                cond: HasToken(This, Kind(Tractor), Ge, 1),
+                steps: [Gain(This, Deplete, N(1)), Remove(This, Kind(Tractor), N(1))],
+            ),
+        ],
+    )),
+
+    // While you defend, if the attacker is in a friendly ship's [Single Turret Arc], you may change 1
+    // [Focus] result to an [Evade] result.
+    "vennie-evacuationofdqar": Program((
+        abilities: [(
+            label: "Focus to evade",
+            when: Window(ModifyDefenseDice),
+            cond: All([
+                Is(Defender, This),
+                NumCmp( // NEW: Cond::NumCmp
+                    Count((side: Friendly, cond: InArc(of: Each, target: Attacker, arc: Turret))),
+                    Ge,
+                    N(1),
+                ),
+            ]),
+            steps: [DiceChange(from: Focus, to: Evade, count: 1)],
+        )],
+    )),
+}

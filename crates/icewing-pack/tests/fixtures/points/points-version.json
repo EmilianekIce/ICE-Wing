@@ -1,0 +1,17 @@
+{
+  "AMG": {
+    "description": "Fixture AMG",
+    "source": "https://example.invalid/amg",
+    "location": "AMG/points-revisions.json"
+  },
+  "XWA": {
+    "description": "Fixture XWA",
+    "source": "https://example.invalid/xwa",
+    "location": "XWA/points-revisions.json"
+  },
+  "X2PO": {
+    "description": "Fixture X2PO",
+    "source": "https://example.invalid/x2po",
+    "location": "X2PO/points-revisions.json"
+  }
+}

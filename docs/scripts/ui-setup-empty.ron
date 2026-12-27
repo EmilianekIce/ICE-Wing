@@ -1,0 +1,14 @@
+// Krok UI.6: gość połączony (bot) i ma statek, host w rozstawieniu bez eskadry. Karty zaproszenia
+// już nie ma; na środku karta "Import your squad" z przyciskiem otwierającym import XWS.
+// icewing --offline --data-dir scratch\dsui --pack pack
+//         --script docs\scripts\ui-setup-empty.ron --screenshot scratch\ui\setup-empty.png
+//         --exit-after 120
+(
+    host: true,
+    bot: true,
+    steps: [
+        TopView,
+        Guest(TestShip(1)),
+        WaitShips(1),
+    ],
+)

@@ -1,0 +1,256 @@
+[
+  {
+    "xws": "aceone",
+    "name": "Ace One",
+    "caption": "Fixture Lead",
+    "ship": "testwing",
+    "faction": "rebelalliance",
+    "initiative": 5,
+    "limited": 1,
+    "force": {
+      "value": 1,
+      "recovers": 1,
+      "side": [
+        "light"
+      ]
+    },
+    "slots": [
+      "Talent",
+      "Configuration"
+    ],
+    "actions": [
+      {
+        "type": "Focus",
+        "difficulty": "white"
+      },
+      {
+        "type": "Barrel Roll",
+        "difficulty": "white",
+        "linked": {
+          "type": "Lock",
+          "difficulty": "red"
+        }
+      }
+    ],
+    "ability": "Invented ability for tests.",
+    "keywords": [
+      "Testwing"
+    ],
+    "formats": {
+      "standard": true,
+      "extended": true,
+      "epic": true
+    },
+    "rulesets": [
+      "AMG",
+      "XWA",
+      "X2PO"
+    ],
+    "model": {
+      "texture": "red"
+    },
+    "mod": {
+      "action_menu": [
+        "F",
+        "BR"
+      ]
+    },
+    "sources": [
+      "xwd2",
+      "lua"
+    ]
+  },
+  {
+    "xws": "novapilot-xwa",
+    "name": "Nova Pilot",
+    "caption": "Fixture Squad",
+    "ship": "testwing",
+    "faction": "rebelalliance",
+    "initiative": 3,
+    "limited": 1,
+    "force": {
+      "value": 1
+    },
+    "slots": [
+      "Talent",
+      "Modification"
+    ],
+    "actions": [
+      {
+        "type": "Focus",
+        "difficulty": "white"
+      },
+      {
+        "type": "Barrel Roll",
+        "difficulty": "white",
+        "linked": {
+          "type": "Lock",
+          "difficulty": "red"
+        }
+      }
+    ],
+    "stats": [
+      {
+        "type": "attack",
+        "arc": "Front Arc",
+        "value": 2
+      },
+      {
+        "type": "agility",
+        "value": 3
+      },
+      {
+        "type": "hull",
+        "value": 3
+      },
+      {
+        "type": "shields",
+        "value": 2
+      }
+    ],
+    "dial": [
+      {
+        "speed": 1,
+        "bearing": "straight",
+        "difficulty": "white"
+      },
+      {
+        "speed": 2,
+        "bearing": "straight",
+        "difficulty": "blue"
+      }
+    ],
+    "keywords": [
+      "Testwing"
+    ],
+    "standardized_upgrades": [
+      {
+        "name": "Boost Coil",
+        "charge": 0
+      }
+    ],
+    "rulesets": [
+      "XWA"
+    ],
+    "model": {
+      "texture": "standard"
+    },
+    "mod": {
+      "action_menu": [
+        "F",
+        "BR"
+      ]
+    },
+    "sources": [
+      "lua",
+      "points"
+    ]
+  },
+  {
+    "xws": "rookietwo",
+    "name": "Rookie Two",
+    "ship": "testwing",
+    "faction": "rebelalliance",
+    "initiative": 2,
+    "limited": 0,
+    "slots": [
+      "Talent"
+    ],
+    "actions": [
+      {
+        "type": "Focus",
+        "difficulty": "white"
+      },
+      {
+        "type": "Barrel Roll",
+        "difficulty": "white",
+        "linked": {
+          "type": "Lock",
+          "difficulty": "red"
+        }
+      }
+    ],
+    "stats": [
+      {
+        "type": "attack",
+        "arc": "Front Arc",
+        "value": 2
+      },
+      {
+        "type": "agility",
+        "value": 3
+      },
+      {
+        "type": "hull",
+        "value": 4
+      },
+      {
+        "type": "shields",
+        "value": 1
+      }
+    ],
+    "text": "Invented flavor text.",
+    "formats": {
+      "standard": true
+    },
+    "rulesets": [
+      "AMG",
+      "XWA",
+      "X2PO"
+    ],
+    "model": {
+      "texture": "standard"
+    },
+    "mod": {
+      "action_menu": [
+        "F",
+        "BR"
+      ],
+      "squad_actions": [
+        "TL"
+      ],
+      "execute_options": true
+    },
+    "sources": [
+      "xwd2",
+      "lua"
+    ]
+  },
+  {
+    "xws": "veteran-lsl",
+    "name": "Veteran",
+    "ship": "testwing",
+    "faction": "rebelalliance",
+    "initiative": 4,
+    "limited": 0,
+    "slots": [
+      "Talent"
+    ],
+    "actions": [
+      {
+        "type": "Focus",
+        "difficulty": "white"
+      },
+      {
+        "type": "Barrel Roll",
+        "difficulty": "white",
+        "linked": {
+          "type": "Lock",
+          "difficulty": "red"
+        }
+      }
+    ],
+    "rulesets": [
+      "X2PO"
+    ],
+    "mod": {
+      "action_menu": [
+        "F",
+        "BR"
+      ]
+    },
+    "sources": [
+      "lua"
+    ]
+  }
+]

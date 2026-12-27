@@ -1,0 +1,12 @@
+// Wybór maty w ustawieniach: lista rozwinięta, grupy "High resolution" (bok grafiki >= 2048 px,
+// z `image_sizes` w media\index.json) i "Standard". Stara paczka bez wymiarów: wszystkie w "Standard".
+// icewing --offline --data-dir scratch\dsres --pack pack
+//         --script docs\scripts\res-settings-mats.ron --screenshot scratch\ui\res-settings-mats.png --exit-after 200
+(
+    host: true,
+    steps: [
+        Setting("graphics.preset", "high"),
+        TopView,
+        UiOpen("settings.mat"),
+    ],
+)

@@ -1,0 +1,739 @@
+// Piloci Ruchu Oporu (resistance): programy kart silnika zdolności v2 (PLAN.md P-D14, typy w
+// crates\icewing-core\src\ability.rs, próbki w samples.ron).
+// Wpis: "<xws>": Program((abilities: [...], passives: [...])) | Same("<xws>") | None("powód");
+// strona B ulepszenia dwustronnego jako "<xws>-sideb". Nad każdym wpisem komentarz z tekstem
+// karty. Plik stały: fale P.14 dopisują wpisy, ale go nie tworzą ani nie przemianowują.
+(
+    pilots: {
+        // After the destruction of a friendly ship at range 0-3, keep
+        // it in play for the optional action and bonus attack.
+        "chewbacca-scavengedyt1300": Program((abilities: [(
+            label: "Perform an action and a bonus attack", when: Event(BeforeRemoval, Friendly((range: Some((0, 3))))),
+            steps: [GrantAction(who: This, filter: Any), BonusAttack(who: This, weapon: Any)],
+        )])),
+        // Before you execute a maneuver, you may spend 1 [Charge]. If you do, ignore obstacles during that maneuver. After you fully execute a maneuver, you may spend 2 [Charge] to perform a white [Boost] or red [Barrel Roll] action. Then if you performed a red [Barrel Roll] action, expose 1 damage card, if able.
+        "poedameron-scavengedyt1300": Program((abilities: [
+            (
+                label: "Ignore obstacles for this maneuver",
+                when: Event(DialRevealed, This),
+                cost: [Charge(1)],
+                steps: [Timed(hook: IgnoreObstaclesMoving(None), value: 0, who: This, until: ManeuverExecuted)],
+            ),
+            (
+                label: "Boost or barrel roll after maneuver",
+                when: Event(ManeuverExecuted, This),
+                cond: Maneuver(full: true),
+                cost: [Charge(2)],
+                steps: [Choose([
+                    (label: "White boost", steps: [GrantAction(who: This, filter: Kinds([Boost]), color: Some(White))]),
+                    (label: "Red barrel roll", steps: [
+                        GrantAction(who: This, filter: Kinds([BarrelRoll]), color: Some(Red)),
+                        If(GrantedAction, [Expose(who: This, n: N(1))], []),
+                    ]),
+                ])],
+            ),
+        ])),
+        // Before exposing one of your damage cards inspect the facedown
+        // cards and choose which one to expose instead.
+        "r1j5": Program((abilities: [(
+            label: "Choose the damage card to expose", when: Window(SelectExposure), limit: Unlimited,
+            steps: [InspectDamage(This), ChooseDamage(This), Expose(who: This, n: N(1))],
+        )])),
+        // While you boost, you may use the [1 [Turn Left]] or [1 [Turn Right]] template instead.
+        "karekun": Program((passives: [(hook: TurnBoost)])),
+        "hansolo-scavengedyt1300": None("Deployment zone checked by deployment::alternate and xwa_han_setup."),
+        "stomeronistarck-evacuationofdqar": None("Pilot-specific RZ-2 dial supplied by the data overlay. See stomeroni_uses_rz2_dial_in_import."),
+        // While you perform a [Torpedo] or [Missile] attack, you may treat the [Front Arc] requirement as [Rear Arc] for that attack. If you do, treat the range requirement as 1-2.
+        "venisadoza": Program((passives: [(hook: RearWarhead)])),
+        // While you perform a primary or [Turret] attack, you may reroll 1 attack die for each friendly device or calculating friendly ship in the attack arc.
+        "legafossang-wartime": Same("legafossang"),
+        // While you perform a primary or [Turret] attack, you may reroll 1 attack die for each friendly device or calculating friendly ship in the attack arc.
+        "legafossang": Program((abilities: [(
+            label: "Reroll for devices and calculating ships", when: Window(ModifyAttackDice),
+            cond: All([Is(This, Attacker), Any([Attack(weapon: Primary), Attack(arc: Some(Turret))]),
+                NumCmp(Add(
+                    Count((side: Friendly, arc: Some(AttackArc), cond: HasToken(Each, Kind(Calculate), Ge, 1))),
+                    FriendlyDevicesInArc(This)), Ge, N(1))]),
+            steps: [DiceReroll(max: Add(
+                    Count((side: Friendly, arc: Some(AttackArc), cond: HasToken(Each, Kind(Calculate), Ge, 1))),
+                    FriendlyDevicesInArc(This)))],
+        )])),
+        // After you fully execute a red maneuver or perform a red action, you may spend any number of [Charge] to choose that many friendly ships at range 0-2. The chosen ships may perform an action, even while stressed.
+        "landocalrissian-scavengedyt1300": Program((abilities: [
+            (label: "Actions for friendly ships", when: Event(ManeuverExecuted, This),
+                cond: Maneuver(full: true, color: Some(Red)),
+                targets: [(side: Friendly, range: Some((0, 2)), count: (1, 32))], cost: [ChargePerTarget],
+                steps: [ForEach(Targets, [GrantAction(who: Each, filter: Any, even_stressed: true)])]),
+            (label: "Actions for friendly ships", when: Event(ActionPerformed, This),
+                cond: EvAction(color: Some(Red)),
+                targets: [(side: Friendly, range: Some((0, 2)), count: (1, 32))], cost: [ChargePerTarget],
+                steps: [ForEach(Targets, [GrantAction(who: Each, filter: Any, even_stressed: true)])]),
+        ])),
+        // Setup: After placing forces, assign the Compromising Intel condition to 1 enemy ship.
+        "vimoradi": Program((abilities: [(
+            label: "Assign Compromising Intel", when: Setup, mode: Must,
+            targets: [(side: Enemy)],
+            steps: [Condition(Assign, "compromisingintel", Target(0))],
+        )])),
+        // After you fully execute a maneuver, you may rotate your [Single Turret Arc].
+        "greersonnel": Program((abilities: [(
+            label: "Rotate turret", when: Event(ManeuverExecuted, This),
+            cond: Maneuver(full: true),
+            steps: [If(TurretFacing(This, Front), [SetTurret(This, Rear)], [SetTurret(This, Front)])],
+        )])),
+        // You do not skip your Perform Action step after you partially execute a maneuver.
+        "zaribangel": Program((passives: [(hook: ActAfterPartial)])),
+        // While you have 2 or fewer stress tokens, you may execute red maneuvers even while stressed.
+        "pammichnerrogoode-evacuationofdqar": Same("pammichnerrogoode"),
+        // While you have 2 or fewer stress tokens, you may execute red maneuvers even while stressed.
+        "pammichnerrogoode": Program((passives: [(hook: RedWhileStressed, cond: HasToken(This, Kind(Stress), Le, 2))])),
+        // After you partially execute a maneuver, you may gain 1 strain token to rotate 90º or 180º.
+        "suralindajavos": Program((abilities: [(
+            label: "Rotate after overlap", when: Event(ManeuverExecuted, This),
+            cond: Not(Maneuver(full: true)),
+            steps: [Gain(This, Strain, N(1)), Choose([
+                (label: "Left", steps: [RotateShip(This, -1)]),
+                (label: "Right", steps: [RotateShip(This, 1)]),
+                (label: "Turn around", steps: [RotateShip(This, 2)]),
+            ])],
+        )])),
+        // After you defend, you may choose a friendly ship in your [Full Rear Arc] at range 0-2 and 1 of your green tokens. If you do, that ship gains a matching token.
+        "shasazaro-wartime": Same("shasazaro"),
+        // After you defend, you may choose a friendly ship in your [Full Rear Arc] at range 0-2 and 1 of your green tokens. If you do, that ship gains a matching token.
+        "shasazaro": Program((abilities: [(
+            label: "Copy green token", when: Event(Defended, This),
+            cond: HasToken(This, Color(Green), Ge, 1),
+            targets: [(side: Friendly, other: true, range: Some((0, 2)), arc: Some(FullRear))],
+            // A copy must leave the original token in place. Present only the types held,
+            // with fore and aft reinforce distinct, even when several copies are held.
+            steps: [If(HasToken(This, Kind(Focus), Ge, 1), [
+                If(All([HasToken(This, Kind(Evade), Ge, 1), HasToken(This, Kind(Calculate), Ge, 1), HasToken(This, Kind(ReinforceFore), Ge, 1), HasToken(This, Kind(ReinforceAft), Ge, 1)]), [Choose([
+                    (label: "Focus", steps: [Gain(Target(0), Focus, N(1))]),
+                    (label: "Evade", steps: [Gain(Target(0), Evade, N(1))]),
+                    (label: "Calculate", steps: [Gain(Target(0), Calculate, N(1))]),
+                    (label: "Fore reinforce", steps: [Gain(Target(0), ReinforceFore, N(1))]),
+                    (label: "Aft reinforce", steps: [Gain(Target(0), ReinforceAft, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Ge, 1), HasToken(This, Kind(Calculate), Ge, 1), HasToken(This, Kind(ReinforceFore), Ge, 1), HasToken(This, Kind(ReinforceAft), Eq, 0)]), [Choose([
+                    (label: "Focus", steps: [Gain(Target(0), Focus, N(1))]),
+                    (label: "Evade", steps: [Gain(Target(0), Evade, N(1))]),
+                    (label: "Calculate", steps: [Gain(Target(0), Calculate, N(1))]),
+                    (label: "Fore reinforce", steps: [Gain(Target(0), ReinforceFore, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Ge, 1), HasToken(This, Kind(Calculate), Ge, 1), HasToken(This, Kind(ReinforceFore), Eq, 0), HasToken(This, Kind(ReinforceAft), Ge, 1)]), [Choose([
+                    (label: "Focus", steps: [Gain(Target(0), Focus, N(1))]),
+                    (label: "Evade", steps: [Gain(Target(0), Evade, N(1))]),
+                    (label: "Calculate", steps: [Gain(Target(0), Calculate, N(1))]),
+                    (label: "Aft reinforce", steps: [Gain(Target(0), ReinforceAft, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Ge, 1), HasToken(This, Kind(Calculate), Ge, 1), HasToken(This, Kind(ReinforceFore), Eq, 0), HasToken(This, Kind(ReinforceAft), Eq, 0)]), [Choose([
+                    (label: "Focus", steps: [Gain(Target(0), Focus, N(1))]),
+                    (label: "Evade", steps: [Gain(Target(0), Evade, N(1))]),
+                    (label: "Calculate", steps: [Gain(Target(0), Calculate, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Ge, 1), HasToken(This, Kind(Calculate), Eq, 0), HasToken(This, Kind(ReinforceFore), Ge, 1), HasToken(This, Kind(ReinforceAft), Ge, 1)]), [Choose([
+                    (label: "Focus", steps: [Gain(Target(0), Focus, N(1))]),
+                    (label: "Evade", steps: [Gain(Target(0), Evade, N(1))]),
+                    (label: "Fore reinforce", steps: [Gain(Target(0), ReinforceFore, N(1))]),
+                    (label: "Aft reinforce", steps: [Gain(Target(0), ReinforceAft, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Ge, 1), HasToken(This, Kind(Calculate), Eq, 0), HasToken(This, Kind(ReinforceFore), Ge, 1), HasToken(This, Kind(ReinforceAft), Eq, 0)]), [Choose([
+                    (label: "Focus", steps: [Gain(Target(0), Focus, N(1))]),
+                    (label: "Evade", steps: [Gain(Target(0), Evade, N(1))]),
+                    (label: "Fore reinforce", steps: [Gain(Target(0), ReinforceFore, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Ge, 1), HasToken(This, Kind(Calculate), Eq, 0), HasToken(This, Kind(ReinforceFore), Eq, 0), HasToken(This, Kind(ReinforceAft), Ge, 1)]), [Choose([
+                    (label: "Focus", steps: [Gain(Target(0), Focus, N(1))]),
+                    (label: "Evade", steps: [Gain(Target(0), Evade, N(1))]),
+                    (label: "Aft reinforce", steps: [Gain(Target(0), ReinforceAft, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Ge, 1), HasToken(This, Kind(Calculate), Eq, 0), HasToken(This, Kind(ReinforceFore), Eq, 0), HasToken(This, Kind(ReinforceAft), Eq, 0)]), [Choose([
+                    (label: "Focus", steps: [Gain(Target(0), Focus, N(1))]),
+                    (label: "Evade", steps: [Gain(Target(0), Evade, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Eq, 0), HasToken(This, Kind(Calculate), Ge, 1), HasToken(This, Kind(ReinforceFore), Ge, 1), HasToken(This, Kind(ReinforceAft), Ge, 1)]), [Choose([
+                    (label: "Focus", steps: [Gain(Target(0), Focus, N(1))]),
+                    (label: "Calculate", steps: [Gain(Target(0), Calculate, N(1))]),
+                    (label: "Fore reinforce", steps: [Gain(Target(0), ReinforceFore, N(1))]),
+                    (label: "Aft reinforce", steps: [Gain(Target(0), ReinforceAft, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Eq, 0), HasToken(This, Kind(Calculate), Ge, 1), HasToken(This, Kind(ReinforceFore), Ge, 1), HasToken(This, Kind(ReinforceAft), Eq, 0)]), [Choose([
+                    (label: "Focus", steps: [Gain(Target(0), Focus, N(1))]),
+                    (label: "Calculate", steps: [Gain(Target(0), Calculate, N(1))]),
+                    (label: "Fore reinforce", steps: [Gain(Target(0), ReinforceFore, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Eq, 0), HasToken(This, Kind(Calculate), Ge, 1), HasToken(This, Kind(ReinforceFore), Eq, 0), HasToken(This, Kind(ReinforceAft), Ge, 1)]), [Choose([
+                    (label: "Focus", steps: [Gain(Target(0), Focus, N(1))]),
+                    (label: "Calculate", steps: [Gain(Target(0), Calculate, N(1))]),
+                    (label: "Aft reinforce", steps: [Gain(Target(0), ReinforceAft, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Eq, 0), HasToken(This, Kind(Calculate), Ge, 1), HasToken(This, Kind(ReinforceFore), Eq, 0), HasToken(This, Kind(ReinforceAft), Eq, 0)]), [Choose([
+                    (label: "Focus", steps: [Gain(Target(0), Focus, N(1))]),
+                    (label: "Calculate", steps: [Gain(Target(0), Calculate, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Eq, 0), HasToken(This, Kind(Calculate), Eq, 0), HasToken(This, Kind(ReinforceFore), Ge, 1), HasToken(This, Kind(ReinforceAft), Ge, 1)]), [Choose([
+                    (label: "Focus", steps: [Gain(Target(0), Focus, N(1))]),
+                    (label: "Fore reinforce", steps: [Gain(Target(0), ReinforceFore, N(1))]),
+                    (label: "Aft reinforce", steps: [Gain(Target(0), ReinforceAft, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Eq, 0), HasToken(This, Kind(Calculate), Eq, 0), HasToken(This, Kind(ReinforceFore), Ge, 1), HasToken(This, Kind(ReinforceAft), Eq, 0)]), [Choose([
+                    (label: "Focus", steps: [Gain(Target(0), Focus, N(1))]),
+                    (label: "Fore reinforce", steps: [Gain(Target(0), ReinforceFore, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Eq, 0), HasToken(This, Kind(Calculate), Eq, 0), HasToken(This, Kind(ReinforceFore), Eq, 0), HasToken(This, Kind(ReinforceAft), Ge, 1)]), [Choose([
+                    (label: "Focus", steps: [Gain(Target(0), Focus, N(1))]),
+                    (label: "Aft reinforce", steps: [Gain(Target(0), ReinforceAft, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Eq, 0), HasToken(This, Kind(Calculate), Eq, 0), HasToken(This, Kind(ReinforceFore), Eq, 0), HasToken(This, Kind(ReinforceAft), Eq, 0)]), [Gain(Target(0), Focus, N(1))], []),
+            ], [
+                If(All([HasToken(This, Kind(Evade), Ge, 1), HasToken(This, Kind(Calculate), Ge, 1), HasToken(This, Kind(ReinforceFore), Ge, 1), HasToken(This, Kind(ReinforceAft), Ge, 1)]), [Choose([
+                    (label: "Evade", steps: [Gain(Target(0), Evade, N(1))]),
+                    (label: "Calculate", steps: [Gain(Target(0), Calculate, N(1))]),
+                    (label: "Fore reinforce", steps: [Gain(Target(0), ReinforceFore, N(1))]),
+                    (label: "Aft reinforce", steps: [Gain(Target(0), ReinforceAft, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Ge, 1), HasToken(This, Kind(Calculate), Ge, 1), HasToken(This, Kind(ReinforceFore), Ge, 1), HasToken(This, Kind(ReinforceAft), Eq, 0)]), [Choose([
+                    (label: "Evade", steps: [Gain(Target(0), Evade, N(1))]),
+                    (label: "Calculate", steps: [Gain(Target(0), Calculate, N(1))]),
+                    (label: "Fore reinforce", steps: [Gain(Target(0), ReinforceFore, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Ge, 1), HasToken(This, Kind(Calculate), Ge, 1), HasToken(This, Kind(ReinforceFore), Eq, 0), HasToken(This, Kind(ReinforceAft), Ge, 1)]), [Choose([
+                    (label: "Evade", steps: [Gain(Target(0), Evade, N(1))]),
+                    (label: "Calculate", steps: [Gain(Target(0), Calculate, N(1))]),
+                    (label: "Aft reinforce", steps: [Gain(Target(0), ReinforceAft, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Ge, 1), HasToken(This, Kind(Calculate), Ge, 1), HasToken(This, Kind(ReinforceFore), Eq, 0), HasToken(This, Kind(ReinforceAft), Eq, 0)]), [Choose([
+                    (label: "Evade", steps: [Gain(Target(0), Evade, N(1))]),
+                    (label: "Calculate", steps: [Gain(Target(0), Calculate, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Ge, 1), HasToken(This, Kind(Calculate), Eq, 0), HasToken(This, Kind(ReinforceFore), Ge, 1), HasToken(This, Kind(ReinforceAft), Ge, 1)]), [Choose([
+                    (label: "Evade", steps: [Gain(Target(0), Evade, N(1))]),
+                    (label: "Fore reinforce", steps: [Gain(Target(0), ReinforceFore, N(1))]),
+                    (label: "Aft reinforce", steps: [Gain(Target(0), ReinforceAft, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Ge, 1), HasToken(This, Kind(Calculate), Eq, 0), HasToken(This, Kind(ReinforceFore), Ge, 1), HasToken(This, Kind(ReinforceAft), Eq, 0)]), [Choose([
+                    (label: "Evade", steps: [Gain(Target(0), Evade, N(1))]),
+                    (label: "Fore reinforce", steps: [Gain(Target(0), ReinforceFore, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Ge, 1), HasToken(This, Kind(Calculate), Eq, 0), HasToken(This, Kind(ReinforceFore), Eq, 0), HasToken(This, Kind(ReinforceAft), Ge, 1)]), [Choose([
+                    (label: "Evade", steps: [Gain(Target(0), Evade, N(1))]),
+                    (label: "Aft reinforce", steps: [Gain(Target(0), ReinforceAft, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Ge, 1), HasToken(This, Kind(Calculate), Eq, 0), HasToken(This, Kind(ReinforceFore), Eq, 0), HasToken(This, Kind(ReinforceAft), Eq, 0)]), [Gain(Target(0), Evade, N(1))], []),
+                If(All([HasToken(This, Kind(Evade), Eq, 0), HasToken(This, Kind(Calculate), Ge, 1), HasToken(This, Kind(ReinforceFore), Ge, 1), HasToken(This, Kind(ReinforceAft), Ge, 1)]), [Choose([
+                    (label: "Calculate", steps: [Gain(Target(0), Calculate, N(1))]),
+                    (label: "Fore reinforce", steps: [Gain(Target(0), ReinforceFore, N(1))]),
+                    (label: "Aft reinforce", steps: [Gain(Target(0), ReinforceAft, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Eq, 0), HasToken(This, Kind(Calculate), Ge, 1), HasToken(This, Kind(ReinforceFore), Ge, 1), HasToken(This, Kind(ReinforceAft), Eq, 0)]), [Choose([
+                    (label: "Calculate", steps: [Gain(Target(0), Calculate, N(1))]),
+                    (label: "Fore reinforce", steps: [Gain(Target(0), ReinforceFore, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Eq, 0), HasToken(This, Kind(Calculate), Ge, 1), HasToken(This, Kind(ReinforceFore), Eq, 0), HasToken(This, Kind(ReinforceAft), Ge, 1)]), [Choose([
+                    (label: "Calculate", steps: [Gain(Target(0), Calculate, N(1))]),
+                    (label: "Aft reinforce", steps: [Gain(Target(0), ReinforceAft, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Eq, 0), HasToken(This, Kind(Calculate), Ge, 1), HasToken(This, Kind(ReinforceFore), Eq, 0), HasToken(This, Kind(ReinforceAft), Eq, 0)]), [Gain(Target(0), Calculate, N(1))], []),
+                If(All([HasToken(This, Kind(Evade), Eq, 0), HasToken(This, Kind(Calculate), Eq, 0), HasToken(This, Kind(ReinforceFore), Ge, 1), HasToken(This, Kind(ReinforceAft), Ge, 1)]), [Choose([
+                    (label: "Fore reinforce", steps: [Gain(Target(0), ReinforceFore, N(1))]),
+                    (label: "Aft reinforce", steps: [Gain(Target(0), ReinforceAft, N(1))]),
+                ])], []),
+                If(All([HasToken(This, Kind(Evade), Eq, 0), HasToken(This, Kind(Calculate), Eq, 0), HasToken(This, Kind(ReinforceFore), Ge, 1), HasToken(This, Kind(ReinforceAft), Eq, 0)]), [Gain(Target(0), ReinforceFore, N(1))], []),
+                If(All([HasToken(This, Kind(Evade), Eq, 0), HasToken(This, Kind(Calculate), Eq, 0), HasToken(This, Kind(ReinforceFore), Eq, 0), HasToken(This, Kind(ReinforceAft), Ge, 1)]), [Gain(Target(0), ReinforceAft, N(1))], []),
+            ])],
+        )])),
+        // After you fully execute a maneuver, if you moved through a friendly ship, you may perform an [Evade] action.
+        "caithrenalli-wartime": Same("caithrenalli"),
+        // After you fully execute a maneuver, if you moved through a friendly ship, you may perform an [Evade] action.
+        "caithrenalli-evacuationofdqar": Same("caithrenalli"),
+        // After you fully execute a maneuver, if you moved through a friendly ship, you may perform an [Evade] action.
+        "caithrenalli-btanr2ywing": Same("caithrenalli"),
+        // After you fully execute a maneuver, if you moved through a friendly ship, you may perform an [Evade] action.
+        "caithrenalli": Program((abilities: [(
+            label: "Evade after crossing an ally",
+            when: Event(ManeuverExecuted, This),
+            cond: All([Maneuver(full: true), NumCmp(Count((side: Friendly, cond: MovedThrough(Each))), Gt, N(0))]),
+            steps: [GrantAction(who: This, filter: Kinds([Evade]), color: Some(White))],
+        )])),
+        // After a ship at range 1 performs an action during its Perform Action step, if that action is on your action bar, you may spend 1 [Charge] to perform that action, treating it as red.
+        "zoriibliss-wartime": Same("zoriibliss"),
+        // After a ship at range 1 performs an action during its Perform Action step, if that action is on your action bar, you may spend 1 [Charge] to perform that action, treating it as red.
+        "zoriibliss": Program((abilities: [(
+            label: "Copy action as red",
+            when: Event(ActionPerformed, Any((range: Some((1, 1))))),
+            cond: All([InActionStep, HasEvAction(This)]),
+            cost: [Charge(1)],
+            steps: [GrantAction(who: This, filter: EvAction, color: Some(Red))],
+        )])),
+        // After a friendly ship at range 0-2 performs an action during its activation, you may spend 2 [Charge]. If you do, that ship may perform a white action, treating it as red.
+        "poedameron-swz68": Program((abilities: [(
+            label: "Grant white action as red",
+            when: Event(ActionPerformed, Friendly((range: Some((0, 2))))),
+            cond: Activating(Ev),
+            cost: [Charge(2)],
+            steps: [GrantAction(who: Ev, filter: White, color: Some(Red))],
+        )])),
+        // After you perform an action, you may spend 1[Charge] to perform a white action, treating it as red.
+        "poedameron-evacuationofdqar": Same("poedameron"),
+        // After you perform an action, you may spend 1 [Charge] to perform a white action, treating it as red.
+        "poedameron": Program((abilities: [(
+            label: "White action as red",
+            when: Event(ActionPerformed, This),
+            cost: [Charge(1)],
+            steps: [GrantAction(who: This, filter: White, color: Some(Red))],
+        )])),
+        // After you lose 1 shield, gain 1 evade token.
+        "jophseastriker": Program((abilities: [(
+            label: "Evade for each shield lost",
+            when: Event(ShieldLost, This), mode: Must,
+            steps: [Gain(This, Evade, EvCount)],
+        )])),
+        // After you coordinate or are coordinated, if you have 2 or fewer stress tokens, you may perform 1 action on your action bar as a red action, even if you are stressed.
+        "nodinchavdri": Program((abilities: [(
+            label: "Perform red bar action",
+            when: Event(Coordinated, Any(())),
+            cond: All([Any([Is(Ev, This), Is(EvOther, This)]), HasToken(This, Kind(Stress), Le, 2)]),
+            steps: [GrantAction(who: This, filter: OnBarOf(This), color: Some(Red), even_stressed: true)],
+        )])),
+        // While you have 2 or fewer stress tokens, if you are damaged, you can execute red basic maneuvers even while stressed. If you are critically damaged, you can execute red advanced maneuvers even while stressed.
+        "jarekyeager": Program((passives: [(
+            hook: RedWhileStressed,
+            cond: All([
+                HasToken(This, Kind(Stress), Le, 2),
+                Any([
+                    All([Damaged(This), Maneuver(advanced: Some(false))]),
+                    All([CritDamaged(This), Maneuver(advanced: Some(true))]),
+                ]),
+            ]),
+        )])),
+        // After you reveal a red Tallon Roll [[Tallon Roll Left] or [Tallon Roll Right]] maneuver, if you have 2 or fewer stress tokens, treat that maneuver as white.
+        "elloasty": Program((passives: [(
+            hook: DialColor(from: Some(Red), to: White),
+            cond: All([Extra(Talon), HasToken(This, Kind(Stress), Le, 2)]),
+        )])),
+        // The defender must be in the turret arc, regardless of which weapon fired.
+        "benteene": Program((abilities: [(
+            label: "Ben Teene", when: Event(AttackEnd, This), mode: Must,
+            cond: InArc(of: This, target: Defender, arc: Turret),
+            steps: [Condition(Assign, "rattled", Defender)],
+        )])),
+        // Cat rolls one extra primary die against a defender near any friendly device.
+        "cat": Program((passives: [(
+            hook: AttackDice, value: 1, cond: All([Attack(weapon: Primary), DeviceRange(who: Defender, side: Friendly, min: 0, max: 1)]),
+        )])),
+        // While you defend, if the attacker is damaged, you may reroll 1 defense die.
+        "zayversio": Program((abilities: [(
+            label: "Reroll defense die",
+            when: Window(ModifyDefenseDice),
+            cond: All([Is(This, Defender), Damaged(Attacker)]),
+            steps: [DiceReroll(max: N(1))],
+        )])),
+        // While you defend or perform a primary attack, if you are stressed, you must roll 1 fewer defense die or 1 additional attack die.
+        "lulolampar": Program((abilities: [
+            (
+                label: "Add attack die",
+                when: Window(BeforeAttackRoll),
+                mode: Must,
+                cond: All([Is(This, Attacker), Attack(weapon: Primary, range: Some((1, 5))), Stressed(This)]),
+                steps: [AttackDiceMod(N(1))],
+            ),
+            (
+                label: "Reduce defense dice",
+                when: Window(BeforeDefenseRoll),
+                mode: Must,
+                cond: All([Is(This, Defender), Stressed(This)]),
+                steps: [DefenseDiceMod(N(-1))],
+            ),
+        ])),
+        // After you defend or perform an attack, you may spend 1 [Charge] to gain 1 focus or evade token.
+        "zizitlo": Program((abilities: [
+            (
+                label: "Focus or evade after attack",
+                when: Event(AttackEnd, This),
+                cost: [Charge(1)],
+                steps: [Choose([(label: "Focus", steps: [Gain(This, Focus, N(1))]), (label: "Evade", steps: [Gain(This, Evade, N(1))])])],
+            ),
+            (
+                label: "Focus or evade after defense",
+                when: Event(Defended, This),
+                cost: [Charge(1)],
+                steps: [Choose([(label: "Focus", steps: [Gain(This, Focus, N(1))]), (label: "Evade", steps: [Gain(This, Evade, N(1))])])],
+            ),
+        ])),
+        // After you defend or perform an attack, you may spend 1[Charge] to gain 1 focus or evade token.
+        "zizitlo-evacuationofdqar": Same("zizitlo"),
+        // During the System Phase, you may perform a red [Barrel Roll] or [Boost] action.
+        "bb8": Program((abilities: [(
+            label: "Perform red roll or boost",
+            when: Phase(System, During),
+            steps: [GrantAction(who: This, filter: Kinds([BarrelRoll, Boost]), color: Some(Red))],
+        )])),
+        // After you fully execute a speed 2-4 maneuver, you may perform a [Boost] action.
+        "temminwexley": Program((abilities: [(
+            label: "Perform boost",
+            when: Event(ManeuverExecuted, This),
+            cond: Maneuver(speed: Some((2, 4)), full: true),
+            steps: [GrantAction(who: This, filter: Kinds([Boost]), color: Some(White))],
+        )])),
+        // Aftab Ackbar: after a basic red maneuver or red action, exchange a single stress for strain.
+        "aftabackbar": Program((abilities: [
+            (
+                label: "Exchange stress after maneuver",
+                when: Event(ManeuverExecuted, This),
+                cond: All([Maneuver(color: Some(Red), advanced: Some(false)), HasToken(This, Kind(Stress), Eq, 1)]),
+                steps: [Gain(This, Strain, N(1)), Remove(This, Kind(Stress), N(1))],
+            ),
+            (
+                label: "Exchange stress after action",
+                when: Event(ActionPerformed, This),
+                cond: All([EvAction(color: Some(Red)), HasToken(This, Kind(Stress), Eq, 1)]),
+                steps: [Gain(This, Strain, N(1)), Remove(This, Kind(Stress), N(1))],
+            ),
+        ])),
+        "aftabackbar-wartime": Same("aftabackbar"),
+        // Corus Kapellim: before engaging, transfer a green token from a ship in arc at range 0-1.
+        "coruskapellim": Program((abilities: [(
+            label: "Transfer green token",
+            when: Window(BeforeEngage),
+            targets: [(range: Some((0, 1)), arc: Some(Firing), other: true)],
+            steps: [Transfer(from: Target(0), to: This, sel: Color(Green), n: N(1))],
+        )])),
+        "coruskapellim-wartime": Same("coruskapellim"),
+        // Wilsa Teshlo: the damaged defender loses a charge or gains strain as on the original card.
+        "wilsateshlo-wartime": Same("wilsateshlo"),
+        // Bo Keevil: after a full maneuver near an enemy, remove one disarm.
+        "bokeevil-specialoperatives": Program((abilities: [(
+            label: "Remove disarm",
+            when: Event(ManeuverExecuted, This),
+            cond: All([
+                Maneuver(full: true),
+                NumCmp(Count((side: Enemy, range: Some((1, 1)))), Ge, N(1)),
+                HasToken(This, Kind(Disarm), Ge, 1),
+            ]),
+            steps: [Remove(This, Kind(Disarm), N(1))],
+        )])),
+        // Freya Fenris: if stressed at the start of engagement, spend a charge, then optionally clear stress and roll.
+        "freyafenris-specialoperatives": Program((abilities: [(
+            label: "Spend charge",
+            when: Phase(Engagement, Start),
+            cond: Stressed(This),
+            cost: [Charge(1)],
+            steps: [May("Remove stress to barrel roll", [
+                Remove(This, Kind(Stress), N(1)),
+                GrantAction(who: This, filter: Kinds([BarrelRoll]), color: Some(White)),
+            ])],
+        )])),
+        // Griff Halloran: at range 0-1 with the enemy ahead, add an evade or a hit (primary only).
+        "griffhalloran-specialoperatives": Program((abilities: [
+            (
+                label: "Add hit",
+                when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), Attack(weapon: Primary, range: Some((0, 1))),
+                    InArc(of: This, target: Defender, arc: Front)]),
+                steps: [DiceAdd(Hit)],
+            ),
+            (
+                label: "Add evade",
+                when: Window(ModifyDefenseDice),
+                cond: All([Is(This, Defender), Attack(range: Some((0, 1))),
+                    InArc(of: This, target: Attacker, arc: Front)]),
+                steps: [DiceAdd(Evade)],
+            ),
+        ])),
+        // Hype Fazon: a boost or barrel roll consumes the charge. While active, initiative 3 in engagement.
+        "hypefazon-specialoperatives": Program((
+            abilities: [(
+                label: "Spend charge after repositioning",
+                mode: Must,
+                when: Event(ActionPerformed, This),
+                cond: All([Counter(This, Charge, Ge, N(1)),
+                    Any([EvAction(kind: Some(Boost)), EvAction(kind: Some(BarrelRoll))])]),
+                cost: [Charge(1)],
+                steps: [],
+            )],
+            passives: [(
+                hook: Initiative, value: 3,
+                cond: All([Phase(Engagement), Counter(This, Charge, Ge, N(1))]),
+            )],
+        )),
+        // Torra Doza: one more die on defense or primary attack at revealed speed 3-4.
+        "torradoza-specialoperatives": Program((abilities: [
+            (
+                label: "Extra attack die",
+                when: Window(BeforeAttackRoll),
+                cond: All([Is(This, Attacker), Attack(weapon: Primary),
+                    Revealed(who: This, speed: Some((3, 4)))]),
+                steps: [AttackDiceMod(N(1))],
+            ),
+            (
+                label: "Extra defense die",
+                when: Window(BeforeDefenseRoll),
+                cond: All([Is(This, Defender), Revealed(who: This, speed: Some((3, 4)))]),
+                steps: [DefenseDiceMod(N(1))],
+            ),
+        ])),
+        // While an enemy ship in your [Bullseye Arc] performs an attack, you may spend 1 [Charge]. If you do, the defender rolls 1 additional die.
+        "tallissanlintra": Program((abilities: [
+            (
+                label: "Extra defense die",
+                when: Window(BeforeDefenseRoll),
+                cond: All([Side(Attacker, Enemy), InArc(of: This, target: Attacker, arc: Bullseye)]),
+                cost: [Charge(1)],
+                steps: [DefenseDiceMod(N(1))],
+            ),
+        ])),
+        // While an enemy in your [Bullseye Arc] performs an attack, you may spend 1[Charge]. If you do, the defender rolls 1 additional die.
+        "tallissanlintra-evacuationofdqar": Same("tallissanlintra"),
+        // While a friendly ship at range 0-2 performs a primary attack, if you are in the defender's [Bullseye Arc], the defender rolls 1 fewer defense die.
+        "merlcobben": Program((passives: [
+            (hook: DefenseDice, value: -1, on: Enemy(()), cond: All([Side(Attacker, Friendly), Attack(weapon: Primary), Range(a: This, b: Attacker, min: 0, max: 2), InArc(of: Defender, target: This, arc: Bullseye)])),
+        ])),
+        // While you defend or perform an attack, if the enemy ship is in your [Front Arc], you may spend 1 [Force] to change 1 of your blank results to an [Evade] or [Hit] result.
+        "rey": Program((abilities: [
+            (
+                label: "Change blank to hit",
+                when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), InArc(of: This, target: Defender, arc: Front), HasDie(Blank)]),
+                cost: [Force(1)],
+                steps: [DiceChange(from: Blank, to: Hit, count: N(1))],
+            ),
+            (
+                label: "Change blank to evade",
+                when: Window(ModifyDefenseDice),
+                cond: All([Is(This, Defender), InArc(of: This, target: Attacker, arc: Front), HasDie(Blank)]),
+                cost: [Force(1)],
+                steps: [DiceChange(from: Blank, to: Evade, count: N(1))],
+            ),
+        ])),
+        // While you perform an attack, if the defender's initiative is higher than yours, you may change 1 blank result to a [Focus] result.
+        "nimichireen": Program((abilities: [
+            (
+                label: "Change blank to focus",
+                when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), Initiative(Defender, Gt, Initiative(This)), HasDie(Blank)]),
+                steps: [DiceChange(from: Blank, to: Focus, count: N(1))],
+            ),
+        ])),
+        // While you defend or perform an attack, you may add 1 blank result, or you may gain 1 strain token to add 1 focus result instead.
+        "finn": Program((abilities: [
+            (
+                label: "Add a result",
+                when: Window(ModifyAttackDice),
+                cond: Is(This, Attacker),
+                steps: [Choose([(label: "Blank", steps: [DiceAdd(Blank)]), (label: "Strain for focus", steps: [Gain(This, Strain, N(1)), DiceAdd(Focus)])])],
+            ),
+            (
+                label: "Add a result",
+                when: Window(ModifyDefenseDice),
+                cond: Is(This, Defender),
+                steps: [Choose([(label: "Blank", steps: [DiceAdd(Blank)]), (label: "Strain for focus", steps: [Gain(This, Strain, N(1)), DiceAdd(Focus)])])],
+            ),
+        ])),
+        // After you fully execute a blue maneuver, you may choose a friendly ship at range 0-1. If you do, that ship removes 1 stress token.
+        "jaycristubbs": Program((abilities: [
+            (
+                label: "Remove stress",
+                when: Event(ManeuverExecuted, This),
+                cond: Maneuver(color: Some(Blue), full: true),
+                targets: [(side: Friendly, range: Some((0, 1)))],
+                steps: [Remove(Target(0), Kind(Stress), N(1))],
+            ),
+        ])),
+        // After you fully execute a blue maneuver, you may choose a friendly ship at range 0-1. If you do, that ship removes 1 stress token.
+        "jaycristubbs-evacuationofdqar": Same("jaycristubbs"),
+        // After you perform a [Boost] action, you may transfer 1 evade token to a friendly ship at range 1.
+        "seftinvanik": Program((abilities: [
+            (
+                label: "Transfer evade",
+                when: Event(ActionPerformed, This),
+                cond: All([EvAction(kind: Some(Boost)), HasToken(This, Kind(Evade), Ge, 1)]),
+                targets: [(side: Friendly, range: Some((1, 1)))],
+                steps: [Transfer(from: This, to: Target(0), sel: Kind(Evade), n: N(1))],
+            ),
+        ])),
+        // After you gain a stress token, if there is an enemy ship in your [Front Arc] at range 0-1, you may remove that stress token.
+        "niennunb": Program((abilities: [
+            (
+                label: "Remove stress",
+                when: Event(TokenGained, This),
+                cond: All([EvToken(Kind(Stress)), HasToken(This, Kind(Stress), Ge, 1), NumCmp(Count((side: Enemy, range: Some((0, 1)), arc: Some(Front))), Ge, N(1))]),
+                steps: [Remove(This, Kind(Stress), N(1))],
+            ),
+        ])),
+        // After a ship at range 1-2 is dealt a damage card, you may acquire a lock on that ship.
+        "lieutenantbastian": Program((abilities: [
+            (
+                label: "Lock damaged ship",
+                when: Event(DamageCardDealt, Any((range: Some((1, 2))))),
+                steps: [Lock(Acquire(who: This, on: Ev))],
+            ),
+        ])),
+        // While you defend or perform an attack, you may spend 1 [Charge] or 1 non-recurring [Charge] from your equipped [Astromech] upgrade to reroll up to 1 of your dice for each other friendly ship at range 0-1.
+        "jessikapava": Program((abilities: [
+            (
+                label: "Attack rerolls",
+                when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), NumCmp(Count((side: Friendly, other: true, range: Some((0, 1)))), Ge, N(1)), Any([CanPay([Charge(1)]), CanPay([ChargeOf(Upgrade(of: This, slot: Some("Astromech"), charge: HasNonRecurring), 1)])])]),
+                steps: [Choose([(label: "Pilot charge", cost: [Charge(1)], steps: [DiceReroll(max: Count((side: Friendly, other: true, range: Some((0, 1)))))]), (label: "Astromech charge", cost: [ChargeOf(Upgrade(of: This, slot: Some("Astromech"), charge: HasNonRecurring), 1)], steps: [DiceReroll(max: Count((side: Friendly, other: true, range: Some((0, 1)))))])])],
+            ),
+            (
+                label: "Defense rerolls",
+                when: Window(ModifyDefenseDice),
+                cond: All([Is(This, Defender), NumCmp(Count((side: Friendly, other: true, range: Some((0, 1)))), Ge, N(1)), Any([CanPay([Charge(1)]), CanPay([ChargeOf(Upgrade(of: This, slot: Some("Astromech"), charge: HasNonRecurring), 1)])])]),
+                steps: [Choose([(label: "Pilot charge", cost: [Charge(1)], steps: [DiceReroll(max: Count((side: Friendly, other: true, range: Some((0, 1)))))]), (label: "Astromech charge", cost: [ChargeOf(Upgrade(of: This, slot: Some("Astromech"), charge: HasNonRecurring), 1)], steps: [DiceReroll(max: Count((side: Friendly, other: true, range: Some((0, 1)))))])])],
+            ),
+        ])),
+        // While you defend or perform an attack, you may reroll up to 1 of your results for each other friendly ship in the attack arc.
+        "rosetico": Program((abilities: [
+            (
+                label: "Attack rerolls",
+                when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), NumCmp(Count((side: Friendly, other: true, from: Attacker, arc: Some(AttackArc))), Ge, N(1))]),
+                steps: [DiceReroll(max: Count((side: Friendly, other: true, from: Attacker, arc: Some(AttackArc))))],
+            ),
+            (
+                label: "Defense rerolls",
+                when: Window(ModifyDefenseDice),
+                cond: All([Is(This, Defender), NumCmp(Count((side: Friendly, other: true, from: Attacker, arc: Some(AttackArc))), Ge, N(1))]),
+                steps: [DiceReroll(max: Count((side: Friendly, other: true, from: Attacker, arc: Some(AttackArc))))],
+            ),
+        ])),
+        // While a friendly ship at range 0-2 performs an attack, if the defender has a ship friendly to the attacker in each of its side arcs ([Left Arc] or [Right Arc]), the attacker may reroll 1 attack die.
+        "tezanasz": Program((abilities: [
+            (
+                label: "Grant attack reroll",
+                when: Window(ModifyAttackDice),
+                cond: All([Side(Attacker, Friendly), Range(a: This, b: Attacker, min: 0, max: 2), NumCmp(Count((side: Friendly, from: Defender, arc: Some(Left))), Ge, N(1)), NumCmp(Count((side: Friendly, from: Defender, arc: Some(Right))), Ge, N(1))]),
+                steps: [DiceReroll(max: N(1))],
+            ),
+        ])),
+        // While a friendly ship at range 0-2 performs an attack, if the defender has a ship friendly to the attacker in each of its side arcs ([Left Arc] or [Right Arc]), the attacker may reroll 1 attack die.
+        "tezanasz-wartime": Same("tezanasz"),
+        // While you defend or perform a primary attack, if the enemy ship's initiative is higher than the number of damage cards you have, you may roll 1 additional die.
+        "kazudaxiono": Program((abilities: [
+            (
+                label: "Roll another attack die",
+                when: Window(BeforeAttackRoll),
+                cond: All([Is(This, Attacker), Attack(weapon: Primary), Not(Attack(weapon: Primary, range: Some((0, 0)))), Initiative(Defender, Gt, DamageCards(This))]),
+                steps: [AttackDiceMod(N(1))],
+            ),
+            (
+                label: "Roll another defense die",
+                when: Window(BeforeDefenseRoll),
+                cond: All([Is(This, Defender), Initiative(Attacker, Gt, DamageCards(This))]),
+                steps: [DefenseDiceMod(N(1))],
+            ),
+        ])),
+        // While you defend or perform an attack, if the enemy ship has more damage cards than you have, you may change 1 [Focus] result to an [Evade] or [Hit] result.
+        "kazudaxiono-legendsandrelics": Program((abilities: [
+            (
+                label: "Change focus to hit",
+                when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), HasDie(Focus), NumCmp(DamageCards(Defender), Gt, DamageCards(This))]),
+                steps: [DiceChange(from: Focus, to: Hit, count: N(1))],
+            ),
+            (
+                label: "Change focus to evade",
+                when: Window(ModifyDefenseDice),
+                cond: All([Is(This, Defender), HasDie(Focus), NumCmp(DamageCards(Attacker), Gt, DamageCards(This))]),
+                steps: [DiceChange(from: Focus, to: Evade, count: N(1))],
+            ),
+        ])),
+        // While you defend, if the attacker is in a friendly ship's [Single Turret Arc], you may add 1 [Focus] result to your roll.
+        "vennie": Program((abilities: [
+            (
+                label: "Add a focus",
+                when: Window(ModifyDefenseDice),
+                cond: All([Is(This, Defender), NumCmp(Count((side: Friendly, cond: InArc(of: Each, target: Attacker, arc: Turret))), Ge, N(1))]),
+                steps: [DiceAdd(Focus)],
+            ),
+        ])),
+        // While you defend, if the attacker is in a friendly ship's [Single Turret Arc], you may change 1 [Focus] result to an [Evade] result.
+        "vennie-evacuationofdqar": Program((abilities: [
+            (
+                label: "Change focus to evade",
+                when: Window(ModifyDefenseDice),
+                cond: All([Is(This, Defender), NumCmp(Count((side: Friendly, cond: InArc(of: Each, target: Attacker, arc: Turret))), Ge, N(1)), HasDie(Focus)]),
+                steps: [DiceChange(from: Focus, to: Evade, count: N(1))],
+            ),
+        ])),
+        // After defending at range one against a modified attack roll, the attacker gains deplete.
+        "wrobietyce": Program((abilities: [
+            (
+                label: "Deplete the attacker",
+                when: Event(Defended, This),
+                mode: Must,
+                cond: Attack(range: Some((1, 1)), attacker_modified: Some(true)),
+                steps: [Gain(Attacker, Deplete, N(1))],
+            ),
+        ])),
+        // A red revealed maneuver adds a die to defense and primary attacks.
+        "covanell": Program((passives: [
+            (hook: AttackDice, value: 1, cond: All([Attack(weapon: Primary), Revealed(who: This, color: Some(Red))])),
+            (hook: DefenseDice, value: 1, cond: Revealed(who: This, color: Some(Red))),
+        ])),
+        // Spend another friendly focus when the enemy is in that ship’s turret to convert a focus result.
+        "ronithblario": Program((abilities: [
+            (
+                label: "Spend allied focus for hit",
+                when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), HasDie(Focus)]),
+                targets: [(side: Friendly, other: true, cond: All([InArc(of: Each, target: Defender, arc: Turret), HasToken(Each, Kind(Focus), Ge, 1)]))],
+                cost: [TokenOf(Target(0), Kind(Focus), 1)],
+                steps: [DiceChange(from: Focus, to: Hit, count: N(1))],
+            ),
+            (
+                label: "Spend allied focus for evade",
+                when: Window(ModifyDefenseDice),
+                cond: All([Is(This, Defender), HasDie(Focus)]),
+                targets: [(side: Friendly, other: true, cond: All([InArc(of: Each, target: Attacker, arc: Turret), HasToken(Each, Kind(Focus), Ge, 1)]))],
+                cost: [TokenOf(Target(0), Kind(Focus), 1)],
+                steps: [DiceChange(from: Focus, to: Evade, count: N(1))],
+            ),
+        ])),
+        // Same conversion with another friendly turret.
+        "ronithblario-evacuationofdqar": Same("ronithblario"),
+        // At engagement start each nearby friendly T-70 can gain strain to flip its configuration and gain calculate.
+        "temminwexley-swz68": Program((abilities: [
+            (
+                label: "Flip T-70 configuration",
+                when: Phase(Engagement, Start),
+                steps: [ForEach(Where((side: Friendly, range: Some((0, 3)), cond: All([ShipType(Each, "t70xwing"), HasUpgrade(Each, "Configuration")]))), [
+                    May("Strain to flip configuration", [
+                        ChooseCard(Upgrade(of: Each, slot: Some("Configuration"), charge: Any)),
+                        Gain(Each, Strain, N(1)), Flip(Chosen), Gain(Each, Calculate, N(1)),
+                    ]),
+                ])],
+            ),
+        ])),
+        // After a fully executed blue or white maneuver, drop a device if none used this round.
+        "edonkappehl": Program((abilities: [(
+            label: "Drop a device after a blue or white maneuver", when: Event(ManeuverExecuted, This),
+            cond: All([NoDeviceThisRound, Any([Maneuver(color: Some(Blue), full: true), Maneuver(color: Some(White), full: true)])]),
+            steps: [DropEquipment(Device)],
+        )])),
+        // Before dropping a bomb, place it touching your base instead.
+        "finchdallow": Program((abilities: [
+            (label: "Place bomb touching base", when: Window(BeforeDrop), limit: Unlimited,
+                steps: [AdjustDevice(change: TouchBomb)]),
+            (label: "Place second bomb touching base", when: Window(BeforeDrop), limit: Unlimited,
+                steps: [AdjustDevice(change: TouchBomb, second: true)]),
+        ])),
+        // An unstressed dropper can take stress to replace a straight by a bank of equal speed.
+        "finchdallow-evacuationofdqar": Program((abilities: [
+            (label: "Bank left for stress", when: Window(BeforeDrop), limit: Unlimited,
+                cond: Not(Stressed(This)), steps: [AdjustDevice(change: StressBank(Left))]),
+            (label: "Bank right for stress", when: Window(BeforeDrop), limit: Unlimited,
+                cond: Not(Stressed(This)), steps: [AdjustDevice(change: StressBank(Right))]),
+            (label: "Second device, bank left for stress", when: Window(BeforeDrop), limit: Unlimited,
+                cond: Not(Stressed(This)), steps: [AdjustDevice(change: StressBank(Left), second: true)]),
+            (label: "Second device, bank right for stress", when: Window(BeforeDrop), limit: Unlimited,
+                cond: Not(Stressed(This)), steps: [AdjustDevice(change: StressBank(Right), second: true)]),
+        ])),
+        // After a drop (not a launch), spend 1 charge to drop one more device.
+        "paigetico": Program((abilities: [(
+            label: "Drop another device", when: Event(DeviceDroppedOnly, This),
+            cost: [Charge(1)], steps: [DropEquipment(Device)],
+        )])),
+    },
+)

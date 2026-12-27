@@ -1,0 +1,25 @@
+{
+  "name": "benthic",
+  "faction": "rebelalliance",
+  "ruleset": "xwa",
+  "points": 0,
+  "version": "50P-2.1.1",
+  "pilots": [
+    {
+      "id": "benthictwotubes",
+      "ship": "ut60duwing",
+      "points": 0,
+      "upgrades": {
+        "crew": [
+          "perceptivecopilot"
+        ]
+      }
+    },
+    {
+      "id": "bluesquadronescort",
+      "ship": "t65xwing",
+      "points": 0,
+      "upgrades": {}
+    }
+  ]
+}

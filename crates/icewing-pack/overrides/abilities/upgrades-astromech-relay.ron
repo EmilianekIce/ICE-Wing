@@ -1,0 +1,389 @@
+// Ulepszenia: Astromech, Tactical Relay: programy kart silnika zdolności v2 (PLAN.md P-D14, typy w
+// crates\icewing-core\src\ability.rs, próbki w samples.ron).
+// Wpis: "<xws>": Program((abilities: [...], passives: [...])) | Same("<xws>") | None("powód");
+// strona B ulepszenia dwustronnego jako "<xws>-sideb". Nad każdym wpisem komentarz z tekstem
+// karty. Plik stały: fale P.14 dopisują wpisy, ale go nie tworzą ani nie przemianowują.
+(
+    upgrades: {
+        // Chopper. Spend one non-recurring upgrade charge to recover a shield.
+        // Alternatively spend two shields to restore a non-recurring upgrade charge.
+        "chopper": Program((abilities: [
+            (label: "Recover one shield", when: Action(White),
+                cond: BelowCapacity(This, Shield),
+                cost: [ChargeOf(Upgrade(of: This, slot: None, charge: HasNonRecurring), 1)],
+                steps: [Recover(This, Shield, N(1))]),
+            (label: "Recover an upgrade charge", when: Action(White),
+                cond: HasCard(Upgrade(of: This, slot: None, charge: RecoverableNonRecurring)),
+                cost: [Shield(2)],
+                steps: [
+                    ChooseCard(Upgrade(of: This, slot: None, charge: RecoverableNonRecurring)),
+                    Recover(This, ChargeOf(Chosen), N(1)),
+                ]),
+        ])),
+        // Watchful Astromech. After reloading or rotating in an enemy firing arc,
+        // you may perform a red calculate action.
+        "watchfulastromech": Program((abilities: [(
+            label: "Perform red calculate", when: Event(ActionPerformed, This),
+            cond: All([
+                Any([EvAction(kind: Some(Reload)), EvAction(kind: Some(RotateArc))]),
+                NumCmp(Count((side: Enemy, cond: InArc(of: Each, target: This, arc: Firing))), Ge, N(1)),
+            ]),
+            steps: [GrantAction(who: This, filter: Kinds([Calculate]), color: Some(Red))],
+        )])),
+        // Kraken. During End, choose up to three friendly ships at range 0–3.
+        // Each keeps one calculate through cleanup. Choose before the circular tokens are removed.
+        "kraken": Program((abilities: [(
+            label: "Keep one calculate each", when: Phase(End, Start),
+            targets: [(side: Friendly, range: Some((0, 3)), count: (0, 3))],
+            steps: [ForEach(Targets, [
+                Timed(hook: KeepEndTokens(Some(Calculate)), value: 1, who: Each, until: EndOfPhase),
+            ])],
+        )])),
+        // Dwie akcje. Jedna zużywa ładunek na naprawę zakrytej karty,
+        // druga zakrywa odkrytą kartę z cechą Ship bez kosztu.
+        "r5astromech": Program((abilities: [
+            (
+                label: "Spend a charge to repair facedown damage",
+                when: Action(White),
+                cond: Repairable(This, Facedown),
+                cost: [Charge(1)],
+                steps: [Repair(who: This, what: Facedown)],
+            ),
+            (
+                label: "Repair faceup Ship damage",
+                when: Action(White),
+                cond: Repairable(This, FaceupShip),
+                steps: [Repair(who: This, what: FaceupShip)],
+            ),
+        ])),
+        // Identyczne akcje. Własny zapas ładunków R5-D8 pochodzi z importu.
+        "r5d8": Same("r5astromech"),
+        // At the start of the Engagement Phase, you may transfer 1 calculate token to a friendly ship in your firing arc.
+        "l4er5": Program((abilities: [(
+            label: "Transfer calculate",
+            when: Phase(Engagement, Start),
+            cond: HasToken(This, Kind(Calculate), Ge, 1),
+            targets: [(side: Friendly, arc: Some(Firing))],
+            steps: [Transfer(from: This, to: Target(0), sel: Kind(Calculate), n: N(1))],
+        )])),
+        // While you defend, you may spend your lock on the attacker to reroll any number of your defense dice.
+        "r2ha": Program((abilities: [(
+            label: "Spend lock to reroll",
+            when: Window(ModifyDefenseDice),
+            cond: Is(This, Defender),
+            cost: [LockOn(Attacker)],
+            steps: [DiceReroll(max: N(127))],
+        )])),
+        // During the System Phase, you may spend 1 [Charge] to perform a [Barrel Roll] or [Boost] action.
+        "bb8": Program((abilities: [(
+            label: "Roll or boost",
+            when: Phase(System, During),
+            cost: [Charge(1)],
+            steps: [GrantAction(who: This, filter: Kinds([BarrelRoll, Boost]), color: Some(White))],
+        )])),
+        // During the System Phase, you may spend 1 [Charge] to perform a [Barrel Roll] action.
+        "bbastromech": Program((abilities: [(
+            label: "Barrel roll",
+            when: Phase(System, During),
+            cost: [Charge(1)],
+            steps: [GrantAction(who: This, filter: Kinds([BarrelRoll]), color: Some(White))],
+        )])),
+        // After you fully execute a blue maneuver, you may spend 1[Charge] to remove all of your stress tokens.
+        "blacksquadronr4-astromech": Program((abilities: [(
+            label: "Remove all stress",
+            when: Event(ManeuverExecuted, This),
+            cond: All([Maneuver(color: Some(Blue), full: true), Stressed(This)]),
+            cost: [Charge(1)],
+            steps: [Remove(This, Kind(Stress), Tokens(This, Kind(Stress)))],
+        )])),
+        // After you fully execute a red maneuver, you may spend 1 [Charge] to perform an action, even while stressed.
+        "r4p17": Program((abilities: [(
+            label: "Perform an action",
+            when: Event(ManeuverExecuted, This),
+            cond: Maneuver(color: Some(Red), full: true),
+            cost: [Charge(1)],
+            steps: [GrantAction(who: This, filter: Any, even_stressed: true)],
+        )])),
+        // While you perform an attack, you may spend 1 evade token to change 1 [Focus] result to a [Hit] result.
+        "r2c4": Program((abilities: [(
+            label: "Trade evade for hit",
+            when: Window(ModifyAttackDice),
+            cond: All([Is(This, Attacker), HasDie(Focus)]),
+            cost: [Token(Kind(Evade), 1)],
+            steps: [DiceChange(from: Focus, to: Hit, count: N(1))],
+        )])),
+        // While you perform an attack, you may spend 1 [Charge] to change 1 [Hit] result to a [Critical Hit] result.
+        "r7a7": Program((abilities: [(
+            label: "Change hit to critical hit",
+            when: Window(ModifyAttackDice),
+            cond: All([Is(This, Attacker), HasDie(Hit)]),
+            cost: [Charge(1)],
+            steps: [DiceChange(from: Hit, to: Crit, count: N(1))],
+        )])),
+        // Q7 Astromech: a barrel roll or boost may cross or overlap obstacles.
+        "q7astromech": Program((passives: [(hook: RepositionAcrossObstacles)])),
+        // Odzyskuje osłonę po odsłonięciu tarczy. Liczba ładunków jest właściwa dla danej karty.
+        "r2a3-battleofyavin": Same("r2astromech"),
+        // Odzyskuje osłonę po odsłonięciu tarczy. Liczba ładunków jest właściwa dla danej karty.
+        "r2d2": Same("r2astromech"),
+        // Odzyskuje osłonę po odsłonięciu tarczy. Liczba ładunków jest właściwa dla danej karty.
+        "r2d2-battleofyavin": Same("r2astromech"),
+        // Odzyskuje osłonę po odsłonięciu tarczy. Liczba ładunków jest właściwa dla danej karty.
+        "r2f2-battleofyavin": Same("r2astromech"),
+        // Decrease the difficulty of your speed 1-2 basic maneuvers ([Turn Left], [Bank Left], [Straight], [Bank Right], [Turn Right]).
+        "r4astromech": Program((passives: [
+            (hook: DialDifficulty, value: -1, cond: Maneuver(speed: Some((1, 2)), advanced: Some(false))),
+        ])),
+        // Decrease the difficulty of your speed 3 basic maneuvers [[Turn Left], [Bank Left], [Straight], [Bank Right], [Turn Right]].
+        "unhingedastromech-legendsandrelics": Program((passives: [
+            (hook: DialDifficulty, value: -1, cond: Maneuver(speed: Some((3, 3)), advanced: Some(false))),
+        ])),
+        // While a friendly ship at range 0-3 performs a primary attack against a defender in its [Bullseye Arc],
+        // if there are 2 or fewer attack dice, it may spend 1 calculate token to add 1 [Hit] result.
+        "tv94": Program((abilities: [(
+            label: "Calculate for a hit",
+            when: Window(ModifyAttackDice),
+            cond: All([Side(Attacker, Friendly), Range(a: This, b: Attacker, min: 0, max: 3), Attack(weapon: Primary, bullseye: Some(true)), NumCmp(DiceCount, Le, N(2))]),
+            cost: [TokenOf(Attacker, Kind(Calculate), 1)],
+            steps: [DiceAdd(Hit)],
+        )])),
+        // While you perform an attack, you may reroll a number of attack dice up to the number of friendly ships
+        // at range 0-3 that have the defender in their [Bullseye Arc].
+        "r6d8": Program((abilities: [(
+            label: "Reroll for allied bullseyes",
+            when: Window(ModifyAttackDice),
+            cond: All([Is(This, Attacker), NumCmp(Count((side: Friendly, range: Some((0, 3)), cond: InArc(of: Each, target: Defender, arc: Bullseye))), Ge, N(1))]),
+            steps: [DiceReroll(max: Count((side: Friendly, range: Some((0, 3)), cond: InArc(of: Each, target: Defender, arc: Bullseye))))],
+        )])),
+        // While a friendly ship at range 0-3 defends, it may spend 1 calculate token. If it does, add 1 [Evade]
+        // result unless the attacker chooses to gain 1 strain token.
+        "k2b4": Program((abilities: [(
+            label: "Calculate for evade or strain",
+            when: Window(ModifyDefenseDice),
+            cond: All([Side(Defender, Friendly), Range(a: This, b: Defender, min: 0, max: 3)]),
+            cost: [TokenOf(Defender, Kind(Calculate), 1)],
+            steps: [ChooseBy(Attacker, [
+                (label: "Gain strain", steps: [Gain(Attacker, Strain, N(1))]),
+                (label: "Allow evade", steps: [DiceAdd(Evade)]),
+            ])],
+        )])),
+        // After you fully execute a red maneuver, if there is an enemy ship in your [Bullseye Arc], gain 1
+        // calculate token.
+        "r4p44": Program((abilities: [(
+            label: "Calculate after red maneuver",
+            when: Event(ManeuverExecuted, This), mode: Must,
+            cond: All([Maneuver(color: Some(Red), full: true), NumCmp(Count((side: Enemy, arc: Some(Bullseye))), Ge, N(1))]),
+            steps: [Gain(This, Calculate, N(1))],
+        )])),
+        // During the System Phase, you may spend 1[Charge] to perform a [Barrel Roll] or [Boost] action. Before
+        // you engage, you may spend 1[Charge] and gain a strain token. If you do, you may remove 1 disarm token.
+        "bb8-astromech": Program((abilities: [
+            (
+                label: "Barrel roll or boost",
+                when: Phase(System, During),
+                cost: [Charge(1)],
+                steps: [GrantAction(who: This, filter: Kinds([BarrelRoll, Boost]), color: Some(White))],
+            ),
+            (
+                label: "Strain to remove disarm",
+                when: Window(BeforeEngage),
+                cost: [Charge(1)],
+                steps: [Gain(This, Strain, N(1)), May("Remove disarm?", [Remove(This, Kind(Disarm), N(1))])],
+            ),
+        ])),
+        // C1-10P: Setup: Equip this side faceup. After you fully execute a maneuver, you may spend 1 [Charge] to
+        // perform a red [Evade] action, even while stressed. During the End Phase, if this card has 0 active
+        // [Charge], flip it. C1-10P (Erratic): After you fully execute a maneuver, you must choose a ship at range
+        // 0-1. It gains 1 jam token.
+        "c110p": Program((abilities: [
+            (
+                label: "Evade after maneuver",
+                when: Event(ManeuverExecuted, This),
+                cond: Maneuver(full: true),
+                cost: [Charge(1)],
+                steps: [GrantAction(who: This, filter: Kinds([Evade]), color: Some(Red), even_stressed: true)],
+            ),
+            (
+                label: "Flip to Erratic",
+                when: Phase(End, During), mode: Must,
+                cond: Counter(This, Charge, Eq, N(0)),
+                steps: [Flip(This)],
+            ),
+        ])),
+        // After you fully execute a maneuver, you must choose a ship at range 0-1. It gains 1 jam token.
+        "c110p-sideb": Program((abilities: [(
+            label: "Jam a nearby ship",
+            when: Event(ManeuverExecuted, This), mode: Must,
+            cond: Maneuver(full: true),
+            targets: [(range: Some((0, 1)))],
+            steps: [Gain(Target(0), Jam, N(1))],
+        )])),
+        // During the End Phase, you may spend 1 [Charge] and 1 [Shield] to remove 1 red token. During the End
+        // Phase, if you have no active [Shield], you may spend 2 [Charge] to recover 1 [Shield] and gain 1 deplete
+        // token.
+        "r2d2-resistance": Program((abilities: [
+            (
+                label: "Spend shield to remove red",
+                when: Phase(End, During),
+                cond: HasToken(This, Color(Red), Ge, 1),
+                cost: [Charge(1), Shield(1)],
+                steps: [Remove(This, Color(Red), N(1))],
+            ),
+            (
+                label: "Deplete to recover shield",
+                when: Phase(End, During),
+                cond: Counter(This, Shield, Eq, N(0)),
+                cost: [Charge(2)],
+                steps: [Recover(This, Shield, N(1)), Gain(This, Deplete, N(1))],
+            ),
+        ])),
+        // While you perform an attack, you may remove 1 orange or red token from the defender to reroll any number
+        // of defense dice.
+        "r4b11": Program((abilities: [(
+            label: "Remove token for rerolls",
+            when: Window(ModifyDefenseDice),
+            cond: All([Is(This, Attacker), HasToken(Defender, AnyOf([Color(Orange), Color(Red)]), Ge, 1)]),
+            steps: [Remove(Defender, AnyOf([Color(Orange), Color(Red)]), N(1)), DiceReroll(max: N(127))],
+        )])),
+        // After you perform a primary attack that hits, you may spend 2 [Charge] to choose an enemy ship at range
+        // 0-1 of the defender. If you do, that ship gains a strain token.
+        "r2g8-astromech": Program((abilities: [(
+            label: "Assign strain near defender",
+            when: Event(AttackEnd, This),
+            cond: Attack(weapon: Primary, hit: Some(true)),
+            targets: [(side: Enemy, from: EvOther, range: Some((0, 1)))],
+            cost: [Charge(2)],
+            steps: [Gain(Target(0), Strain, N(1))],
+        )])),
+        // After a friendly ship at range 0-3 with [Calculate] on its action bar performs an attack, if the attack
+        // missed, you may spend 1 [Charge]. If you do, a friendly ship at range 0-1 of the attacker may gain a
+        // calculate token.
+        "sarnath-specialoperatives": Program((abilities: [(
+            label: "Give calculate after miss",
+            when: Event(AttackEnd, Friendly((range: Some((0, 3))))),
+            cond: All([HasAction(Ev, Calculate), Attack(hit: Some(false))]),
+            targets: [(side: Friendly, from: Ev, range: Some((0, 1)))],
+            cost: [Charge(1)],
+            steps: [May("Gain calculate?", [Gain(Target(0), Calculate, N(1))])],
+        )])),
+        // After a friendly ship at range 0-3 with [Calculate] on its action bar is destroyed, each friendly ship
+        // at range 0-3 with [Calculate] in its action bar gains 1 calculate token.
+        "ta175": Program((abilities: [(
+            label: "Calculate for nearby droids",
+            when: Event(ShipDestroyed, Friendly((range: Some((0, 3)), cond: HasAction(Each, Calculate)))), mode: Must,
+            steps: [ForEach(Where((side: Friendly, range: Some((0, 3)), cond: HasAction(Each, Calculate))), [Gain(Each, Calculate, N(1))])],
+        )])),
+        // While a ship you are locking performs an attack, you may choose 1 attack die. If you do, the
+        // attacker rerolls that die.
+        "m9g8": Program((abilities: [(
+            label: "Reroll one attack die", when: Window(ModifyAttackDice),
+            cond: HasLock(who: This, on: Attacker),
+            steps: [RerollRequired(min: 1, max: 1)],
+        )])),
+        // While you perform an attack against a defender in your [Front Arc], you may spend 1 [Charge] to
+        // reroll 1 attack die. If the rerolled result is a [Critical Hit] result, suffer 1 [Critical Hit]
+        // damage.
+        "r5p8": Program((abilities: [(
+            label: "Reroll at risk of a critical", when: Window(ModifyAttackDice),
+            cond: All([Is(This, Attacker), InArc(of: This, target: Defender, arc: Front)]),
+            cost: [Charge(1)],
+            steps: [
+                RerollRequired(min: 1, max: 1),
+                If(Rolled(Crit, Ge, 1), [Damage(who: This, crits: N(1))], []),
+            ],
+        )])),
+        // Before you execute a basic maneuver, you may spend 1 [Charge]. If you do, while you execute that
+        // maneuver, reduce its difficulty.
+        "r4pastromech": Program((abilities: [(
+            label: "Reduce maneuver difficulty", when: Event(DialRevealed, This),
+            cond: Maneuver(advanced: Some(false)), cost: [Charge(1)],
+            steps: [Timed(hook: DialDifficulty, value: -1, who: This, until: ManeuverExecuted)],
+        )])),
+        // Before you execute a red maneuver, you may spend 1 [Charge]. If you do, while you execute that
+        // maneuver, reduce its difficulty.
+        "modifiedr4punit-legendsandrelics": Program((abilities: [(
+            label: "Reduce maneuver difficulty", when: Event(DialRevealed, This),
+            cond: Maneuver(color: Some(Red)), cost: [Charge(1)],
+            steps: [Timed(hook: DialDifficulty, value: -1, who: This, until: ManeuverExecuted)],
+        )])),
+        // After you reveal a basic maneuver, you may reduce its difficulty. If you do, after the Check
+        // Difficulty step, gain 1 strain token.
+        "r0astromech-astromech": Program((abilities: [(
+            label: "Reduce difficulty and take strain after the maneuver", when: Event(DialRevealed, This),
+            cond: Maneuver(advanced: Some(false)),
+            steps: [
+                Timed(hook: DialDifficulty, value: -1, who: This, until: ManeuverExecuted),
+                Timed(hook: StrainAfterDifficulty, value: 0, who: This, until: ManeuverExecuted),
+            ],
+        )])),
+        // After you reveal your dial, you may set your dial to a maneuver of the same bearing of a speed 1
+        // higher or lower.
+        "r2a6": Program((abilities: [(
+            label: "Set a different maneuver", when: Event(DialRevealed, This),
+            steps: [AdjacentSpeed(This)],
+        )])),
+        // You can maintain up to 2 locks. Each lock must be on a different object. After you perform a [Lock]
+        // action, you may acquire a lock.
+        "r3astromech": Program((
+            passives: [(hook: TwoLocks)],
+            abilities: [
+                (label: "Acquire another lock", when: Event(ActionPerformed, This),
+                    cond: EvAction(kind: Some(Lock)),
+                    targets: [(objects: true, other: true, cond: All([
+                        Lockable(This, Each), Not(HasLock(who: This, on: Each)),
+                    ]))],
+                    steps: [Lock(Acquire(who: This, on: Target(0)))]),
+                (label: "Break an excess lock", when: Event(LockAcquired, This), mode: Must,
+                    cond: HasToken(This, Kind(Lock), Ge, 3),
+                    targets: [(objects: true, cond: HasLock(who: This, on: Each))],
+                    steps: [Lock(Break(who: This, on: Target(0)))]),
+            ],
+        )),
+        // You can perform attacks against friendly ships.
+        "r5tk": Program((passives: [(hook: FriendlyAttack)])),
+        // While you perform a white [Barrel Roll] or white [Boost] action, you may spend 1 [Charge]. If you
+        // do, treat the action as red, and use a speed 2 template while performing the action.
+        "flightassistastromech-legendsandrelics": Program((abilities: [
+            (label: "Long barrel roll", when: Window(ReplaceAction(BarrelRoll)),
+                cond: All([WhiteAction(BarrelRoll), CanPay([Charge(1)])]),
+                steps: [GrantAction(who: This, filter: LongReposition(BarrelRoll), color: Some(Red)),
+                    If(AttemptedAction, [Lose(This, Charge, N(1))], [])]),
+            (label: "Long boost", when: Window(ReplaceAction(Boost)),
+                cond: All([WhiteAction(Boost), CanPay([Charge(1)])]),
+                steps: [GrantAction(who: This, filter: LongReposition(Boost), color: Some(Red)),
+                    If(AttemptedAction, [Lose(This, Charge, N(1))], [])]),
+        ])),
+        // After a full maneuver, drop a bomb if you have not used a device this round.
+        "genius": Program((abilities: [(
+            label: "Drop a bomb after a full maneuver", when: Event(ManeuverExecuted, This),
+            cond: All([Maneuver(full: true), NoDeviceThisRound]), steps: [DropEquipment(Bomb)],
+        )])),
+        // After activating, spend 1 charge and gain deplete to repair, recover or remove a device.
+        "r2d2-republic": Program((abilities: [
+            (label: "Repair damage", when: Window(AfterActivate), cond: Repairable(This, Any), cost: [Charge(1)],
+                steps: [FinishActivation, Gain(This, Deplete, N(1)), Repair(who: This, what: Any)]),
+            (label: "Recover one shield", when: Window(AfterActivate), cond: BelowCapacity(This, Shield), cost: [Charge(1)],
+                steps: [FinishActivation, Gain(This, Deplete, N(1)), Recover(This, Shield, N(1))]),
+            (label: "Remove a device", when: Window(AfterActivate), cost: [Charge(1)],
+                targets: [(objects: true, range: Some((0, 1)), cond: ChosenDevice)],
+                steps: [FinishActivation, Gain(This, Deplete, N(1)), RemoveDevice]),
+        ])),
+        // Before you activate or engage, you may spend 1 [Charge] to ignore obstacles until the end of this
+        // phase.
+        "r5x3": Program((abilities: [
+            (label: "Ignore obstacles during activation", when: Window(BeforeActivate), cost: [Charge(1)],
+                steps: [Timed(hook: IgnoreObstacles, value: 0, who: This, until: EndOfPhase)]),
+            (label: "Ignore obstacles during engagement", when: Window(BeforeEngage), cost: [Charge(1)],
+                steps: [Timed(hook: IgnoreObstacles, value: 0, who: This, until: EndOfPhase)]),
+        ])),
+        // With up to two stress, damage actions are allowed. Spend 1 charge after repairing
+        // a Ship damage card to repair the same card again.
+        "r1j5": Program((
+            passives: [(hook: DamageActionWhileStressed, cond: HasToken(This, Kind(Stress), Le, 2))],
+            abilities: [(
+                label: "Repair this Ship card again", when: Event(FaceupShipRepaired, This),
+                cond: CanRepairAgain, cost: [Charge(1)], steps: [RepairAgain],
+            )],
+        )),
+    },
+)

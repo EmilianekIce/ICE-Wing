@@ -1,0 +1,27 @@
+// Ahsoka przyznaje akcję Hawkowi. Hondo koordynuje jeden statek gościa i zagłusza drugi.
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, 40.0), heading: 0.0, pitch: 82.0, distance: 810.0),
+    Squad("uip-ability-ahsoka-hondo.json"), Guest(Squad("mission-overlap.json")), WaitShips(4),
+    Act(SetPose(object: 1, pose: (x: -40000, y: -150000, heading: 0))),
+    Act(SetPose(object: 2, pose: (x: 40000, y: -30000, heading: 0))),
+    Guest(Act(SetPose(object: 3, pose: (x: -40000, y: 120000, heading: 180000)))),
+    Guest(Act(SetPose(object: 4, pose: (x: 40000, y: 120000, heading: 180000)))),
+    Act(SetPhase(phase: Activation, round: 1)),
+    Guest(Pass(3)), Guest(Pass(4)),
+    Dial(ship: 1, code: "s2"), Reveal(ship: 1), Move(ship: 1, code: "s2"),
+    // Pierwsza pozycja to Ahsoka, druga należy do statku (Fine-Tuned Controls).
+    ClickCard(ship: 1, slot: Pilot, pick: Some(0)), ClickTarget(2), WaitSeq(14),
+    ExpectCounter(ship: 1, counter: Force, value: 1),
+    OpenMenu(2), ClickCard(ship: 2, slot: Upgrade(0)), WaitSeq(15),
+    // Esc cofa początek Hondo. Akcja przyznana przez Ahsokę nadal czeka na decyzję.
+    Key("Esc"), WaitSeq(16),
+    ExpectCounter(ship: 1, counter: Force, value: 1),
+    ClickCard(ship: 2, slot: Upgrade(0)), WaitSeq(17),
+    // Po pierwszym celu UI otwiera drugie pytanie i czyści kliknięcia z poprzedniego.
+    ClickTarget(3), WaitSeq(18), Sleep(200), ClickTarget(4), WaitSeq(19),
+    ExpectToken(ship: 4, token: Jam, count: 0),
+    Guest(Act(PerformAction(ship: 3, action: Focus, difficulty: White))), WaitSeq(20),
+    ExpectToken(ship: 3, token: Focus, count: 1),
+    ExpectToken(ship: 4, token: Jam, count: 1),
+    PrintHash,
+])

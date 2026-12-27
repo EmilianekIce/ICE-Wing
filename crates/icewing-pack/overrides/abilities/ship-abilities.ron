@@ -1,0 +1,581 @@
+// Zdolności statków (`ship_ability`; wpis pod nazwą zdolności, wspólny dla pilotów): programy kart silnika zdolności v2 (PLAN.md P-D14, typy w
+// crates\icewing-core\src\ability.rs, próbki w samples.ron).
+// Wpis: "<xws>": Program((abilities: [...], passives: [...])) | Same("<xws>") | None("powód");
+// strona B ulepszenia dwustronnego jako "<xws>-sideb". Nad każdym wpisem komentarz z tekstem
+// karty. Plik stały: fale P.14 dopisują wpisy, ale go nie tworzą ani nie przemianowują.
+(
+    ship_abilities: {
+        // Własne reguły cyklu życia i zmiany uzbrojenia w rules/reserve.rs.
+        "copilot": None("The docked pilot's own program runs on the carrier through reserve::linked. See xwa_copilot_loans_the_program."),
+        "tailgun": None("Linked rear primary from the docked shuttle. See reserve::linked and xwa_docked_shuttle."),
+        "escapecraft": None("Mandatory Nashtah Pup docking checked before Place Forces by reserve::validate."),
+        "commsshuttle": Program((
+            passives: [(hook: ActionBarAdd((action: Coordinate, color: White)))],
+            abilities: [(label: "Coordinate before activating", when: Window(BeforeActivate),
+                steps: [GrantAction(who: This, filter: Kinds([Coordinate]), color: Some(White))])],
+        )),
+        "lockedandloaded": Program((abilities: [(
+            label: "Rear bonus primary attack", when: Event(AttackEnd, This),
+            cond: Any([Attack(weapon: Primary, arc: Some(Front)), Attack(weapon: Primary, arc: Some(Turret))]),
+            steps: [BonusAttack(who: This, weapon: Primary, arc: Some(Rear))],
+        )])),
+        "pursuitcraft": Program((abilities: [(
+            label: "Acquire a lock held by Hound's Tooth", when: Event(Deployed, This),
+            targets: [(other: true, cond: CarrierLock(Each))],
+            steps: [Lock(Acquire(who: This, on: Target(0)))],
+        )])),
+        // Stygium Array: perform an evade action after decloaking. At the start
+        // of the End Phase, spend one evade token to gain a cloak token.
+        "stygiumarray": Program((abilities: [
+            (
+                label: "Evade after decloaking",
+                when: Event(Decloaked, This),
+                steps: [GrantAction(who: This, filter: Kinds([Evade]), color: Some(White))],
+            ),
+            (
+                label: "Spend evade to cloak",
+                when: Phase(End, Start),
+                cond: HasToken(This, Kind(Cloak), Eq, 0),
+                cost: [Token(Kind(Evade), 1)],
+                steps: [Gain(This, Cloak, N(1))],
+            ),
+        ])),
+        // Gyro-Cockpit: after gaining stress spend two charges for an evade token.
+        // Dropping from a side hashmark costs one ship charge per device placed.
+        "gyrocockpit": Program((abilities: [
+            (
+                label: "Spend two charges for evade",
+                when: Event(TokenGained, This),
+                cond: EvToken(Kind(Stress)),
+                cost: [Charge(2)],
+                steps: [Gain(This, Evade, N(1))],
+            ),
+            (label: "Device: left guides (1 charge)", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: PaidSide(Left))]),
+            (label: "Device: right guides (1 charge)", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: PaidSide(Right))]),
+            (label: "Second device: left guides (1 charge)", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: PaidSide(Left), second: true)]),
+            (label: "Second device: right guides (1 charge)", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: PaidSide(Right), second: true)]),
+        ])),
+        // The drop template may be aligned with either side hashmark.
+        "modularbombingmagazine": Program((abilities: [
+            (label: "Device: left guides", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: Side(Left))]),
+            (label: "Device: right guides", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: Side(Right))]),
+            (label: "Second device: left guides", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: Side(Left), second: true)]),
+            (label: "Second device: right guides", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: Side(Right), second: true)]),
+        ])),
+        // Replace a straight drop with a bank of the same speed.
+        "nimblebomber": Program((abilities: [
+            (label: "Device: bank left", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: Bank(Left))]),
+            (label: "Device: bank right", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: Bank(Right))]),
+            (label: "Second device: bank left", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: Bank(Left), second: true)]),
+            (label: "Second device: bank right", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: Bank(Right), second: true)]),
+        ])),
+        // Adaptive S-Foils: a barrel roll action depletes. Before rolling against a
+        // defender in bullseye the attacker may remove one deplete token.
+        "adaptivesfoils": Program((abilities: [
+            (
+                label: "Deplete after barrel roll",
+                when: Event(ActionPerformed, This), mode: Must,
+                cond: EvAction(kind: Some(BarrelRoll)),
+                steps: [Gain(This, Deplete, N(1))],
+            ),
+            (
+                label: "Remove deplete",
+                when: Window(BeforeAttackRoll),
+                cond: All([Is(This, Attacker), Attack(bullseye: Some(true)), HasToken(This, Kind(Deplete), Ge, 1)]),
+                steps: [Remove(This, Kind(Deplete), N(1))],
+            ),
+        ])),
+        // Advanced Droid Brain: gain another calculate token after a calculate action.
+        "advanceddroidbrain": Program((abilities: [(
+            label: "Extra calculate",
+            when: Event(ActionPerformed, This), mode: Must,
+            cond: EvAction(kind: Some(Calculate)),
+            steps: [Gain(This, Calculate, N(1))],
+        )])),
+        // Advanced Targeting Computer: on a primary attack against a locked defender
+        // roll another die and change one hit to a critical hit.
+        "advancedtargetingcomputer": Program((
+            passives: [(
+                hook: AttackDice, value: 1,
+                cond: All([Attack(weapon: Primary), HasLock(who: This, on: Defender)]),
+            )],
+            abilities: [(
+                label: "Hit to critical",
+                when: Window(ModifyAttackDice), mode: Must,
+                cond: All([Is(This, Attacker), Attack(weapon: Primary), HasLock(who: This, on: Defender), HasDie(Hit)]),
+                steps: [DiceChange(from: Hit, to: Crit, count: N(1))],
+            )],
+        )),
+        // Autothrusters: a red roll or boost after performing an action.
+        "autothrusters": Program((abilities: [(
+            label: "Red barrel roll or boost",
+            when: Event(ActionPerformed, This),
+            steps: [GrantAction(who: This, filter: Kinds([BarrelRoll, Boost]), color: Some(Red))],
+        )])),
+        // Concordia Faceoff: when defending at range one in the attacker's front
+        // arc change one result to evade. Choose the result if both types exist.
+        "concordiafaceoff": Program((abilities: [(
+            label: "Change one result to evade",
+            when: Window(ModifyDefenseDice), mode: Must,
+            cond: All([
+                Is(This, Defender), Attack(range: Some((1, 1))),
+                InArc(of: Attacker, target: This, arc: Front),
+                Any([HasDie(Blank), HasDie(Focus)]),
+            ]),
+            steps: [If(All([HasDie(Blank), HasDie(Focus)]), [
+                Choose([
+                    (label: "Blank to evade", steps: [DiceChange(from: Blank, to: Evade, count: N(1))]),
+                    (label: "Focus to evade", steps: [DiceChange(from: Focus, to: Evade, count: N(1))]),
+                ]),
+            ], [
+                If(HasDie(Blank), [DiceChange(from: Blank, to: Evade, count: N(1))],
+                    [DiceChange(from: Focus, to: Evade, count: N(1))]),
+            ])],
+        )])),
+        // Enduring Limitations: at the end of Activation, with at least three
+        // stress remove one and suffer one regular damage.
+        "enduringlimitations": Program((abilities: [(
+            label: "Lose stress and suffer damage",
+            when: Phase(Activation, End), mode: Must,
+            cond: HasToken(This, Kind(Stress), Ge, 3),
+            steps: [Remove(This, Kind(Stress), N(1)), Damage(who: This, hits: N(1))],
+        )])),
+        // Experimental Scanners: locks are allowed beyond range 3, but not at 1.
+        "experimentalscanners": Program((passives: [
+            (hook: LockBeyondThree),
+            (hook: NoLockAtOne),
+        ])),
+        // Fine-Tuned Controls: after fully executing a maneuver, spend one Force
+        // to perform a boost or barrel roll action.
+        "finetunedcontrols": Program((abilities: [(
+            label: "Boost or barrel roll",
+            when: Event(ManeuverExecuted, This),
+            cond: Maneuver(full: true),
+            cost: [Force(1)],
+            steps: [GrantAction(who: This, filter: Kinds([Boost, BarrelRoll]), color: Some(White))],
+        )])),
+        // Fine-Tuned Thrusters: after a full maneuver without deplete or strain,
+        // gain one of those tokens to perform a lock or barrel roll action.
+        "finetunedthrusters": Program((abilities: [(
+            label: "Lock or barrel roll",
+            when: Event(ManeuverExecuted, This),
+            cond: All([Maneuver(full: true), HasToken(This, AnyOf([Kind(Deplete), Kind(Strain)]), Eq, 0)]),
+            steps: [
+                Choose([
+                    (label: "Gain deplete", steps: [Gain(This, Deplete, N(1))]),
+                    (label: "Gain strain", steps: [Gain(This, Strain, N(1))]),
+                ]),
+                GrantAction(who: This, filter: Kinds([Lock, BarrelRoll]), color: Some(White)),
+            ],
+        )])),
+        // Fire Convergence: on a friendly non-turret attack with the defender
+        // in this LAAT's turret arc, spend a charge to reroll up to two dice.
+        "fireconvergence": Program((abilities: [(
+            label: "Reroll up to two attack dice",
+            when: Window(ModifyAttackDice),
+            cond: All([
+                Side(Attacker, Friendly), Not(Attack(arc: Some(Turret))),
+                InArc(of: This, target: Defender, arc: DoubleTurret),
+            ]),
+            cost: [Charge(1)],
+            steps: [DiceReroll(max: N(2))],
+        )])),
+        // Formed Up: at the end of the End Phase, remove one stress if
+        // another friendly TIE/ln Fighter is within range 0-1.
+        "formedup": Program((abilities: [(
+            label: "Remove one stress",
+            when: Phase(End, End),
+            cond: All([
+                Stressed(This),
+                NumCmp(Count((side: Friendly, other: true, range: Some((0, 1)), cond: ShipType(Each, "tielnfighter"))), Ge, N(1)),
+            ]),
+            steps: [Remove(This, Kind(Stress), N(1))],
+        )])),
+        // Full Throttle: after a fully executed speed 3-5 maneuver, perform an evade action.
+        "fullthrottle": Program((abilities: [(
+            label: "Evade after fast maneuver",
+            when: Event(ManeuverExecuted, This),
+            cond: Maneuver(speed: Some((3, 5)), full: true),
+            steps: [GrantAction(who: This, filter: Kinds([Evade]), color: Some(White))],
+        )])),
+        // High Stakes: after a red action, roll an attack die to remove stress on a hit or critical hit.
+        "highstakes": Program((abilities: [(
+            label: "Roll to remove stress",
+            when: Event(ActionPerformed, This),
+            cond: EvAction(color: Some(Red)),
+            steps: [
+                Roll(color: Red, count: N(1)),
+                If(Any([Rolled(Hit, Ge, 1), Rolled(Crit, Ge, 1)]), [Remove(This, Kind(Stress), N(1))], []),
+            ],
+        )])),
+        // Hope: after another friendly ship is destroyed at range 0-3, focus or boost.
+        "hope": Program((abilities: [(
+            label: "Focus or boost",
+            when: Event(ShipDestroyed, Friendly((other: true, range: Some((0, 3))))),
+            steps: [GrantAction(who: This, filter: Kinds([Focus, Boost]), color: Some(White))],
+        )])),
+        // Intuitive Controls: during the System Phase perform a purple barrel roll or boost.
+        "intuitivecontrols": Program((abilities: [(
+            label: "Purple barrel roll or boost",
+            when: Phase(System, During),
+            steps: [GrantAction(who: This, filter: Kinds([BarrelRoll, Boost]), color: Some(Purple))],
+        )])),
+        // Leave No One Behind: after an action with fewer than two stress, gain
+        // one stress. Another nearby small ally may take a deplete to boost.
+        "leavenoonebehind": Program((abilities: [(
+            label: "Help a friendly ship boost",
+            when: Event(ActionPerformed, This),
+            cond: HasToken(This, Kind(Stress), Lt, 2),
+            targets: [(side: Friendly, other: true, range: Some((0, 1)), cond: Size(Each, Small))],
+            steps: [
+                Gain(This, Stress, N(1)),
+                May("Gain deplete to boost", [
+                    Gain(Target(0), Deplete, N(1)),
+                    GrantAction(who: Target(0), filter: Kinds([Boost]), color: Some(White)),
+                ]),
+            ],
+        )])),
+        // Linked Battery: roll one extra attack die with a cannon.
+        "linkedbattery": Program((passives: [
+            (hook: AttackDice, value: 1, cond: Attack(weapon: Slot("Cannon"))),
+        ])),
+        // Locked S-Foils: after a boost action gain one deplete.
+        "lockedsfoils": Program((abilities: [(
+            label: "Deplete after boost",
+            when: Event(ActionPerformed, This), mode: Must,
+            cond: EvAction(kind: Some(Boost)),
+            steps: [Gain(This, Deplete, N(1))],
+        )])),
+        // Merciless: strain another friendly ship near the defender to reroll a blank.
+        "merciless": Program((abilities: [(
+            label: "Strain ally to reroll a blank",
+            when: Window(ModifyAttackDice),
+            cond: All([Is(This, Attacker), HasDie(Blank)]),
+            targets: [(side: Friendly, other: true, from: Defender, range: Some((0, 1)))],
+            steps: [Gain(Target(0), Strain, N(1)), DiceReroll(max: N(1), faces: [Blank])],
+        )])),
+        // Network Crash: after destruction stress all nearby friendly ships with Networked Calculations.
+        "networkcrash": Program((abilities: [(
+            label: "Stress networked ships",
+            when: Event(ShipDestroyed, This), mode: Must,
+            steps: [ForEach(Where((side: Friendly, range: Some((0, 2)),
+                cond: HasShipAbility(Each, "Networked Calculations"))), [Gain(Each, Stress, N(1))])],
+        )])),
+        // Networked Calculations: spend one nearby friendly calculate to change a focus to a hit or evade.
+        "networkedcalculations": Program((abilities: [
+            (
+                label: "Calculate for a hit",
+                when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), HasDie(Focus), Not(Equipped(This, "independentcalculations"))]),
+                targets: [(side: Friendly, range: Some((0, 1)), cond: All([HasToken(Each, Kind(Calculate), Ge, 1),
+                    Not(Equipped(Each, "independentcalculations"))]))],
+                cost: [TokenOf(Target(0), Kind(Calculate), 1)],
+                steps: [DiceChange(from: Focus, to: Hit, count: N(1))],
+            ),
+            (
+                label: "Calculate for an evade",
+                when: Window(ModifyDefenseDice),
+                cond: All([Is(This, Defender), HasDie(Focus), Not(Equipped(This, "independentcalculations"))]),
+                targets: [(side: Friendly, range: Some((0, 1)), cond: All([HasToken(Each, Kind(Calculate), Ge, 1),
+                    Not(Equipped(Each, "independentcalculations"))]))],
+                cost: [TokenOf(Target(0), Kind(Calculate), 1)],
+                steps: [DiceChange(from: Focus, to: Evade, count: N(1))],
+            ),
+        ])),
+        // Plated Hull: while defending without faceup damage, change one critical hit to a hit.
+        "platedhull": Program((abilities: [(
+            label: "Critical to hit",
+            when: Window(ModifyAttackDice), mode: Must,
+            cond: All([Is(This, Defender), Not(CritDamaged(This)), HasDie(Crit)]),
+            steps: [DiceChange(from: Crit, to: Hit, count: N(1))],
+        )])),
+        // Prioritized Weapons Systems: before engaging, take a strain to remove one disarm.
+        "prioritizedweaponssystems": Program((abilities: [(
+            label: "Take strain to remove disarm",
+            when: Window(BeforeEngage),
+            cond: HasToken(This, Kind(Disarm), Ge, 1),
+            steps: [Gain(This, Strain, N(1)), Remove(This, Kind(Disarm), N(1))],
+        )])),
+        // Pursuit Thrusters: during the System Phase, perform a boost action.
+        "pursuitthrusters": Program((abilities: [(
+            label: "Boost in the System Phase",
+            when: Phase(System, During),
+            steps: [GrantAction(who: This, filter: Kinds([Boost]), color: Some(White))],
+        )])),
+        // Sensitive Controls: during the System Phase perform a red barrel roll or boost.
+        "sensitivecontrols": Program((abilities: [(
+            label: "Red barrel roll or boost",
+            when: Phase(System, During),
+            steps: [GrantAction(who: This, filter: Kinds([BarrelRoll, Boost]), color: Some(Red))],
+        )])),
+        // Sensor Blackout: lose one primary attack die at range 0-1 and one defense die at range 1.
+        "sensorblackout": Program((passives: [
+            (hook: AttackDice, value: -1, cond: Attack(weapon: Primary, range: Some((0, 1)))),
+            (hook: DefenseDice, value: -1, cond: Attack(range: Some((1, 1)))),
+        ])),
+        // Solo: spend one charge to reroll one die while no other friendly ship is at range 0-1.
+        "solo": Program((abilities: [
+            (
+                label: "Reroll one attack die",
+                when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), NumCmp(Count((side: Friendly, other: true, range: Some((0, 1)))), Eq, N(0))]),
+                cost: [Charge(1)],
+                steps: [DiceReroll(max: N(1))],
+            ),
+            (
+                label: "Reroll one defense die",
+                when: Window(ModifyDefenseDice),
+                cond: All([Is(This, Defender), NumCmp(Count((side: Friendly, other: true, range: Some((0, 1)))), Eq, N(0))]),
+                cost: [Charge(1)],
+                steps: [DiceReroll(max: N(1))],
+            ),
+        ])),
+        // Spacetug Tractor Array: give a ship at range 1 in front one tractor, or two in bullseye.
+        "spacetugtractorarray": Program((abilities: [(
+            label: "Spacetug Tractor Array",
+            when: Action(White),
+            targets: [(range: Some((1, 1)), arc: Some(Front))],
+            steps: [If(InArc(of: This, target: Target(0), arc: Bullseye),
+                [Gain(Target(0), Tractor, N(2))], [Gain(Target(0), Tractor, N(1))])],
+        )])),
+        // Notched Stabilizers: ignore asteroids while moving.
+        "notchedstabilizers": Program((passives: [(hook: IgnoreObstaclesMoving(Some(Asteroid)))])),
+        // Made for Applause: a fully executed blue or white maneuver permits a boost or a barrel roll respectively.
+        "madeforapplause": Program((abilities: [
+            (
+                label: "Boost after blue maneuver",
+                when: Event(ManeuverExecuted, This),
+                cond: Maneuver(color: Some(Blue), full: true),
+                steps: [GrantAction(who: This, filter: Kinds([Boost]), color: Some(White))],
+            ),
+            (
+                label: "Barrel roll after white maneuver",
+                when: Event(ManeuverExecuted, This),
+                cond: Maneuver(color: Some(White), full: true),
+                steps: [GrantAction(who: This, filter: Kinds([BarrelRoll]), color: Some(White))],
+            ),
+        ])),
+        // Powered Up: roll another defense die while shielded.
+        "poweredup": Program((abilities: [(
+            label: "Extra defense die",
+            when: Window(BeforeDefenseRoll),
+            cond: All([Is(Defender, This), Counter(This, Shield, Ge, N(1))]),
+            steps: [DefenseDiceMod(N(1))],
+        )])),
+        // Vectored Thrusters: a red boost after an action.
+        "vectoredthrusters": Program((abilities: [(
+            label: "Red boost",
+            when: Event(ActionPerformed, This),
+            steps: [GrantAction(who: This, filter: Kinds([Boost]), color: Some(Red))],
+        )])),
+        // Devastating Barrage: evades cannot cancel criticals on bullseye missile or torpedo attacks.
+        "devastatingbarrage": Program((abilities: [(
+            label: "Protect critical hits",
+            when: Event(AttackDeclared, This), mode: Must,
+            cond: All([Attack(bullseye: Some(true)), Any([
+                Attack(weapon: Slot("Torpedo")), Attack(weapon: Slot("Missile")),
+            ])]),
+            steps: [AttackFlag(CritsProtected)],
+        )])),
+        // Sensor Blindspot: primary attacks at range 0-1 lose the range bonus and one attack die.
+        "sensorblindspot": Program((passives: [
+            (hook: RangeBonus, value: 0, cond: Attack(weapon: Primary, range: Some((0, 1)))),
+            (hook: AttackDice, value: -1, cond: Attack(weapon: Primary, range: Some((0, 1)))),
+        ])),
+        // Import validates the torpedo or missile slot. A revealed blue maneuver adds white boost.
+        "versatileframe": Program((passives: [
+            (hook: ActionBarAdd((action: Boost, color: White)), cond: Revealed(who: This, color: Some(Blue))),
+        ])),
+        // Weapon Hardpoint grants a single cannon, torpedo or missile slot.
+        "weaponhardpoint": None("Handled by squad::standard slot validation"),
+        // Restrict turret rotation and use it for forward missile attacks.
+        "heavyweaponturret": None("Handled by turret_terms, targeting and weapon selection"),
+        // Restrict turret rotation and use it for forward cannon attacks.
+        "rotatingcannons": None("Handled by turret_terms, targeting and weapon selection"),
+        // Vectored Cannons. The imported turret is restricted to front and rear.
+        // During the System Phase perform a red boost or red rotate arc action.
+        "vectoredcannons": Program((abilities: [(
+            label: "Red boost or rotate arc", when: Phase(System, During),
+            steps: [GrantAction(who: This, filter: Kinds([Boost, RotateArc]), color: Some(Red))],
+        )])),
+        // Refined Gyrostabilizers. The imported turret is restricted to front and rear.
+        // After an action perform a red boost or red rotate arc action.
+        "refinedgyrostabilizers": Program((abilities: [(
+            label: "Red boost or rotate arc", when: Event(ActionPerformed, This),
+            steps: [GrantAction(who: This, filter: Kinds([Boost, RotateArc]), color: Some(Red))],
+        )])),
+        // Automated Cannons. Imported cannon attacks use the front/rear turret.
+        // After an action perform a red rotate arc action.
+        "automatedcannons": Program((abilities: [(
+            label: "Red rotate arc", when: Event(ActionPerformed, This),
+            steps: [GrantAction(who: This, filter: Kinds([RotateArc]), color: Some(Red))],
+        )])),
+        // Heavy Weapon Turret (Evacuation of D'Qar). Missile attacks use the
+        // front/rear turret. After an action perform a white rotate arc action.
+        "heavyweaponturret-tiesffighter": Program((abilities: [(
+            label: "White rotate arc", when: Event(ActionPerformed, This),
+            steps: [GrantAction(who: This, filter: Kinds([RotateArc]), color: Some(White))],
+        )])),
+        // Pinpoint Tractor Array. No rear rotation. After a full maneuver,
+        // gain a tractor token to perform a rotate arc action.
+        "pinpointtractorarray": Program((
+            passives: [(hook: NoRearTurret)],
+            abilities: [(
+                label: "Gain tractor and rotate arc", when: Event(ManeuverExecuted, This),
+                cond: Maneuver(full: true),
+                steps: [GrantAction(who: This, filter: Kinds([RotateArc]), color: Some(White), gain_on_attempt: Some(Tractor))],
+            )],
+        )),
+        // Networked Aim. No ordinary lock reroll. Instead reroll up to the
+        // number of friendly locks on the defender.
+        "networkedaim": Program((
+            passives: [(hook: NoLockReroll)],
+            abilities: [(
+                label: "Reroll for friendly locks", when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), NumCmp(FriendlyLocks(Defender), Ge, N(1))]),
+                steps: [DiceReroll(max: FriendlyLocks(Defender))],
+            )],
+        )),
+        // After an action added to the action bar by a talent, illicit or
+        // modification upgrade you may perform a calculate action.
+        "intuitiveinterface": Program((abilities: [(
+            label: "Calculate after upgrade action", when: Event(ActionPerformed, This),
+            cond: Any([ActionFromUpgrade("Talent"), ActionFromUpgrade("Illicit"), ActionFromUpgrade("Modification")]),
+            steps: [GrantAction(who: This, filter: Kinds([Calculate]), color: Some(White))],
+        )])),
+        // Made for Speed. After a fully executed SLAM perform a red boost or barrel roll.
+        "madeforspeed": Program((abilities: [(
+            label: "Red boost or barrel roll", when: Event(ActionPerformed, This),
+            cond: All([EvAction(kind: Some(Slam)), Maneuver(full: true)]),
+            steps: [GrantAction(who: This, filter: Kinds([Boost, BarrelRoll]), color: Some(Red))],
+        )])),
+        // Restored Speedster. With exactly one disarm token, primary attacks
+        // against enemy objects in bullseye are still allowed.
+        "restoredspeedster": Program((passives: [
+            (hook: DisarmedPrimaryBullseye, cond: HasToken(This, Kind(Disarm), Eq, 1)),
+        ])),
+        // Modified for Organics is exempt from Standardized in squad::standard.
+        // Reduce speed 2 and 3 bank difficulty, increase speed 3 turn difficulty.
+        "modifiedfororganics": Program((passives: [
+            (hook: DialDifficulty, value: -1, cond: Maneuver(bearing: Some(Bank), speed: Some((2, 3)), advanced: Some(false))),
+            (hook: DialDifficulty, value: 1, cond: Maneuver(bearing: Some(Turn), speed: Some((3, 3)), advanced: Some(false))),
+        ])),
+        // Twin Ion Engines. Ignore the TIE ship restriction on upgrades.
+        "twinionengines": None("squad::standard accepts the TIE upgrade keyword for Twin Ion Engines, tested in xwa_twin_ion_engines_only_waives_the_tie_keyword."),
+        // Adaptive Ailerons: mandatory boost before revealing the dial unless
+        // stressed. Duchess owns the optional version, including while stressed.
+        "adaptiveailerons": Program((abilities: [(
+            label: "Boost before revealing the dial", when: Window(BeforeActivate), mode: Must,
+            cond: All([Not(Stressed(This)), Not(HasCard(Named("duchess")))]),
+            steps: [Reposition(Boost)],
+        )])),
+        // Controlled Ailerons: optional boost before revealing the dial.
+        "controlledailerons": Program((abilities: [(
+            label: "Boost before revealing the dial", when: Window(BeforeActivate),
+            cond: Not(Stressed(This)), steps: [Reposition(Boost)],
+        )])),
+        // Modified Ailerons: boost or barrel roll while unstressed.
+        "modifiedailerons": Program((abilities: [(
+            label: "Reposition before revealing the dial", when: Window(BeforeActivate),
+            cond: Not(Stressed(This)), steps: [Choose([
+                (label: "Boost", steps: [Reposition(Boost)]),
+                (label: "Barrel roll", steps: [Reposition(BarrelRoll)]),
+            ])],
+        )])),
+        // Microthrusters: barrel rolls must use a bank instead of a straight.
+        "microthrusters": Program((passives: [(hook: BankBarrelRoll)])),
+        // Adaptative Microthrusters: optionally pay one charge to use a bank.
+        "adaptativemicrothrusters": Program((passives: [(hook: PaidBankBarrelRoll)])),
+        // Winged Reversal: increase the difficulty and execute the revealed
+        // turn as a Tallon roll of the same speed and direction.
+        "wingedreversal": Program((abilities: [(
+            label: "Spend a charge and gain strain for a Tallon roll", when: Event(DialRevealed, This),
+            cond: All([Extra(None), Maneuver(bearing: Some(Turn))]), cost: [Charge(1)],
+            steps: [Gain(This, Strain, N(1)), Choose([
+                (label: "Forward", steps: [Timed(hook: ManeuverSwap(TalonForward, None), value: 1, who: This, until: ManeuverExecuted)]),
+                (label: "Center", steps: [Timed(hook: ManeuverSwap(Talon, None), value: 1, who: This, until: ManeuverExecuted)]),
+                (label: "Backward", steps: [Timed(hook: ManeuverSwap(TalonBackward, None), value: 1, who: This, until: ManeuverExecuted)]),
+            ])],
+        )])),
+        // Stunt Flyer: spend two charges to execute the revealed turn as a sideslip.
+        "stuntflyer": Program((abilities: [(
+            label: "Spend two charges to sideslip", when: Event(DialRevealed, This),
+            cond: All([Extra(None), Maneuver(bearing: Some(Turn))]), cost: [Charge(2)],
+            steps: [Timed(hook: ManeuverSwap(Sideslip, None), value: 0, who: This, until: ManeuverExecuted)],
+        )])),
+        // Dead to Rights: in bullseye nobody may modify defense dice with green tokens.
+        "deadtorights": Program((passives: [(
+            hook: NoGreenDefenseMods, on: Any(()), cond: All([Is(This, Attacker), Attack(bullseye: Some(true))]),
+        )])),
+        // Born for This: another nearby defender can spend the unstrained
+        // donor's focus and evade tokens as its own. Strain follows the payment.
+        "bornforthis": Program((passives: [(hook: ShareDefenseTokens, value: 2)], abilities: [
+            (label: "Lend a focus", when: Window(ModifyDefenseDice),
+                cond: All([Not(Is(This, Defender)), Side(Defender, Friendly), Range(a: This, b: Defender, min: 0, max: 2),
+                    HasDie(Focus), HasToken(This, Kind(Strain), Eq, 0)]),
+                steps: [SharedToken(Focus, Focus)]),
+            (label: "Lend an evade for a blank", when: Window(ModifyDefenseDice),
+                cond: All([Not(Is(This, Defender)), Side(Defender, Friendly), Range(a: This, b: Defender, min: 0, max: 2),
+                    HasDie(Blank), HasToken(This, Kind(Strain), Eq, 0)]),
+                steps: [SharedToken(Evade, Blank)]),
+            (label: "Lend an evade for a focus", when: Window(ModifyDefenseDice),
+                cond: All([Not(Is(This, Defender)), Side(Defender, Friendly), Range(a: This, b: Defender, min: 0, max: 2),
+                    HasDie(Focus), HasToken(This, Kind(Strain), Eq, 0)]),
+                steps: [SharedToken(Evade, Focus)]),
+        ])),
+        // Chiss Engineering: lock after fully executing speed 3-5. While
+        // attacking without stress spend a shield for the range one bonus.
+        "chissengineering": Program((abilities: [
+            (label: "Lock after a fast maneuver", when: Event(ManeuverExecuted, This),
+                cond: Maneuver(speed: Some((3, 5)), full: true),
+                steps: [GrantAction(who: This, filter: Kinds([Lock]), color: Some(White))]),
+            (label: "Spend a shield for the range one bonus", when: Window(BeforeAttackRoll),
+                cond: All([Is(This, Attacker), Not(Stressed(This)), Attack(range: Some((2, 3))), RangeBonusAttack]),
+                cost: [Shield(1)], steps: [AttackDiceMod(N(1))]),
+        ])),
+        // Explosion with Wings: start with a facedown card. Expose one after
+        // performing SLAM to remove one disarm.
+        "explosionwithwings": Program((abilities: [
+            (label: "Deal a facedown damage card", when: Setup, mode: Must,
+                steps: [DealFacedown(This)]),
+            (label: "Expose a card to remove disarm", when: Event(ActionPerformed, This),
+                cond: All([EvAction(kind: Some(Slam)), Repairable(This, Facedown), HasToken(This, Kind(Disarm), Ge, 1)]),
+                steps: [Expose(who: This, n: N(1)), Remove(This, Kind(Disarm), N(1))]),
+        ])),
+        // Coaxium Injectors: spend a charge to perform a red SLAM after fully
+        // executing speed 3-4 even while stressed. Every SLAM has the drawback.
+        "coaxiuminjectors": Program((abilities: [
+            (label: "Spend a charge for a red SLAM", when: Event(ManeuverExecuted, This),
+                cond: Maneuver(speed: Some((3, 4)), full: true), cost: [Charge(1)],
+                steps: [GrantAction(who: This, filter: Kinds([Slam]), color: Some(Red), even_stressed: true)]),
+            (label: "Expose a card or suffer a critical hit", when: Event(ActionPerformed, This), mode: Must,
+                cond: EvAction(kind: Some(Slam)),
+                steps: [If(Repairable(This, Facedown), [Choose([
+                    (label: "Expose damage", steps: [Expose(who: This, n: N(1))]),
+                    (label: "Suffer critical damage", steps: [Damage(who: This, crits: N(1))]),
+                ])], [Damage(who: This, crits: N(1))])]),
+        ])),
+        // Rigged Energy Cells: spend a charge each System Phase on the board.
+        // Destroy at zero at the end of Activation. Explode before removal,
+        // even if destroyed in combat with charges left.
+        "riggedenergycells": Program((abilities: [
+            (label: "Lose a charge", when: Phase(System, During), mode: Must, steps: [Lose(This, Charge, N(1))]),
+            (label: "Destroy at zero charges", when: Phase(Activation, End), mode: Must,
+                cond: Counter(This, Charge, Eq, N(0)), steps: [Destroy(This)]),
+            (label: "Explode before removal", when: Event(BeforeRemoval, This), mode: Must, limit: PerGame,
+                steps: [ForEach(Where((other: true, range: Some((0, 1)))), [Damage(who: Each, crits: N(1))])]),
+        ])),
+    },
+)

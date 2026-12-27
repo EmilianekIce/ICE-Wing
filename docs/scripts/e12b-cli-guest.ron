@@ -1,0 +1,34 @@
+// Krok 12b.6: pełny atak w dwóch procesach icewing-cli (gość); patrz e12b-cli-host.ron.
+// icewing-cli join <ticket> --no-pack --script docs\scripts\e12b-cli-guest.ron
+//     --save scratch\e12b\guest.icesave --no-relay --bind 127.0.0.1:0 --data-dir scratch\e12b\gd
+[
+    WaitShips(1),
+    Act(SpawnSquad(player: Guest, squad: (name: "", faction: "rebelalliance", points_set: "XWA", points: 4, ships: [
+        (pilot: (xws: "lukeskywalker", name: "Luke Skywalker"), ship: (xws: "t65xwing", name: "T-65 X-wing"),
+         faction: "rebelalliance", size: Small, initiative: 2, points: 4, loadout: 0, limited: 0,
+         attacks: [(arc: "Front Arc", value: 3)],
+         agility: 2, hull: 2, shields: 0, charges: 0, force: 0,
+         dial: [
+            (maneuver: (bearing: Straight, speed: 2, direction: None, extra: None), difficulty: White),
+         ],
+         upgrades: [], charge_recover: 0, force_recover: 0),
+    ]))),
+    Act(SetPose(object: 2, pose: (x: 0, y: 160000, heading: 180000))),
+    WaitPhase(Planning),
+    Dial(ship: 2, code: "s2"),
+    WaitPhase(Activation),
+    Reveal(ship: 2),
+    Move(ship: 2, code: "s2"),
+    WaitAttack(DefenderModifiesAttack),
+    EndDice,
+    WaitAttack(RollDefense),
+    DefenseRoll,
+    WaitAttack(DefenderModifiesDefense),       // atakujący zamknął swoje okno
+    SetAllFaces(Blank),
+    EndDice,
+    WaitAttack(DefenderBeforeNeutralize),
+    EndDice,
+    WaitAttack(DefenderAfterNeutralize),
+    ApplyDamage,                                   // 3 obrażenia: kadłub 2, zniszczenie
+    WaitNoAttack,
+]

@@ -1,0 +1,52 @@
+// Krok 12b.6: pełny atak w dwóch procesach icewing-cli (host): rzut ataku, przerzut z namierzenia,
+// skupienie (ModifyDice), rzut obrony, "Apply damage" z odkrytymi kartami i zniszczenie gościa.
+// Ścianki kości ataku i obrony są ustawiane ręcznie (SetFace), więc wynik nie zależy od losu:
+// 1 trafienie + 2 krytyki przeciw 0 unikom = 3 obrażenia na statek z kadłubem 2.
+// Host statek 1 (inicjatywa 3), gość statek 2 (inicjatywa 2).
+// icewing-cli host --no-pack --script docs\scripts\e12b-cli-host.ron --save scratch\e12b\host.icesave
+//     --ticket-file scratch\e12b\t.txt --no-relay --bind 127.0.0.1:0 --data-dir scratch\e12b\hd
+// icewing-cli replay scratch\e12b\host.icesave   (ten sam seq i hash)
+[
+    Act(SpawnSquad(player: Host, squad: (name: "", faction: "rebelalliance", points_set: "XWA", points: 4, ships: [
+        (pilot: (xws: "bluesquadronescort", name: "Blue Squadron Escort"), ship: (xws: "t65xwing", name: "T-65 X-wing"),
+         faction: "rebelalliance", size: Small, initiative: 3, points: 4, loadout: 0, limited: 0,
+         attacks: [(arc: "Front Arc", value: 3)],
+         agility: 2, hull: 4, shields: 2, charges: 0, force: 0,
+         dial: [
+            (maneuver: (bearing: Straight, speed: 2, direction: None, extra: None), difficulty: White),
+         ],
+         upgrades: [], charge_recover: 0, force_recover: 0),
+    ]))),
+    WaitShips(2),                                  // gość wystawił statek 2
+    Act(SetPose(object: 1, pose: (x: 0, y: -160000, heading: 0))),
+    Act(AddToken(ship: 1, token: Focus)),
+    Act(AddToken(ship: 1, token: Lock(target: 2))),
+    WaitSeq(6),                                    // poza gościa
+    Act(NextPhase),                                // Planning
+    Dial(ship: 1, code: "s2"),
+    WaitSeq(9),                                    // tarcza gościa
+    FirstPlayer,
+    Act(NextPhase),                                // System
+    Act(NextPhase),                                // Activation: najpierw inicjatywa 2 (gość)
+    WaitActivated(2),
+    Reveal(ship: 1),
+    Move(ship: 1, code: "s2"),
+    Act(NextPhase),                                // Engagement
+    Act(Engage(ship: 1, target: 2)),
+    AttackRoll,
+    WaitAttack(AttackerModifiesAttack),        // okno obrońcy zamknięte
+    Reroll(source: Token(Lock(target: 2)), dice: [1]),
+    SetFace(die: 1, face: Crit),
+    SetFace(die: 2, face: Crit),
+    SetFace(die: 3, face: Blank),                  // 4 kości z bonusem zasięgu 1
+    SetFace(die: 0, face: Focus),
+    Modify(source: Token(Focus), dice: []),        // skupienie -> trafienie
+    EndDice,
+    WaitAttack(AttackerModifiesDefense),       // gość rzucił kośćmi obrony
+    EndDice,
+    WaitAttack(AttackerBeforeNeutralize),
+    EndDice,
+    WaitAttack(AttackerAfterNeutralize),
+    EndDice,
+    WaitNoAttack,                                  // gość: SetAllFaces(Blank), ApplyDamage
+]

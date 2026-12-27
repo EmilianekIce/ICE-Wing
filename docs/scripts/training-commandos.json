@@ -1,0 +1,9 @@
+{
+  "name": "Commando training",
+  "faction": "rebelalliance",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {"id": "sawgerrera", "ship": "ut60duwing", "upgrades": {"crew": ["clanwrencommandos"]}}
+  ]
+}

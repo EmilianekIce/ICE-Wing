@@ -1,0 +1,11 @@
+// Etap 7, kryterium (3): gość po restarcie z tym samym ticketem.
+(
+    steps: [
+        TopView,
+        WaitSeq(12),
+        Chat("guest: back again"),
+        WaitSeq(13),
+        SelectShip(2),
+        PrintHash,
+    ],
+)

@@ -1,0 +1,28 @@
+// Krok UI.7c: nadruki podstawek z bliska (różne statki, frakcje i łuki). Wszystkie statki
+// kursem 0, żeby napisy były czytelne z jednej strony: X-wing (mała, łuk przedni), ARC-170
+// (średnia, przód i tył), TIE/ln i TIE Advanced (mała), VT-49 (średnia, wieżyczka: bez łuku
+// stałego), TIE/rb (średnia).
+// icewing --offline --data-dir scratch\dsui-bases --pack pack
+//         --script docs\scripts\ui-scene-bases-close.ron --screenshot scratch\ui\scene-bases-close.png --exit-after 1000
+(
+    host: true,
+    bot: true,
+    steps: [
+        Setting("graphics.preset", "high"),
+        Camera(focus: (10.0, 5.0), heading: 0.0, pitch: 58.0, distance: 360.0),
+        Cards(own: false, opponent: false, panel: false),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Act(SetPose(object: 1, pose: (x: -95000, y: -55000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: -40000, y: -55000, heading: 0))),
+        Act(SetPose(object: 3, pose: (x: 300000, y: -300000, heading: 0))),
+        Act(SetPose(object: 4, pose: (x: 35000, y: -60000, heading: 0))),
+        Guest(Act(SetPose(object: 5, pose: (x: -95000, y: 40000, heading: 0)))),
+        Guest(Act(SetPose(object: 6, pose: (x: -40000, y: 40000, heading: 0)))),
+        Guest(Act(SetPose(object: 7, pose: (x: 300000, y: 300000, heading: 0)))),
+        Guest(Act(SetPose(object: 8, pose: (x: 35000, y: 50000, heading: 0)))),
+        Guest(Act(SetPose(object: 9, pose: (x: 115000, y: 50000, heading: 0)))),
+        PrintHash,
+    ],
+)

@@ -1,0 +1,4 @@
+-- Syntetyczna fikstura: pusta baza ulepszeń Legacy.
+masterUpgradesDB = {}
+
+return masterUpgradesDB

@@ -1,0 +1,24 @@
+// Etap UI-P, P.6: zetony przy bazie z bliska (statek 1 z focus, evade, stress, lock; statek 5
+// naprzeciw). Kamera nisko i blisko; wierzch zetonow z teksturami, bez obrazu na bokach.
+// docs\scripts\shots.ps1 -Script docs\scripts\uip-tokens.ron -Name tokens
+(
+    host: true,
+    bot: true,
+    steps: [
+        Setting("graphics.preset", "high"),
+        Camera(focus: (-30.0, -50.0), heading: 0.0, pitch: 55.0, distance: 200.0),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Act(SetPose(object: 1, pose: (x: 0, y: -60000, heading: 0))),
+        Guest(Act(SetPose(object: 5, pose: (x: 0, y: 60000, heading: 180000)))),
+        Act(PerformAction(ship: 1, action: Focus, difficulty: White)),
+        Act(PerformAction(ship: 1, action: Evade, difficulty: White)),
+        Act(PerformAction(ship: 1, action: Lock(target: 5), difficulty: White)),
+        Act(PerformAction(ship: 1, action: Reinforce(aft: false), difficulty: Red)),
+        Act(AddToken(ship: 1, token: Stress)),
+        Act(AddToken(ship: 1, token: Stress)),
+        WaitSeq(10),
+        PrintHash,
+    ],
+)

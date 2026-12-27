@@ -1,0 +1,25 @@
+// Krok 10b.4: menu przy statku przeciwnika (Darth Vader z zakrytą tarczą): nagłówek i stan
+// tarczy bez jej treści, zwinięta tarcza do odczytu; żadnych przycisków akcji. Statek 6
+// przeciwnika ma tarczę odsłoniętą (znacznik z manewrem), statek 5 zakrytą ("dial set").
+// icewing --offline --data-dir scratch\ds10b --pack pack
+//         --script docs\scripts\e10b-menu-opp.ron --screenshot scratch\e10b\menu-opp.png --exit-after 180
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (60.0, -120.0), heading: 0.0, pitch: 62.0, distance: 1000.0),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Act(SetPose(object: 1, pose: (x: -60000, y: -250000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: 90000, y: -260000, heading: 0))),
+        Guest(Act(SetPose(object: 5, pose: (x: -40000, y: 0, heading: 180000)))),
+        Guest(Act(SetPose(object: 6, pose: (x: -200000, y: 20000, heading: 180000)))),
+        Dial(ship: 1, code: "bl2"),
+        Guest(Dial(ship: 5, code: "k4")),
+        Guest(Dial(ship: 6, code: "s3")),
+        Guest(Reveal(ship: 6)),
+        OpenMenu(5),
+        PrintHash,
+    ],
+)

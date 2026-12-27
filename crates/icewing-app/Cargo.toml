@@ -1,0 +1,28 @@
+[package]
+name = "icewing-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "icewing"
+path = "src/main.rs"
+
+[features]
+portable = ["dep:zip"]
+self-update = []
+
+[dependencies]
+zip = { workspace = true, optional = true }
+bevy = { workspace = true, features = ["jpeg"] }
+icewing-core = { path = "../icewing-core" }
+icewing-data = { path = "../icewing-data" }
+icewing-net = { path = "../icewing-net" }
+icewing-update = { path = "../icewing-update" }
+bevy_egui = { workspace = true }
+serde = { workspace = true }
+ron = { workspace = true }
+serde_json = { workspace = true }
+# Napisy na nadruku podstawek (UI.7c); ta sama wersja co w bevy/egui.
+ab_glyph = "0.2.33"

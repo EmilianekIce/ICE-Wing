@@ -1,0 +1,550 @@
+use super::*;
+use rules::mission::{self, ResultOfGame, Scenario};
+
+fn satellite(x: i32, y: i32) -> Action {
+    Action::PlaceSatellite {
+        center: rules::Point { x, y },
+    }
+}
+
+pub(super) fn markers(scenario: Scenario) -> G {
+    let mut g = G::new();
+    g.ok(HOST, Action::SetScenario { scenario });
+    assert_eq!(
+        g.rule(HOST, satellite(0, -280_000)),
+        RuleError::FirstPlayerMissing
+    );
+    assert_eq!(g.rule(HOST, Action::NextPhase), RuleError::PlaceObjectives);
+    let first = g.first_player(HOST);
+    let five = matches!(scenario, Scenario::Assault | Scenario::Salvage);
+    let side = if (first == HOST) == five { -1 } else { 1 };
+    let one = satellite(0, side * 280_000);
+    assert_eq!(
+        g.rule(first.opponent(), one.clone()),
+        RuleError::SatelliteTurn
+    );
+    assert_eq!(
+        g.rule(first, satellite(0, -side * 280_000)),
+        RuleError::SatelliteEdge
+    );
+    assert_eq!(
+        g.rule(first, satellite(0, side * 236_000)),
+        RuleError::SatelliteRange
+    );
+    assert_eq!(
+        g.rule(first, satellite(i32::MIN, i32::MAX)),
+        RuleError::SatelliteEdge
+    );
+    g.ok(first, one.clone());
+    assert!(g.undo(first));
+    g.ok(first, one);
+    g.ok(first.opponent(), satellite(0, -side * 280_000));
+    if five {
+        assert_eq!(
+            g.rule(first, satellite(10_000, -side * 270_000)),
+            RuleError::SatelliteRange
+        );
+        g.ok(first, satellite(-250_000, -side * 130_000));
+        g.ok(first.opponent(), satellite(250_000, side * 130_000));
+    }
+    assert!(g.s.mission.ready());
+    assert_eq!(mission::placing(&g.s), None);
+    assert_eq!(g.rule(first, satellite(0, 0)), RuleError::WrongPhase);
+    g
+}
+
+#[test]
+fn xwa_knowledge_spends_charge_and_requires_a_choice_only_for_four_points() {
+    let mut g = markers(Scenario::AncientKnowledge);
+    g.squad(HOST, &[1, 2]);
+    g.squad(GUEST, &[3]);
+    let y = g.s.mission.satellites()[1].y;
+    g.place(1, Pose::new(0, -150_000, 0));
+    g.place(2, Pose::new(0, y - 80_000, 0));
+    g.place(3, Pose::new(0, 150_000, 180_000));
+    g.ok(
+        HOST,
+        Action::SetPhase {
+            phase: Phase::Activation,
+            round: 2,
+        },
+    );
+    for ship in 1..=3 {
+        g.dial(ship, Maneuver::straight(1));
+    }
+    let transmit = |ship, cache| Action::Transmit { ship, cache };
+    assert_eq!(g.rule(HOST, transmit(1, 0)), RuleError::CacheDenied);
+    g.activate(1);
+    g.err(GUEST, transmit(1, 0));
+    g.err(HOST, transmit(1, 255));
+    g.err(HOST, transmit(1, 1));
+    g.ok(HOST, transmit(1, 0));
+    assert!(g.s.mission.knows(1));
+    assert!(!g.s.mission.charged(0));
+    assert!(g.undo(HOST));
+    assert!(g.s.mission.charged(0));
+    g.ok(HOST, transmit(1, 0));
+    g.activate(2);
+    g.ok(HOST, transmit(2, 1));
+    assert!(g.s.mission.knows(2));
+    g.activate(3);
+    // Znacznik centralny bez ładunku. Nieudana próba nie przyznaje wiedzy.
+    let ev = g.ok(GUEST, transmit(3, 0));
+    assert!(matches!(
+        ev.as_slice(),
+        [Event::CacheAction { success: false, .. }]
+    ));
+    assert!(!g.s.mission.knows(3));
+    g.next();
+    end(&mut g);
+    assert_eq!(g.s.player(HOST).score, 4);
+    assert!((0..3).all(|i| g.s.mission.charged(i)));
+    assert_eq!(g.s.mission.must_forget(), Some(HOST));
+    let forget = |ship| Action::ForgetKnowledge { ship };
+    assert_eq!(g.rule(GUEST, Action::NextPhase), RuleError::ChooseKnowledge);
+    g.err(GUEST, forget(1));
+    g.err(HOST, forget(3));
+    check_replay(&g);
+    g.ok(HOST, forget(1));
+    assert!(!g.s.mission.knows(1));
+    assert!(g.undo(HOST));
+    assert!(g.s.mission.knows(1));
+    assert!(g.undo(HOST));
+    assert!(!g.s.mission.charged(0));
+    assert_eq!(g.s.player(HOST).score, 0);
+    g.next();
+    g.ok(HOST, forget(2));
+    g.next();
+    assert!(g.s.mission.knows(1));
+    assert!(!g.s.mission.knows(2));
+    g.set(1, Counter::Hull, 0);
+    assert!(!g.s.mission.knows(1));
+    assert!(g.undo(HOST));
+    assert!(g.s.mission.knows(1));
+    check_replay(&g);
+}
+
+#[test]
+fn xwa_threshold_needs_a_lead_even_with_both_players_at_fifty() {
+    let mut g = G::new();
+    for p in PlayerId::ALL {
+        g.squad_of(
+            p,
+            vec![
+                ShipCard {
+                    points: 46,
+                    ..card(1)
+                },
+                ShipCard {
+                    points: 4,
+                    ..card(2)
+                },
+            ],
+        );
+    }
+    g.ok(
+        HOST,
+        Action::SetPhase {
+            phase: Phase::Engagement,
+            round: 3,
+        },
+    );
+    for id in [1, 3] {
+        g.set(id, Counter::Hull, 0);
+    }
+    end(&mut g);
+    g.ok(HOST, Action::SetObjectives { points: 4 });
+    assert_eq!(mission::result(&g.s), Some(ResultOfGame::Won(HOST)));
+    g.set(2, Counter::Hull, 1);
+    g.ok(GUEST, Action::SetObjectives { points: 2 });
+    assert_eq!(g.s.player(HOST).score, 50);
+    assert_eq!(g.s.player(GUEST).score, 50);
+    assert_eq!(mission::result(&g.s), None);
+    g.next();
+    assert_eq!(g.s.round, 4);
+    check_replay(&g);
+}
+
+#[test]
+fn xwa_assault_counts_medium_and_large_twice_and_ties_control_nothing() {
+    for (size, expected) in [
+        (BaseSize::Small, 2),
+        (BaseSize::Medium, 4),
+        (BaseSize::Large, 4),
+    ] {
+        let mut g = markers(Scenario::Assault);
+        g.squad_of(HOST, vec![ShipCard { size, ..card(2) }, card(3)]);
+        g.squad(GUEST, &[4, 5]);
+        g.place(1, Pose::new(-75_000, 0, 0));
+        g.place(2, Pose::new(0, -280_000, 0));
+        g.place(3, Pose::new(75_000, 0, 0));
+        g.place(4, Pose::new(0, 280_000, 0));
+        g.ok(
+            HOST,
+            Action::SetPhase {
+                phase: Phase::Engagement,
+                round: 2,
+            },
+        );
+        end(&mut g);
+        assert_eq!(g.s.player(HOST).score, expected);
+        assert_eq!(g.s.player(GUEST).score, 2);
+        assert!(g.undo(HOST));
+        assert_eq!(g.s.player(GUEST).score, 0);
+        g.next();
+        assert_eq!(g.s.player(HOST).score, expected);
+        check_replay(&g);
+    }
+}
+
+fn scramble_game(round: u16, x: i32) -> G {
+    let mut g = markers(Scenario::Scramble);
+    g.squad(HOST, &[1]);
+    g.squad(GUEST, &[3]);
+    g.place(1, Pose::new(x, -150_000, 0));
+    g.place(2, Pose::new(0, 150_000, 180_000));
+    g.ok(
+        HOST,
+        Action::SetPhase {
+            phase: Phase::Activation,
+            round,
+        },
+    );
+    for ship in [1, 2] {
+        g.dial(ship, Maneuver::straight(1));
+    }
+    g.activate(1);
+    g
+}
+
+#[test]
+fn xwa_action_granted_after_a_maneuver_does_not_consume_the_scenario_step() {
+    let mut g = markers(Scenario::Scramble);
+    let mut ship = card(1);
+    ship.program = ron::from_str(
+        r#"(abilities:[(
+        label:"Additional focus", mode:Must, when:Event(ManeuverExecuted,This),
+        steps:[GrantAction(who:This,filter:Kinds([Focus]))])])"#,
+    )
+    .unwrap();
+    g.squad_of(HOST, vec![ship]);
+    g.squad(GUEST, &[3]);
+    g.place(1, Pose::new(0, -150_000, 0));
+    g.place(2, Pose::new(0, 350_000, 180_000));
+    g.ok(
+        HOST,
+        Action::SetPhase {
+            phase: Phase::Activation,
+            round: 2,
+        },
+    );
+    g.dial(1, Maneuver::straight(1));
+    g.activate(1);
+    assert!(g.s.abilities.busy());
+    let claim = Action::Scramble {
+        ship: 1,
+        satellite: 0,
+    };
+    assert_eq!(g.rule(HOST, claim.clone()), RuleError::ScrambleDenied);
+    let boost = Action::ExecuteActionMove {
+        ship: 1,
+        action_move: ActionMove::Boost {
+            bearing: crate::geometry::Bearing::Straight,
+            speed: 1,
+            direction: None,
+        },
+    };
+    assert_eq!(
+        g.rule(HOST, boost.clone()),
+        RuleError::NotGranted { ship: 1 }
+    );
+    g.ok(
+        HOST,
+        Action::PerformAction {
+            ship: 1,
+            action: crate::action::ShipAction::Focus,
+            difficulty: Difficulty::White,
+        },
+    );
+    assert!(!g.s.abilities.busy());
+    g.ok(HOST, claim);
+    assert_eq!(g.rule(HOST, boost), RuleError::ActionStepClosed { ship: 1 });
+    assert_eq!(g.s.mission.control(0), Some(HOST));
+    check_replay(&g);
+}
+
+#[test]
+fn xwa_scramble_takeover_and_undo_control_before_scoring() {
+    let claim = |ship| Action::Scramble { ship, satellite: 0 };
+    let mut g = scramble_game(1, 0);
+    assert_eq!(g.rule(HOST, claim(1)), RuleError::ScrambleDenied);
+    let mut g = scramble_game(2, 0);
+    assert_eq!(g.rule(GUEST, claim(1)), RuleError::ScrambleDenied);
+    assert_eq!(
+        g.rule(
+            HOST,
+            Action::Scramble {
+                ship: 1,
+                satellite: 1
+            }
+        ),
+        RuleError::ScrambleDenied
+    );
+    g.ok(HOST, claim(1));
+    assert_eq!(g.s.mission.control(0), Some(HOST));
+    g.err(HOST, claim(1));
+    g.activate(2);
+    g.ok(GUEST, claim(2));
+    assert_eq!(g.s.mission.control(0), Some(GUEST));
+    assert!(g.undo(GUEST));
+    assert_eq!(g.s.mission.control(0), Some(HOST));
+    g.ok(GUEST, claim(2));
+    g.next();
+    end(&mut g);
+    assert_eq!(g.s.player(HOST).score, 0);
+    assert_eq!(g.s.player(GUEST).score, 4);
+    g.next();
+    assert_eq!(g.s.mission.control(0), Some(GUEST));
+    check_replay(&g);
+}
+
+#[test]
+fn xwa_scramble_failure_spends_action_without_capture_or_action_event() {
+    let mut g = scramble_game(2, 350_000);
+    let focus = Action::PerformAction {
+        ship: 1,
+        action: crate::action::ShipAction::Focus,
+        difficulty: Difficulty::White,
+    };
+    let events = g.ok(
+        HOST,
+        Action::Scramble {
+            ship: 1,
+            satellite: 0,
+        },
+    );
+    assert!(matches!(
+        events.as_slice(),
+        [Event::ScrambleFailed { ship: 1 }]
+    ));
+    assert_eq!(g.s.mission.control(0), None);
+    assert_eq!(
+        g.rule(HOST, focus.clone()),
+        RuleError::ActionStepClosed { ship: 1 }
+    );
+    assert!(g.undo(HOST));
+    g.ok(HOST, focus);
+    check_replay(&g);
+}
+
+fn match_50(round: u16, chance: bool) -> G {
+    let mut g = G::new();
+    if chance {
+        g.ok(
+            HOST,
+            Action::SetScenario {
+                scenario: Scenario::ChanceEngagement,
+            },
+        );
+    }
+    for p in PlayerId::ALL {
+        let mut squad = squad(&[6, 5, 4]);
+        for (ship, value) in squad.ships.iter_mut().zip([11, 17, 20]) {
+            ship.points = value;
+            ship.shields = 2;
+        }
+        squad.points = 48;
+        g.ok(p, Action::SpawnSquad { player: p, squad });
+    }
+    g.ok(
+        HOST,
+        Action::SetPhase {
+            phase: Phase::Engagement,
+            round,
+        },
+    );
+    g
+}
+
+fn end(g: &mut G) {
+    while let Some(&id) = g.current().first() {
+        g.ok(g.owner(id), Action::Pass { ship: id });
+    }
+    g.next();
+    assert_eq!(g.s.phase, Phase::End);
+}
+
+fn check_replay(g: &G) {
+    let save = SaveFile::new(GameState::new(GAME), g.log.clone());
+    let restored = SaveFile::from_bytes(&save.to_bytes())
+        .unwrap()
+        .restore()
+        .unwrap();
+    assert_eq!(restored, g.s);
+    assert_eq!(state_hash(&restored), state_hash(&g.s));
+}
+
+#[test]
+fn xwa_half_once_across_repairs_removal_and_undo() {
+    let mut g = match_50(2, false);
+    assert_eq!(g.s.player(GUEST).score, 0);
+    g.set(1, Counter::Shields, 0);
+    assert_eq!(g.s.player(GUEST).score, 0); // 3 z 5
+    g.set(1, Counter::Hull, 2);
+    assert_eq!(g.s.player(GUEST).score, 5);
+    g.set(4, Counter::Hull, 0);
+    assert_eq!(g.s.player(HOST).score, 11);
+    assert!(g.undo(HOST));
+    assert_eq!(g.s.player(GUEST).score, 0);
+    assert_eq!(g.s.player(HOST).score, 11);
+    g.set(1, Counter::Hull, 2);
+    g.set(1, Counter::Shields, 2);
+    assert_eq!(g.s.player(GUEST).score, 5);
+    g.set(1, Counter::Shields, 0);
+    assert_eq!(g.s.player(GUEST).score, 5);
+    g.set(1, Counter::Hull, 0);
+    assert_eq!(g.s.player(GUEST).score, 11);
+    assert_eq!(mission::score(&g.s, GUEST).half, 0);
+    assert!(g.undo(HOST));
+    assert_eq!(g.s.player(GUEST).score, 5);
+    let mut bad = g.s.clone();
+    bad.players[1].score += 1;
+    assert!(bad.validate().is_err());
+    check_replay(&g);
+}
+
+#[test]
+fn xwa_deficit_only_on_elimination_and_game_over_is_reversible() {
+    let mut g = match_50(3, false);
+    for ship in [1, 2] {
+        g.set(ship, Counter::Hull, 0);
+    }
+    assert_eq!(g.s.player(GUEST).score, 28);
+    g.set(3, Counter::Hull, 0);
+    assert_eq!(g.s.player(GUEST).score, 50);
+    assert_eq!(mission::score(&g.s, GUEST).deficit, 2);
+    assert!(!g.s.mission.finished());
+    assert!(g.undo(HOST));
+    assert_eq!(g.s.player(GUEST).score, 28);
+    g.set(3, Counter::Hull, 0);
+    end(&mut g);
+    g.ok(GUEST, Action::SetObjectives { points: 2 });
+    assert!(matches!(
+        g.ok(HOST, Action::NextPhase).as_slice(),
+        [Event::GameEnded {
+            winner: Some(GUEST),
+            scores: [0, 52]
+        }]
+    ));
+    assert!(g.s.mission.finished());
+    assert_eq!(g.rule(GUEST, Action::Undo), RuleError::GameOver);
+    assert_eq!(g.rule(HOST, Action::NextPhase), RuleError::GameOver);
+    assert_eq!(
+        g.rule(
+            GUEST,
+            Action::AddToken {
+                ship: 4,
+                token: Token::Focus
+            }
+        ),
+        RuleError::GameOver
+    );
+    g.ok(GUEST, Action::Chat { text: "gg".into() });
+    assert!(g.undo(HOST));
+    assert!(!g.s.mission.finished());
+    assert!(g.undo(GUEST));
+    assert_eq!(g.s.player(GUEST).score, 50);
+    g.next();
+    check_replay(&g);
+}
+
+#[test]
+fn xwa_manual_scores_belong_to_player_and_round() {
+    let mut g = match_50(2, false);
+    let award = |points| Action::SetObjectives { points };
+    assert_eq!(g.rule(HOST, award(2)), RuleError::WrongPhase);
+    end(&mut g);
+    assert_eq!(g.rule(HOST, award(3)), RuleError::InvalidObjectives);
+    g.ok(GUEST, award(4));
+    assert_eq!(g.rule(HOST, award(4)), RuleError::InvalidObjectives);
+    g.ok(HOST, award(2));
+    g.ok(GUEST, award(2));
+    assert_eq!(g.s.player(GUEST).score, 2);
+    assert!(g.undo(GUEST));
+    assert_eq!(g.s.player(GUEST).score, 4);
+    assert!(g.undo(HOST));
+    assert!(g.undo(HOST)); // wejście do End, w tym cudzy wpis o celach
+    assert_eq!(g.s.player(GUEST).score, 0);
+    g.next();
+    assert!(!g.undo(GUEST)); // stary wpis z poprzedniego wejścia do End
+    g.ok(GUEST, award(4));
+    g.next();
+    assert!(!g.undo(GUEST)); // po rozpoczęciu następnej rundy
+    assert_eq!(g.s.player(GUEST).score, 4);
+    check_replay(&g);
+}
+
+#[test]
+fn xwa_chance_scores_from_edge_only_once_after_first_round() {
+    let mut g = G::new();
+    let choose = Action::SetScenario {
+        scenario: Scenario::ChanceEngagement,
+    };
+    assert_eq!(g.rule(GUEST, choose.clone()), RuleError::HostOnly);
+    g.ok(HOST, choose.clone());
+    assert!(g.undo(HOST));
+    assert_eq!(g.s.mission.scenario, Scenario::Manual);
+    for (round, y, expected) in [(1, 200_000, 0), (2, 238_000, 2), (2, 238_001, 4)] {
+        let mut g = G::new();
+        g.ok(HOST, choose.clone());
+        for p in [HOST, GUEST] {
+            g.squad(p, &[4]);
+        }
+        // Obrót o 45°: narożnik małego statku sięga R2, podczas gdy środek jest dalej.
+        for (object, pose) in [(1, Pose::new(0, -246_284, 45_000)), (2, Pose::new(0, y, 0))] {
+            g.ok(g.owner(object), Action::SetPose { object, pose });
+        }
+        g.ok(
+            HOST,
+            Action::SetPhase {
+                phase: Phase::Engagement,
+                round,
+            },
+        );
+        assert_eq!(g.rule(HOST, choose.clone()), RuleError::WrongPhase);
+        end(&mut g);
+        assert_eq!(g.s.player(HOST).score, expected);
+        assert_eq!(g.s.player(GUEST).score, if expected == 2 { 2 } else { 0 });
+        g.err(GUEST, Action::SetObjectives { points: 4 });
+        assert!(g.undo(HOST));
+        assert_eq!(g.s.player(HOST).score, 0);
+        g.next();
+        assert_eq!(g.s.player(HOST).score, expected);
+        check_replay(&g);
+    }
+}
+
+#[test]
+fn xwa_last_round_and_simultaneous_destruction() {
+    let mut g = match_50(12, false);
+    end(&mut g);
+    assert_eq!(mission::result(&g.s), Some(ResultOfGame::Draw));
+    g.ok(HOST, Action::SetObjectives { points: 4 });
+    g.next();
+    assert!(g.s.mission.finished());
+    assert_eq!(g.s.round, 12);
+    assert_eq!(mission::result(&g.s), Some(ResultOfGame::Won(HOST)));
+    check_replay(&g);
+    let mut g = match_50(1, false);
+    for ship in 1..=6 {
+        g.set(ship, Counter::Hull, 0);
+    }
+    end(&mut g);
+    assert_eq!(
+        g.rule(HOST, Action::SetObjectives { points: 4 }),
+        RuleError::WrongPhase
+    );
+    g.next();
+    assert_eq!(mission::result(&g.s), Some(ResultOfGame::Draw));
+    check_replay(&g);
+}

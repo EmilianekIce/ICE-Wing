@@ -1,0 +1,20 @@
+// Krok 12b.7: kości 3D w tackach. Gospodarz rzuca 3 czerwone, gość 2 zielone; okienka tacy
+// rzutów (lewa kolumna: atak wyżej, obrona niżej) pokazują obrazy swoich tacek. W trybie
+// zrzutu kości leżą od pierwszej klatki w stanie końcowym, górną ścianką równą wynikowi
+// z dziennika (wiersze "P1 rolled red", "P2 rolled green").
+// icewing --script docs\scripts\e12b-dice.ron --screenshot scratch\e12b\dice.png --exit-after 200
+//         --offline --data-dir scratch\ds12b --pack pack
+// To samo z --no-pack: ośmiościan z teksturą rysowaną w kodzie. ICEWING_DICE_T=0.3 zamraża ruch
+// w 0,3 s rzutu (podgląd toru).
+(
+    host: true,
+    bot: true,
+    steps: [
+        TestShip(0),
+        Guest(TestShip(1)),
+        WaitShips(2),
+        Roll(red: 3),
+        Guest(Roll(green: 2)),
+        PrintHash,
+    ],
+)

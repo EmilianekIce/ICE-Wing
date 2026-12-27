@@ -1,0 +1,19 @@
+{
+  "name": "heightened",
+  "faction": "rebelalliance",
+  "ruleset": "xwa",
+  "points": 0,
+  "version": "50P-2.1.1",
+  "pilots": [
+    {
+      "id": "lukeskywalker",
+      "ship": "t65xwing",
+      "points": 0,
+      "upgrades": {
+        "force-power": [
+          "heightenedperception"
+        ]
+      }
+    }
+  ]
+}

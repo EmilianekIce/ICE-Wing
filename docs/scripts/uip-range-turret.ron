@@ -1,0 +1,32 @@
+// Krok P.7: wiezyczka. Oicunn (VT-49, podwojna wiezyczka) hosta obrocony w lewo; zakladka
+// Attack ma rzad Turret (przeniesiony z Measure); A uzbraja atak -> pasma 1/2/3 w lukach
+// lewym i prawym (biezacy kierunek wskaznika).
+// Statki: host 1 Oicunn (3), 2 Countess Ryad (4), 3 Ved Foslo (4); gosc 4 Luke (5),
+// 5 Red Sq. Veteran (3). Walka od razu: Luke, Ryad i Ved pasuja, kolejka Oicunna.
+// docs\scripts\shots.ps1 -Script docs\scripts\uip-range-turret.ron -Name uip-range-turret
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (-40.0, -110.0), heading: 0.0, pitch: 62.0, distance: 1150.0),
+        Squad("uip-empire.json"),
+        Guest(Squad("ui-cards-rebels.json")),
+        WaitShips(5),
+        Act(SetPose(object: 1, pose: (x: -40000, y: -170000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: 250000, y: -300000, heading: 0))),
+        Act(SetPose(object: 3, pose: (x: 340000, y: -300000, heading: 0))),
+        Guest(Act(SetPose(object: 4, pose: (x: -280000, y: -120000, heading: 90000)))),
+        Guest(Act(SetPose(object: 5, pose: (x: 120000, y: 140000, heading: 180000)))),
+        Act(SetPhase(phase: Engagement, round: 1)),
+        Guest(Pass(4)),
+        Pass(2),
+        Pass(3),
+        Act(RotateTurret(ship: 1, facing: Left)),
+        OpenMenu(1),
+        Sleep(200),
+        ConsoleTab("Attack"),
+        Key("A"),
+        ExpectOverlay("bands"),
+        PrintHash,
+    ],
+)

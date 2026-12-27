@@ -1,0 +1,64 @@
+[
+  {
+    "name": "Boost Coil",
+    "limited": 0,
+    "xws": "boostcoil",
+    "sides": [
+      {
+        "title": "Boost Coil",
+        "type": "Talent",
+        "ability": "Invented upgrade ability.",
+        "slots": [
+          "Talent"
+        ],
+        "charges": {
+          "value": 1,
+          "recovers": 0
+        },
+        "grants": [
+          {
+            "type": "action",
+            "value": {
+              "type": "Boost",
+              "difficulty": "White"
+            }
+          }
+        ]
+      }
+    ],
+    "cost": {
+      "value": 2
+    },
+    "restrictions": [
+      {
+        "sizes": [
+          "Small"
+        ]
+      }
+    ],
+    "standard": true,
+    "extended": true,
+    "epic": true
+  },
+  {
+    "name": "Wing Command",
+    "limited": 1,
+    "xws": "wingcommand",
+    "sides": [
+      {
+        "title": "Wing Command",
+        "type": "Command",
+        "ability": "Invented Epic-only ability.",
+        "slots": [
+          "Command"
+        ]
+      }
+    ],
+    "cost": {
+      "value": 2
+    },
+    "standard": false,
+    "extended": false,
+    "epic": true
+  }
+]

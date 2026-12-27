@@ -1,0 +1,25 @@
+// Krok 12a: zagłuszenie z obowiązkowym wyborem. Statek 1 hosta i statek 5 gościa w zasięgu 1;
+// statek 5 ma skupienie i unik; host wykonuje akcję zagłuszenia (pasek akcji z danych tego nie
+// wymaga, rdzeń sprawdza tylko zasady). Zrzut: okno "Jam: choose a token" u hosta (wybiera
+// zagłuszający, RR JAM) z przyciskami focus i evade, w dzienniku wiersz o zagłuszeniu.
+// Statki: host 1 Luke (5), 2-3 Red Squadron Veteran (3), 4 Garven Dreis (4);
+//         gość 5 Vader (6), 6-7 Black Squadron Ace (3), 8 Oicunn (3), 9 Onyx Sentry (3).
+// icewing --offline --data-dir scratch\ds12a-jam --pack pack
+//         --script docs\scripts\e12a-jam.ron --screenshot scratch\e12a\jam.png --exit-after 200
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 60.0, distance: 520.0),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Act(SetPose(object: 1, pose: (x: 0, y: -60000, heading: 0))),
+        Guest(Act(SetPose(object: 5, pose: (x: 0, y: 60000, heading: 180000)))),
+        Guest(Act(PerformAction(ship: 5, action: Focus, difficulty: White))),
+        Guest(Act(PerformAction(ship: 5, action: Evade, difficulty: White))),
+        Act(PerformAction(ship: 1, action: Jam(target: 5), difficulty: White)),
+        WaitSeq(7),
+        PrintHash,
+    ],
+)

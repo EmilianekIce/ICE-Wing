@@ -1,0 +1,9 @@
+{
+  "name": "Seventh Sister",
+  "faction": "galacticempire",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {"id": "seventhsister", "ship": "tieadvancedv1", "upgrades": {"talent": ["crackshot"]}}
+  ]
+}

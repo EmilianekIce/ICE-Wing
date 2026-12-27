@@ -1,0 +1,490 @@
+//! Rozstawienie, odległości od obrysu, cofanie na przemian i podatność na namierzenie.
+use super::*;
+use crate::action::ShipAction;
+use crate::geometry::obstacle::lookup;
+use rules::{mission::Scenario, obstacle};
+
+fn selection(keys: &[&str]) -> Action {
+    Action::SelectObstacles {
+        xws: keys.iter().map(|k| k.to_string()).collect(),
+    }
+}
+
+fn place(id: ObjectId, x: i32, y: i32) -> Action {
+    Action::PlaceObstacle {
+        id,
+        pose: Pose::new(x * 1000, y * 1000, 0),
+    }
+}
+
+impl G {
+    pub(super) fn setup_obstacles(&mut self, xws: &str, pose: Pose) -> ObjectId {
+        let mut keys = vec![xws];
+        for k in ["coreasteroid1", "coreasteroid2", "coreasteroid3"] {
+            if k != xws && keys.len() < 3 {
+                keys.push(k);
+            }
+        }
+        self.ok(HOST, selection(&keys));
+        self.ok(
+            GUEST,
+            selection(&["coreasteroid0", "coreasteroid1", "coreasteroid2"]),
+        );
+        if self.s.first_player.is_none() {
+            self.first_player(HOST);
+        }
+        let id = self.s.obstacles.tokens[0].id;
+        for action in [
+            Action::PlaceObstacle { id, pose },
+            place(id + 1, -200, -190),
+            place(id + 2, 200, -190),
+            place(id + 3, -200, 190),
+            place(id + 4, 200, 190),
+            place(id + 5, 200, 0),
+        ] {
+            self.ok(obstacle::placing(&self.s).unwrap(), action);
+        }
+        assert!(self.s.obstacles.ready());
+        id
+    }
+}
+
+fn verify(g: &G) {
+    let split = g.log.len() / 2;
+    let snapshot = replay(GameState::new(GAME), &g.log[..split]).unwrap();
+    let save = SaveFile::new(snapshot, g.log[split..].to_vec());
+    let restored = SaveFile::from_bytes(&save.to_bytes())
+        .unwrap()
+        .checked_restore()
+        .unwrap();
+    assert_eq!(state_hash(&restored), state_hash(&g.s));
+    assert_eq!(restored, g.s);
+}
+
+#[test]
+fn xwa_setup_common_pool_turns_and_no_undo_across_other_players_placement() {
+    let mut g = G::new();
+    let keys = ["coreasteroid5", "gascloud1", "yt2400debris0"];
+    for invalid in [
+        selection(&keys[..2]),
+        selection(&["a", "b", "c"]),
+        selection(&[keys[0], keys[1], keys[1]]),
+    ] {
+        assert_eq!(g.rule(HOST, invalid), RuleError::ObstacleSelection);
+    }
+    g.ok(GUEST, selection(&keys));
+    g.ok(HOST, selection(&keys));
+    assert!(g.undo(GUEST));
+    assert_eq!(g.s.obstacles.tokens.len(), 3);
+    assert_eq!(g.rule(HOST, Action::NextPhase), RuleError::PlaceObstacles);
+    assert_eq!(
+        g.rule(
+            HOST,
+            Action::SetPhase {
+                phase: Phase::End,
+                round: 2
+            }
+        ),
+        RuleError::PlaceObstacles
+    );
+    g.ok(GUEST, selection(&keys));
+    g.ok(
+        HOST,
+        Action::SetScenario {
+            scenario: Scenario::ChanceEngagement,
+        },
+    );
+    assert_eq!(
+        g.rule(HOST, place(10001, -200, 0)),
+        RuleError::FirstPlayerMissing
+    );
+    let p = g.first_player(HOST);
+    let q = p.opponent();
+    let id = if p == HOST { 10004 } else { 10001 };
+    let other = if p == HOST { 10001 } else { 10004 };
+    assert_eq!(g.rule(q, place(id, 200, 0)), RuleError::ObstacleTurn);
+    assert_eq!(g.rule(p, place(id, 0, 0)), RuleError::ObstacleOverlap);
+    assert_eq!(g.rule(p, place(id, 250, 0)), RuleError::ObstacleEdge);
+    g.ok(p, place(id, 200, 0));
+    assert_eq!(g.rule(q, place(id, 200, 40)), RuleError::ObstacleTurn);
+    assert_eq!(g.rule(p, selection(&[])), RuleError::ObstacleSelection);
+    assert_eq!(g.rule(q, place(other, 80, 0)), RuleError::ObstacleRange);
+    assert_eq!(
+        g.rule(
+            HOST,
+            Action::SetScenario {
+                scenario: Scenario::Manual
+            }
+        ),
+        RuleError::ObstacleTurn
+    );
+    g.ok(q, place(other, -200, 0));
+    assert!(!g.undo(p));
+    assert_eq!(obstacle::placing(&g.s), Some(p));
+    assert!(g.undo(q));
+    assert_eq!(obstacle::placing(&g.s), Some(q));
+    assert_eq!(rules::obstacles(&g.s).len(), 1);
+    verify(&g);
+}
+
+#[test]
+fn xwa_setup_checks_rotated_vertices_strict_edge_and_stale_reposition() {
+    let mut g = G::new();
+    let keys = ["coreasteroid0", "coreasteroid1", "coreasteroid2"];
+    for p in PlayerId::ALL {
+        g.ok(p, selection(&keys));
+    }
+    let p = g.first_player(HOST);
+    let def = lookup(keys[0]).unwrap();
+    let heading = 37_000;
+    let right = def
+        .outline(Pose::new(0, 0, heading))
+        .iter()
+        .map(|v| libm::round(v.x * 1000.) as i32)
+        .max()
+        .unwrap();
+    let boundary = |x| Action::PlaceObstacle {
+        id: 10001,
+        pose: Pose::new(x, 0, heading),
+    };
+    assert_eq!(
+        g.rule(p, boundary(257_200 - right)),
+        RuleError::ObstacleEdge
+    );
+    g.ok(p, boundary(257_199 - right));
+    assert!(g.undo(p));
+    g.ok(p, place(10001, -200, 0));
+    g.ok(p, place(10001, 200, 0));
+    assert!(g.undo(p));
+    g.ok(p, place(10001, 200, 0));
+    g.ok(p.opponent(), place(10002, -200, 0));
+    assert!(!g.undo(p));
+    assert_eq!(g.s.obstacles.tokens[0].pose, Some(Pose::new(200_000, 0, 0)));
+    verify(&g);
+}
+
+#[test]
+fn xwa_objectives_come_first_and_cannot_disappear_beneath_obstacles() {
+    let mut g = G::new();
+    g.ok(
+        HOST,
+        Action::SetScenario {
+            scenario: Scenario::Scramble,
+        },
+    );
+    for p in PlayerId::ALL {
+        g.ok(
+            p,
+            selection(&["coreasteroid0", "coreasteroid1", "gascloud2"]),
+        );
+    }
+    let p = g.first_player(GUEST);
+    assert_eq!(g.rule(p, place(10001, 0, 180)), RuleError::PlaceObjectives);
+    for a in [p, p.opponent()] {
+        g.ok(
+            a,
+            Action::PlaceSatellite {
+                center: rules::Point {
+                    x: 0,
+                    y: if a == HOST { 280_000 } else { -280_000 },
+                },
+            },
+        );
+    }
+    g.ok(p, place(10001, 180, 0));
+    assert!(!g.undo(p.opponent()));
+    assert!(g.s.mission.ready());
+    verify(&g);
+}
+
+#[test]
+fn xwa_obstruction_adds_only_one_die_and_the_board_survives_round_transition() {
+    let mut g = G::new();
+    g.squad(HOST, &[5]);
+    g.squad(GUEST, &[2]);
+    g.face_off(90);
+    let id = g.setup_obstacles("coreasteroid5", Pose::default());
+    let attack = rules::declare(&g.s, 1, 2, Weapon::default())
+        .unwrap()
+        .unwrap();
+    assert_eq!(attack.obstructed_by, vec![id]);
+    assert_eq!((attack.attack, attack.defense), (3, 3));
+    let p = g.s.obstacles.tokens[0].placed_by.unwrap();
+    g.next();
+    assert_eq!(g.rule(p, place(id, 0, 0)), RuleError::WrongPhase);
+    assert_eq!(g.rule(p, selection(&[])), RuleError::WrongPhase);
+    assert!(!g.undo(GUEST));
+    assert!(g.s.obstacles.ready());
+    let mut bad = g.s.clone();
+    bad.obstacles.tokens[1].pose = bad.obstacles.tokens[0].pose;
+    assert!(bad.validate().is_err());
+    bad.obstacles.tokens[0].xws = "unknown".into();
+    assert!(bad.validate().is_err());
+    verify(&g);
+}
+
+#[test]
+fn xwa_equal_attack_lines_allow_the_attacker_to_choose_obstruction() {
+    let mut g = G::new();
+    let mut large = card(5);
+    large.size = BaseSize::Large;
+    g.squad_of(HOST, vec![large.clone()]);
+    large.initiative = 2;
+    g.squad_of(GUEST, vec![large]);
+    g.face_off(120);
+    // Pierwszy żeton jest na wysokości strzału, ale leży zupełnie z boku.
+    // Nie wolno przedłużyć krawędzi podstawki do jego obrysu.
+    let id = g.setup_obstacles("coreasteroid0", Pose::new(-200_000, 0, 0)) + 5;
+    let placer = g.s.obstacles.token(id).unwrap().placed_by.unwrap();
+    g.ok(placer, place(id, 0, 0));
+    g.ok(
+        HOST,
+        Action::SetPhase {
+            phase: Phase::Engagement,
+            round: 1,
+        },
+    );
+    let weapon = Weapon::default();
+    g.ok(
+        HOST,
+        Action::Engage {
+            ship: 1,
+            target: 2,
+            weapon,
+        },
+    );
+    assert!(!g.s.attack.as_ref().unwrap().obstructed);
+    assert_eq!(rules::defense_dice(&g.s), 2);
+    assert!(g.undo(HOST));
+    let action = Action::EngageObstructed {
+        ship: 1,
+        target: 2,
+        weapon,
+    };
+    let ev = g.ok(HOST, action.clone());
+    assert!(matches!(&ev[0],Event::Engaged{dice:Some(d),..} if d.obstructed_by == [id]));
+    assert!(g.s.attack.as_ref().unwrap().obstructed);
+    assert_eq!(rules::defense_dice(&g.s), 3);
+    assert_eq!(g.rule(HOST, action), RuleError::AttackInProgress);
+    verify(&g);
+}
+
+#[test]
+fn xwa_deploy_initiative_tie_zone_overlap_and_undo_after_other_player() {
+    let mut g = G::new();
+    g.squad(HOST, &[2, 4]);
+    g.squad(GUEST, &[2]);
+    g.ok(
+        HOST,
+        Action::SetScenario {
+            scenario: Scenario::ChanceEngagement,
+        },
+    );
+    let set = |object, x, y, heading| Action::SetPose {
+        object,
+        pose: Pose::new(x, y, heading),
+    };
+    let h = set(1, 0, -377_200, 0);
+    let late = set(2, 120_000, -405_000, 45_000);
+    let v = set(3, 0, 437_200, 180_000);
+    g.ok(
+        HOST,
+        selection(&["gascloud2", "coreasteroid1", "coreasteroid2"]),
+    );
+    assert_eq!(g.rule(HOST, h.clone()), RuleError::PlaceObstacles);
+    g.setup_obstacles("gascloud2", Pose::new(-200_000, 0, 0));
+    assert_eq!(g.rule(HOST, Action::NextPhase), RuleError::DeployTurn);
+    assert_eq!(g.rule(HOST, late.clone()), RuleError::DeployTurn);
+    assert_eq!(g.rule(HOST, v.clone()), RuleError::DeployOwner);
+    let (a, b) = if g.s.first_player == Some(HOST) {
+        ((HOST, h), (GUEST, v))
+    } else {
+        ((GUEST, v), (HOST, h))
+    };
+    assert_eq!(g.rule(b.0, b.1.clone()), RuleError::DeployTurn);
+    g.ok(a.0, a.1);
+    g.ok(b.0, b.1.clone());
+    assert!(!g.undo(a.0));
+    assert!(g.undo(b.0));
+    g.ok(b.0, b.1);
+    assert_eq!(
+        g.rule(HOST, set(2, 0, -377_201, 0)),
+        RuleError::DeployOverlap
+    );
+    assert_eq!(
+        g.rule(HOST, set(2, 80_000, -377_199, 0)),
+        RuleError::DeployEdge
+    );
+    assert_eq!(
+        g.rule(HOST, set(2, 80_000, -377_200, 45_000)),
+        RuleError::DeployEdge
+    );
+    g.ok(HOST, late);
+    g.ok(HOST, set(2, 80_000, -400_000, 0));
+    assert!(g.undo(HOST));
+    assert_eq!(g.s.ship(2).unwrap().pose.heading, 45_000);
+    g.ok(GUEST, Action::NextPhase);
+    assert!(!g.undo(HOST));
+    assert_eq!(g.s.phase, Phase::Planning);
+    for keep in [0, 2] {
+        let mut bad = g.s.clone();
+        bad.deployed.truncate(keep);
+        assert!(bad.validate().is_err());
+    }
+    verify(&g);
+}
+
+#[test]
+fn xwa_deployment_uses_only_placed_ships_and_protects_them_from_test_objects() {
+    let mut g = G::new();
+    g.squad(HOST, &[1]);
+    g.squad(GUEST, &[2]);
+    // Pozycja z ćwiczenia przed wyborem misji nie rezerwuje miejsca na macie.
+    g.place(1, Pose::new(-200_000, 0, 0));
+    g.ok(
+        HOST,
+        Action::SetScenario {
+            scenario: Scenario::ChanceEngagement,
+        },
+    );
+    g.setup_obstacles("gascloud2", Pose::new(-200_000, 0, 0));
+    let deployed = Pose::new(0, -400_000, 0);
+    g.ok(
+        HOST,
+        Action::SetPose {
+            object: 1,
+            pose: deployed,
+        },
+    );
+    let spawn = |pose| Action::SpawnTestShip {
+        owner: GUEST,
+        size: BaseSize::Small,
+        name: "Test".into(),
+        pose,
+    };
+    assert_eq!(g.rule(GUEST, spawn(deployed)), RuleError::DeployOverlap);
+    g.ok(GUEST, spawn(Pose::new(100_000, -400_000, 0)));
+    assert_eq!(
+        g.rule(
+            GUEST,
+            Action::SetPose {
+                object: 3,
+                pose: deployed
+            }
+        ),
+        RuleError::DeployOverlap
+    );
+    assert!(g.undo(HOST));
+    verify(&g);
+}
+
+#[test]
+fn xwa_lock_range_uses_obstacle_edge_and_undo_restores_both_lock_types() {
+    let mut g = G::new();
+    g.squad(HOST, &[5]);
+    g.squad(GUEST, &[2]);
+    let id = g.setup_obstacles("coreasteroid0", Pose::default());
+    let rock = Token::Lock { target: id };
+    let ship = Token::Lock { target: 2 };
+    let lock = Action::PerformAction {
+        ship: 1,
+        action: ShipAction::Lock { target: id },
+        difficulty: Difficulty::White,
+    };
+    let near_edge = lookup("coreasteroid0")
+        .unwrap()
+        .outline(Pose::default())
+        .iter()
+        .map(|p| libm::round(p.y * 1000.) as i32)
+        .min()
+        .unwrap();
+    let limit = near_edge - 20_000 - 300_000;
+    g.place(1, Pose::new(0, limit - 1, 0));
+    g.give(1, ship, 1);
+    assert_eq!(
+        g.rule(HOST, lock.clone()),
+        RuleError::ActionOutOfRange {
+            ship: 1,
+            target: id
+        }
+    );
+    g.place(1, Pose::new(0, limit, 0));
+    g.ok(HOST, lock.clone());
+    assert_eq!((g.tok(1, rock), g.tok(1, ship)), (1, 0));
+    g.ok(
+        GUEST,
+        Action::AddToken {
+            ship: 2,
+            token: Token::Focus,
+        },
+    );
+    assert!(g.undo(HOST));
+    assert_eq!((g.tok(1, rock), g.tok(1, ship)), (0, 1));
+    g.ok(HOST, lock);
+    g.ok(
+        HOST,
+        Action::RemoveToken {
+            ship: 1,
+            token: rock,
+        },
+    );
+    assert!(g.undo(HOST));
+    assert_eq!(g.tok(1, rock), 1);
+    verify(&g);
+}
+
+#[test]
+fn xwa_gas_prevents_locks_in_both_directions_including_effects_and_attack() {
+    let mut g = G::new();
+    g.squad(HOST, &[5]);
+    g.squad(GUEST, &[2]);
+    g.face_off(100);
+    g.setup_obstacles("gascloud1", Pose::default());
+    assert_eq!(
+        g.rule(
+            HOST,
+            Action::SetPose {
+                object: 1,
+                pose: Pose::default()
+            }
+        ),
+        RuleError::ObstacleOverlap
+    );
+    g.ok(
+        HOST,
+        Action::SetPhase {
+            phase: Phase::Engagement,
+            round: 1,
+        },
+    );
+    // Test samej reguły zasięgu 0. Obowiązki ruchu mają odrębne testy.
+    g.s.ships.get_mut(&1).unwrap().pose = Pose::default();
+    g.s.validate().unwrap();
+    for (p, ship, target) in [(HOST, 1, 2), (GUEST, 2, 1)] {
+        let lock = Action::PerformAction {
+            ship,
+            action: ShipAction::Lock { target },
+            difficulty: Difficulty::White,
+        };
+        assert_eq!(g.rule(p, lock), RuleError::GasCloud);
+        assert_eq!(
+            g.rule(
+                p,
+                Action::AddToken {
+                    ship,
+                    token: Token::Lock { target }
+                }
+            ),
+            RuleError::GasCloud
+        );
+    }
+    assert_eq!(
+        rules::declare(&g.s, 1, 2, Weapon::default()),
+        Err(RuleError::OnObstacle)
+    );
+    assert!(
+        rules::declare(&g.s, 2, 1, Weapon::default())
+            .unwrap()
+            .is_some()
+    );
+}

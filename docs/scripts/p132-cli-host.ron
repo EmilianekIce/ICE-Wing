@@ -1,0 +1,26 @@
+// Krok P.13.2: rzut z karty i obrażenia z karty w dwóch procesach icewing-cli (host). Statek 1
+// (program w skrypcie) klika kartę w rozstawieniu, wskazuje wroga (statek 2), rzuca 2 kośćmi
+// ataku z karty (RollSpec::Ability), potem gość rzuca obrażenia swojego statku (1 trafienie).
+// Na końcu host i gość mają równe seq i hash. Gość: p132-cli-guest.ron.
+// icewing-cli host --no-pack --script docs\scripts\p132-cli-host.ron --save scratch\p132\host.icesave
+//     --ticket-file scratch\p132\t.txt --no-relay --bind 127.0.0.1:0 --data-dir scratch\p132\hd
+[
+    Act(SpawnSquad(player: Host, squad: (name: "", faction: "rebelalliance", points_set: "XWA", points: 4, ships: [
+        (pilot: (xws: "jekporkins", name: "Jek Porkins"), ship: (xws: "t65xwing", name: "T-65 X-wing"),
+         faction: "rebelalliance", size: Small, initiative: 4, points: 4, loadout: 0, limited: 1,
+         attacks: [(arc: "Front Arc", value: 3)],
+         agility: 2, hull: 4, shields: 2, charges: 0, force: 0,
+         dial: [], upgrades: [], charge_recover: 0, force_recover: 0,
+         program: (abilities: [(
+            label: "Roll and hurt",
+            when: Setup,
+            targets: [(side: Enemy)],
+            steps: [Roll(color: Red, count: N(2)), Damage(who: Target(0), hits: N(1))],
+         )])),
+    ]))),
+    WaitShips(2),
+    UseCard(ship: 1, card: Pilot, ability: 0),
+    AbilityInput(Ships([2])),
+    AbilityRoll(color: Red, count: 2),             // rzut z karty: wkład gościa, ujawnienie
+    WaitAbility(None),                             // gość rzucił obrażenia
+]

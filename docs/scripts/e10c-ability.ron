@@ -1,0 +1,20 @@
+// Krok 10c.4 (od P.5 klik wprost): wydanie ładunku karty. Host i bot z dwiema eskadrami;
+// wybrany statek 3 (Red Squadron Veteran z R5 Astromech, 2 ładunki), pod kartami bez
+// przycisków. `ClickCharge` = klik w kratkę ładunku R5: licznik 1/2, w dzienniku
+// "uses R5 Astromech: -1 charge". Wersja z cofnięciem: e10c-ability-undo.ron.
+// Statki: host 1 Luke (5), 2-3 Red Squadron Veteran (3), 4 Garven Dreis (4); gość 5-9.
+// icewing --offline --data-dir scratch\ds10c4-ability --pack <paczka z data\abilities.json>
+//         --script docs\scripts\e10c-ability.ron --screenshot scratch\e10c4\ability.png --exit-after 180
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, -110.0), heading: 0.0, pitch: 72.0, distance: 2050.0),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        SelectShip(3),
+        ClickCharge(ship: 3, slot: Upgrade(0)),
+        PrintHash,
+    ],
+)

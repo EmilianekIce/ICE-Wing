@@ -1,0 +1,9 @@
+{
+  "name": "Crosshair",
+  "faction": "galacticempire",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {"id": "duchess", "ship": "tieskstriker", "upgrades": {"gunner": ["crosshair-specialoperatives"]}}
+  ]
+}

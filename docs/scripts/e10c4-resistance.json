@@ -1,0 +1,12 @@
+{
+  "name": "10c.4 abilities",
+  "description": "Fixture: Zizi Tlo with Deuterium Power Cells and Nien Nunb (abilities.json entries with long labels).",
+  "faction": "resistance",
+  "ruleset": "xwa",
+  "points": 0,
+  "version": "50P-2.1.1",
+  "pilots": [
+    {"id": "zizitlo", "ship": "rz2awing", "points": 0, "upgrades": {"tech": ["deuteriumpowercells"]}},
+    {"id": "niennunb", "ship": "t70xwing", "points": 0, "upgrades": {}}
+  ]
+}

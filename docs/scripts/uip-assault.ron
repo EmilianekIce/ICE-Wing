@@ -1,0 +1,16 @@
+// Cztery znaczniki wokół środka. Pierwsza para po własnej stronie,
+// druga po stronie przeciwnika. Wcześniejsza próba przejścia fazy odpada.
+(host: true, bot: true, steps: [
+    TopView,
+    Squad("uip-slam.json"),
+    Guest(Squad("uip-ability-fo.json")),
+    WaitShips(2),
+    Act(SetScenario(scenario: Assault)),
+    RollFirstPlayer,
+    PlaceSatellite(host: (x: -200000, y: -200000), guest: (x: 200000, y: 200000)),
+    PlaceSatellite(host: (x: -200000, y: -200000), guest: (x: 200000, y: 200000)),
+    ExpectRejected(NextPhase),
+    PlaceSatellite(host: (x: -200000, y: 200000), guest: (x: 200000, y: -200000)),
+    PlaceSatellite(host: (x: -200000, y: 200000), guest: (x: 200000, y: -200000)),
+    PrintHash,
+])

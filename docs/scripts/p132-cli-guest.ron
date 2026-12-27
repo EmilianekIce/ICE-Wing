@@ -1,0 +1,16 @@
+// Krok P.13.2: rzut z karty i obrażenia z karty (gość); patrz p132-cli-host.ron.
+// icewing-cli join <ticket> --no-pack --script docs\scripts\p132-cli-guest.ron
+//     --save scratch\p132\guest.icesave --no-relay --bind 127.0.0.1:0 --data-dir scratch\p132\gd
+[
+    WaitShips(1),
+    Act(SpawnSquad(player: Guest, squad: (name: "", faction: "rebelalliance", points_set: "XWA", points: 4, ships: [
+        (pilot: (xws: "lukeskywalker", name: "Luke Skywalker"), ship: (xws: "t65xwing", name: "T-65 X-wing"),
+         faction: "rebelalliance", size: Small, initiative: 2, points: 4, loadout: 0, limited: 0,
+         attacks: [(arc: "Front Arc", value: 3)],
+         agility: 2, hull: 3, shields: 0, charges: 0, force: 0,
+         dial: [], upgrades: [], charge_recover: 0, force_recover: 0),
+    ]))),
+    WaitAbility(Some(Guest)),                      // obowiązek obrażeń z karty hosta
+    Damage(ship: 2, hits: 1, crits: 0),
+    WaitAbility(None),
+]

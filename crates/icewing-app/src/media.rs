@@ -1,0 +1,209 @@
+//! Grafika z paczki w trakcie pracy: mipmapy tekstur statków, zamienniki przy błędzie
+//! wczytania i znacznik gotowości (tryb zrzutu czeka, aż wszystko się wczyta).
+
+use bevy::asset::LoadState;
+use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
+use bevy::prelude::*;
+use bevy::render::render_resource::{TextureDimension, TextureFormat};
+
+/// Ile klatek najwyżej czekamy na wczytanie grafik przed zrzutem.
+pub const MAX_WAIT_FRAMES: u32 = 900;
+
+/// Model statku wczytywany z paczki; po błędzie dostaje zamiennik.
+#[derive(Component)]
+pub struct PendingModel {
+    pub mesh: Handle<Mesh>,
+    pub fallback_mesh: Handle<Mesh>,
+    pub fallback_material: Handle<StandardMaterial>,
+    pub fallback_transform: Transform,
+}
+
+/// Tekstura statku: po wczytaniu dostaje mipmapy, po błędzie materiał traci teksturę.
+pub struct TrackedTexture {
+    pub image: Handle<Image>,
+    pub material: Handle<StandardMaterial>,
+    pub fallback_color: Color,
+    pub done: bool,
+}
+
+/// Wszystko, na co trzeba poczekać przed zrzutem ekranu.
+#[derive(Resource, Default)]
+pub struct MediaLoads {
+    pub textures: Vec<TrackedTexture>,
+    /// Inne obrazy (karty w panelu): wystarczy, że się wczytają albo zawiodą.
+    pub images: Vec<Handle<Image>>,
+    /// Scena w trakcie podmiany grafiki maty (UI.7c).
+    pub scene_pending: bool,
+}
+
+/// Czy wszystkie zlecone grafiki są gotowe (albo zawiodły i mają zamiennik).
+#[derive(Resource, Default, Debug)]
+pub struct MediaReady(pub bool);
+
+pub struct MediaPlugin;
+
+impl Plugin for MediaPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<MediaLoads>()
+            .init_resource::<MediaReady>()
+            .add_systems(
+                PostUpdate,
+                (finish_textures, finish_models, update_ready).chain(),
+            );
+    }
+}
+
+fn is_failed(server: &AssetServer, id: impl Into<bevy::asset::UntypedAssetId>) -> bool {
+    matches!(server.load_state(id), LoadState::Failed(_))
+}
+
+fn finish_textures(
+    server: Res<AssetServer>,
+    mut loads: ResMut<MediaLoads>,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    for t in loads.textures.iter_mut().filter(|t| !t.done) {
+        if is_failed(&server, &t.image) {
+            warn!("tekstura statku nie wczytana: {:?}", t.image.path());
+            if let Some(mut m) = materials.get_mut(&t.material) {
+                m.base_color_texture = None;
+                m.base_color = t.fallback_color;
+            }
+            t.done = true;
+        } else if images.get(&t.image).is_some() {
+            if let Some(mut img) = images.get_mut(&t.image) {
+                add_mipmaps(&mut img);
+            }
+            t.done = true;
+        }
+    }
+}
+
+fn finish_models(
+    mut commands: Commands,
+    server: Res<AssetServer>,
+    meshes: Res<Assets<Mesh>>,
+    models: Query<(Entity, &PendingModel)>,
+) {
+    for (e, p) in &models {
+        if is_failed(&server, &p.mesh) {
+            warn!("model statku nie wczytany: {:?}", p.mesh.path());
+            commands.entity(e).remove::<PendingModel>().insert((
+                Mesh3d(p.fallback_mesh.clone()),
+                MeshMaterial3d(p.fallback_material.clone()),
+                p.fallback_transform,
+            ));
+        } else if meshes.get(&p.mesh).is_some() {
+            commands.entity(e).remove::<PendingModel>();
+        }
+    }
+}
+
+fn update_ready(
+    server: Res<AssetServer>,
+    loads: Res<MediaLoads>,
+    models: Query<(), With<PendingModel>>,
+    mut ready: ResMut<MediaReady>,
+) {
+    let images_done = loads
+        .images
+        .iter()
+        .all(|h| server.is_loaded(h) || is_failed(&server, h));
+    ready.0 = models.is_empty()
+        && loads.textures.iter().all(|t| t.done)
+        && images_done
+        && !loads.scene_pending;
+}
+
+/// Dokłada łańcuch mipmap (filtr pudełkowy 2x2) do tekstury RGBA8 i ustawia próbkowanie
+/// trójliniowe z anizotropią. Bez mipmap tekstura 2048 px na statku wielkości 150 px
+/// na ekranie migocze i szumi.
+pub fn add_mipmaps(image: &mut Image) -> bool {
+    let desc = &image.texture_descriptor;
+    if desc.mip_level_count > 1
+        || desc.dimension != TextureDimension::D2
+        || desc.size.depth_or_array_layers != 1
+        || !matches!(
+            desc.format,
+            TextureFormat::Rgba8UnormSrgb | TextureFormat::Rgba8Unorm
+        )
+    {
+        return false;
+    }
+    let (mut w, mut h) = (desc.size.width as usize, desc.size.height as usize);
+    let Some(data) = image.data.as_ref() else {
+        return false;
+    };
+    if data.len() != w * h * 4 {
+        return false;
+    }
+    let mut out = data.clone();
+    let mut prev = data.clone();
+    let mut levels = 1;
+    while w > 1 || h > 1 {
+        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+        let mut next = vec![0u8; nw * nh * 4];
+        for y in 0..nh {
+            let y0 = (y * 2).min(h - 1);
+            let y1 = (y * 2 + 1).min(h - 1);
+            for x in 0..nw {
+                let x0 = (x * 2).min(w - 1);
+                let x1 = (x * 2 + 1).min(w - 1);
+                for c in 0..4 {
+                    let s = prev[(y0 * w + x0) * 4 + c] as u32
+                        + prev[(y0 * w + x1) * 4 + c] as u32
+                        + prev[(y1 * w + x0) * 4 + c] as u32
+                        + prev[(y1 * w + x1) * 4 + c] as u32;
+                    next[(y * nw + x) * 4 + c] = ((s + 2) / 4) as u8;
+                }
+            }
+        }
+        out.extend_from_slice(&next);
+        prev = next;
+        w = nw;
+        h = nh;
+        levels += 1;
+    }
+    image.data = Some(out);
+    image.texture_descriptor.mip_level_count = levels;
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear,
+        mipmap_filter: ImageFilterMode::Linear,
+        anisotropy_clamp: 16,
+        ..default()
+    });
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::asset::RenderAssetUsages;
+    use bevy::render::render_resource::Extent3d;
+
+    #[test]
+    fn mip_chain_has_all_levels() {
+        let mut img = Image::new_fill(
+            Extent3d {
+                width: 5,
+                height: 2,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            &[200, 100, 50, 255],
+            TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::default(),
+        );
+        assert!(add_mipmaps(&mut img));
+        // 5x2 -> 2x1 -> 1x1
+        assert_eq!(img.texture_descriptor.mip_level_count, 3);
+        assert_eq!(img.data.as_ref().unwrap().len(), (10 + 2 + 1) * 4);
+        assert_eq!(&img.data.as_ref().unwrap()[48..52], &[200, 100, 50, 255]);
+        // Drugi raz nic nie robi.
+        assert!(!add_mipmaps(&mut img));
+    }
+}

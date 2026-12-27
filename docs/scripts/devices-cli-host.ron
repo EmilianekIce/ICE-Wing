@@ -1,0 +1,39 @@
+// Zrzut, cofnięcie i ponowny zrzut. Oba statki w R1, po jednym rzucie obrażeń.
+// Programy podróżują z eskadrą, próba działa także bez lokalnej paczki.
+[
+    Act(SpawnSquad(player: Host, squad: (
+        name: "Device test", faction: "rebelalliance", points_set: "XWA", points: 4,
+        ships: [(
+            pilot: (xws: "testpilot", name: "A"), ship: (xws: "testship", name: "A"),
+            faction: "rebelalliance", size: Small, initiative: 1, points: 4, loadout: 0,
+            limited: 0, attacks: [(arc: "Front Arc", value: 2)],
+            agility: 1, hull: 4, shields: 2, charges: 0, force: 0, dial: [],
+            upgrades: [(card: (xws: "protonbombs", name: "Proton Bombs"), slot: "Device",
+                points: 0, charges: 2, dual: false, program: (abilities: [(
+                    label: "Drop", when: Phase(System, During), cost: [Charge(1)],
+                    steps: [Drop(kind: ProtonBomb, speed: 1)],
+                )]))],
+            charge_recover: 0, force_recover: 0,
+        )],
+        extras: [(xws: "protonbomb", name: "Proton Bomb", kind: Device, program: (abilities: [(
+            label: "Detonate", when: Event(Detonated, This), mode: Must,
+            steps: [Damage(who: This, crits: N(1))],
+        )]))],
+    ))),
+    Act(SetPose(object: 1, pose: (x: 0, y: 0, heading: 0))),
+    WaitSeq(4),
+    Act(SetPhase(phase: System, round: 1)),
+    UseCard(ship: 1, card: Upgrade(0), ability: 0),
+    Act(Undo),
+    UseCard(ship: 1, card: Upgrade(0), ability: 0),
+    Act(NextPhase),
+    Act(Pass(ship: 1)),
+    WaitSeq(11),
+    Act(NextPhase),
+    WaitAbility(Some(Host)),
+    Damage(ship: 1, hits: 0, crits: 1),
+    WaitSeq(18),
+    WaitAbility(None),
+    Act(NextPhase),
+    WaitSeq(19),
+]

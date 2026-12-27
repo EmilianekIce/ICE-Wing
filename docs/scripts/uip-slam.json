@@ -1,0 +1,9 @@
+{
+  "name": "K-wing",
+  "faction": "rebelalliance",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    { "id": "hodo-specialoperatives", "ship": "btls8kwing" }
+  ]
+}

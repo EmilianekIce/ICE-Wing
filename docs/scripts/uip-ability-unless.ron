@@ -1,0 +1,13 @@
+(host: true, bot: true, steps: [
+    Squad("uip-ability-fo.json"),
+    Guest(Squad("uip-ability-crew.json")),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: -120000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 0, y: 90000, heading: 180000)))),
+    Act(SetPhase(phase: Engagement, round: 1)),
+    OpenMenu(1),
+    Act(AddToken(ship: 1, token: Focus)),
+    Guest(ClickCard(ship: 2, slot: Upgrade(0))),
+    Guest(Pick(Ships([1]))),
+    PrintHash,
+])

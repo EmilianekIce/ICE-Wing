@@ -1,0 +1,14 @@
+(host: true, bot: true, steps: [
+    Squad("uip-ability-action-colors.json"),
+    Guest(Squad("uip-ability-fo.json")),
+    WaitShips(3),
+    Act(SetPose(object: 1, pose: (x: 0, y: -230000, heading: 0))),
+    Act(SetPose(object: 2, pose: (x: 150000, y: -120000, heading: 0))),
+    Guest(Act(SetPose(object: 3, pose: (x: 0, y: 180000, heading: 180000)))),
+    Act(SetPhase(phase: Activation, round: 1)),
+    Dial(ship: 1, code: "s1"),
+    Reveal(ship: 1),
+    Move(ship: 1, code: "s1"),
+    OpenMenu(1),
+    PrintHash,
+])

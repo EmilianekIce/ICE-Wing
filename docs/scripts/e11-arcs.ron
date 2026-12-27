@@ -1,0 +1,28 @@
+// Etap 11: nakładka łuku przedniego Luke'a (statek 1) z pasmami zasięgu 1-3 i liniami do statków
+// przeciwnika w łuku (Vader R2, Black Squadron Ace R3), wolna miarka i linijka 1-3 przy prawej
+// krawędzi maty. Rozstawienie przez SetPose (faza Setup).
+// icewing --offline --data-dir scratch\e11\arcs --pack pack
+//         --script docs\scripts\e11-arcs.ron --screenshot scratch\e11\arcs.png --exit-after 150
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (40.0, 40.0), heading: 0.0, pitch: 90.0, distance: 1150.0),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-yavin-standard.json"),  // 1-3
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),    // 4-8
+        WaitShips(8),
+        Act(SetPose(object: 1, pose: (x: 0, y: -100000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: -150000, y: -150000, heading: 0))),
+        Act(SetPose(object: 3, pose: (x: 150000, y: -120000, heading: 0))),
+        Guest(Act(SetPose(object: 4, pose: (x: 20000, y: 90000, heading: 180000)))),
+        Guest(Act(SetPose(object: 5, pose: (x: -180000, y: 150000, heading: 180000)))),
+        Guest(Act(SetPose(object: 6, pose: (x: 300000, y: 250000, heading: 180000)))),
+        Guest(Act(SetPose(object: 7, pose: (x: -60000, y: 300000, heading: 180000)))),
+        Guest(Act(SetPose(object: 8, pose: (x: 330000, y: -60000, heading: 270000)))),
+        WaitSeq(10),
+        Measure(ship: 1, arc: "Front Arc"),
+        Ruler(from: (-380.0, -380.0), to: (-220.0, -220.0)),
+        EdgeRuler((440.0, -300.0)),
+        PrintHash,
+    ],
+)

@@ -1,0 +1,16 @@
+// Krok 10c.4: statek przeciwnika wybrany: panel bez przycisków zdolności (same liczniki bez
+// -/+), także dla kart z ładunkami i Mocą (statek 5, Darth Vader).
+// icewing --offline --data-dir scratch\ds10c4-opp --pack <paczka z data\abilities.json>
+//         --script docs\scripts\e10c-ability-opp.ron --screenshot scratch\e10c4\ability-opp.png --exit-after 180
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, -110.0), heading: 0.0, pitch: 72.0, distance: 2050.0),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        SelectShip(5),
+        PrintHash,
+    ],
+)

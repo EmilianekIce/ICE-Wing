@@ -1,0 +1,24 @@
+// Ostrość tekstur (UI.7e): zbliżenie X-winga (Luke) i TIE (Vader) z żetonami skupienia przy
+// podstawkach, ten sam kadr w każdej wersji. Jakość z kroku Setting (High; do porównania Low
+// przez dopisanie Setting("graphics.preset", "low") na końcu).
+// icewing --offline --data-dir scratch\dstex --pack pack --size 2560x1440
+//         --script docs\scripts\tex-close.ron --screenshot scratch\ui\tex-fixed-high.png --exit-after 1200
+(
+    host: true,
+    bot: true,
+    steps: [
+        Setting("graphics.preset", "high"),
+        Cards(own: false, opponent: false, panel: false),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Act(SetPose(object: 1, pose: (x: -30000, y: -40000, heading: 20000))),
+        Guest(Act(SetPose(object: 5, pose: (x: 40000, y: 50000, heading: 200000)))),
+        Act(PerformAction(ship: 1, action: Focus, difficulty: White)),
+        Guest(Act(PerformAction(ship: 5, action: Focus, difficulty: White))),
+        WaitSeq(4),
+        Camera(focus: (-10.0, -20.0), heading: 15.0, pitch: 42.0, distance: 210.0),
+        // Komunikaty gasną, zanim zrzut.
+        Sleep(7000),
+    ],
+)

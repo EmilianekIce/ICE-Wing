@@ -1,0 +1,10 @@
+{
+  "name": "Escort flight",
+  "faction": "rebelalliance",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {"id": "bluesquadronescort", "ship": "t65xwing", "upgrades": {}},
+    {"id": "bluesquadronescort", "ship": "t65xwing", "upgrades": {}}
+  ]
+}

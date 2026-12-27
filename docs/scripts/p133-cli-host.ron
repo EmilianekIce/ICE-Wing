@@ -1,0 +1,63 @@
+// Krok P.13.3: atak z modyfikacją z karty, przerzutem z karty i atakiem dodatkowym w dwóch
+// procesach icewing-cli (host). Statek 1 (program w skrypcie) atakuje statek gościa 2: w swoim
+// oknie zmienia skupienie na trafienie (zdolność 1, silnik) i przerzuca 1 kość z karty
+// (zdolność 0, RollSpec::ModReroll ze źródłem Card: wkład gościa, ujawnienie, bez Undo), po ataku
+// klika atak dodatkowy (zdolność 2) i atakuje drugi raz bez `engaged`. Na końcu host i gość mają
+// równe seq i hash. Gość: p133-cli-guest.ron.
+// icewing-cli host --no-pack --script docs\scripts\p133-cli-host.ron --save scratch\p133\host.icesave
+//     --ticket-file scratch\p133\t.txt --no-relay --bind 127.0.0.1:0 --data-dir scratch\p133\hd
+// icewing-cli replay scratch\p133\host.icesave   (ten sam seq i hash)
+[
+    Act(SpawnSquad(player: Host, squad: (name: "", faction: "rebelalliance", points_set: "XWA", points: 4, ships: [
+        (pilot: (xws: "hortonsalm", name: "Horton Salm"), ship: (xws: "btla4ywing", name: "BTL-A4 Y-wing"),
+         faction: "rebelalliance", size: Small, initiative: 4, points: 4, loadout: 0, limited: 1,
+         attacks: [(arc: "Front Arc", value: 3)],
+         agility: 1, hull: 6, shields: 2, charges: 0, force: 0,
+         dial: [], upgrades: [], charge_recover: 0, force_recover: 0,
+         program: (abilities: [
+            (label: "Reroll 1 die", when: Window(ModifyAttackDice), cond: Is(Attacker, This),
+             steps: [DiceReroll(max: N(1))]),
+            (label: "Focus to hit", when: Window(ModifyAttackDice), cond: Is(Attacker, This),
+             steps: [DiceChange(from: Focus, to: Hit, count: N(1))]),
+            (label: "Bonus attack", when: Event(AttackEnd, This),
+             steps: [BonusAttack(who: This, weapon: Primary, target: Some(Defender))]),
+         ])),
+    ]))),
+    WaitShips(2),                                  // gość wystawił statek 2
+    Act(SetPose(object: 1, pose: (x: 0, y: -100000, heading: 0))),
+    WaitSeq(4),                                    // poza gościa
+    Act(SetPhase(phase: Engagement, round: 1)),
+    Act(Engage(ship: 1, target: 2)),
+    AttackRoll,
+    WaitAttack(AttackerModifiesAttack),            // okno obrońcy zamknięte
+    SetFace(die: 0, face: Focus),
+    SetFace(die: 1, face: Blank),
+    SetFace(die: 2, face: Blank),
+    UseCard(ship: 1, card: Pilot, ability: 1),     // skupienie -> trafienie (z karty)
+    UseCard(ship: 1, card: Pilot, ability: 0),     // przebieg czeka na przerzut
+    WaitAbility(Some(Host)),
+    Reroll(source: Card(card: Pilot, ability: 0), dice: [1]),
+    WaitAbility(None),
+    EndDice,
+    WaitAttack(AttackerModifiesDefense),           // gość rzucił kośćmi obrony
+    EndDice,
+    WaitAttack(AttackerBeforeNeutralize),
+    EndDice,
+    WaitAttack(AttackerAfterNeutralize),
+    EndDice,
+    WaitNoAttack,                                  // gość: ApplyDamage
+    UseCard(ship: 1, card: Pilot, ability: 2),     // atak dodatkowy na ten sam cel
+    WaitAbility(Some(Host)),
+    Act(Engage(ship: 1, target: 2)),
+    AttackRoll,
+    WaitAttack(AttackerModifiesAttack),
+    EndDice,
+    WaitAttack(AttackerModifiesDefense),
+    EndDice,
+    WaitAttack(AttackerBeforeNeutralize),
+    EndDice,
+    WaitAttack(AttackerAfterNeutralize),
+    EndDice,
+    WaitNoAttack,
+    WaitAbility(None),
+]

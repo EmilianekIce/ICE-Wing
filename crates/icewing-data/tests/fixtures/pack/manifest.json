@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "built": "2026-11-28T22:57:46Z",
+  "data_hash": "0f818d84e126c257945e8374908a66311e5ec564b5794d99e0c7166216fbac21",
+  "sources": [
+    {
+      "id": "xwing-data2",
+      "url": "https://github.com/xwingtmg/xwing-data2",
+      "version": "0.0.1",
+      "license": "MIT"
+    },
+    {
+      "id": "xwing-points",
+      "url": "https://github.com/eirikmun/xwing-points",
+      "version": "AMG r1, XWA r1, X2PO r1"
+    },
+    {
+      "id": "TTS_X-Wing2.0",
+      "url": "https://github.com/JohnnyCheese/TTS_X-Wing2.0",
+      "license": "GPL-3.0"
+    }
+  ],
+  "media_origins": {
+    "cards-2.0-legacy": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/En/",
+    "cards-2.5": "https://raw.githubusercontent.com/eirikmun/x-wing2.0-project-goldenrod/2.5/src/images/En/",
+    "mod": "https://raw.githubusercontent.com/JohnnyCheese/TTS_X-Wing2.0/master/"
+  }
+}

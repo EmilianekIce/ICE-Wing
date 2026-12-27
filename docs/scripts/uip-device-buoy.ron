@@ -1,0 +1,13 @@
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 86.0, distance: 940.0),
+    Squad("uip-device-buoy.json"), Guest(Squad("training-remotes.json")), WaitShips(3),
+    Act(PlaceBuoy(ship: 1, center: (x: 90000, y: 145000), heading: 45000)),
+    Act(PlaceBuoy(ship: 1, center: (x: -120000, y: -90000), heading: 300000)),
+    Act(SetPose(object: 1, pose: (x: 0, y: -250000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 90000, y: 250000, heading: 180000)))),
+    Guest(Act(SetPose(object: 3, pose: (x: -90000, y: 250000, heading: 180000)))),
+    Act(SetPhase(phase: Engagement, round: 1)),
+    ExpectDevices([(RedBuoy, 0), (BlueBuoy, 0)]),
+    ClickCard(ship: 1, slot: Upgrade(0)), ClickTarget(2), WaitSeq(10),
+    ExpectToken(ship: 1, token: Lock(target: 2), count: 1), CloseMenu, PrintHash,
+])

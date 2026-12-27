@@ -1,0 +1,14 @@
+(host: true, steps: [
+    Camera(focus: (-70.0, -35.0), heading: 0.0, pitch: 86.0, distance: 620.0),
+    Squad("training-remotes.json"), WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: -160700, heading: 0))),
+    Act(SetPose(object: 2, pose: (x: -150000, y: -158100, heading: 0))),
+    WaitSeq(5), Act(AddToken(ship: 1, token: Calculate)),
+    Act(SetPhase(phase: Engagement, round: 1)),
+    ClickCard(ship: 1, slot: Upgrade(0), pick: Some(0)), WaitSeq(9),
+    Pass(1), Pass(2), NextPhase,
+    ClickCard(ship: 2, slot: Upgrade(0), pick: Some(0)), NextPhase,
+    Dial(ship: 1, code: "s1"), Dial(ship: 2, code: "s1"), WaitSeq(17),
+    RollFirstPlayer, NextPhase, WaitSeq(21),
+    ExpectDevices([(BuzzSwarm, 0), (Drk1, 0)]), CloseMenu, PrintHash,
+])

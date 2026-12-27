@@ -1,0 +1,20 @@
+-- Syntetyczna fikstura w układzie LegacyPilotDb.ttslua modu.
+masterPilotDB = {}
+
+masterPilotDB['veteran-lsl'] = {
+    name = 'Veteran',
+    faction = 'rebelalliance',
+    ship_type = 'testwingmod',
+    slots = { 'Talent' },
+    initiative = 4,
+    action_set = { 'F', 'BR' }
+}
+
+masterPilotDB['gizmopilot-lsl'] = {
+    name = 'Gizmo Pilot',
+    faction = 'rebelalliance',
+    ship_type = 'gizmowing2023',
+    initiative = 1
+}
+
+return masterPilotDB

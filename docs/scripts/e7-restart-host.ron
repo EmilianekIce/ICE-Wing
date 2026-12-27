@@ -1,0 +1,20 @@
+// Etap 7, kryterium (3): host. Gość (e7-restart-guest1.ron) dochodzi do seq 9 i jest zabijany;
+// host w tym czasie robi 3 akcje (seq 12); gość po restarcie (e7-restart-guest2.ron) dostaje
+// brakujące wpisy i dopisuje czat (seq 13).
+(
+    steps: [
+        TopView,
+        TestShip(0),
+        WaitShips(2),
+        Move(ship: 1, code: "s2"),
+        WaitSeq(9),
+        Sleep(3000),
+        Chat("host: you were away"),
+        Move(ship: 1, code: "bl2"),
+        Act(SetCounter(ship: 1, counter: Hull, value: 3)),
+        WaitSeq(13),
+        SelectShip(1),
+        PrintHash,
+        Sleep(2500),
+    ],
+)

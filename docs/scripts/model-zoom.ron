@@ -1,0 +1,22 @@
+// Gładkość kadłubów (UI.7e): X-wing (Luke) i TIE Advanced (Vader) bardzo blisko, nisko, światło
+// z boku, jakość z kroku Setting (High). Do porównania normalnych modeli przed i po wygładzeniu.
+// icewing --offline --data-dir scratch\ui7e\ds-zoom --pack pack --size 2560x1440
+//         --script docs\scripts\model-zoom.ron --screenshot scratch\ui7e\model-zoom-high.png --exit-after 1200
+(
+    host: true,
+    bot: true,
+    steps: [
+        Setting("graphics.preset", "high"),
+        Setting("hover_cards", "false"),
+        Setting("graphics.sun_azimuth", "250"),
+        Cards(own: false, opponent: false, panel: false),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Act(SetPose(object: 1, pose: (x: -45000, y: -10000, heading: 60000))),
+        Guest(Act(SetPose(object: 5, pose: (x: 30000, y: 10000, heading: 300000)))),
+        Camera(focus: (-8.0, 75.0), heading: 0.0, pitch: 26.0, distance: 200.0),
+        // Komunikaty gasną, zanim zrzut.
+        Sleep(7000),
+    ],
+)

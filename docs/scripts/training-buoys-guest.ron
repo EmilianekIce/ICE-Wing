@@ -1,0 +1,16 @@
+(steps: [
+    Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 81.0, distance: 1620.0),
+    WaitSeq(3),
+    Squad("training-remotes.json"),
+    Act(SelectObstacles(xws: ["coreasteroid3", "gascloud5", "pomdebris3"])),
+    WaitShips(3),
+    WaitSeq(8),
+    PlaceObstacle(id: 10001, pose: (x: -187000, y: -193000, heading: 35000)),
+    PlaceObstacle(id: 10004, pose: (x: -21000, y: -119000, heading: 310000)),
+    PlaceObstacle(id: 10002, pose: (x: 168000, y: -160000, heading: 0)),
+    PlaceObstacle(id: 10005, pose: (x: -183000, y: 92000, heading: 74000)),
+    PlaceObstacle(id: 10003, pose: (x: -10000, y: 193000, heading: 190000)),
+    PlaceObstacle(id: 10006, pose: (x: 190000, y: 84000, heading: 23000)),
+    WaitSeq(14),
+    ExpectDevices([]), CloseMenu, PrintHash,
+])

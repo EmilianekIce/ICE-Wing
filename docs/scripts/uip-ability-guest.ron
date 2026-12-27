@@ -1,0 +1,11 @@
+(steps: [
+    WaitShips(1),
+    Squad("uip-ability-fo.json"),
+    WaitSeq(3),
+    Act(SetPose(object: 2, pose: (x: 0, y: 90000, heading: 180000))),
+    Act(AddToken(ship: 2, token: Focus)),
+    WaitSeq(8),
+    Pick(Option(0)),
+    WaitSeq(9),
+    PrintHash,
+])

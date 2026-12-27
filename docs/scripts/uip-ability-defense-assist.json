@@ -1,0 +1,9 @@
+{
+  "name": "Defense-Assist MGK-300",
+  "faction": "galacticempire",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {"id": "lyttandree", "ship": "tierbheavy", "upgrades": {"configuration": ["defenseassistmgk300-specialoperatives"]}}
+  ]
+}

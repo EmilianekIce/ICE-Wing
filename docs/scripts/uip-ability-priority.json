@@ -1,0 +1,19 @@
+{
+  "name": "priority",
+  "faction": "firstorder",
+  "ruleset": "xwa",
+  "points": 0,
+  "version": "50P-2.1.1",
+  "pilots": [
+    {
+      "id": "longshot",
+      "ship": "tiefofighter",
+      "points": 0,
+      "upgrades": {
+        "tech": [
+          "automatedtargetpriority"
+        ]
+      }
+    }
+  ]
+}

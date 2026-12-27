@@ -1,0 +1,9 @@
+{
+  "name": "Sensor Buoy Suite",
+  "faction": "firstorder",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {"id": "majorvonreg", "ship": "tiebainterceptor", "upgrades": {"tech": ["sensorbuoysuite"]}}
+  ]
+}

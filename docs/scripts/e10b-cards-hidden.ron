@@ -1,0 +1,16 @@
+// Etap 10b.3: paski i panel zwinięte: zostają same zakładki, stół odsłonięty.
+// icewing --offline --data-dir scratch\ds10b --pack pack
+//         --script docs\scripts\e10b-cards-hidden.ron --screenshot scratch\e10b\cards-hidden.png --exit-after 180
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, -110.0), heading: 0.0, pitch: 72.0, distance: 2050.0),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        SelectShip(1),
+        Cards(own: false, opponent: false, panel: false),
+        PrintHash,
+    ],
+)

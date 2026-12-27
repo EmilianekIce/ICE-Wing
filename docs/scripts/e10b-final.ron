@@ -1,0 +1,26 @@
+// Krok 10b.6: próba całości w jednym zrzucie. Dwie eskadry (host i bot), menu własnego statku
+// z tarczą w ikonach manewrów (wybrany bl2), paski kart i panel wybranego statku, wskazania
+// gościa (pierścień, strzałka Vader -> Luke, obrys statku 2, ramka karty) w kolorze gościa.
+// icewing --offline --data-dir scratch\e10b\final --pack pack
+//         --script docs\scripts\e10b-final.ron --screenshot scratch\e10b\final.png --exit-after 180
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (60.0, -170.0), heading: 0.0, pitch: 62.0, distance: 1000.0),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Act(SetPose(object: 1, pose: (x: -60000, y: -250000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: 150000, y: -260000, heading: 0))),
+        Guest(Act(SetPose(object: 5, pose: (x: -60000, y: 150000, heading: 180000)))),
+        Dial(ship: 1, code: "bl2"),
+        OpenMenu(1),
+        Guest(Signal(Spot(x: 250000, y: 60000))),
+        Guest(Signal(Arrow(from: 5, to: 1))),
+        Guest(Signal(Ship(ship: 2))),
+        Guest(Signal(Card(ship: 7, card: Pilot))),
+        WaitPointers(4),
+        PrintHash,
+    ],
+)

@@ -1,0 +1,21 @@
+// Cieniowanie modeli (UI.7e): X-wing (Luke), TIE Advanced (Vader) i VT-49 (Oicunn) z bliska,
+// nisko, światło domyślne, jakość High.
+// icewing --offline --data-dir scratch\dsmodel --pack pack --size 2560x1440
+//         --script docs\scripts\model-close.ron --screenshot scratch\ui\model-before.png --exit-after 1200
+(
+    host: true,
+    bot: true,
+    steps: [
+        Setting("graphics.preset", "high"),
+        Cards(own: false, opponent: false, panel: false),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Act(SetPose(object: 1, pose: (x: -70000, y: -20000, heading: 30000))),
+        Guest(Act(SetPose(object: 5, pose: (x: 10000, y: 0, heading: 330000)))),
+        Guest(Act(SetPose(object: 8, pose: (x: 110000, y: 40000, heading: 300000)))),
+        Camera(focus: (10.0, 0.0), heading: 0.0, pitch: 24.0, distance: 330.0),
+        // Komunikaty gasną, zanim zrzut.
+        Sleep(7000),
+    ],
+)

@@ -1,0 +1,17 @@
+// Etap 9, hash między dwiema instancjami: gość (statki 5-9, po eskadrze hosta).
+// icewing --pack pack --data-dir scratch\e9\g --offline --join <ticket>
+//         --no-relay --bind 127.0.0.1:0
+//         --script docs\scripts\e9-guest.ron --screenshot scratch\e9\e9-guest.png --exit-after 60
+(
+    steps: [
+        Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 90.0, distance: 1640.0),
+        WaitShips(4),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json"),
+        Act(SetCounter(ship: 5, counter: Force, value: 2)),
+        Move(ship: 8, code: "s1"),
+        Act(SetCounter(ship: 8, counter: UpgradeCharges(0), value: 1)),
+        WaitSeq(8),
+        SelectShip(8),
+        PrintHash,
+    ],
+)

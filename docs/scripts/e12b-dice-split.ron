@@ -1,0 +1,18 @@
+// Krok 12b.7: dwa okienka tacy rzutów (atak wyżej, obrona niżej), każde z własną liczbą kości
+// i własnym `Roll`; gospodarz rzuca 4 czerwone, gość 2 zielone. Okienko pokazuje obraz swojej
+// tacki z kośćmi 3D (wynik = górne ścianki, kolejność od lewej jak w dzienniku).
+// icewing --script docs\scripts\e12b-dice-split.ron --screenshot scratch\ui\dice-split.png
+//         --exit-after 200 --offline --data-dir scratch\ds-split --pack pack
+(
+    host: true,
+    bot: true,
+    steps: [
+        Setting("graphics.preset", "high"),
+        TestShip(0),
+        Guest(TestShip(1)),
+        WaitShips(2),
+        Roll(red: 4),
+        Guest(Roll(green: 2)),
+        PrintHash,
+    ],
+)

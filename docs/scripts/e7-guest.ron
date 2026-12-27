@@ -1,0 +1,22 @@
+// Etap 7, kryterium (2): gość, 10 akcji (statek gościa ma id 2: stawiany po statku hosta).
+// icewing --join <ticket> --no-relay --bind 127.0.0.1:0
+//         --script docs\scripts\e7-guest.ron --screenshot scratch\e7-guest.png --exit-after 60
+(
+    steps: [
+        TopView,
+        WaitShips(1),
+        TestShip(1),
+        Dial(ship: 2, code: "s2"),
+        Reveal(ship: 2),
+        Move(ship: 2, code: "s2"),
+        Move(ship: 2, code: "s1b"),
+        Roll(green: 2),
+        Chat("guest ready"),
+        Act(SetCounter(ship: 2, counter: Hull, value: 2)),
+        Act(SetPose(object: 2, pose: (x: 100000, y: 150000, heading: 135000))),
+        Move(ship: 2, code: "tl2"),
+        WaitSeq(28),
+        SelectShip(2),
+        PrintHash,
+    ],
+)

@@ -1,0 +1,150 @@
+// Urządzenia i zdalne (bomby, miny, zdalne; `Squad.extras`): programy kart silnika zdolności v2 (PLAN.md P-D14, typy w
+// crates\icewing-core\src\ability.rs, próbki w samples.ron).
+// Wpis: "<xws>": Program((abilities: [...], passives: [...])) | Same("<xws>") | None("powód");
+// strona B ulepszenia dwustronnego jako "<xws>-sideb". Nad każdym wpisem komentarz z tekstem
+// karty. Plik stały: fale P.14 dopisują wpisy, ale go nie tworzą ani nie przemianowują.
+(
+    // The device rules queue this program once per affected ship. This = that ship.
+    devices: {
+        // An overlapping enemy receives strain, including placement under that ship.
+        "clanwrencommandos": Program((abilities: [(
+            label: "Commando team overlap", when: Event(Overlapped, This), mode: Must,
+            steps: [Gain(This, Strain, N(1))],
+        )])),
+        // An overlapping enemy receives strain, including placement under that ship.
+        "deathwatchcommandos": Same("clanwrencommandos"),
+        // An overlapping enemy receives strain, including placement under that ship.
+        "imperialsupercommandos": Same("clanwrencommandos"),
+        // An overlapping enemy receives strain, including placement under that ship.
+        "mandaloriansupercommandos": Same("clanwrencommandos"),
+        // An overlapping enemy receives strain, including placement under that ship.
+        "niteowlcommandos": Same("clanwrencommandos"),
+        // RR Sensor Buoy. The token has no separate abilities.
+        "sensorbuoy": None("Sensor Buoy Suite places the pair. Remote defense, hull and removal are core rules."),
+        // After an enemy crosses or overlaps, its guides are selected by the swarm owner.
+        "buzzdroidswarm": Program((abilities: [(
+            label: "Buzz Droid Swarm", when: Event(Overlapped, This), mode: Must,
+            steps: [Choose([
+                (label: "Front guides", steps: [AlignSwarm(true)]),
+                (label: "Rear guides", steps: [AlignSwarm(false)]),
+            ])],
+        )])),
+        // The enemy ship rolls after a maneuver ending on the probe.
+        "drk1probedroid": Program((abilities: [(
+            label: "DRK-1 overlap", when: Event(Overlapped, This), mode: Must,
+            steps: [Roll(color: Red, count: N(1)), DamageRemote(Rolled(Focus))],
+        )])),
+        // Each ship rolls one attack die. The engine places the Blaze after all rolls.
+        "blazerbomb": Program((abilities: [(
+            label: "Blazer Bomb",
+            when: Event(Detonated, This),
+            mode: Must,
+            steps: [
+                Roll(color: Red, count: N(1)),
+                Damage(who: This, hits: Add(Rolled(Hit), Rolled(Crit))),
+            ],
+        )])),
+        // Each ship and remote at range 0-1 is dealt 1 facedown damage card. Each ship
+        // must then expose 1 damage card unless it chooses to gain 1 strain token.
+        "concussionbomb": Program((abilities: [(
+            label: "Concussion Bomb",
+            when: Event(Detonated, This),
+            mode: Must,
+            steps: [
+                DealFacedown(This),
+                If(Not(Destroyed(This)), [Choose([
+                    (label: "Expose a damage card", steps: [Expose(who: This, n: N(1))]),
+                    (label: "Gain strain", steps: [Gain(This, Strain, N(1))]),
+                ])], []),
+            ],
+        )])),
+        // Each ship and remote at range 0-1 suffers 1 critical damage.
+        "protonbomb": Program((abilities: [(
+            label: "Proton Bomb",
+            when: Event(Detonated, This),
+            mode: Must,
+            steps: [Damage(who: This, crits: N(1))],
+        )])),
+        // Each ship at range 0-1 gains 3 ion tokens. Each remote at range 0-1 suffers 1 hit.
+        "ionbomb": Program((abilities: [(
+            label: "Ion Bomb",
+            when: Event(Detonated, This),
+            mode: Must,
+            steps: [Gain(This, Ion, N(3))],
+        )])),
+        // Choose 1 obstacle at range 0-1. The obstacle deals 1 hit to each ship and remote
+        // at range 0-1. Then remove that obstacle. Device rules handle selection and removal.
+        "seismiccharge": Program((abilities: [(
+            label: "Seismic Charge",
+            when: Event(Detonated, This),
+            mode: Must,
+            steps: [Damage(who: This, hits: N(1))],
+        )])),
+        // Each ship and remote at range 0-1 rolls 2 attack dice. Each suffers 1 hit
+        // for each hit or critical result.
+        "bomblet": Program((abilities: [(
+            label: "Bomblet",
+            when: Event(Detonated, This),
+            mode: Must,
+            steps: [
+                Roll(color: Red, count: N(2)),
+                Damage(who: This, hits: Add(Rolled(Hit), Rolled(Crit))),
+            ],
+        )])),
+        // Each ship and remote at range 0-1 rolls 1 attack die. Each ship gains 1 strain
+        // per focus. Each ship and remote suffers 1 matching damage per hit or critical.
+        "thermaldetonator": Program((abilities: [(
+            label: "Thermal Detonator",
+            when: Event(Detonated, This),
+            mode: Must,
+            steps: [
+                Roll(color: Red, count: N(1)),
+                Gain(This, Strain, Rolled(Focus)),
+                Damage(who: This, hits: Rolled(Hit), crits: Rolled(Crit)),
+            ],
+        )])),
+        // Each ship and remote at range 0-2 rolls 4 attack dice. Ships lose a shield per
+        // blank, gain an ion per focus or hit, and gain a disarm per critical. Remotes at
+        // range 0-1 lose a shield per blank and suffer 1 damage per focus or hit.
+        "electroprotonbomb": Program((abilities: [(
+            label: "Electro-Proton Bomb",
+            when: Event(Detonated, This),
+            mode: Must,
+            steps: [
+                Roll(color: Red, count: N(4)),
+                Lose(This, Shield, Rolled(Blank)),
+                Gain(This, Ion, Add(Rolled(Focus), Rolled(Hit))),
+                Gain(This, Disarm, Rolled(Crit)),
+            ],
+        )])),
+        // The ship suffers 1 hit and gains 3 ion tokens.
+        "connernet": Program((abilities: [(
+            label: "Conner Net",
+            when: Event(Detonated, This),
+            mode: Must,
+            steps: [Damage(who: This, hits: N(1)), Gain(This, Ion, N(3))],
+        )])),
+        // The ship rolls 2 attack dice. It suffers 1 hit plus 1 matching damage
+        // for each hit or critical result.
+        "proximitymine": Program((abilities: [(
+            label: "Proximity Mine",
+            when: Event(Detonated, This),
+            mode: Must,
+            steps: [
+                Roll(color: Red, count: N(2)),
+                Damage(who: This, hits: Add(N(1), Rolled(Hit)), crits: Rolled(Crit)),
+            ],
+        )])),
+        // Only the individual mines crossed or overlapped detonate. For each of them
+        // the ship rolls 2 attack dice and suffers 1 matching damage per hit or critical.
+        "clustermine": Program((abilities: [(
+            label: "Cluster Mine",
+            when: Event(Detonated, This),
+            mode: Must,
+            steps: [
+                Roll(color: Red, count: N(2)),
+                Damage(who: This, hits: Rolled(Hit), crits: Rolled(Crit)),
+            ],
+        )])),
+    },
+)

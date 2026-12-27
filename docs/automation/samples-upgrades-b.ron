@@ -1,0 +1,259 @@
+// PLAN.md P.14.0 krok 2: 15 losowych kart klasy D spoza P.11 z upgrades-b.csv i other.csv
+// (pula 256 wierszy D bez same_as i bez "P.11 fala" w uwadze; random.Random(140).sample(pula, 15)).
+// Zapis wg P-D14 i typów z icewing-core\src\ability.rs (P.13.0, stan w toku 2026-12-03).
+// Pojęcia spoza słownika oznaczone komentarzem /* NEW:... */ (te same nazwy co w kolumnie potrzeby);
+// warianty etapu 14 (ActionKind Slam/Boost/BarrelRoll, haki ruchu i urządzeń) oznaczone /* etap 14 */.
+// Plik nie jest wczytywany przez build-data; to próba słownika na papierze.
+{
+    // Gar Saxon (Gunner): "While you perform the [Lock] action, you can only choose an object in your
+    // [Front Arc] or [Rear Arc]. While you perform a primary attack, if the defender is in your
+    // [Front Arc] or [Rear Arc], you may remove 1 orange or red token from the defender to roll 1
+    // additional die, to a maximum of 4."
+    "garsaxon-gunner": Program((
+        abilities: [
+            (
+                label: "Remove defender token: +1 attack die",
+                when: Window(BeforeAttackRoll),
+                cond: All([
+                    Is(Attacker, This),
+                    Attack(weapon: Primary),
+                    InArc(of: This, target: Defender, arc: AnyOf([Front, Rear])),
+                    /* NEW:Num.AttackDiceCount + porównanie liczby */ AttackDiceCount(Lt, 4),
+                ]),
+                cost: [TokenOf(Defender, AnyOf([Color(Orange), Color(Red)]), 1)],
+                steps: [AttackDiceMod(1)],
+            ),
+        ],
+        passives: [
+            (hook: /* NEW:Hook.LockArc */ LockArc(AnyOf([Front, Rear]))),
+        ],
+    )),
+
+    // Black One (Title): "After you perform a [SLAM] action, lose 1 [Charge]. If this upgrade has
+    // 0 active [Charge], you cannot perform the [SLAM] action."
+    "blackone-title": Program((
+        abilities: [
+            (
+                label: "Lose 1 charge after SLAM",
+                when: Event(ActionPerformed, This),
+                mode: Must,
+                cond: EvAction(/* etap 14 */ Slam),
+                steps: [Lose(This, Charge, N(1))],
+            ),
+        ],
+        passives: [
+            (
+                hook: /* NEW:Hook.ActionForbid */ ActionForbid(/* etap 14 */ Slam),
+                cond: Counter(This, Charge, Eq, N(0)),
+            ),
+        ],
+    )),
+
+    // Stealth Device: "While you defend, if your [Charge] is active, roll 1 additional defense die.
+    // After you suffer damage, lose 1 [Charge]."
+    "stealthdevice": Program((
+        abilities: [
+            (
+                label: "Lose 1 charge after damage",
+                when: Event(DamageSuffered, This),
+                mode: Must,
+                steps: [Lose(This, Charge, N(1))],
+            ),
+        ],
+        passives: [
+            (hook: DefenseDice, cond: Counter(This, Charge, Ge, N(1)), value: 1),
+        ],
+    )),
+
+    // Automated Loaders: "After you perform a primary attack, you may spend 1 [Charge] to perform
+    // a [Reload] action."
+    "automatedloaders-legendsandrelics": Program((
+        abilities: [
+            (
+                label: "Charge: Reload",
+                when: Event(AttackEnd, This),
+                cond: Attack(weapon: Primary),
+                cost: [Charge(1)],
+                steps: [GrantAction(who: This, filter: Kinds([Reload]))],
+            ),
+        ],
+    )),
+
+    // Compassion: "Before another friendly ship at range 0-2 would be dealt a faceup Pilot or Crew
+    // damage card, you may spend 1 [Force]. If you do, that damage card is discarded instead, and
+    // you are dealt 1 facedown damage card. Then, if you have 2 or more damage cards, recover
+    // 2 [Force]."
+    "compassion": Program((
+        abilities: [
+            (
+                label: "Force: take the damage card",
+                when: Event(DamageCardDealt, Friendly((other: true, range: Some((0, 2))))),
+                cond: /* NEW:CardSel.DamageTrait (karta momentu: odkryta, Pilot|Crew) */
+                    EvDamageCard(faceup: true, traits: [Pilot, Crew]),
+                cost: [Force(1)],
+                steps: [
+                    /* NEW:Step.ReplaceDamageCard */ ReplaceDamageCard(Discard),
+                    /* NEW:Step.DealDamageCard */ DealDamageCard(who: This, faceup: false),
+                    If(
+                        /* NEW:Num.DamageCards + porównanie */ DamageCards(This, Ge, 2),
+                        [Recover(This, Force, N(2))],
+                        [],
+                    ),
+                ],
+            ),
+        ],
+    )),
+
+    // Repulsorlift Stabilizers (strona Inactive): "Setup: Equip this side faceup. Reduce the
+    // difficulty of your straight ([Straight]) maneuvers. After you fully execute a maneuver, you
+    // may flip this card." (Setup = dane karty; strona Active jako repulsorliftstabilizers-sideb)
+    "repulsorliftstabilizers": Program((
+        abilities: [
+            (
+                label: "Flip to Active",
+                when: Event(ManeuverExecuted, This),
+                cond: Maneuver(full: true),
+                steps: [Flip(This)],
+            ),
+        ],
+        passives: [
+            (hook: DialColor(bearing: Some(Straight), from: Some(Red), to: White)),
+            (hook: DialColor(bearing: Some(Straight), from: Some(White), to: Blue)),
+        ],
+    )),
+
+    // Ahsoka Tano (Gunner): "After you execute a maneuver, you may spend 1 [Force] and choose a
+    // friendly ship at range 1-3 in your firing arc. If you do, it may perform a red [Focus]
+    // action, even while stressed."
+    "ahsokatano": Program((
+        abilities: [
+            (
+                label: "Force: friendly red Focus",
+                when: Event(ManeuverExecuted, This),
+                targets: [(side: Friendly, other: true, range: Some((1, 3)), arc: Some(Firing))],
+                cost: [Force(1)],
+                steps: [
+                    GrantAction(
+                        who: Target(0),
+                        filter: Kinds([Focus]),
+                        color: Some(Red),
+                        even_stressed: true,
+                    ),
+                ],
+            ),
+        ],
+    )),
+
+    // Q7 Astromech: "While you barrel roll or boost, you can move through and overlap obstacles."
+    "q7astromech": Program((
+        passives: [
+            (hook: /* NEW:Hook.IgnoreObstacles, etap 13-14 */ IgnoreObstacles(moves: [BarrelRoll, Boost])),
+        ],
+    )),
+
+    // Pursuit Thrusters (TIE/se): "During the System Phase, you may perform a [Boost] action."
+    "shipability-pursuitthrusters": Program((
+        abilities: [
+            (
+                label: "Boost",
+                when: Phase(System, During),
+                steps: [GrantAction(who: This, filter: Kinds([/* etap 14 */ Boost]))],
+            ),
+        ],
+    )),
+
+    // Linked Battery (Upsilon): "While you perform a [Cannon] attack, roll 1 additional die."
+    "shipability-linkedbattery": Program((
+        passives: [
+            (hook: AttackDice, cond: Attack(weapon: Slot("Cannon")), value: 1),
+        ],
+    )),
+
+    // Veteran Tail Gunner: "After you perform a primary [Front Arc] attack, you may perform a
+    // bonus primary [Rear Arc] attack."
+    "veterantailgunner": Program((
+        abilities: [
+            (
+                label: "Bonus rear arc attack",
+                when: Event(AttackEnd, This),
+                cond: Attack(weapon: Primary, /* NEW:Cond.Attack.arc */ arc: Some(Front)),
+                steps: [
+                    BonusAttack(who: This, weapon: Primary, /* NEW:BonusAttack.arc */ arc: Some(Rear)),
+                ],
+            ),
+        ],
+    )),
+
+    // "Chopper" (Astromech): "Action: Spend 1 non-recurring [Charge] from another equipped upgrade
+    // to recover 1 shield. Action: Spend 2 shields to recover 1 non-recurring [Charge] on an
+    // equipped upgrade."
+    "chopper": Program((
+        abilities: [
+            (
+                label: "Upgrade charge: recover shield",
+                when: Action(White),
+                cost: [ChargeOf(Upgrade(of: This, slot: None, charge: HasNonRecurring), 1)],
+                steps: [Recover(This, Shield, N(1))],
+            ),
+            (
+                label: "2 shields: recover upgrade charge",
+                when: Action(White),
+                cond: Counter(This, Shield, Ge, N(2)),
+                cost: [Shield(2)],
+                steps: [
+                    // Uwaga: ChargeSel ma jedno pole; "nieodnawialny i poniżej maksimum" wymaga obu.
+                    ChooseCard(Upgrade(of: This, slot: None, charge: BelowMax)),
+                    Recover(This, ChargeOf(Chosen), N(1)),
+                ],
+            ),
+        ],
+    )),
+
+    // Precision Holo-Targeter: "While you perform a primary attack, if you are not in the
+    // defender's firing arc, the defender rolls 1 fewer defense die."
+    "precisionholotargeter-tech": Program((
+        passives: [
+            (
+                // NEW:Passive.Aura: hak z karty atakującego zmienia kości obrońcy.
+                hook: DefenseDice,
+                cond: All([
+                    Is(Attacker, This),
+                    Attack(weapon: Primary),
+                    Not(InArc(of: Defender, target: This, arc: Firing)),
+                ]),
+                value: -1,
+            ),
+        ],
+    )),
+
+    // Retrofitted Autothrusters: "After you fully execute a speed 3 turn, bank, Tallon Roll, or
+    // Segnor's Loop maneuver, you may spend 1 [Charge] to perform a [Barrel Roll] action, even
+    // while stressed."
+    "retrofittedautothrusters-legendsandrelics": Program((
+        abilities: [
+            (
+                label: "Charge: Barrel Roll",
+                when: Event(ManeuverExecuted, This),
+                // NEW:Cond.Maneuver.extra (Tallon Roll, Segnor's Loop: odmiana manewru, nie Bearing).
+                cond: Any([
+                    Maneuver(bearing: Some(Turn), speed: Some((3, 3)), full: true, extra: Some(None)),
+                    Maneuver(bearing: Some(Bank), speed: Some((3, 3)), full: true, extra: Some(None)),
+                    Maneuver(speed: Some((3, 3)), full: true, extra: Some(TallonRoll)),
+                    Maneuver(speed: Some((3, 3)), full: true, extra: Some(SegnorsLoop)),
+                ]),
+                cost: [Charge(1)],
+                steps: [
+                    GrantAction(who: This, filter: Kinds([/* etap 14 */ BarrelRoll]), even_stressed: true),
+                ],
+            ),
+        ],
+    )),
+
+    // Modular Bombing Magazine (MG-100): "When you drop a device, you may set the template with its
+    // middle line aligned with the hashmark on the base in your [Left Arc] or [Right Arc]."
+    "shipability-modularbombingmagazine": Program((
+        passives: [
+            (hook: /* NEW:Hook.DropTemplate, etap 14 */ DropTemplate(align: [LeftHashmark, RightHashmark])),
+        ],
+    )),
+}

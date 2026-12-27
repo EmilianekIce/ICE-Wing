@@ -1,0 +1,27 @@
+// Krok P.7: wybor celu namierzenia (Lock z paska akcji) -> silnik pokazuje sam okrag granicy
+// zasiegu 3 dookola Luke'a, bez pasm i bez linii do celow. Esc gasi, ponowne uzbrojenie wraca.
+// Statki: host 1 Luke (5), 2 Red Sq. Veteran (3); gosc 3 Oicunn (3), 4 Countess Ryad (4),
+// 5 Ved Foslo (4).
+// docs\scripts\shots.ps1 -Script docs\scripts\uip-range-lock.ron -Name uip-range-lock
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (-60.0, -110.0), heading: 0.0, pitch: 62.0, distance: 1050.0),
+        Squad("ui-cards-rebels.json"),
+        Guest(Squad("uip-empire.json")),
+        WaitShips(5),
+        Act(SetPose(object: 1, pose: (x: -120000, y: -200000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: 120000, y: -220000, heading: 0))),
+        Guest(Act(SetPose(object: 3, pose: (x: -60000, y: 120000, heading: 180000)))),
+        Guest(Act(SetPose(object: 4, pose: (x: 60000, y: 10000, heading: 180000)))),
+        Guest(Act(SetPose(object: 5, pose: (x: -200000, y: -60000, heading: 180000)))),
+        ArmAction(ship: 1, action: Lock),
+        ExpectOverlay("limit"),
+        Key("Esc"),
+        ExpectOverlay("none"),
+        ArmAction(ship: 1, action: Lock),
+        ExpectOverlay("limit"),
+        PrintHash,
+    ],
+)

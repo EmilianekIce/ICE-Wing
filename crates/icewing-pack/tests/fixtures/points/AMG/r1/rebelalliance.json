@@ -1,0 +1,35 @@
+{
+  "Test Wing": {
+    "aceone": {
+      "name": "Ace One",
+      "subtitle": "Fixture Lead",
+      "limited": 1,
+      "cost": 5,
+      "loadout": 10,
+      "slots": [
+        "Talent",
+        "Configuration"
+      ],
+      "keywords": [
+        "Testwing"
+      ],
+      "standard": "Yes",
+      "extended": "Yes",
+      "epic": "Yes"
+    },
+    "rookietwo": {
+      "name": "Rookie Two",
+      "subtitle": "",
+      "limited": 0,
+      "cost": 3,
+      "loadout": 0,
+      "slots": [
+        "Talent"
+      ],
+      "keywords": [],
+      "standard": "Yes",
+      "extended": "Yes",
+      "epic": "No"
+    }
+  }
+}

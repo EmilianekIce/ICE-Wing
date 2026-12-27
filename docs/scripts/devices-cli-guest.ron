@@ -1,0 +1,20 @@
+[
+    WaitSeq(2),
+    Act(SpawnSquad(player: Guest, squad: (
+        name: "Device test", faction: "galacticempire", points_set: "XWA", points: 4,
+        ships: [(
+            pilot: (xws: "testpilot", name: "B"), ship: (xws: "testship", name: "B"),
+            faction: "galacticempire", size: Small, initiative: 3, points: 4, loadout: 0,
+            limited: 0, attacks: [(arc: "Front Arc", value: 2)],
+            agility: 2, hull: 3, shields: 2, charges: 0, force: 0, dial: [],
+            upgrades: [], charge_recover: 0, force_recover: 0,
+        )],
+    ))),
+    Act(SetPose(object: 2, pose: (x: 0, y: -200000, heading: 180000))),
+    WaitSeq(10),
+    Act(Pass(ship: 2)),
+    WaitAbility(Some(Guest)),
+    Damage(ship: 2, hits: 0, crits: 1),
+    WaitPhase(Engagement),
+    WaitSeq(19),
+]

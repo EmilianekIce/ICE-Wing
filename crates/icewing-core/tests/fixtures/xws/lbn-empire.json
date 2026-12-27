@@ -1,0 +1,29 @@
+{
+  "name": "Ruthless Sentries",
+  "description": "",
+  "faction": "galacticempire",
+  "ruleset": "xwa",
+  "points": 54,
+  "version": "2.5.0",
+  "obstacles": ["coreasteroid0", "coreasteroid3", "core2asteroid4"],
+  "pilots": [
+    {"id": "darthvader", "ship": "tieadvancedx1", "points": 16, "upgrades": {"force-power": ["hate"], "sensor": ["firecontrolsystem"]}},
+    {"id": "blacksquadronace", "ship": "tielnfighter", "points": 6, "upgrades": {}},
+    {"id": "blacksquadronace", "ship": "tielnfighter", "points": 6, "upgrades": {}},
+    {"id": "captainoicunn", "ship": "vt49decimator", "points": 16, "upgrades": {"crew": ["grandmofftarkin"], "modification": ["hullupgrade"]}},
+    {"id": "onyxsquadronsentry", "ship": "tierbheavy", "points": 10, "upgrades": {"cannon": ["autoblasters"]}}
+  ],
+  "vendor": {
+    "lbn": {
+      "builder": "Launch Bay Next",
+      "builder_url": "https://launchbaynext.app",
+      "link": "https://launchbaynext.app/print?lbx=fixture",
+      "uid": "00000000-0000-4000-8000-000000000000",
+      "wins": 0,
+      "ties": 0,
+      "losses": 0,
+      "tags": [],
+      "created": "2026-11-29T10:00:00.000Z"
+    }
+  }
+}

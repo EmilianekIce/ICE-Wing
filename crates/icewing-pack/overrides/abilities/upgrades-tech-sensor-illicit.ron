@@ -1,0 +1,364 @@
+// Ulepszenia: Tech, Sensor, Illicit (i pozostałe sloty): programy kart silnika zdolności v2 (PLAN.md P-D14, typy w
+// crates\icewing-core\src\ability.rs, próbki w samples.ron).
+// Wpis: "<xws>": Program((abilities: [...], passives: [...])) | Same("<xws>") | None("powód");
+// strona B ulepszenia dwustronnego jako "<xws>-sideb". Nad każdym wpisem komentarz z tekstem
+// karty. Plik stały: fale P.14 dopisują wpisy, ale go nie tworzą ani nie przemianowują.
+(
+    upgrades: {
+        "deuteriumpowercells": Program((abilities: [
+            (label: "Disarm to recover a shield", when: Phase(System, During), cond: BelowCapacity(This, Shield),
+                cost: [Charge(1)], steps: [Gain(This, Disarm, N(1)), Recover(This, Shield, N(1))]),
+            (label: "Gain stress instead", when: Event(TokenGained, This),
+                cond: All([Not(Stressed(This)), Not(EvToken(Kind(Lock)))]), cost: [Charge(1)],
+                steps: [ReplaceEvent(), Gain(This, Stress, N(1))]),
+        ])),
+        "cloakingdevice": Program((abilities: [
+            (label: "Perform a cloak action", when: Action(White), cost: [Charge(1)],
+                cond: Not(HasToken(This, Kind(Cloak), Ge, 1)), steps: [Perform(who: This, action: Cloak)]),
+            (label: "Check cloaking device", when: Phase(Planning, Start), mode: Must,
+                steps: [Roll(color: Red, count: N(1)),
+                    If(All([Rolled(Focus, Ge, 1), HasToken(This, Kind(Cloak), Ge, 1)]), [
+                        Choose([(label: "Decloak", steps: [Reposition(Cloak)]),
+                                (label: "Discard cloak token", steps: [Remove(This, Kind(Cloak), N(1))])]),
+                    ], []),
+                ]),
+        ])),
+        "sensorscramblers": Program((abilities: [
+            (label: "Gain a cloak token", when: Setup, mode: Must, limit: PerGame, steps: [Gain(This, Cloak, N(1))]),
+            (label: "Decloak", when: Phase(End, End), mode: Must, limit: PerRound,
+             cond: All([HasToken(This, Kind(Cloak), Ge, 1), NumCmp(Count((side: Enemy,range: Some((0,3)))), Ge, N(1))]),
+             steps: [Reposition(Cloak)]),
+        ],passives: [(hook: CannotBeLocked,cond: HasToken(This, Kind(Cloak), Ge, 1))])),
+        "homingbeacon-sensor": Program((abilities: [
+            (label: "Ignore lock range", when: Window(ReplaceAction(Lock)), cond: Counter(This, Charge, Ge, N(1)),
+             steps: [GrantAction(who: This, filter: Kinds([Lock])), If(GrantedAction, [Lose(This, Charge, N(1))], [])]),
+            (label: "Lock after an advanced maneuver", when: Event(ManeuverExecuted, This),
+             cond: Maneuver(full: true, advanced: Some(true)),
+             targets: [(side: Enemy, arc: Some(Front), range: Some((1,2)))],
+             cost: [Charge(1)], steps: [Lock(Acquire(who: This, on: Target(0)))]),
+        ],passives: [(hook: LockBeyondThree,cond: ReplacingAction)])),
+        "hyperspacetrackingdata": Program((abilities: [
+            (label: "Choose setup initiative", when: Setup, cond: BeforeForces, limit: PerGame,
+             steps: [ChooseNumber(N(6)),Timed(hook: Initiative, who: This, value: 1, per: Some(Chosen), until: EndOfPhase)]),
+            (label: "Assign focus or evade", when: Setup, mode: Must, limit: PerGame,
+             steps: [ForEach(Where((side: Friendly,range: Some((0,2)))),[
+                Choose([
+                    (label: "Focus", steps: [Gain(Each, Focus, N(1))]),
+                    (label: "Evade", steps: [Gain(Each, Evade, N(1))]),
+                ]),
+             ])]),
+        ])),
+        // Kineso Switch. After fully executing a SLAM maneuver, spend one charge
+        // to break every lock assigned to you, preserving your own locks.
+        "kinesoswitch-illicit": Program((abilities: [(
+            label: "Break incoming locks", when: Event(ActionPerformed, This),
+            cond: All([EvAction(kind: Some(Slam)), Maneuver(full: true)]),
+            cost: [Charge(1)], steps: [Lock(BreakAssigned(who: This))],
+        )])),
+        // Synchronized Handling. Spend a charge for calculate before engaging. Recover it
+        // after fully executing a left turn, left bank, or left Segnor’s Loop.
+        "synchronizedhandling-tech": Program((abilities: [
+            (label: "Gain calculate", when: Window(BeforeEngage),
+                cost: [Charge(1)], steps: [Gain(This, Calculate, N(1))]),
+            (label: "Recover charge", when: Event(ManeuverExecuted, This), mode: Must,
+                cond: All([Maneuver(full: true), Direction(Left), Any([
+                    Maneuver(bearing: Some(Turn), advanced: Some(false)),
+                    Maneuver(bearing: Some(Bank), advanced: Some(false)),
+                    Extra(Segnor),
+                ])]),
+                steps: [Recover(This, Charge, N(1))]),
+        ])),
+        // Contraband Cybernetics. Before activating, spend a charge to allow actions and red
+        // maneuvers while stressed this round. The charge is excluded from recovery by the engine.
+        "contrabandcybernetics": Program((abilities: [(
+            label: "Ignore stress restrictions", when: Window(BeforeActivate),
+            cost: [Charge(1)],
+            steps: [
+                Timed(hook: AnyActionWhileStressed, value: 1, who: This, until: EndOfRound),
+                Timed(hook: RedWhileStressed, value: 1, who: This, until: EndOfRound),
+            ],
+        )])),
+        // Both buoys are placed before forces. Before engaging, measure from a friendly buoy.
+        "sensorbuoysuite": Program((abilities: [(
+            label: "Sensor Buoy Suite", when: Window(BeforeEngage),
+            targets: [(other: true, cond: NearFriendlyBuoy(Each))],
+            steps: [Lock(Acquire(who: This, on: Target(0)))],
+        )])),
+        // Overtuned Modulators: spend one charge while unstressed in System to gain
+        // three calculates. With no charge, gain a strain for each green token removed in End.
+        "overtunedmodulators": Program((abilities: [
+            (
+                label: "Gain three calculates",
+                when: Phase(System, During),
+                cond: Not(Stressed(This)),
+                cost: [Charge(1)],
+                steps: [Gain(This, Calculate, N(3))],
+            ),
+            (
+                label: "Strain for green tokens cleared",
+                when: Event(TokenCleared, This), mode: Must,
+                cond: All([Counter(This, Charge, Eq, N(0)), EvToken(Color(Green))]),
+                steps: [Gain(This, Strain, EvCount)],
+            ),
+            (
+                label: "Strain for green token removed",
+                when: Event(TokenRemoved, This), mode: Must,
+                cond: All([Phase(End), Counter(This, Charge, Eq, N(0)), EvToken(Color(Green))]),
+                steps: [Gain(This, Strain, N(1))],
+            ),
+        ])),
+        // After an enemy maneuver near a friendly device, acquire a lock ignoring range.
+        "feedbackping": Program((abilities: [(
+            label: "Lock after maneuver", when: Event(ManeuverExecuted, Enemy(())),
+            cond: DeviceRange(who: Ev, side: Friendly, min: 0, max: 1),
+            steps: [Lock(Acquire(who: This, on: Ev))],
+        )])),
+        // While you perform a primary attack, if you are not in the defender's firing arc, the defender rolls 1 fewer defense die.
+        "precisionholotargeter-tech": Program((abilities: [(
+            label: "Reduce defense dice",
+            when: Window(BeforeDefenseRoll),
+            mode: Must,
+            cond: All([Is(This, Attacker), Attack(weapon: Primary), Not(InArc(of: Defender, target: This, arc: Firing))]),
+            steps: [DefenseDiceMod(N(-1))],
+        )])),
+        // While you defend, if you are not stressed, you may reroll 1 [Focus] result.
+        "threatsensors-tech": Program((abilities: [(
+            label: "Reroll focus",
+            when: Window(ModifyDefenseDice),
+            cond: All([Is(This, Defender), Not(Stressed(This)), HasDie(Focus)]),
+            steps: [DiceReroll(max: N(1), faces: [Focus])],
+        )])),
+        // While you perform an attack, you may spend 1 focus token to change 1 of your blank results to a [Hit] result.
+        "advancedoptics": Program((abilities: [(
+            label: "Spend focus for hit",
+            when: Window(ModifyAttackDice),
+            cond: All([Is(This, Attacker), HasDie(Blank)]),
+            cost: [Token(Kind(Focus), 1)],
+            steps: [DiceChange(from: Blank, to: Hit, count: N(1))],
+        )])),
+        // During the System Phase, if you would drop or launch a bomb, you may launch
+        // it using the 5 straight template instead. The selected bomb pays the charge.
+        "trajectorysimulator": Program((abilities: [(
+            label: "Launch bomb (5 straight)",
+            when: Phase(System, During),
+            steps: [LaunchBomb(5)],
+        ), (
+            label: "Launch first of two Thermal Detonators",
+            when: Phase(System, During), limit: Unlimited,
+            steps: [AdjustDevice(change: LaunchFive)],
+        ), (
+            label: "Launch second of two Thermal Detonators",
+            when: Phase(System, During), limit: Unlimited,
+            steps: [AdjustDevice(change: LaunchFive, second: true)],
+        )])),
+        // While you have 2 or fewer stress tokens, you can perform [Barrel Roll] and [Boost] actions even while stressed.
+        "primedthrusters": Program((passives: [
+            (hook: ActWhileStressed(BarrelRoll), cond: HasToken(This, Kind(Stress), Le, 2)),
+            (hook: ActWhileStressed(Boost), cond: HasToken(This, Kind(Stress), Le, 2)),
+        ])),
+        // You can acquire locks beyond range 3. You cannot acquire locks at range 1.
+        "experimentalscanners-tech": Program((passives: [
+            (hook: LockBeyondThree),
+            (hook: NoLockAtOne),
+        ])),
+        // While you perform a primary attack, if you are not in the defender's firing arc, you may change 1
+        // [Focus] result to a [Hit] result.
+        "blindspottargeter-legendsandrelics": Program((abilities: [(
+            label: "Focus to hit from blind spot",
+            when: Window(ModifyAttackDice),
+            cond: All([Is(This, Attacker), Attack(weapon: Primary), Not(InArc(of: Defender, target: This, arc: Firing)), HasDie(Focus)]),
+            steps: [DiceChange(from: Focus, to: Hit, count: N(1))],
+        )])),
+        // While you perform a primary attack, if the defender does not have any green tokens, you may spend 1
+        // [Charge] and 1 [Critical Hit] result. If you do, add 2 [Hit] results.
+        "tsj1atargetingcomputer-legendsandrelics": Program((abilities: [(
+            label: "Split a critical into two hits",
+            when: Window(ModifyAttackDice),
+            cond: All([Is(This, Attacker), Attack(weapon: Primary), HasToken(Defender, Color(Green), Eq, 0)]),
+            cost: [Charge(1), DieResult(Crit, 1)],
+            steps: [DiceAdd(Hit), DiceAdd(Hit)],
+        )])),
+        // After a friendly ship acquires a lock on an enemy ship at range 0-1 of you, you may spend 1 [Charge] and
+        // gain a stress token. If you do, that friendly ship may gain a calculate token.
+        "targetingrelay-tech": Program((abilities: [(
+            label: "Stress to offer calculate",
+            when: Event(LockAcquired, Friendly(())),
+            cond: All([Side(EvOther, Enemy), Range(a: This, b: EvOther, min: 0, max: 1)]),
+            cost: [Charge(1)],
+            steps: [Gain(This, Stress, N(1)), May("Gain calculate?", [Gain(Ev, Calculate, N(1))])],
+        )])),
+        // After a friendly ship acquires a lock on an enemy ship at range 0-1 of you, you may spend 1 [Charge] and
+        // gain 1 stress token. If you do, that friendly ship may gain 1 calculate token.
+        "targetingrelay-legendsandrelics": Same("targetingrelay-tech"),
+        // After you coordinate a ship, you may spend 1 [Charge]. If you do, assign a jam token to an enemy ship at
+        // range 0-1 of the coordinated ship.
+        "interferencearray-tech": Program((abilities: [(
+            label: "Jam near coordinated ship",
+            when: Event(Coordinated, This),
+            targets: [(from: EvOther, side: Enemy, range: Some((0, 1)))],
+            cost: [Charge(1)],
+            steps: [Gain(Target(0), Jam, N(1))],
+        )])),
+        // After you are destroyed, each other ship at range 0-1 suffers 1 [Hit] damage.
+        "deadmansswitch": Program((abilities: [(
+            label: "Damage nearby ships",
+            when: Event(ShipDestroyed, This), mode: Must,
+            steps: [ForEach(Where((other: true, range: Some((0, 1)))), [Damage(who: Each, hits: N(1))])],
+        )])),
+        // While you defend or perform a primary attack, if the speed of your revealed maneuver is 3-5, you may
+        // reroll 1 die. If your revealed maneuver is an advanced maneuver, you may reroll up to 2 dice instead.
+        "acceleratedsensorarray-tech": Program((abilities: [
+            (
+                label: "Reroll primary attack dice",
+                when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), Attack(weapon: Primary), Revealed(who: This, speed: Some((3, 5)))]),
+                steps: [If(Revealed(who: This, advanced: Some(true)), [DiceReroll(max: N(2))], [DiceReroll(max: N(1))])],
+            ),
+            (
+                label: "Reroll defense dice",
+                when: Window(ModifyDefenseDice),
+                cond: All([Is(This, Defender), Revealed(who: This, speed: Some((3, 5)))]),
+                steps: [If(Revealed(who: This, advanced: Some(true)), [DiceReroll(max: N(2))], [DiceReroll(max: N(1))])],
+            ),
+        ])),
+        // This attack can be performed at range 0. Attack: Spend 1 [Charge].
+        "hotshottailblaster": None("CardAttack: tylny łuk, R0-1 i koszt ładunku."),
+        // The opponent marks one of their ships, limited if able. Ignore range
+        // restrictions when acquiring a lock on the marked ship.
+        "trackingfob": Program((
+            passives: [(hook: LockBeyondThree, cond: HasCondition(Each, "markedforelimination"))],
+            abilities: [
+                (label: "Assign Marked for Elimination", when: Setup, mode: Must,
+                 steps: [
+                     OpponentChoosesShips((side: Enemy, cond: Any([
+                         Limited(Each),
+                         NumCmp(Count((side: Enemy, cond: Limited(Each))), Eq, N(0)),
+                     ]))),
+                     Condition(Assign, "markedforelimination", Target(0)),
+                 ]),
+            ],
+        )),
+        // While a friendly ship at range 1-2 performs an attack against a target you have locked, that ship
+        // ignores the [Lock] attack requirement.
+        "targetingsynchronizer": Program((passives: [(
+            hook: IgnoreLockRequirement, on: Friendly((range: Some((1, 2)))),
+            cond: HasLock(who: This, on: Defender),
+        )])),
+        // While you perform an attack, if you have a lock on the defender, you may reroll 1 attack die. If you
+        // do, you cannot spend your lock during this attack.
+        "firecontrolsystem": Program((abilities: [(
+            label: "Reroll and keep lock", when: Window(ModifyAttackDice),
+            cond: All([Is(This, Attacker), HasLock(who: This, on: Defender)]),
+            steps: [
+                RerollRequired(min: 1, max: 1),
+                Timed(hook: NoSpend(Lock), value: 0, who: This, until: EndOfAttack),
+            ],
+        )])),
+        // After you reveal your dial, you may perform 1 action. If you do, you cannot perform another action
+        // during your activation.
+        "advancedsensors": Program((abilities: [(
+            label: "Perform an action", when: Event(DialRevealed, This),
+            steps: [
+                GrantAction(who: This, filter: Any),
+                If(GrantedAction, [Timed(hook: NoActionsActivating, value: 0, who: This, until: EndOfPhase)], []),
+            ],
+        )])),
+        // Action: Spend 1 [Charge]. You can only perform this action in your Perform Action step. While your
+        // [Charge] is inactive, you cannot be coordinated. Before you engage, if your [Charge] is inactive,
+        // you may perform a [Calculate] or [Lock] action.
+        "passivesensors": Program((
+            passives: [(hook: NoCoordinate, cond: Counter(This, Charge, Eq, N(0)))],
+            abilities: [
+                (label: "Spend charge", when: Action(White), cond: PerformActionStep(This),
+                    cost: [Charge(1)], steps: []),
+                (label: "Calculate or acquire a lock", when: Window(BeforeEngage),
+                    cond: Counter(This, Charge, Eq, N(0)),
+                    steps: [GrantAction(who: This, filter: Kinds([Calculate, Lock]), color: Some(White))]),
+            ],
+        )),
+        // Before you would execute a maneuver, you may spend 1 shield. If you do, execute a white [0
+        // [Stationary]] instead of the maneuver you revealed, then gain 1 stress token.
+        "inertialdampeners": Program((abilities: [(
+            label: "Stop and take stress", when: Event(DialRevealed, This), cost: [Shield(1)],
+            steps: [Timed(hook: StopAndStress, value: 0, who: This, until: ManeuverExecuted)],
+        )])),
+        // After you acquire a lock on an object or an object acquires a lock on you, if you have 1 active
+        // [Charge], lose 1 [Charge] and jam that object, ignoring range restrictions.
+        "falsetranspondercodes": Program((abilities: [
+            (label: "Jam the locked object", when: Event(LockAcquired, This), mode: Must,
+                cond: Counter(This, Charge, Eq, N(1)), steps: [Lose(This, Charge, N(1)),
+                    Perform(who: This, action: Jam, target: Some(EvOther), ignore_range: true)]),
+            (label: "Jam the locking object", when: Event(LockAcquired, Any((other: true))), mode: Must,
+                cond: All([Is(EvOther, This), Counter(This, Charge, Eq, N(1))]),
+                steps: [Lose(This, Charge, N(1)),
+                    Perform(who: This, action: Jam, target: Some(Ev), ignore_range: true)]),
+        ])),
+        // While you perform a red [Boost], [Barrel Roll], or [SLAM] action, you must use a template 1 speed
+        // higher if able. Then, you may gain 1 strain token to remove 1 stress token.
+        "primedoverdrivethrusters-tech": Program((
+            passives: [(hook: LongRedTemplate)],
+            abilities: [(
+                label: "Gain strain to remove stress", when: Event(ActionPerformed, This),
+                cond: All([Stressed(This), EvAction(color: Some(Red)), Any([
+                    EvAction(kind: Some(Boost)), EvAction(kind: Some(BarrelRoll)), EvAction(kind: Some(Slam)),
+                ])]),
+                steps: [Gain(This, Strain, N(1)), Remove(This, Kind(Stress), N(1))],
+            )],
+        )),
+        // You can perform the [SLAM] action even while stressed. If you do, you suffer 1 [Critical Hit] damage
+        // unless you expose 1 of your damage cards. After you partially execute a maneuver, you may expose 1
+        // of your damage cards or suffer 1 [Critical Hit] damage to perform a [SLAM] action.
+        "coaxiumhyperfuel": Program((
+            passives: [(hook: ActWhileStressed(Slam))],
+            abilities: [
+                (label: "SLAM under stress", when: Event(ActionPerformed, This), mode: Must,
+                    cond: All([ActedStressed, EvAction(kind: Some(Slam))]),
+                    steps: [
+                        If(Repairable(This, Facedown), [
+                            Choose([
+                                (label: "Expose a damage card", steps: [Expose(who: This, n: N(1))]),
+                                (label: "Suffer critical damage", steps: [Damage(who: This, hits: N(0), crits: N(1))]),
+                            ]),
+                        ], [Damage(who: This, hits: N(0), crits: N(1))]),
+                    ]),
+                (label: "SLAM after a partial maneuver", when: Event(ManeuverExecuted, This),
+                    cond: PartialManeuver,
+                    steps: [
+                        If(Repairable(This, Facedown), [
+                            Choose([
+                                (label: "Expose a damage card", steps: [Expose(who: This, n: N(1))]),
+                                (label: "Suffer critical damage", steps: [Damage(who: This, hits: N(0), crits: N(1))]),
+                            ]),
+                        ], [Damage(who: This, hits: N(0), crits: N(1))]),
+                        GrantAction(who: This, filter: Kinds([Slam]), color: Some(White)),
+                    ]),
+            ],
+        )),
+        // While you coordinate or jam, if you have a lock on a ship, you may spend that lock to choose that
+        // ship, ignoring range restrictions.
+        "biohexacryptcodes": Program((
+            passives: [(hook: SpendLockForRange, cond: ReplacingAction)],
+            abilities: [
+                (label: "Extend coordinate range", when: Window(ReplaceAction(Coordinate)),
+                    steps: [GrantAction(who: This, filter: Kinds([Coordinate]))]),
+                (label: "Extend jam range", when: Window(ReplaceAction(Jam)),
+                    steps: [GrantAction(who: This, filter: Kinds([Jam]))]),
+            ],
+        )),
+        // While you fully execute a red maneuver, before the Check Difficulty step, you may perform 1 action.
+        "patternanalyzer": Program((abilities: [(
+            label: "Perform an action before checking difficulty", when: Window(BeforeDifficulty),
+            limit: Unlimited, cond: Maneuver(full: true, color: Some(Red)),
+            steps: [FinishReview(None), GrantAction(who: This, filter: Any)],
+        )])),
+        // While you boost or barrel roll, you can move through and overlap obstacles. After you move through
+        // or overlap an obstacle, you may spend 1 [Charge] to ignore its effects until the end of the round.
+        "collisiondetector": Program((
+            passives: [(hook: RepositionAcrossObstacles)],
+            abilities: [(
+                label: "Ignore this obstacle for the round", when: Window(ObstacleReview),
+                limit: Unlimited, cost: [Charge(1)], steps: [FinishReview(Some(EndOfRound))],
+            )],
+        )),
+    },
+)

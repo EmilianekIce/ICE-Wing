@@ -1,0 +1,8 @@
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 86.0, distance: 940.0),
+    Squad("training-razor.json"), WaitShips(1),
+    Act(SetPose(object: 1, pose: (x: 0, y: 120000, heading: 0))), WaitSeq(2),
+    Guest(Squad("uip-ability-fo.json")), WaitShips(2),
+    Guest(Act(SetPose(object: 2, pose: (x: 0, y: -120000, heading: 180000)))),
+    WaitSeq(4), Act(NextPhase), WaitSeq(5), PrintHash,
+])

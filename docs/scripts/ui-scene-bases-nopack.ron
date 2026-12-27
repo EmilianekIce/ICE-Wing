@@ -1,0 +1,18 @@
+// Krok UI.7c: nadruk podstawki bez paczki (statki testowe bez karty): płyta liczona
+// w aplikacji z łukiem przednim i pasem bullseye z geometrii rdzenia, nazwa statku.
+// Uruchamiać z --no-pack.
+// icewing --offline --data-dir scratch\dsui-bases-np --no-pack
+//         --script docs\scripts\ui-scene-bases-nopack.ron --screenshot scratch\ui\scene-bases-nopack.png --exit-after 300
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, -40.0), heading: 0.0, pitch: 60.0, distance: 260.0),
+        TestShip(0),
+        TestShip(1),
+        WaitShips(2),
+        Act(SetPose(object: 1, pose: (x: -35000, y: -40000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: 35000, y: -40000, heading: 0))),
+        PrintHash,
+    ],
+)

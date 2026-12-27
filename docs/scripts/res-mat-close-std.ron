@@ -1,0 +1,17 @@
+// Rozdzielczość maty: zbliżenie lewej krawędzi maty o zwykłej rozdzielczości (Tatooine Crater Field,
+// 1000 px: tekstura 2048, grafika powiększana), jakość High. Para z res-mat-close-hi.ron (ta sama kamera).
+// icewing --offline --data-dir scratch\dsres --pack pack
+//         --script docs\scripts\res-mat-close-std.ron --screenshot scratch\ui\res-mat-close-std.png --exit-after 300
+(
+    host: true,
+    bot: true,
+    steps: [
+        Setting("graphics.preset", "high"),
+        Setting("mat", "standard-13-tatooine-crater-field"),
+        Cards(own: false, opponent: false, panel: false),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Camera(focus: (-400.0, -330.0), heading: 0.0, pitch: 58.0, distance: 170.0),
+    ],
+)

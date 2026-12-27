@@ -1,0 +1,44 @@
+// Krok UI.7b: scena stołu (High bez odbić). Ten sam stan we wszystkich ui-scene-*.ron: eskadry
+// naprzeciw siebie, aktywacja (otoczki statków z inicjatywą 3), wybrany Luke (podświetlona
+// baza), Red Squadron (statek 2) po ruchu s2. Porównanie jakości i przełączników grafiki.
+// icewing --offline --data-dir scratch\dsui-scene --pack pack
+//         --script docs\scripts\ui-scene-noreflections.ron --screenshot scratch\ui\scene-high-noreflections.png --exit-after 600
+(
+    host: true,
+    bot: true,
+    steps: [
+        Setting("graphics.preset", "high"),
+        Setting("graphics.reflections", "false"),
+        Camera(focus: (-40.0, -90.0), heading: 0.0, pitch: 36.0, distance: 620.0),
+        Cards(own: false, opponent: false, panel: false),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Act(SetPose(object: 1, pose: (x: -150000, y: -200000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: -50000, y: -200000, heading: 0))),
+        Act(SetPose(object: 3, pose: (x: 50000, y: -200000, heading: 20000))),
+        Act(SetPose(object: 4, pose: (x: 160000, y: -200000, heading: 0))),
+        Guest(Act(SetPose(object: 5, pose: (x: 190000, y: 130000, heading: 200000)))),
+        Guest(Act(SetPose(object: 6, pose: (x: 90000, y: 150000, heading: 180000)))),
+        Guest(Act(SetPose(object: 7, pose: (x: -10000, y: 140000, heading: 165000)))),
+        Guest(Act(SetPose(object: 8, pose: (x: -120000, y: 160000, heading: 180000)))),
+        Guest(Act(SetPose(object: 9, pose: (x: -230000, y: 150000, heading: 190000)))),
+        NextPhase,                              // Planning, runda 1
+        Dial(ship: 1, code: "s2"),
+        Dial(ship: 2, code: "s2"),
+        Dial(ship: 3, code: "s2"),
+        Dial(ship: 4, code: "s2"),
+        Guest(Dial(ship: 5, code: "s2")),
+        Guest(Dial(ship: 6, code: "s2")),
+        Guest(Dial(ship: 7, code: "s2")),
+        Guest(Dial(ship: 8, code: "s2")),
+        Guest(Dial(ship: 9, code: "s2")),
+        RollFirstPlayer,
+        NextPhase,                              // System
+        NextPhase,                              // Activation
+        Reveal(ship: 2),
+        Move(ship: 2, code: "s2"),
+        OpenMenu(1),
+        PrintHash,
+    ],
+)

@@ -1,0 +1,79 @@
+ICE-Wing
+Copyright (C) ICE-Wing contributors. Licensed under GPL-3.0-only (see LICENSE).
+
+Game rules and movement
+
+FlyCasual (https://github.com/Sandrem/FlyCasual), commit c5ed93ae
+Copyright (c) 2018 Sandrem
+Licensed under the MIT License; full text in LICENSES/FlyCasual-MIT.txt.
+
+ICE-Wing uses the X-Wing rules as implemented in FlyCasual
+(conditions, order of steps, values and edge cases), rewritten in Rust for the
+deterministic reducer of ICE-Wing. No C# source code and no assets of FlyCasual
+are included in this repository. Each module in crates/icewing-core/src/rules/
+whose logic comes from FlyCasual states this in its header, together with the
+FlyCasual files it was derived from. See docs/flycasual-port.md and
+docs/rules-notes.md for details, including differences from FlyCasual.
+
+ICE-Wing converts movement tables from MoveLUT.lua in the X-Wing mod
+for Tabletop Simulator into Rust. The tables were originally generated
+with https://github.com/tjakubo2/xwing_traj. The mod's TTS_xwing/LICENSE
+contains the GNU GPL version 3, reproduced in LICENSE.
+
+Interface fonts
+
+Inter 4.1 (https://github.com/rsms/inter), release file Inter-4.1.zip,
+extras/ttf/Inter-Regular.ttf and extras/ttf/Inter-SemiBold.ttf (unmodified)
+Copyright (c) 2016 The Inter Project Authors
+Licensed under the SIL Open Font License, Version 1.1 (LICENSES/Inter-OFL.txt).
+ICE-Wing embeds these fonts in the executable.
+
+Game data and media
+
+The following credits apply to ICE-Wing data packs, including those
+embedded in single-file portable builds. See docs/third-party-assets.md
+for the contents of the version 26 pack, sources and licensing limits.
+
+xwing-data2 3.9.1 (https://github.com/xwingtmg/xwing-data2)
+Copyright (c) 2018 Guido Kessels
+MIT License (LICENSES/xwing-data2-MIT.txt).
+
+YASB 2.5 (https://github.com/raithos/xwing)
+Copyright (c) 2012 Geordan Rosario
+MIT License (LICENSES/YASB-MIT.txt). The data pack also carries
+the original notice alongside the CoffeeScript snapshot.
+
+The X-Wing Alliance, 50P 2.2 points and restrictions
+https://github.com/eirikmun/xwing-points
+No explicit redistribution license was found in the source snapshot.
+
+X-Wing mod for Tabletop Simulator, contributors to
+https://github.com/JohnnyCheese/TTS_X-Wing2.0
+The pack uses models, textures, playmats, bases, dice, dials, tokens,
+obstacles and devices from the mod. ICE-Wing converts OBJ models to GLB
+and resizes or re-encodes some images. The GPL notice for the mod's
+code does not establish redistribution rights for all of its artwork.
+
+Pilot and upgrade card images from Project Goldenrod
+https://github.com/eirikmun/x-wing2.0-project-goldenrod/tree/2.5
+https://github.com/SogeMoge/x-wing2.0-project-goldenrod/tree/2.0-legacy
+ICE-Wing retains some original PNGs and converts others to JPEG.
+
+xwing-miniatures-font (https://github.com/geordanr/xwing-miniatures-font)
+xwing-miniatures.ttf and xwing-miniatures-ships.ttf, copied unchanged
+from the X-Wing mod for Tabletop Simulator
+Copyright (c) 2014-2017 Geordan Rosario, Josh Derksen, and Hinny
+(glyphs by Hinny, armoredgear7, ScottKarch, FedoraMark, lyerelian)
+The repository lists MIT. Both font files identify the SIL Open Font
+License. See LICENSES/X-Wing-Miniatures-Font.txt for the license texts.
+
+ICE-Wing is an unofficial fan project. Star Wars, X-Wing, card text,
+artwork, symbols, ship designs, models and other third-party materials
+remain the property of their respective rights holders, including
+Lucasfilm Ltd., Disney, Fantasy Flight Games, Atomic Mass Games and the
+individual creators. These parties have not endorsed ICE-Wing.
+
+The ICE-Wing code license does not grant rights to third-party material.
+No explicit permission to redistribute all game artwork, card text and
+models was established from the available sources. Credits identify
+provenance and do not constitute permission.

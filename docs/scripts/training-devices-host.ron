@@ -1,0 +1,16 @@
+(host: true, steps: [
+    Camera(focus: (0.0, -40.0), heading: 0.0, pitch: 75.0, distance: 800.0),
+    Squad("uip-device.json"), WaitShips(3),
+    Act(SetPose(object: 1, pose: (x: -120000, y: 75500, heading: 0))),
+    Act(SetPose(object: 2, pose: (x: 0, y: 95000, heading: 0))),
+    Act(SetPose(object: 3, pose: (x: 120000, y: 75500, heading: 0))),
+    WaitSeq(6),
+    Act(SetPhase(phase: System, round: 1)),
+    ClickCard(ship: 1, slot: Upgrade(0)),
+    ClickCard(ship: 1, slot: Upgrade(1)),
+    ClickCard(ship: 2, slot: Upgrade(0)),
+    ClickCard(ship: 3, slot: Upgrade(0)),
+    NextPhase, WaitSeq(12),
+    ExpectDevices([(ProtonBomb, 1), (ProximityMine, 0), (IonBomb, 0)]),
+    CloseMenu, PrintHash,
+])

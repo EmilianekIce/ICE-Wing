@@ -1,0 +1,12 @@
+{
+  "boostcoil": {
+    "name": "Boost Coil",
+    "cost": 2,
+    "limited": 0
+  },
+  "spinvane": {
+    "name": "Spin Vane",
+    "cost": "?",
+    "limited": 0
+  }
+}

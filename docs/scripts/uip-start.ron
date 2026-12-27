@@ -1,0 +1,7 @@
+// Etap UI-P, P.9: ekran startowy po podaniu nazwy: "Playing as Wedge", bez pola nazwy.
+// docs\scripts\shots.ps1 -Script docs\scripts\uip-start.ron -Name start -Frames 60
+(
+    steps: [
+        Setting("player_name", "Wedge"),
+    ],
+)

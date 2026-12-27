@@ -1,0 +1,20 @@
+// Krok 10c.4 (od P.5 klik wprost): karta z dwiema zdolnościami z abilities.json. Statek 1
+// Zizi Tlo (ładunek 1): klik w kartę pilota otwiera menu `Charge: gain focus` / `Charge: gain
+// evade`; `ClickCard(.., pick: Some(1))` wybiera drugą pozycję: ładunek pilota 0/1, żeton
+// uniku na statku, pod kartami bez przycisków (nic nie jest wyszarzane). Menu na zrzucie:
+// uip-click-menu.ron.
+// icewing --offline --data-dir scratch\ds10c4-labels --pack <paczka z data\abilities.json>
+//         --script docs\scripts\e10c-ability-labels.ron --screenshot scratch\e10c4\ability-labels.png --exit-after 180
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, -110.0), heading: 0.0, pitch: 72.0, distance: 2050.0),
+        Squad("e10c4-resistance.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(7),
+        SelectShip(1),
+        ClickCard(ship: 1, slot: Pilot, pick: Some(1)),
+        PrintHash,
+    ],
+)

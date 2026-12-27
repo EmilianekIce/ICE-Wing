@@ -1,0 +1,19 @@
+// Osobne miny boczne, dwa szablony z jednej karty oraz fabryczny bezpiecznik.
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, 25.0), heading: 0.0, pitch: 87.0, distance: 555.0),
+    Squad("uip-device-templates.json"), Guest(Squad("uip-ability-fo.json")), WaitShips(5),
+    Act(SetPose(object: 1, pose: (x: -120000, y: 80000, heading: 0))),
+    Act(SetPose(object: 2, pose: (x: -10000, y: 95000, heading: 0))),
+    Act(SetPose(object: 3, pose: (x: 70000, y: 101000, heading: 0))),
+    Act(SetPose(object: 4, pose: (x: 160000, y: 75500, heading: 0))),
+    Act(SetPhase(phase: System, round: 1)),
+    ClickCard(ship: 1, slot: Upgrade(0)),
+    ClickCard(ship: 2, slot: Upgrade(0), pick: Some(2)),
+    Act(ResolveDevice(target: 2)),
+    ClickCard(ship: 3, slot: Upgrade(0)),
+    ClickCard(ship: 4, slot: Upgrade(0)),
+    ExpectDevices([(ClusterMine, 0), (ClusterMineSide, 0), (ClusterMineSide, 0),
+                   (ThermalDetonator, 0), (ThermalDetonator, 0), (ConnerNet, 0), (ElectroProtonBomb, 1)]),
+    ExpectCounter(ship: 2, counter: UpgradeCharges(0), value: 2),
+    CloseMenu, PrintHash,
+])

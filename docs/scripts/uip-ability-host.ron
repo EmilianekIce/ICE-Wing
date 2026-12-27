@@ -1,0 +1,12 @@
+(host: true, steps: [
+    Squad("uip-ability-crew.json"),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: -120000, heading: 0))),
+    WaitSeq(5),
+    Act(SetPhase(phase: Engagement, round: 1)),
+    OpenMenu(1),
+    ClickCard(ship: 1, slot: Upgrade(0)),
+    Pick(Ships([2])),
+    WaitSeq(9),
+    PrintHash,
+])

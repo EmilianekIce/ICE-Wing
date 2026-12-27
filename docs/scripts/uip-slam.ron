@@ -1,0 +1,20 @@
+// K-wing XWA 50P-2.2. Po prostej 2 SLAM 1 odpada, łuk 2 przechodzi.
+// Po cofnięciu na zrzucie pozostaje wybór z całej tarczy, bez podglądu pozycji.
+(host: true, bot: true, steps: [
+    Squad("uip-slam.json"),
+    Guest(Squad("uip-ability-fo.json")),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: -250000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 0, y: 350000, heading: 180000)))),
+    Act(SetPhase(phase: Activation, round: 1)),
+    Dial(ship: 1, code: "s2"),
+    Reveal(ship: 1),
+    Move(ship: 1, code: "s2"),
+    OpenMenu(1),
+    ExpectRejected(Act(PerformAction(ship: 1, action: Slam((bearing: Straight, speed: 1, direction: None, extra: None)), difficulty: White))),
+    Act(PerformAction(ship: 1, action: Slam((bearing: Bank, speed: 2, direction: Some(Right), extra: None)), difficulty: White)),
+    Act(Undo),
+    ArmAction(ship: 1, action: Slam),
+    ExpectOverlay("none"),
+    PrintHash,
+])

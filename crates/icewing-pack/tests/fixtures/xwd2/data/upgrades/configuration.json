@@ -1,0 +1,43 @@
+[
+  {
+    "name": "Spin Vane",
+    "limited": 0,
+    "xws": "spinvane",
+    "sides": [
+      {
+        "title": "Spin Vane (Open)",
+        "type": "Configuration",
+        "ability": "Side A.",
+        "slots": [
+          "Configuration"
+        ],
+        "grants": [
+          {
+            "type": "stat",
+            "value": "agility",
+            "amount": 1
+          }
+        ]
+      },
+      {
+        "title": "Spin Vane (Closed)",
+        "type": "Configuration",
+        "ability": "Side B.",
+        "slots": [
+          "Configuration"
+        ]
+      }
+    ],
+    "cost": {
+      "value": 0
+    },
+    "restrictions": [
+      {
+        "ships": [
+          "testwing"
+        ]
+      }
+    ],
+    "standard": true
+  }
+]

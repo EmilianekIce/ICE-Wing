@@ -1,0 +1,10 @@
+{
+    "name": "Ghost training",
+    "faction": "rebelalliance",
+    "ruleset": "xwa",
+    "version": "50P-2.2",
+    "pilots": [
+        {"id": "lothalrebel", "ship": "vcx100lightfreighter", "upgrades": {"title": ["ghost"]}},
+        {"id": "ap5", "ship": "sheathipedeclassshuttle", "upgrades": {"title": ["phantom"]}}
+    ]
+}

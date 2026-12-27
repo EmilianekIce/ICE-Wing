@@ -1,0 +1,28 @@
+{
+  "about": "Fikstura testu build-data (krok 10c.4).",
+  "pilots": {
+    "aceone": {
+      "abilities": [
+        { "label": "Charge: gain evade", "ops": [{ "card_charge": -1 }, { "token": "Evade", "delta": 1 }], "when": "AttackEnd", "source": "card-text" }
+      ],
+      "maneuver_options": { "bs2": ["bs2", "wk2"] }
+    },
+    "novapilot-xwa": {
+      "maneuver_options": { "bs2": ["bs2", "zk2"] }
+    },
+    "rookietwo": {
+      "maneuver_options": { "bs2": ["bs2", "wk2"] }
+    }
+  },
+  "upgrades": {
+    "spinvane-sideb": {
+      "maneuver_options": { "wbl2": ["wbl2", "wbl2z"] }
+    },
+    "boostcoil-sideb": {
+      "maneuver_options": { "wbl2": ["wbl2", "wbl2z"] }
+    }
+  },
+  "not_ported": {
+    "fixturecard": "computed table"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "about": "Fikstura nadpisań dla testów build-data.",
+  "texts": {
+    "upgrades": {
+      "boostcoil": {
+        "text": "Fixture flavor from a card image.",
+        "source": "fikstura"
+      }
+    },
+    "pilots": {
+      "nosuchpilot": {
+        "ability": "Never applied.",
+        "source": "fikstura: karta, której nie ma"
+      }
+    }
+  },
+  "mod_keys": {
+    "upgrades": {
+      "boostcoil-mod": {
+        "to": "boostcoil2",
+        "why": "fikstura: inny klucz w modzie"
+      }
+    }
+  },
+  "yasb_aliases": {
+    "upgrades": {
+      "rotorfin": {
+        "to": "spinvane",
+        "why": "fikstura: inna nazwa tej samej karty"
+      }
+    }
+  }
+}

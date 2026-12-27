@@ -1,0 +1,1807 @@
+//! Testy sesji (`cargo test -p icewing-net session`): dwie sesje w jednym procesie przez
+//! prawdziwe iroh na 127.0.0.1 (bez relay i bez usług n0).
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use icewing_core::action::{Action, ActionError, Event};
+use icewing_core::geometry::{BaseSize, Maneuver, ManeuverExtra, ObjectId, Pose};
+use icewing_core::rules::mission::{self, ResultOfGame, Scenario};
+use icewing_core::rules::{self, Point};
+use icewing_core::save::SaveFile;
+use icewing_core::squad::{ArcAttack, CardRef, DialManeuver, Difficulty, ShipCard, Squad};
+use icewing_core::state::{
+    AttackStep, Counter, DieColor, DieFace, ModSource, Phase, PlayerId, RollOutcome, RollSpec,
+    Token, state_hash,
+};
+
+use super::*;
+
+const STEP_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Katalog tymczasowy na pliki zapisu jednego testu (usuwany na końcu).
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(tag: &str) -> Self {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let p = std::env::temp_dir().join(format!("icewing-{tag}-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&p).unwrap();
+        TempDir(p)
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn config(role: Role, name: &str, dir: &TempDir) -> SessionConfig {
+    let mut c = SessionConfig::new(role, name);
+    c.relay = RelayChoice::Disabled;
+    c.bind = Some("127.0.0.1:0".parse().unwrap());
+    c.auto_accept_snapshot = true;
+    c.save_path = Some(dir.file(&format!("{name}.icesave")));
+    c.secrets_path = Some(dir.file(&format!("{name}.icesecret")));
+    c
+}
+
+/// Startuje hosta i czeka na ticket.
+fn start_host(cfg: SessionConfig) -> (Session, Ticket) {
+    let mut s = Session::start(cfg).expect("start hosta");
+    let deadline = Instant::now() + STEP_TIMEOUT;
+    while Instant::now() < deadline {
+        for ev in s.poll_timeout(Duration::from_millis(50)) {
+            if let SessionEvent::Listening { ticket } = ev {
+                // Gość dostaje ticket tak jak użytkownik: jako tekst.
+                return (s, ticket.to_string().parse().expect("ticket z tekstu"));
+            }
+        }
+    }
+    panic!("host bez ticketu");
+}
+
+fn settled(h: &Session, g: &Session) -> bool {
+    h.is_live()
+        && g.is_live()
+        && g.pending_proposals() == 0
+        && h.state().seq == g.state().seq
+        && h.state().rolls.is_empty()
+        && state_hash(h.state()) == state_hash(g.state())
+}
+
+struct Duo {
+    host: Session,
+    guest: Session,
+    hev: Vec<SessionEvent>,
+    gev: Vec<SessionEvent>,
+}
+
+impl Duo {
+    fn new(host: Session, guest_cfg: SessionConfig) -> Self {
+        let guest = Session::start(guest_cfg).expect("start gościa");
+        let mut duo = Duo {
+            host,
+            guest,
+            hev: Vec::new(),
+            gev: Vec::new(),
+        };
+        duo.settle_empty("pierwsze połączenie");
+        duo
+    }
+
+    /// Jak `settle`, ale bez wymagania pustych rzutów (stan wczytany może mieć rzut w toku).
+    fn settle_empty(&mut self, what: &str) {
+        self.pump_until(what, |h, g| {
+            h.is_live() && g.is_live() && h.state().seq == g.state().seq
+        });
+    }
+
+    fn pump_until(&mut self, what: &str, cond: impl Fn(&Session, &Session) -> bool) {
+        let deadline = Instant::now() + STEP_TIMEOUT;
+        loop {
+            for ev in self.host.poll() {
+                if let SessionEvent::Fatal(e) = &ev {
+                    panic!("host: błąd krytyczny: {e}");
+                }
+                self.hev.push(ev);
+            }
+            for ev in self.guest.poll() {
+                if let SessionEvent::Fatal(e) = &ev {
+                    panic!("gość: błąd krytyczny: {e}");
+                }
+                self.gev.push(ev);
+            }
+            if cond(&self.host, &self.guest) {
+                return;
+            }
+            if Instant::now() > deadline {
+                let tail = |v: &[SessionEvent]| {
+                    v.iter()
+                        .rev()
+                        .take(15)
+                        .map(|e| format!("{e:?}"))
+                        .collect::<Vec<_>>()
+                };
+                panic!(
+                    "{what}: przekroczony czas; host {:?} seq {}, gość {:?} seq {} kolejka {}\n\
+                     host: {:#?}\ngość: {:#?}",
+                    self.host.link_state(),
+                    self.host.state().seq,
+                    self.guest.link_state(),
+                    self.guest.state().seq,
+                    self.guest.pending_proposals(),
+                    tail(&self.hev),
+                    tail(&self.gev),
+                );
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    fn settle(&mut self, what: &str) {
+        self.pump_until(what, settled);
+    }
+
+    fn session(&mut self, who: PlayerId) -> &mut Session {
+        match who {
+            PlayerId::Host => &mut self.host,
+            PlayerId::Guest => &mut self.guest,
+        }
+    }
+
+    fn run(&mut self, steps: &[Step]) {
+        for (i, step) in steps.iter().enumerate() {
+            let s = self.session(step.actor);
+            match &step.act {
+                Act::Plain(a) => s.propose(a.clone()),
+                Act::Roll(spec) => s.roll(spec.clone()),
+                Act::Dial(ship, m) => s.commit_dial(*ship, *m),
+                Act::Reveal(ship) => {
+                    assert!(s.reveal_dial(*ship), "krok {i}: brak tarczy do odsłonięcia")
+                }
+            }
+            if step.settle {
+                self.settle(&format!("krok {i} {step:?}"));
+            }
+        }
+    }
+
+    fn assert_same(&self) {
+        let (h, g) = (&self.host, &self.guest);
+        assert_eq!(state_hash(h.state()), state_hash(g.state()), "różne hashe");
+        assert_eq!(h.state(), g.state());
+        assert_eq!(h.save_file(), g.save_file(), "różne logi");
+        for (ev, who) in [(&self.hev, "host"), (&self.gev, "gość")] {
+            for e in ev {
+                if let SessionEvent::Rejected { error, action } = e {
+                    // Jedyny oczekiwany błąd w skrypcie: cofnięcie bez historii.
+                    assert!(
+                        matches!(error, ActionError::NothingToUndo(_)),
+                        "{who}: odrzucone {action:?}: {error}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+enum Act {
+    Plain(Action),
+    Roll(RollSpec),
+    Dial(ObjectId, Maneuver),
+    Reveal(ObjectId),
+}
+
+#[derive(Debug, Clone)]
+struct Step {
+    actor: PlayerId,
+    act: Act,
+    /// Po kroku czekać na zgodne stany (inaczej kroki idą jeden za drugim bez czekania).
+    settle: bool,
+}
+
+/// Statki skryptu: 1 i 3 hosta, 2 i 4 gościa (pierwsze 4 kroki).
+const SPAWNS: usize = 4;
+
+fn own_ships(p: PlayerId) -> [ObjectId; 2] {
+    match p {
+        PlayerId::Host => [1, 3],
+        PlayerId::Guest => [2, 4],
+    }
+}
+
+/// Splitmix64.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+
+    fn mm(&mut self, lo: i32, hi: i32) -> i32 {
+        (lo + self.below((hi - lo + 1) as u64) as i32) * 1000
+    }
+}
+
+fn step(actor: PlayerId, act: Act, settle: bool) -> Step {
+    Step { actor, act, settle }
+}
+
+/// Skrypt `n` kroków: rozstawienie, rzut i tarcza każdej strony, potem losowa mieszanka.
+fn script(seed: u64, n: usize) -> Vec<Step> {
+    use PlayerId::{Guest, Host};
+    let spawn = |owner: PlayerId, y_mm: i32, heading: i32, name: &str| Action::SpawnTestShip {
+        owner,
+        size: BaseSize::Small,
+        pose: Pose::new(
+            if name.ends_with('b') {
+                150_000
+            } else {
+                -150_000
+            },
+            y_mm * 1000,
+            heading,
+        ),
+        name: name.into(),
+    };
+    let mut v = vec![
+        step(Host, Act::Plain(spawn(Host, -300, 0, "h-a")), true),
+        step(Guest, Act::Plain(spawn(Guest, 300, 180_000, "g-a")), true),
+        step(Host, Act::Plain(spawn(Host, -300, 0, "h-b")), true),
+        step(Guest, Act::Plain(spawn(Guest, 300, 180_000, "g-b")), true),
+        step(
+            Host,
+            Act::Roll(RollSpec::Dice {
+                color: DieColor::Red,
+                count: 3,
+            }),
+            true,
+        ),
+        step(
+            Guest,
+            Act::Roll(RollSpec::Dice {
+                color: DieColor::Green,
+                count: 2,
+            }),
+            true,
+        ),
+        step(Host, Act::Dial(1, Maneuver::straight(2)), true),
+        step(Host, Act::Reveal(1), true),
+        step(Guest, Act::Dial(2, Maneuver::straight(3)), true),
+        step(Guest, Act::Reveal(2), true),
+    ];
+    let mut rng = Rng(seed);
+    while v.len() < n {
+        let actor = if rng.below(2) == 0 { Host } else { Guest };
+        let ship = own_ships(actor)[rng.below(2) as usize];
+        let quiet = v.len() % 4 != 3;
+        match rng.below(10) {
+            0 | 1 => v.push(step(
+                actor,
+                Act::Plain(Action::ExecuteManeuver {
+                    ship,
+                    maneuver: Maneuver::straight(1 + rng.below(3) as u8),
+                }),
+                !quiet,
+            )),
+            2 => {
+                let target = 1 + rng.below(4) as u32;
+                let pose = Pose::new(rng.mm(-400, 400), rng.mm(-400, 400), rng.mm(0, 359));
+                v.push(step(
+                    actor,
+                    Act::Plain(Action::SetPose {
+                        object: target,
+                        pose,
+                    }),
+                    !quiet,
+                ));
+            }
+            3 => v.push(step(
+                actor,
+                Act::Plain(Action::AddToken {
+                    ship,
+                    token: Token::Focus,
+                }),
+                !quiet,
+            )),
+            4 => v.push(step(
+                actor,
+                Act::Plain(Action::Chat {
+                    text: format!("wiadomość {}", v.len()),
+                }),
+                !quiet,
+            )),
+            5 => v.push(step(
+                actor,
+                Act::Plain(Action::SetCounter {
+                    ship,
+                    counter: Counter::Shields,
+                    value: rng.below(4) as u16,
+                }),
+                !quiet,
+            )),
+            6 | 7 => {
+                let color = if rng.below(2) == 0 {
+                    DieColor::Red
+                } else {
+                    DieColor::Green
+                };
+                let count = 1 + rng.below(4) as u8;
+                v.push(step(
+                    actor,
+                    Act::Roll(RollSpec::Dice { color, count }),
+                    true,
+                ));
+            }
+            8 => {
+                let m = Maneuver::straight(1 + rng.below(4) as u8);
+                v.push(step(actor, Act::Dial(ship, m), true));
+                if v.len() < n {
+                    v.push(step(actor, Act::Reveal(ship), true));
+                }
+            }
+            _ => v.push(step(actor, Act::Plain(Action::Undo), !quiet)),
+        }
+    }
+    v.truncate(n);
+    v
+}
+
+fn count_events(ev: &[SessionEvent], pick: impl Fn(&Event) -> bool) -> usize {
+    ev.iter()
+        .map(|e| match e {
+            SessionEvent::Applied { events, .. } => events.iter().filter(|x| pick(x)).count(),
+            _ => 0,
+        })
+        .sum()
+}
+
+fn has_sync(ev: &[SessionEvent], want: SyncKind) -> bool {
+    ev.iter()
+        .any(|e| matches!(e, SessionEvent::Synced { how, .. } if *how == want))
+}
+
+/// Zapis z dysku odtwarza ten sam stan co sesja.
+fn assert_disk_save(path: &std::path::Path, s: &Session) {
+    let bytes = std::fs::read(path).expect("autozapis istnieje");
+    let save = SaveFile::from_bytes(&bytes).expect("autozapis czytelny");
+    let restored = save.checked_restore().expect("autozapis odtwarzalny");
+    assert_eq!(state_hash(&restored), state_hash(s.state()));
+}
+
+#[test]
+fn session_50_actions_with_rolls_and_dials_over_iroh() {
+    let dir = TempDir::new("s1");
+    let (host, ticket) = start_host(config(Role::Host, "host", &dir));
+    let mut duo = Duo::new(host, config(Role::Join(ticket), "guest", &dir));
+
+    let steps = script(0x5E55_0001, 50);
+    assert_eq!(steps.len(), 50);
+    duo.run(&steps);
+    duo.settle("koniec skryptu");
+    duo.assert_same();
+
+    let st = duo.host.state();
+    let roll_steps = steps
+        .iter()
+        .filter(|s| matches!(s.act, Act::Roll(_)))
+        .count();
+    assert_eq!(st.roll_results.len(), roll_steps, "każdy rzut ujawniony");
+    for p in PlayerId::ALL {
+        assert!(
+            st.roll_results.values().any(|r| r.owner == p),
+            "{p:?} bez rzutu"
+        );
+    }
+    let dial_steps = steps
+        .iter()
+        .filter(|s| matches!(s.act, Act::Reveal(_)))
+        .count();
+    let revealed = count_events(&duo.gev, |e| matches!(e, Event::DialRevealed { .. }));
+    assert_eq!(revealed, dial_steps, "gość widzi każde odsłonięcie tarczy");
+    // Gość wniósł ziarno do każdego rzutu hosta i odwrotnie: 3 wpisy na rzut.
+    assert!(duo.host.log().len() >= SPAWNS + 3 * roll_steps);
+
+    assert_disk_save(&dir.file("host.icesave"), &duo.host);
+    assert_disk_save(&dir.file("guest.icesave"), &duo.guest);
+    for name in ["host.icesecret", "guest.icesecret"] {
+        let bytes = std::fs::read(dir.file(name)).expect("plik sekretów");
+        let s = icewing_core::fair::Secrets::from_bytes(&bytes).unwrap();
+        assert_eq!(s.game_id, st.game_id);
+        // Po ujawnieniu wszystkiego `prune` czyści sekrety rzutów.
+        assert!(
+            s.rolls.is_empty(),
+            "{name}: zostały ziarna {:?}",
+            s.rolls.len()
+        );
+    }
+}
+
+#[test]
+fn session_reconnect_catches_up_with_log_tail() {
+    let dir = TempDir::new("s2");
+    let (host, ticket) = start_host(config(Role::Host, "host", &dir));
+    let mut duo = Duo::new(host, config(Role::Join(ticket), "guest", &dir));
+    let steps = script(0x5E55_0002, 50);
+    duo.run(&steps[..25]);
+    duo.settle("przed zerwaniem");
+
+    duo.guest.set_online(false);
+    duo.pump_until("zerwanie", |h, g| {
+        h.link_state() == LinkState::Offline && g.link_state() == LinkState::Offline
+    });
+    let guest_seq = duo.guest.state().seq;
+    for i in 0..5 {
+        let action = match i {
+            1 => Action::AddToken {
+                ship: 1,
+                token: Token::Evade,
+            },
+            3 => Action::ExecuteManeuver {
+                ship: 3,
+                maneuver: Maneuver::straight(1),
+            },
+            _ => Action::Chat {
+                text: format!("host bez gościa {i}"),
+            },
+        };
+        duo.host.propose(action);
+    }
+    // Gość bez połączenia: propozycje czekają w kolejce, stan się nie zmienia.
+    for i in 0..2 {
+        duo.guest.propose(Action::Chat {
+            text: format!("gość w kolejce {i}"),
+        });
+    }
+    duo.pump_until("propozycje w kolejce", |_, g| g.pending_proposals() == 2);
+    assert_eq!(
+        duo.guest.state().seq,
+        guest_seq,
+        "gość zastosował akcję przed Commit"
+    );
+    assert_eq!(duo.host.state().seq, guest_seq + 5);
+
+    let (hmark, gmark) = (duo.hev.len(), duo.gev.len());
+    duo.guest.set_online(true);
+    duo.settle("po powrocie");
+    let want = SyncKind::LogTail { entries: 5 };
+    assert!(
+        has_sync(&duo.gev[gmark..], want),
+        "gość: {:#?}",
+        &duo.gev[gmark..]
+    );
+    assert!(
+        has_sync(&duo.hev[hmark..], want),
+        "host: {:#?}",
+        &duo.hev[hmark..]
+    );
+    assert!(!has_sync(&duo.gev[gmark..], SyncKind::Snapshot));
+    for i in 0..2 {
+        let text = format!("gość w kolejce {i}");
+        let n = duo
+            .host
+            .state()
+            .chat
+            .iter()
+            .filter(|c| c.text == text && c.from == PlayerId::Guest)
+            .count();
+        assert_eq!(n, 1, "propozycja z kolejki {i} w logu {n} razy");
+    }
+    assert_eq!(duo.host.state().seq, guest_seq + 7);
+
+    duo.run(&steps[25..]);
+    duo.settle("koniec skryptu");
+    duo.assert_same();
+}
+
+#[test]
+fn session_corrupt_guest_state_ends_with_snapshot() {
+    let dir = TempDir::new("s3");
+    let (host, ticket) = start_host(config(Role::Host, "host", &dir));
+    let mut duo = Duo::new(host, config(Role::Join(ticket), "guest", &dir));
+    let steps = script(0x5E55_0003, 40);
+    duo.run(&steps[..15]);
+    duo.settle("przed zepsuciem");
+
+    // Celowo zepsuty stan gościa: inna poza statku przy tym samym `seq`.
+    duo.guest.state.ships.get_mut(&1).unwrap().pose.x += 1000;
+    let gmark = duo.gev.len();
+    duo.host.propose(Action::Chat {
+        text: "po zepsuciu".into(),
+    });
+    duo.settle("migawka po rozjeździe");
+    let tail = &duo.gev[gmark..];
+    assert!(
+        tail.iter()
+            .any(|e| matches!(e, SessionEvent::Desync { .. })),
+        "{tail:#?}"
+    );
+    assert!(has_sync(tail, SyncKind::Snapshot), "{tail:#?}");
+    duo.assert_same();
+
+    // To samo z decyzją użytkownika: migawka czeka, host w tym czasie idzie dalej.
+    duo.guest.auto_accept_snapshot = false;
+    duo.guest.state.ships.get_mut(&2).unwrap().pose.y -= 1000;
+    let gmark = duo.gev.len();
+    duo.host.propose(Action::Chat {
+        text: "drugie zepsucie".into(),
+    });
+    duo.pump_until("propozycja migawki", |_, g| {
+        g.link_state() == LinkState::AwaitingDecision
+    });
+    assert!(
+        duo.gev[gmark..]
+            .iter()
+            .any(|e| matches!(e, SessionEvent::SnapshotOffered { .. }))
+    );
+    duo.host.propose(Action::Chat {
+        text: "w czasie decyzji".into(),
+    });
+    duo.guest.propose(Action::Chat {
+        text: "gość w czasie decyzji".into(),
+    });
+    duo.pump_until("host po decyzji", |h, _| h.state().chat.len() >= 3);
+    duo.guest.accept_snapshot();
+    duo.settle("po przyjęciu migawki");
+    assert!(
+        duo.host
+            .state()
+            .chat
+            .iter()
+            .any(|c| c.text == "gość w czasie decyzji")
+    );
+    duo.assert_same();
+
+    duo.run(&steps[15..]);
+    duo.settle("koniec skryptu");
+    duo.assert_same();
+}
+
+#[test]
+fn session_host_loads_save_and_fresh_guest_joins() {
+    let dir = TempDir::new("s4");
+    let host_cfg = config(Role::Host, "host", &dir);
+    let steps = script(0x5E55_0004, 30);
+
+    // Host gra sam: rozstawia statki obu stron, rusza się i zaczyna rzut (bez gościa rzut
+    // czeka na wkład przeciwnika).
+    let mut host = Session::start(host_cfg.clone()).expect("start hosta");
+    for s in &steps[..SPAWNS] {
+        let Act::Plain(a) = &s.act else {
+            unreachable!()
+        };
+        host.propose(a.clone());
+    }
+    host.propose(Action::ExecuteManeuver {
+        ship: 1,
+        maneuver: Maneuver::straight(2),
+    });
+    host.propose(Action::Chat {
+        text: "przed zapisem".into(),
+    });
+    host.roll(RollSpec::Dice {
+        color: DieColor::Red,
+        count: 4,
+    });
+    let _ = host.poll();
+    assert_eq!(host.state().rolls.len(), 1, "rzut czeka na gościa");
+    let saved_hash = state_hash(host.state());
+    let saved_seq = host.state().seq;
+    drop(host);
+
+    // Nowy proces hosta: wczytuje autozapis i własne sekrety.
+    let bytes = std::fs::read(dir.file("host.icesave")).unwrap();
+    let mut cfg = host_cfg;
+    cfg.load = Some(SaveFile::from_bytes(&bytes).expect("autozapis"));
+    let (host, ticket) = start_host(cfg);
+    assert_eq!(state_hash(host.state()), saved_hash);
+    assert_eq!(host.state().seq, saved_seq);
+
+    // Gość od zera: dostaje migawkę bez pytania, dokłada ziarno, host ujawnia rzut.
+    let mut guest_cfg = config(Role::Join(ticket), "guest", &dir);
+    guest_cfg.auto_accept_snapshot = false;
+    let mut duo = Duo::new(host, guest_cfg);
+    duo.settle("rzut z zapisu dokończony");
+    assert!(has_sync(&duo.gev, SyncKind::Snapshot), "{:#?}", duo.gev);
+    let results: Vec<_> = duo.host.state().roll_results.values().collect();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].owner, PlayerId::Host);
+    duo.assert_same();
+
+    duo.run(&steps[SPAWNS..]);
+    duo.settle("koniec skryptu");
+    duo.assert_same();
+    assert_disk_save(&dir.file("guest.icesave"), &duo.guest);
+}
+
+#[test]
+fn session_second_guest_is_rejected() {
+    let dir = TempDir::new("s5");
+    let (host, ticket) = start_host(config(Role::Host, "host", &dir));
+    let mut duo = Duo::new(host, config(Role::Join(ticket.clone()), "guest", &dir));
+
+    let mut intruder = Session::start(config(Role::Join(ticket), "intruder", &dir)).expect("start");
+    let deadline = Instant::now() + STEP_TIMEOUT;
+    let fatal = 'outer: loop {
+        assert!(Instant::now() < deadline, "drugi gość nie dostał odmowy");
+        duo.pump_until("tło", |_, _| true);
+        for ev in intruder.poll_timeout(Duration::from_millis(20)) {
+            match ev {
+                SessionEvent::Fatal(e) => break 'outer e,
+                SessionEvent::Synced { .. } => panic!("drugi gość zsynchronizowany"),
+                _ => {}
+            }
+        }
+    };
+    assert!(fatal.contains("innego gościa"), "{fatal}");
+    assert_eq!(intruder.link_state(), LinkState::Stopped);
+    // Pierwszy gość dalej gra.
+    duo.guest.propose(Action::Chat {
+        text: "nadal tu jestem".into(),
+    });
+    duo.settle("po odmowie");
+    duo.assert_same();
+}
+
+/// Wersja danych hosta w testach (atrapa: skróty z bajtów stałych).
+const HOST_DATA: DataVersion = DataVersion {
+    data_hash: [1; 32],
+    base_hash: [7; 32],
+    yasb_sha: [9; 20],
+};
+
+/// Host z `HOST_DATA` i gość z inną wersją; para jeszcze przed połączeniem.
+fn data_mismatch_duo(dir: &TempDir) -> Duo {
+    let mut hc = config(Role::Host, "host", dir);
+    hc.data_hash = HOST_DATA.data_hash;
+    hc.base_hash = HOST_DATA.base_hash;
+    hc.yasb_sha = HOST_DATA.yasb_sha;
+    let (host, ticket) = start_host(hc);
+    let mut gc = config(Role::Join(ticket), "guest", dir);
+    gc.data_hash = [2; 32];
+    gc.base_hash = HOST_DATA.base_hash;
+    Duo {
+        host,
+        guest: Session::start(gc).expect("start gościa"),
+        hev: Vec::new(),
+        gev: Vec::new(),
+    }
+}
+
+fn data_needed(ev: &[SessionEvent]) -> Vec<DataVersion> {
+    ev.iter()
+        .filter_map(|e| match e {
+            SessionEvent::DataNeeded {
+                data_hash,
+                base_hash,
+                yasb_sha,
+            } => Some(DataVersion {
+                data_hash: *data_hash,
+                base_hash: *base_hash,
+                yasb_sha: *yasb_sha,
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// (5') Gość z innym `data_hash` dostaje `DataNeeded` z wersją hosta, "pobiera" ją (atrapa),
+/// woła `set_data`, łączy się ponownie i obie strony kończą skrypt z równym stanem.
+#[test]
+fn session_guest_with_other_data_switches_to_host_version() {
+    let dir = TempDir::new("s6");
+    let mut duo = data_mismatch_duo(&dir);
+    duo.pump_until("AwaitingData po obu stronach", |h, g| {
+        g.link_state() == LinkState::AwaitingData && h.link_state() == LinkState::AwaitingData
+    });
+    assert_eq!(data_needed(&duo.gev), vec![HOST_DATA], "{:#?}", duo.gev);
+    assert_eq!(duo.guest.needed_data(), Some(HOST_DATA));
+    assert!(!duo.host.is_live() && !duo.guest.is_live());
+
+    // Host w tym czasie gra dalej sam.
+    duo.host.propose(Action::Chat {
+        text: "host czeka na dane gościa".into(),
+    });
+    // Atrapa pobrania: gość "ma" teraz wersję hosta.
+    let gmark = duo.gev.len();
+    duo.guest
+        .set_data(HOST_DATA.data_hash, HOST_DATA.base_hash, HOST_DATA.yasb_sha);
+    assert_eq!(duo.guest.data_version(), HOST_DATA);
+    duo.settle_empty("po set_data");
+    assert!(has_sync(&duo.gev[gmark..], SyncKind::Snapshot));
+    assert_eq!(duo.guest.needed_data(), None);
+    assert!(data_needed(&duo.gev[gmark..]).is_empty());
+
+    let steps = script(0x5E55_0006, 30);
+    duo.run(&steps);
+    duo.settle("koniec skryptu");
+    duo.assert_same();
+    assert!(
+        duo.guest
+            .state()
+            .chat
+            .iter()
+            .any(|c| c.text == "host czeka na dane gościa")
+    );
+    // Zapis obu stron pamięta wersję danych hosta.
+    for name in ["host.icesave", "guest.icesave"] {
+        let bytes = std::fs::read(dir.file(name)).unwrap();
+        assert_eq!(
+            SaveFile::peek_data_hash(&bytes),
+            Ok(HOST_DATA.data_hash),
+            "{name}"
+        );
+        let save = SaveFile::from_bytes(&bytes).unwrap();
+        assert_eq!(save.data_hash, HOST_DATA.data_hash, "{name}");
+    }
+}
+
+/// `set_data` zaraz po starcie gościa, zwykle w trakcie pierwszego łączenia ze starym `Hello`:
+/// transport łączy się od nowa z nowym (inaczej host czekałby na dane, a gość na resync).
+#[test]
+fn session_set_data_during_dial_still_syncs() {
+    let dir = TempDir::new("s8");
+    let mut duo = data_mismatch_duo(&dir);
+    // Pierwsza próba łączenia już ruszyła (ze starym `Hello`).
+    let deadline = Instant::now() + STEP_TIMEOUT;
+    'dial: loop {
+        assert!(Instant::now() < deadline, "gość się nie łączy");
+        for ev in duo.guest.poll_timeout(Duration::from_millis(5)) {
+            let connecting = matches!(ev, SessionEvent::Connecting { .. });
+            duo.gev.push(ev);
+            if connecting {
+                break 'dial;
+            }
+        }
+    }
+    duo.guest
+        .set_data(HOST_DATA.data_hash, HOST_DATA.base_hash, HOST_DATA.yasb_sha);
+    duo.settle_empty("po wczesnym set_data");
+    duo.guest.propose(Action::Chat {
+        text: "gość po zmianie danych".into(),
+    });
+    duo.settle("czat gościa");
+    duo.assert_same();
+}
+
+/// (6') Gość nie ma wersji hosta: `data_unavailable` zostawia go w `AwaitingData` bez
+/// połączenia, a host w tym czasie wykonuje własne akcje bez błędu i bez `Fatal`. Gdy gość
+/// później zdobędzie dane, dogania hosta.
+#[test]
+fn session_guest_without_host_data_waits_and_host_plays_on() {
+    let dir = TempDir::new("s7");
+    let mut duo = data_mismatch_duo(&dir);
+    duo.pump_until("AwaitingData u gościa", |_, g| {
+        g.link_state() == LinkState::AwaitingData
+    });
+    assert_eq!(data_needed(&duo.gev), vec![HOST_DATA]);
+
+    // Atrapa: brak sieci i brak tej wersji w magazynie.
+    duo.guest.data_unavailable("brak wersji danych hosta");
+    let unavailable = duo.guest.poll();
+    assert!(
+        unavailable.iter().any(|e| matches!(
+            e,
+            SessionEvent::DataUnavailable { data_hash, reason }
+                if *data_hash == HOST_DATA.data_hash && reason.contains("brak wersji")
+        )),
+        "{unavailable:#?}"
+    );
+    duo.gev.extend(unavailable);
+
+    let hmark = duo.hev.len();
+    let start_seq = duo.host.state().seq;
+    for s in &script(0x5E55_0007, SPAWNS) {
+        let Act::Plain(a) = &s.act else {
+            unreachable!()
+        };
+        duo.host.propose(a.clone());
+    }
+    for i in 0..5u8 {
+        duo.host.propose(Action::ExecuteManeuver {
+            ship: 1,
+            maneuver: Maneuver::straight(1 + i % 3),
+        });
+        duo.host.propose(Action::Chat {
+            text: format!("host sam {i}"),
+        });
+    }
+    // Chwila pracy sieci: gość ani się nie łączy, ani niczego nie dostaje.
+    let until = Instant::now() + Duration::from_millis(1500);
+    duo.pump_until("host gra sam", move |_, _| Instant::now() > until);
+    assert_eq!(duo.host.state().seq, start_seq + SPAWNS as u64 + 10);
+    assert_eq!(duo.guest.state().seq, 0);
+    assert_eq!(duo.guest.link_state(), LinkState::AwaitingData);
+    for e in &duo.hev[hmark..] {
+        assert!(
+            !matches!(
+                e,
+                SessionEvent::Rejected { .. } | SessionEvent::Error(_) | SessionEvent::Fatal(_)
+            ),
+            "host: {e:?}"
+        );
+    }
+    assert!(
+        !duo.gev.iter().any(|e| matches!(
+            e,
+            SessionEvent::Synced { .. } | SessionEvent::Applied { .. }
+        )),
+        "{:#?}",
+        duo.gev
+    );
+
+    // Później gość jednak ma dane (np. pobrał po powrocie sieci): dogania hosta.
+    duo.guest
+        .set_data(HOST_DATA.data_hash, HOST_DATA.base_hash, HOST_DATA.yasb_sha);
+    duo.settle_empty("gość po zdobyciu danych");
+    duo.assert_same();
+}
+
+// --- Wskazania (krok 10b.2) ----------------------------------------------------------------
+
+use icewing_core::signal::{CardSlot, Signal};
+
+/// Wskazania odebrane w zdarzeniach (nadawca według sesji, sygnał po przycięciu).
+fn signals(ev: &[SessionEvent]) -> Vec<(PlayerId, Signal)> {
+    ev.iter()
+        .filter_map(|e| match e {
+            SessionEvent::Signal { from, signal } => Some((*from, *signal)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn signal_kind(s: &Signal) -> u8 {
+    match s {
+        Signal::Spot { .. } => 0,
+        Signal::Ship { .. } => 1,
+        Signal::Arrow { .. } => 2,
+        Signal::Card { .. } => 3,
+        Signal::Segment { .. } => 4,
+    }
+}
+
+/// Sygnał numer `i`: po kolei wszystkie rodzaje, z różnymi wartościami (także spoza
+/// `POSE_LIMIT`, żeby sprawdzić przycinanie u odbiorcy).
+fn sample_signal(i: usize, salt: i32) -> Signal {
+    let n = i32::try_from(i).unwrap() + salt;
+    let id = u32::try_from(i % 4).unwrap() + 1;
+    match i % 5 {
+        0 => Signal::Spot {
+            x: n * 1000,
+            y: if i.is_multiple_of(2) {
+                i32::MAX
+            } else {
+                -n * 1000
+            },
+        },
+        1 => Signal::Ship { ship: id },
+        2 => Signal::Arrow {
+            from: id,
+            to: 1 + id % 4,
+        },
+        3 => Signal::Card {
+            ship: id,
+            card: if i.is_multiple_of(2) {
+                CardSlot::Pilot
+            } else {
+                CardSlot::Upgrade(u8::try_from(i % 200).unwrap())
+            },
+        },
+        _ => Signal::Segment {
+            ax: i32::MIN,
+            ay: n,
+            bx: -n,
+            by: 400_000,
+        },
+    }
+}
+
+/// Pompuje obie sesje przez `d` (sieć pracuje, zdarzenia trafiają do `hev`/`gev`).
+fn pump_for(duo: &mut Duo, what: &str, d: Duration) {
+    let until = Instant::now() + d;
+    duo.pump_until(what, move |_, _| Instant::now() >= until);
+}
+
+/// Pompuje, aż host i gość odbiorą co najmniej po tyle wskazań od `hmark`/`gmark`.
+fn wait_signals(duo: &mut Duo, hmark: usize, gmark: usize, at_host: usize, at_guest: usize) {
+    let deadline = Instant::now() + STEP_TIMEOUT;
+    while signals(&duo.hev[hmark..]).len() < at_host || signals(&duo.gev[gmark..]).len() < at_guest
+    {
+        assert!(
+            Instant::now() < deadline,
+            "wskazania: host {} z {at_host}, gość {} z {at_guest}",
+            signals(&duo.hev[hmark..]).len(),
+            signals(&duo.gev[gmark..]).len()
+        );
+        pump_for(duo, "wskazania", Duration::from_millis(5));
+    }
+}
+
+/// Odstęp między wskazaniami jednej strony tak, żeby nadawca nie porzucał nadmiaru.
+const SIGNAL_PACE: Duration = Duration::from_millis(1000 / SIGNAL_SEND_PER_SEC as u64 + 15);
+
+#[test]
+fn signal_rate_limit_is_a_sliding_window() {
+    let t0 = Instant::now();
+    let ms = |n: u64| t0 + Duration::from_millis(n);
+    let mut rl = RateLimit::new(3);
+    assert!(rl.allow(ms(0)));
+    assert!(rl.allow(ms(100)));
+    assert!(rl.allow(ms(200)));
+    assert!(!rl.allow(ms(300)), "czwarty w oknie");
+    assert!(!rl.allow(ms(999)));
+    // Sekundę po pierwszym zwalnia się jedno miejsce.
+    assert!(rl.allow(ms(1000)));
+    assert!(!rl.allow(ms(1050)));
+    assert!(rl.allow(ms(1100)));
+    // Odrzucone się nie liczą: po przerwie pełny limit.
+    for i in 0..3 {
+        assert!(rl.allow(ms(5000 + i)));
+    }
+    assert!(!rl.allow(ms(5003)));
+}
+
+/// Przebieg skryptu samych akcji jawnych (bez losowości: stały `game_id`, bez rzutów i tarcz)
+/// ze wskazaniami albo bez. Wynik: (`seq`, skrót, autozapis hosta, autozapis gościa).
+fn signal_run(tag: &str, with_signals: bool) -> (u64, Digest, Vec<u8>, Vec<u8>) {
+    let dir = TempDir::new(tag);
+    let mut hc = config(Role::Host, "host", &dir);
+    hc.load = Some(SaveFile::new(
+        GameState::new(GameId([0x5A; 16])),
+        Vec::new(),
+    ));
+    let (host, ticket) = start_host(hc);
+    let mut duo = Duo::new(host, config(Role::Join(ticket), "guest", &dir));
+
+    let steps: Vec<(PlayerId, Action)> = script(0x5E55_0010, 80)
+        .into_iter()
+        .filter_map(|s| match s.act {
+            Act::Plain(a) => Some((s.actor, a)),
+            _ => None,
+        })
+        .take(30)
+        .collect();
+    assert!(steps.len() >= 20, "za krótki skrypt: {}", steps.len());
+
+    let (hmark, gmark) = (duo.hev.len(), duo.gev.len());
+    let mut sent_host = Vec::new();
+    let mut sent_guest = Vec::new();
+    let mut last_signal: Option<Instant> = None;
+    for (i, (actor, action)) in steps.iter().enumerate() {
+        duo.session(*actor).propose(action.clone());
+        if with_signals && i < 20 {
+            if let Some(t) = last_signal {
+                let wait = (t + SIGNAL_PACE).saturating_duration_since(Instant::now());
+                pump_for(&mut duo, "odstęp wskazań", wait);
+            }
+            let (h, g) = (sample_signal(i, 0), sample_signal(i + 2, 7));
+            duo.host.signal(h);
+            duo.guest.signal(g);
+            last_signal = Some(Instant::now());
+            sent_host.push(h);
+            sent_guest.push(g);
+        }
+        duo.settle(&format!("krok {i} {action:?}"));
+    }
+    duo.settle("koniec skryptu");
+    if with_signals {
+        wait_signals(&mut duo, hmark, gmark, 20, 20);
+        // Chwila na ewentualne nadmiarowe (nie powinno ich być).
+        pump_for(&mut duo, "po wskazaniach", Duration::from_millis(200));
+        let at_guest = signals(&duo.gev[gmark..]);
+        let at_host = signals(&duo.hev[hmark..]);
+        let want_guest: Vec<_> = sent_host
+            .iter()
+            .map(|s| (PlayerId::Host, s.clamped()))
+            .collect();
+        let want_host: Vec<_> = sent_guest
+            .iter()
+            .map(|s| (PlayerId::Guest, s.clamped()))
+            .collect();
+        assert_eq!(at_guest, want_guest, "gość: treść, kolejność albo nadawca");
+        assert_eq!(at_host, want_host, "host: treść, kolejność albo nadawca");
+        for got in [&at_guest, &at_host] {
+            let kinds: BTreeSet<u8> = got.iter().map(|(_, s)| signal_kind(s)).collect();
+            assert_eq!(kinds.len(), 5, "nie wszystkie rodzaje: {got:?}");
+        }
+        assert!(
+            at_guest.iter().any(|(_, s)| matches!(
+                s,
+                Signal::Spot { y, .. } if *y == icewing_core::action::POSE_LIMIT
+            )),
+            "brak przycięcia: {at_guest:?}"
+        );
+    } else {
+        assert!(signals(&duo.hev).is_empty() && signals(&duo.gev).is_empty());
+    }
+    duo.assert_same();
+    let st = duo.host.state();
+    let out = (
+        st.seq,
+        state_hash(st),
+        std::fs::read(dir.file("host.icesave")).unwrap(),
+        std::fs::read(dir.file("guest.icesave")).unwrap(),
+    );
+    assert_eq!(SaveFile::from_bytes(&out.2).unwrap(), duo.host.save_file());
+    out
+}
+
+/// (1) 20 wskazań w obie strony w trakcie skryptu akcji: dochodzą wszystkie rodzaje, a `seq`,
+/// skrót i pliki zapisu są bajt w bajt takie same jak w tym samym skrypcie bez wskazań.
+#[test]
+fn session_signals_leave_state_log_and_save_untouched() {
+    let plain = signal_run("sig1a", false);
+    let signalled = signal_run("sig1b", true);
+    assert_eq!(signalled.0, plain.0, "seq");
+    assert_eq!(signalled.1, plain.1, "state_hash");
+    assert!(signalled.2 == plain.2, "zapis hosta różni się bajtami");
+    assert!(signalled.3 == plain.3, "zapis gościa różni się bajtami");
+}
+
+/// (2) 1000 wskazań naraz: nadawca przepuszcza `SIGNAL_SEND_PER_SEC`, odbiorca najwyżej
+/// `SIGNAL_RECV_PER_SEC` na sekundę (zalew z pominięciem limitu nadawcy); połączenie żyje.
+#[test]
+fn session_signal_flood_is_limited_and_link_survives() {
+    let dir = TempDir::new("sig2");
+    let (host, ticket) = start_host(config(Role::Host, "host", &dir));
+    let mut duo = Duo::new(host, config(Role::Join(ticket), "guest", &dir));
+
+    // Przez `Session::signal`: limit nadawcy.
+    let (hmark, gmark) = (duo.hev.len(), duo.gev.len());
+    for i in 0..1000 {
+        duo.host.signal(sample_signal(i, 0));
+    }
+    wait_signals(&mut duo, hmark, gmark, 0, SIGNAL_SEND_PER_SEC);
+    pump_for(&mut duo, "po zalewie hosta", Duration::from_millis(300));
+    assert_eq!(signals(&duo.gev[gmark..]).len(), SIGNAL_SEND_PER_SEC);
+
+    // Ramki wprost (jak peer z innym programem): limit odbiorcy.
+    let (hmark, gmark) = (duo.hev.len(), duo.gev.len());
+    let t0 = Instant::now();
+    for i in 0..1000 {
+        duo.guest.net.send_frame(Frame::Signal(sample_signal(i, 3)));
+    }
+    wait_signals(&mut duo, hmark, gmark, SIGNAL_RECV_PER_SEC, 0);
+    pump_for(&mut duo, "po zalewie gościa", Duration::from_millis(300));
+    let windows = usize::try_from(t0.elapsed().as_secs()).unwrap() + 1;
+    let n = signals(&duo.hev[hmark..]).len();
+    assert!(
+        (SIGNAL_RECV_PER_SEC..=SIGNAL_RECV_PER_SEC * windows).contains(&n),
+        "host przyjął {n} wskazań w {windows} oknach"
+    );
+
+    // Połączenie żyje: akcje w obie strony przechodzą, stany zgodne.
+    assert!(duo.host.is_live() && duo.guest.is_live());
+    duo.guest.propose(Action::Chat {
+        text: "po zalewie".into(),
+    });
+    duo.settle("czat gościa po zalewie");
+    duo.host.propose(Action::Chat {
+        text: "host po zalewie".into(),
+    });
+    duo.settle("czat hosta po zalewie");
+    duo.assert_same();
+    assert_eq!(duo.host.state().chat.len(), 2);
+
+    // Po upływie okna limit nadawcy znów przepuszcza.
+    pump_for(&mut duo, "okno limitu", Duration::from_millis(1100));
+    let (hmark, gmark) = (duo.hev.len(), duo.gev.len());
+    let s = Signal::Ship { ship: 9 };
+    duo.host.signal(s);
+    wait_signals(&mut duo, hmark, gmark, 0, 1);
+    assert_eq!(signals(&duo.gev[gmark..]), vec![(PlayerId::Host, s)]);
+}
+
+/// (3) Wskazanie wysłane bez połączenia (albo w resync) przepada: nie dochodzi po ponownym
+/// połączeniu. Gość w `Syncing` pomija wskazania od hosta.
+#[test]
+fn session_signal_without_link_is_dropped_not_queued() {
+    let dir = TempDir::new("sig3");
+    let (host, ticket) = start_host(config(Role::Host, "host", &dir));
+    let mut duo = Duo::new(host, config(Role::Join(ticket), "guest", &dir));
+
+    duo.guest.set_online(false);
+    duo.pump_until("zerwanie", |h, g| {
+        h.link_state() == LinkState::Offline && g.link_state() == LinkState::Offline
+    });
+    let (hmark, gmark) = (duo.hev.len(), duo.gev.len());
+    duo.host.signal(Signal::Spot { x: 1, y: 2 });
+    duo.guest.signal(Signal::Ship { ship: 1 });
+    assert_eq!(
+        duo.guest.pending_proposals(),
+        0,
+        "wskazanie w kolejce propozycji"
+    );
+    duo.guest.set_online(true);
+    duo.settle_empty("po powrocie");
+    pump_for(&mut duo, "po powrocie", Duration::from_millis(500));
+    assert!(
+        signals(&duo.hev[hmark..]).is_empty(),
+        "{:#?}",
+        &duo.hev[hmark..]
+    );
+    assert!(
+        signals(&duo.gev[gmark..]).is_empty(),
+        "{:#?}",
+        &duo.gev[gmark..]
+    );
+
+    // Gość w trakcie resync: nie wysyła i pomija przychodzące.
+    let Link::Live { conn } = duo.guest.link else {
+        panic!("gość nie jest Live")
+    };
+    duo.guest.link = Link::Syncing { conn };
+    duo.guest.signal(Signal::Ship { ship: 2 });
+    duo.guest.on_signal(Signal::Ship { ship: 3 });
+    assert!(signals(&duo.guest.poll()).is_empty());
+    duo.guest.link = Link::Live { conn };
+    pump_for(&mut duo, "po resync", Duration::from_millis(300));
+    assert!(
+        signals(&duo.hev[hmark..]).is_empty(),
+        "{:#?}",
+        &duo.hev[hmark..]
+    );
+
+    // Świeże wskazania po połączeniu dochodzą (i tylko one).
+    let (hmark, gmark) = (duo.hev.len(), duo.gev.len());
+    let (h, g) = (
+        Signal::Arrow { from: 1, to: 2 },
+        Signal::Card {
+            ship: 2,
+            card: CardSlot::Pilot,
+        },
+    );
+    duo.host.signal(h);
+    duo.guest.signal(g);
+    wait_signals(&mut duo, hmark, gmark, 1, 1);
+    pump_for(&mut duo, "po świeżych", Duration::from_millis(200));
+    assert_eq!(signals(&duo.hev[hmark..]), vec![(PlayerId::Guest, g)]);
+    assert_eq!(signals(&duo.gev[gmark..]), vec![(PlayerId::Host, h)]);
+    duo.settle("koniec");
+    duo.assert_same();
+}
+
+// Krok 12b.6: pełny atak (rzut, przerzut z namierzenia, skupienie, obrona, obrażenia) i
+// zniszczenie przez prawdziwe iroh; wznowienie z zapisu w połowie ataku.
+
+fn duelist(initiative: u8, hull: u16, shields: u16) -> Squad {
+    let r = |xws: &str| CardRef {
+        xws: xws.into(),
+        name: xws.into(),
+    };
+    Squad {
+        extras: Vec::new(),
+        name: String::new(),
+        faction: "rebelalliance".into(),
+        points_set: "XWA".into(),
+        points: 4,
+        ships: vec![ShipCard {
+            pilot: r("pilot"),
+            ship: r("t65xwing"),
+            faction: "rebelalliance".into(),
+            size: BaseSize::Small,
+            initiative,
+            points: 4,
+            loadout: 0,
+            limited: 0,
+            attacks: vec![ArcAttack {
+                arc: "Front Arc".into(),
+                value: 3,
+            }],
+            agility: 2,
+            hull,
+            shields,
+            charges: 0,
+            force: 0,
+            dial: vec![DialManeuver {
+                maneuver: Maneuver::straight(2),
+                difficulty: Difficulty::White,
+            }],
+            upgrades: Vec::new(),
+            charge_recover: 0,
+            force_recover: 0,
+            turret_front_rear: false,
+            turret_slots: Vec::new(),
+            program: Default::default(),
+            bar: Default::default(),
+            ship_program: Default::default(),
+            ship_ability_name: None,
+            droid: false,
+        }],
+    }
+}
+
+impl Duo {
+    fn act(&mut self, who: PlayerId, a: Action) {
+        self.session(who).propose(a.clone());
+        self.settle(&format!("{who:?} {a:?}"));
+    }
+
+    fn roll(&mut self, who: PlayerId, spec: RollSpec) {
+        self.session(who).roll(spec.clone());
+        self.settle(&format!("{who:?} {spec:?}"));
+    }
+
+    /// Rzut modyfikowany w bieżącym oknie ataku i jego ścianki.
+    fn window_faces(&self) -> (u32, Vec<DieFace>) {
+        let st = self.host.state();
+        let roll = rules::mod_reroll_target(st).expect("rzut okna");
+        match &st.roll_results[&roll].outcome {
+            RollOutcome::Dice { faces, .. } => (roll, faces.clone()),
+            o => panic!("{o:?}"),
+        }
+    }
+
+    fn set_face(&mut self, who: PlayerId, die: u8, face: DieFace) {
+        let (roll, _) = self.window_faces();
+        self.act(who, Action::SetDieFace { roll, die, face });
+    }
+
+    fn step(&self) -> AttackStep {
+        self.host.state().attack.as_ref().expect("atak").step
+    }
+}
+
+// Dwa osobne korytarze lotu. Host leci przez środek, gość przy prawej krawędzi.
+// Rozstawienie i wszystkie kolejne rundy przechodzą przez ten sam log co w grze.
+const TURN_BACK: Maneuver = Maneuver::straight(4).with_extra(ManeuverExtra::Koiogran);
+
+fn mission_setup(duo: &mut Duo, scenario: Scenario) {
+    use PlayerId::{Guest, Host};
+    duo.act(Host, Action::SetScenario { scenario });
+    duo.roll(Host, RollSpec::FirstPlayer);
+    if scenario == Scenario::Salvage {
+        let first = duo.host.state().first_player.unwrap();
+        let side = if first == Host { -1 } else { 1 };
+        for (x, y) in [(0, 280), (0, -280), (-250, -130), (250, 130)] {
+            let actor = mission::placing(duo.host.state()).unwrap();
+            let center = Point {
+                x: x * 1000,
+                y: y * side * 1000,
+            };
+            duo.act(actor, Action::PlaceSatellite { center });
+        }
+    }
+    for (who, keys) in [
+        (Host, ["coreasteroid5", "gascloud1", "yt2400debris2"]),
+        (Guest, ["coreasteroid2", "gascloud2", "core2asteroid0"]),
+    ] {
+        let xws = keys.map(String::from).to_vec();
+        duo.act(who, Action::SelectObstacles { xws });
+    }
+    for (i, x) in [-180, 180].into_iter().enumerate() {
+        for (j, y) in [-195, 0, 195].into_iter().enumerate() {
+            let st = duo.host.state();
+            let actor = rules::obstacle::placing(st).unwrap();
+            let id = st.obstacles.tokens[3 * i + j].id;
+            let pose = Pose::new(x * 1000, y * 1000, 30_000);
+            duo.act(actor, Action::PlaceObstacle { id, pose });
+        }
+    }
+    let st = duo.host.state();
+    assert!(st.obstacles.ready());
+    assert_eq!(rules::obstacles(st).len(), 6);
+    for (player, initiative) in [(Host, 3), (Guest, 2)] {
+        let mut squad = duelist(initiative, 4, 2);
+        squad.ships[0].dial = vec![
+            DialManeuver {
+                maneuver: Maneuver::straight(1),
+                difficulty: Difficulty::Blue,
+            },
+            DialManeuver {
+                maneuver: Maneuver::straight(3),
+                difficulty: Difficulty::White,
+            },
+            DialManeuver {
+                maneuver: TURN_BACK,
+                difficulty: Difficulty::Red,
+            },
+        ];
+        duo.act(player, Action::SpawnSquad { player, squad });
+    }
+    for (player, object, pose) in [
+        (Guest, 2, Pose::new(360_000, 400_000, 180_000)),
+        (Host, 1, Pose::new(0, -400_000, 0)),
+    ] {
+        duo.act(player, Action::SetPose { object, pose });
+    }
+    duo.act(Host, Action::NextPhase);
+}
+
+/// Od planowania do kroku akcji hosta. Po dwóch prostych kolejne czerwone
+/// zawroty i niebieskie proste utrzymują oba statki na macie przez 12 rund.
+fn mission_move(duo: &mut Duo, round: u16) {
+    use PlayerId::{Guest, Host};
+    assert_eq!(duo.host.state().phase, Phase::Planning);
+    assert_eq!(duo.host.state().round, round);
+    let maneuver = match round {
+        1 | 2 => Maneuver::straight(3),
+        r if r.is_multiple_of(2) => Maneuver::straight(1),
+        _ => TURN_BACK,
+    };
+    duo.run(&[
+        step(Host, Act::Dial(1, maneuver), true),
+        step(Guest, Act::Dial(2, maneuver), true),
+        step(Host, Act::Roll(RollSpec::FirstPlayer), true),
+    ]);
+    duo.act(Guest, Action::NextPhase);
+    duo.act(Host, Action::NextPhase);
+    for (who, ship) in [(Guest, 2), (Host, 1)] {
+        duo.run(&[step(who, Act::Reveal(ship), true)]);
+        duo.act(who, Action::ExecuteManeuver { ship, maneuver });
+    }
+    assert_eq!(duo.host.state().phase, Phase::Activation);
+}
+
+fn mission_end_phase(duo: &mut Duo) {
+    use PlayerId::{Guest, Host};
+    duo.act(Host, Action::NextPhase);
+    duo.act(Host, Action::Pass { ship: 1 });
+    duo.act(Guest, Action::Pass { ship: 2 });
+    duo.act(Guest, Action::NextPhase);
+    assert_eq!(duo.host.state().phase, Phase::End);
+}
+
+fn assert_mission_saves(duo: &Duo, dir: &TempDir) {
+    duo.assert_same();
+    assert_disk_save(&dir.file("host.icesave"), &duo.host);
+    assert_disk_save(&dir.file("guest.icesave"), &duo.guest);
+}
+
+#[test]
+fn session_mission_full_twelve_rounds_with_six_obstacles() {
+    use PlayerId::{Guest, Host};
+    let dir = TempDir::new("mission-complete");
+    let (host, ticket) = start_host(config(Role::Host, "host", &dir));
+    let mut duo = Duo::new(host, config(Role::Join(ticket), "guest", &dir));
+    mission_setup(&mut duo, Scenario::ChanceEngagement);
+    for round in 1..=12 {
+        mission_move(&mut duo, round);
+        mission_end_phase(&mut duo);
+        let st = duo.host.state();
+        assert_eq!(mission::score(st, Host).objectives, 4 * (round - 1));
+        assert_eq!(mission::score(st, Guest).total(), 0);
+        assert_eq!(
+            mission::result(st),
+            (round == 12).then_some(ResultOfGame::Won(Host))
+        );
+        duo.act(Host, Action::NextPhase);
+    }
+    assert!(duo.host.state().mission.finished());
+    assert_eq!(duo.host.state().round, 12);
+    for events in [&duo.hev, &duo.gev] {
+        assert_eq!(
+            count_events(events, |e| matches!(
+                e,
+                Event::GameEnded {
+                    winner: Some(Host),
+                    scores: [44, 0],
+                }
+            )),
+            1
+        );
+        assert_eq!(
+            count_events(events, |e| matches!(e, Event::DialRevealed { .. })),
+            24
+        );
+    }
+    assert_mission_saves(&duo, &dir);
+}
+
+#[test]
+fn session_mission_guest_restarts_during_mandatory_salvage_drop() {
+    use PlayerId::{Guest, Host};
+    let dir = TempDir::new("mission-restart");
+    let (host, ticket) = start_host(config(Role::Host, "host", &dir));
+    let mut cfg = config(Role::Join(ticket), "guest", &dir);
+    cfg.secret_key = Some(random_bytes());
+    let mut duo = Duo::new(host, cfg.clone());
+    mission_setup(&mut duo, Scenario::Salvage);
+    mission_move(&mut duo, 1);
+    mission_end_phase(&mut duo);
+    duo.act(Host, Action::NextPhase);
+    mission_move(&mut duo, 2);
+    duo.act(Host, Action::Tow { ship: 1, cache: 0 });
+    duo.act(Host, Action::Jettison { ship: 1 });
+    let obligation = Some((Guest, 0, Pose::new(0, -80_000, 0), BaseSize::Small));
+    let seq = duo.host.state().seq;
+    assert_eq!(duo.guest.state().mission.dropping(), obligation);
+    assert_mission_saves(&duo, &dir);
+
+    // Gość wczytuje własny zapis w nowej sesji z tym samym kluczem endpointu.
+    // Host pozostaje na stole. Brakująca wiadomość wymusza LogTail.
+    duo.guest.set_online(false);
+    duo.pump_until("rozłączenie podczas zrzutu", |h, g| {
+        h.link_state() == LinkState::Offline && g.link_state() == LinkState::Offline
+    });
+    drop(duo.guest);
+    duo.host.propose(Action::Chat {
+        text: "zrzut po powrocie".into(),
+    });
+    assert_eq!(duo.host.state().seq, seq + 1);
+    let bytes = std::fs::read(dir.file("guest.icesave")).unwrap();
+    cfg.load = Some(SaveFile::from_bytes(&bytes).unwrap());
+    cfg.auto_accept_snapshot = false;
+    let mut duo = Duo::new(duo.host, cfg);
+    duo.settle("wznowienie zrzutu");
+    assert!(has_sync(&duo.gev, SyncKind::LogTail { entries: 1 }));
+    assert_eq!(duo.guest.state().mission.dropping(), obligation);
+    assert_eq!(
+        rules::can_advance(duo.guest.state()),
+        Err(rules::RuleError::PlaceCache)
+    );
+    let center = Point {
+        x: 100_000,
+        y: -80_000,
+    };
+    duo.act(Guest, Action::DropCache { center });
+    assert_eq!(duo.host.state().seq, seq + 2);
+    assert!(duo.host.state().mission.dropping().is_none());
+    assert_eq!(duo.host.state().mission.satellites()[0], center);
+    mission_end_phase(&mut duo);
+    assert_mission_saves(&duo, &dir);
+}
+
+/// Rozstawienie, planowanie, aktywacja; kończy tuż przed `Engage` (host statek 1 ini 3, gość 2).
+fn duel_to_engagement(duo: &mut Duo) {
+    start_duel(duo, duelist(3, 4, 2), duelist(2, 2, 0), None);
+}
+
+fn start_duel(duo: &mut Duo, host: Squad, guest: Squad, system: Option<Action>) {
+    use PlayerId::{Guest, Host};
+    duo.act(
+        Host,
+        Action::SpawnSquad {
+            player: Host,
+            squad: host,
+        },
+    );
+    duo.act(
+        Guest,
+        Action::SpawnSquad {
+            player: Guest,
+            squad: guest,
+        },
+    );
+    let (h, g) = (1, 2);
+    let pose = Pose::new(0, -160_000, 0);
+    duo.act(Host, Action::SetPose { object: h, pose });
+    let pose = Pose::new(0, 160_000, 180_000);
+    duo.act(Guest, Action::SetPose { object: g, pose });
+    duo.act(
+        Host,
+        Action::AddToken {
+            ship: h,
+            token: Token::Focus,
+        },
+    );
+    let token = Token::Lock { target: g };
+    duo.act(Host, Action::AddToken { ship: h, token });
+    duo.act(Host, Action::NextPhase);
+    for (who, ship) in [(Host, h), (Guest, g)] {
+        duo.session(who).commit_dial(ship, Maneuver::straight(2));
+        duo.settle("tarcza");
+    }
+    duo.roll(Host, RollSpec::FirstPlayer);
+    duo.act(Host, Action::NextPhase);
+    if let Some(action) = system {
+        duo.act(Host, action);
+    }
+    duo.act(Host, Action::NextPhase);
+    for (who, ship) in [(Guest, g), (Host, h)] {
+        assert!(duo.session(who).reveal_dial(ship));
+        duo.settle("odsłonięcie");
+        let maneuver = Maneuver::straight(2);
+        duo.act(who, Action::ExecuteManeuver { ship, maneuver });
+    }
+    duo.act(Host, Action::NextPhase);
+}
+
+/// `Engage`, rzut ataku, okno obrońcy, przerzut z namierzenia i skupienie: kości
+/// [Hit, Crit, Crit, ...] i okno atakującego otwarte.
+fn attack_to_modified(duo: &mut Duo) {
+    use PlayerId::{Guest, Host};
+    let weapon = Default::default();
+    duo.act(
+        Host,
+        Action::Engage {
+            ship: 1,
+            target: 2,
+            weapon,
+        },
+    );
+    let count = rules::attack_dice(duo.host.state());
+    assert_eq!(count, 4, "zasięg 1: 3 + 1 kość");
+    duo.roll(Host, RollSpec::Attack { count });
+    assert_eq!(duo.step(), AttackStep::DefenderModifiesAttack);
+    duo.act(Guest, Action::EndDiceStep);
+    assert_eq!(duo.step(), AttackStep::AttackerModifiesAttack);
+    let source = ModSource::Token(Token::Lock { target: 2 });
+    duo.roll(
+        Host,
+        RollSpec::ModReroll {
+            source,
+            dice: vec![1],
+        },
+    );
+    duo.set_face(Host, 1, DieFace::Crit);
+    duo.set_face(Host, 2, DieFace::Crit);
+    duo.set_face(Host, 3, DieFace::Blank);
+    duo.set_face(Host, 0, DieFace::Focus);
+    let source = ModSource::Token(Token::Focus);
+    duo.act(
+        Host,
+        Action::ModifyDice {
+            source,
+            dice: vec![],
+        },
+    );
+    let (_, faces) = duo.window_faces();
+    assert_eq!(&faces[..3], &[DieFace::Hit, DieFace::Crit, DieFace::Crit]);
+}
+
+/// Koniec okna atakującego, rzut obrony, obrażenia i zniszczenie.
+fn attack_finish(duo: &mut Duo) {
+    use PlayerId::{Guest, Host};
+    duo.act(Host, Action::EndDiceStep);
+    assert_eq!(duo.step(), AttackStep::RollDefense);
+    let count = rules::defense_dice(duo.host.state());
+    duo.roll(Guest, RollSpec::Defense { count });
+    duo.act(Host, Action::EndDiceStep);
+    assert_eq!(duo.step(), AttackStep::DefenderModifiesDefense);
+    let (_, faces) = duo.window_faces();
+    for die in 0..faces.len() as u8 {
+        duo.set_face(Guest, die, DieFace::Blank);
+    }
+    duo.act(Guest, Action::EndDiceStep);
+    assert_eq!(duo.step(), AttackStep::AttackerBeforeNeutralize);
+    duo.act(Host, Action::EndDiceStep);
+    assert_eq!(duo.step(), AttackStep::DefenderBeforeNeutralize);
+    duo.act(Guest, Action::EndDiceStep);
+    assert_eq!(duo.step(), AttackStep::AttackerAfterNeutralize);
+    duo.act(Host, Action::EndDiceStep);
+    assert_eq!(duo.step(), AttackStep::DefenderAfterNeutralize);
+    let r = rules::outcome(duo.host.state()).expect("wynik");
+    assert_eq!((r.hits, r.crits), (1, 2));
+    let spec = RollSpec::Damage {
+        ship: 2,
+        hits: r.hits,
+        crits: r.crits,
+    };
+    duo.roll(Guest, spec);
+}
+
+#[test]
+fn session_full_attack_with_modification_and_damage_over_iroh() {
+    let dir = TempDir::new("s12b");
+    let (host, ticket) = start_host(config(Role::Host, "host", &dir));
+    let mut duo = Duo::new(host, config(Role::Join(ticket), "guest", &dir));
+    duel_to_engagement(&mut duo);
+    attack_to_modified(&mut duo);
+    attack_finish(&mut duo);
+    duo.settle("koniec ataku");
+    duo.assert_same();
+    let st = duo.host.state();
+    assert!(st.attack.is_none());
+    assert!(st.ship(2).is_none(), "zniszczony statek zszedł ze stołu");
+    for ev in [&duo.hev, &duo.gev] {
+        let n = |f: fn(&Event) -> bool| count_events(ev, f);
+        assert_eq!(n(|e| matches!(e, Event::DiceModified { .. })), 1);
+        assert_eq!(n(|e| matches!(e, Event::DamageSuffered { .. })), 1);
+        assert_eq!(n(|e| matches!(e, Event::ShipDestroyed { .. })), 1);
+    }
+    assert_disk_save(&dir.file("host.icesave"), &duo.host);
+    assert_disk_save(&dir.file("guest.icesave"), &duo.guest);
+}
+
+#[test]
+fn session_resumes_from_save_in_the_middle_of_an_attack() {
+    let dir = TempDir::new("s12b2");
+    let host_cfg = config(Role::Host, "host", &dir);
+    let (host, ticket) = start_host(host_cfg.clone());
+    let mut duo = Duo::new(host, config(Role::Join(ticket), "guest", &dir));
+    duel_to_engagement(&mut duo);
+    attack_to_modified(&mut duo);
+    let (seq, hash) = (duo.host.state().seq, state_hash(duo.host.state()));
+    let attack = duo.host.state().attack.clone();
+    drop(duo);
+
+    // Nowy proces hosta z autozapisu: atak w toku, okno atakującego otwarte; świeży gość.
+    let bytes = std::fs::read(dir.file("host.icesave")).unwrap();
+    let mut cfg = host_cfg;
+    cfg.load = Some(SaveFile::from_bytes(&bytes).expect("autozapis"));
+    let (host, ticket) = start_host(cfg);
+    assert_eq!((host.state().seq, state_hash(host.state())), (seq, hash));
+    assert_eq!(host.state().attack, attack);
+    let mut duo = Duo::new(host, config(Role::Join(ticket), "guest", &dir));
+    duo.settle("po wznowieniu");
+    duo.assert_same();
+    assert_eq!(duo.step(), AttackStep::AttackerModifiesAttack);
+
+    attack_finish(&mut duo);
+    duo.settle("koniec ataku");
+    duo.assert_same();
+    let st = duo.host.state();
+    assert!(st.attack.is_none() && st.ship(2).is_none());
+}
+
+#[test]
+fn failed_condition_save_keeps_the_choice_open() {
+    use icewing_core::ability::Mode;
+    use icewing_core::rules::ability::{AbilityRef, Frame, Wait};
+    use icewing_core::rules::cards::SpecialId;
+    use icewing_core::signal::CardSlot;
+    let dir = TempDir::new("condition");
+    let (mut host, _) = start_host(config(Role::Host, "host", &dir));
+    let player = PlayerId::Host;
+    host.state.abilities.runs.push(Frame {
+        src: AbilityRef {
+            ship: 1,
+            card: CardSlot::Pilot,
+            ability: 0,
+        },
+        owner: player,
+        root: true,
+        mode: Mode::May,
+        ctx: Default::default(),
+        targets: vec![],
+        started: true,
+        cost: vec![],
+        steps: vec![],
+        pc: 0,
+        each: vec![],
+        wait: Some((
+            player,
+            Wait::Special {
+                id: SpecialId::ZamWesellSecretCondition,
+                ship: 1,
+                data: 0,
+            },
+        )),
+    });
+    let before = state_hash(host.state());
+    // Zwykły plik w miejscu katalogu gwarantuje błąd również z prawami administratora.
+    let blocker = dir.file("blocker");
+    std::fs::write(&blocker, []).unwrap();
+    host.secrets_path = Some(blocker.join("host.icesecret"));
+    assert!(!host.commit_condition("youshouldthankme"));
+    assert!(host.secrets().conditions.is_empty());
+    assert_eq!(state_hash(host.state()), before);
+    assert!(
+        host.poll_timeout(Duration::ZERO)
+            .iter()
+            .any(|e| matches!(e,SessionEvent::Error(msg) if msg.contains("blocker")))
+    );
+}
+
+#[test]
+fn session_guest_rejoins_during_detonation_then_resolves_combat_and_game() {
+    use PlayerId::{Guest, Host};
+    use icewing_core::ability::{
+        AbilitySpec, CardProgram, Cost, Ev, ExtraCard, ExtraKind, Mode, Num, PhaseAt, ShipRef,
+        Step, Subject, When,
+    };
+    use icewing_core::geometry::device::DeviceKind::ProtonBomb;
+    use icewing_core::signal::CardSlot;
+    let dir = TempDir::new("device-restart");
+    let (host, ticket) = start_host(config(Role::Host, "host", &dir));
+    let mut cfg = config(Role::Join(ticket), "guest", &dir);
+    cfg.secret_key = Some(random_bytes());
+    let mut duo = Duo::new(host, cfg.clone());
+    let mut carrier = duelist(3, 4, 2);
+    carrier.ships[0].charges = 1;
+    let launch = AbilitySpec {
+        label: "Launch".into(),
+        when: When::Phase(Phase::System, PhaseAt::During),
+        mode: Mode::May,
+        limit: Default::default(),
+        cond: Default::default(),
+        targets: vec![],
+        cost: vec![Cost::Charge(1)],
+        steps: vec![Step::Launch {
+            kind: ProtonBomb,
+            speed: 5,
+        }],
+    };
+    let detonate = AbilitySpec {
+        label: "Detonate".into(),
+        when: When::Event(Ev::Detonated, Subject::This),
+        mode: Mode::Must,
+        cost: vec![],
+        steps: vec![Step::Damage {
+            who: ShipRef::This,
+            hits: Num::N(0),
+            crits: Num::N(1),
+        }],
+        ..launch.clone()
+    };
+    carrier.ships[0].program.abilities.push(launch);
+    carrier.extras.push(ExtraCard {
+        xws: ProtonBomb.xws().into(),
+        name: ProtonBomb.name().into(),
+        kind: ExtraKind::Device,
+        program: CardProgram {
+            abilities: vec![detonate],
+            passives: vec![],
+        },
+    });
+    let click = Action::UseCardAbility {
+        ship: 1,
+        card: CardSlot::Pilot,
+        ability: 0,
+    };
+    start_duel(&mut duo, carrier, duelist(2, 2, 1), Some(click));
+    assert_eq!(duo.host.state().phase, Phase::Activation);
+    let waiting = duo
+        .host
+        .state()
+        .abilities
+        .waiting()
+        .expect("pierwsza ofiara");
+    assert_mission_saves(&duo, &dir);
+    duo.guest.set_online(false);
+    duo.pump_until("rozłączenie podczas detonacji", |h, g| {
+        h.link_state() == LinkState::Offline && g.link_state() == LinkState::Offline
+    });
+    drop(duo.guest);
+    duo.host.propose(Action::Chat {
+        text: "wracamy do detonacji".into(),
+    });
+    cfg.load =
+        Some(SaveFile::from_bytes(&std::fs::read(dir.file("guest.icesave")).unwrap()).unwrap());
+    cfg.auto_accept_snapshot = false;
+    let mut duo = Duo::new(duo.host, cfg);
+    duo.settle("wznowienie detonacji");
+    assert!(has_sync(&duo.gev, SyncKind::LogTail { entries: 1 }));
+    assert_eq!(duo.guest.state().abilities.waiting(), Some(waiting));
+    for _ in 0..2 {
+        let (ship, player) = duo.host.state().abilities.waiting().unwrap();
+        duo.roll(
+            player,
+            RollSpec::Damage {
+                ship,
+                hits: 0,
+                crits: 1,
+            },
+        );
+    }
+    assert!(duo.host.state().devices.tokens.is_empty());
+    assert_eq!(
+        duo.host.state().ship(1).unwrap().counter(Counter::Shields),
+        1
+    );
+    assert_eq!(
+        duo.host.state().ship(2).unwrap().counter(Counter::Shields),
+        0
+    );
+    duo.act(Host, Action::NextPhase);
+    attack_to_modified(&mut duo);
+    attack_finish(&mut duo);
+    duo.act(Guest, Action::NextPhase);
+    assert_eq!(
+        mission::result(duo.host.state()),
+        Some(ResultOfGame::Won(Host))
+    );
+    duo.act(Host, Action::NextPhase);
+    assert!(duo.host.state().mission.finished());
+    assert_mission_saves(&duo, &dir);
+}

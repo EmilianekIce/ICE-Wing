@@ -1,0 +1,8 @@
+{
+  "effective_date": "2026-01-01",
+  "format": "X2PO fixture ",
+  "files": {
+    "rebelalliance": "X2PO/r1/rebelalliance.json",
+    "upgrades": "X2PO/r1/upgrades.json"
+  }
+}

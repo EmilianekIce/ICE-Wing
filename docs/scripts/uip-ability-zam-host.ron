@@ -1,0 +1,12 @@
+(host: true, steps: [
+    Squad("uip-ability-zam.json"),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: -120000, heading: 0))),
+    WaitSeq(4),
+    Act(SetPhase(phase: System, round: 1)),
+    OpenMenu(1),
+    ClickCard(ship: 1, slot: Pilot, pick: Some(0)),
+    AssignSecret("youshouldthankme"),
+    WaitSeq(7),
+    PrintHash,
+])

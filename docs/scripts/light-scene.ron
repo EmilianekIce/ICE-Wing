@@ -1,0 +1,31 @@
+// Światło (UI.7e): scena jak res-1080 (9 statków, ruch statku 2) bez menu statku, jakość High,
+// światło domyślne. Warianty: kroki Setting po jakości, np. Setting("graphics.light", "200"),
+// Setting("graphics.fill", "40"), Setting("graphics.sun_azimuth", "90"),
+// Setting("graphics.sun_elevation", "30").
+// icewing --offline --data-dir scratch\dslight --pack pack
+//         --script docs\scripts\light-scene.ron --screenshot scratch\ui\light-default.png --exit-after 600
+(
+    host: true,
+    bot: true,
+    steps: [
+        Setting("graphics.preset", "high"),
+        // Karta po najechaniu (prawdziwy kursor nad oknem) nie zasłania stołu.
+        Setting("hover_cards", "false"),
+        Camera(focus: (0.0, -40.0), heading: 0.0, pitch: 52.0, distance: 1250.0),
+        Cards(own: false, opponent: false, panel: false),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Act(SetPose(object: 1, pose: (x: -150000, y: -200000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: -50000, y: -200000, heading: 0))),
+        Act(SetPose(object: 3, pose: (x: 50000, y: -200000, heading: 20000))),
+        Act(SetPose(object: 4, pose: (x: 160000, y: -200000, heading: 0))),
+        Guest(Act(SetPose(object: 5, pose: (x: 190000, y: 130000, heading: 200000)))),
+        Guest(Act(SetPose(object: 6, pose: (x: 90000, y: 150000, heading: 180000)))),
+        Guest(Act(SetPose(object: 7, pose: (x: -10000, y: 140000, heading: 165000)))),
+        Guest(Act(SetPose(object: 8, pose: (x: -120000, y: 160000, heading: 180000)))),
+        Guest(Act(SetPose(object: 9, pose: (x: -230000, y: 150000, heading: 190000)))),
+        // Komunikaty gasną, zanim zrzut.
+        Sleep(7000),
+    ],
+)

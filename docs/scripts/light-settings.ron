@@ -1,0 +1,20 @@
+// Ustawienia światła (UI.7e): okno ustawień z sekcją Lighting (kółko słońca i suwaki) nad sceną
+// z cieniami; słońce przestawione na prawą stronę, niżej.
+// icewing --offline --data-dir scratch\dslset --pack pack
+//         --script docs\scripts\light-settings.ron --screenshot scratch\ui\light-settings.png --exit-after 300
+(
+    host: true,
+    bot: true,
+    steps: [
+        Setting("graphics.preset", "high"),
+        Setting("graphics.sun_azimuth", "120"),
+        Setting("graphics.sun_elevation", "30"),
+        Setting("graphics.light", "150"),
+        Cards(own: false, opponent: false, panel: false),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/yasb-rebels.json"),
+        Guest(Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json")),
+        WaitShips(9),
+        Camera(focus: (0.0, -40.0), heading: 0.0, pitch: 52.0, distance: 1250.0),
+        UiOpen("settings"),
+    ],
+)

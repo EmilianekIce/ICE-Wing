@@ -1,0 +1,601 @@
+// Ulepszenia: Talent, Force Power: programy kart silnika zdolności v2 (PLAN.md P-D14, typy w
+// crates\icewing-core\src\ability.rs, próbki w samples.ron).
+// Wpis: "<xws>": Program((abilities: [...], passives: [...])) | Same("<xws>") | None("powód");
+// strona B ulepszenia dwustronnego jako "<xws>-sideb". Nad każdym wpisem komentarz z tekstem
+// karty. Plik stały: fale P.14 dopisują wpisy, ale go nie tworzą ani nie przemianowują.
+(
+    upgrades: {
+        // After another friendly ship at range 0-3 is destroyed, if that ship is limited or has the Cutthroat upgrade, you may remove 1 of your orange or red tokens, or recover 1 non-recurring [Charge] on your ship card or one of your equipped upgrade cards.
+        "cutthroat": Program((abilities: [(
+            label: "Remove a red or orange token or recover a charge", when: Event(ShipDestroyed, Friendly((other: true, range: Some((0, 3)), cond: Any([Limited(Each), Equipped(Each, "cutthroat")])))),
+            cond: Any([HasRedOrOrange(This), HasCard(RecoverableCharge(This))]),
+            steps: [If(HasRedOrOrange(This), [
+                If(HasCard(RecoverableCharge(This)), [
+                    Choose([
+                        (label: "Remove a token", steps: [RemoveRedOrOrange(This)]),
+                        (label: "Recover a charge", steps: [ChooseCard(RecoverableCharge(This)), Recover(This, ChargeOf(Chosen), N(1))]),
+                    ]),
+                ], [RemoveRedOrOrange(This)]),
+            ], [ChooseCard(RecoverableCharge(This)), Recover(This, ChargeOf(Chosen), N(1))])],
+        )])),
+        // While you perform a special attack, you may spend 1 [Force] to ignore the [Focus] or [Lock] requirement.
+        "instinctiveaim": Program((abilities: [(
+            label: "Ignore a focus or lock requirement on a special attack", when: Window(DeclareAttack), limit: Unlimited,
+            cond: Not(Marked(This)),
+            cost: [Force(1)],
+            steps: [Timed(hook: IgnoreFocusOrLock, who: This, value: 0, until: EndOfAttack),
+                Timed(hook: AbilityMarker, who: This, value: 0, until: EndOfAttack)],
+        )])),
+        "sense": Program((abilities: [(
+            label: "Inspect dial", when: Phase(System, During),
+            targets: [(range: Some((0,3)),cond: All([HasDial(Each), Any([Range(a: This,b: Each,min: 0,max: 1), Counter(This, Force, Ge, N(1))])]))],
+            steps: [If(Not(Range(a: This,b: Target(0),min: 0,max: 1)),[Lose(This, Force, N(1))],[]),InspectDial(Target(0))],
+        )])),
+        // Compassion: discard the incoming Pilot damage card and take a
+        // facedown card instead. Recover two Force at two or more cards.
+        "compassion": Program((abilities: [(
+            label: "Discard another ship's Pilot damage and take a facedown card", when: Window(Damage(Compassion)),
+            cond: All([Not(Is(This, Ev)), Side(Ev, Friendly), Range(a: This, b: Ev, min: 0, max: 2)]),
+            cost: [Force(1)],
+        )])),
+        "margsablclosure": Program((abilities: [(
+            label: "Assign strain in front arc", when: Event(ManeuverExecuted, This),
+            cond: All([Maneuver(full: true), Any([CrossedObstacle, Deployed])]),
+            targets: [(side: Enemy, arc: Some(Front), range: Some((1,2)))],
+            steps: [Gain(Target(0), Strain, N(1))],
+        )])),
+        // Starbird Slash. After fully executing a maneuver, strain one enemy crossed
+        // by the template. Gain strain if you end in that ship’s firing arc.
+        "starbirdslash": Program((abilities: [(
+            label: "Strain a ship you crossed", when: Event(ManeuverExecuted, This),
+            cond: Maneuver(full: true),
+            targets: [(side: Enemy, cond: MovedThrough(Each))],
+            steps: [
+                Gain(Target(0), Strain, N(1)),
+                If(InArc(of: Target(0), target: This, arc: Firing), [Gain(This, Strain, N(1))], []),
+            ],
+        )])),
+        // Snap Shot. After an enemy executes a maneuver, use this attack against it
+        // as a bonus attack. Nobody can modify the attacker’s dice for this weapon.
+        "snapshot": Program((
+            passives: [(hook: UnmodifiableDice, cond: Attack(weapon: ThisCard))],
+            abilities: [(
+                label: "Bonus attack after maneuver", when: Event(ManeuverExecuted, Enemy(())),
+                steps: [BonusAttack(who: This, weapon: ThisCard, target: Some(Ev))],
+            )],
+        )),
+        // Persistent Tracker. Spend three charges in System. An empty card permits red
+        // maneuvers and actions while stressed during Activation only.
+        "persistenttracker-talent": Program((
+            abilities: [(label: "Spend three charges", when: Phase(System, During), cost: [Charge(3)], steps: [])],
+            passives: [
+                (hook: RedWhileStressed, cond: All([Phase(Activation), Counter(This, Charge, Eq, N(0))])),
+                (hook: AnyActionWhileStressed, cond: All([Phase(Activation), Counter(This, Charge, Eq, N(0))])),
+            ],
+        )),
+        // For the Cause: spend one non-blank while attacking or defending. A friendly
+        // strained or depleted ship at range 1-2 may remove one such token.
+        "forthecause-talent": Program((abilities: [
+            (
+                label: "Spend an attack result", when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), Any([HasDie(Hit), HasDie(Crit), HasDie(Focus)])]),
+                targets: [(side: Friendly, range: Some((1, 2)), cond: HasToken(Each, AnyOf([Kind(Strain), Kind(Deplete)]), Ge, 1))],
+                steps: [
+                    ChooseBy(This, [
+                        (label: "Spend hit", cost: [DieResult(Hit, 1)], steps: []),
+                        (label: "Spend crit", cost: [DieResult(Crit, 1)], steps: []),
+                        (label: "Spend focus", cost: [DieResult(Focus, 1)], steps: []),
+                    ]),
+                    May("Remove a token", [Remove(Target(0), AnyOf([Kind(Strain), Kind(Deplete)]), N(1))]),
+                ],
+            ),
+            (
+                label: "Spend a defense result", when: Window(ModifyDefenseDice),
+                cond: All([Is(This, Defender), Any([HasDie(Evade), HasDie(Focus)])]),
+                targets: [(side: Friendly, range: Some((1, 2)), cond: HasToken(Each, AnyOf([Kind(Strain), Kind(Deplete)]), Ge, 1))],
+                steps: [
+                    ChooseBy(This, [
+                        (label: "Spend evade", cost: [DieResult(Evade, 1)], steps: []),
+                        (label: "Spend focus", cost: [DieResult(Focus, 1)], steps: []),
+                    ]),
+                    May("Remove a token", [Remove(Target(0), AnyOf([Kind(Strain), Kind(Deplete)]), N(1))]),
+                ],
+            ),
+        ])),
+        // Hate: recover one Force per damage suffered, including damage absorbed by shields.
+        "hate": Program((abilities: [(
+            label: "Recover Force after damage", when: Event(DamageSuffered, This), mode: Must,
+            cond: NumCmp(EvCount, Gt, N(0)),
+            steps: [Recover(This, Force, EvCount)],
+        )])),
+        // Deadeye Shot: during a primary attack in bullseye, spend a hit or change a
+        // critical to a hit to have the defender expose one of its damage cards.
+        "deadeyeshot": Program((abilities: [(
+            label: "Expose defender damage", when: Window(ModifyAttackDice),
+            cond: All([Is(This, Attacker), Attack(weapon: Primary, bullseye: Some(true)),
+                       Any([HasDie(Hit), HasDie(Crit)])]),
+            steps: [
+                If(HasDie(Crit), [
+                    ChooseBy(This, [
+                        (label: "Spend hit", cost: [DieResult(Hit, 1)], steps: []),
+                        (label: "Change critical to hit", steps: [DiceChange(from: Crit, to: Hit, count: N(1))]),
+                    ]),
+                ], [ChooseBy(This, [(label: "Spend hit", cost: [DieResult(Hit, 1)], steps: [])])]),
+                Expose(who: Defender, n: N(1)),
+            ],
+        )])),
+        // Escort Fighter: when a friendly non-small ship defends and the attacker
+        // has you in arc, spend one charge and gain a strain to add a focus.
+        "escortfighter-talent": Program((abilities: [(
+            label: "Add defensive focus", when: Window(ModifyDefenseDice),
+            cond: All([Side(Defender, Friendly), Not(Size(Defender, Small)),
+                       InArc(of: Attacker, target: This, arc: Firing)]),
+            cost: [Charge(1)],
+            steps: [Gain(This, Strain, N(1)), DiceAdd(Focus)],
+        )])),
+        // Dedicated: another limited or Dedicated friendly in your side arc
+        // at range 0-2 defends. Gain a strain while unstrained to reroll one blank.
+        "dedicated": Program((abilities: [(
+            label: "Take strain to reroll a blank", when: Window(ModifyDefenseDice),
+            cond: All([
+                Side(Defender, Friendly), Not(Is(This, Defender)),
+                Range(a: This, b: Defender, min: 0, max: 2),
+                InArc(of: This, target: Defender, arc: AnyOf([Left, Right])),
+                Any([Limited(Defender), CardName(Defender, "Dedicated")]),
+                HasToken(This, Kind(Strain), Eq, 0), HasDie(Blank),
+            ]),
+            steps: [Gain(This, Strain, N(1)), DiceReroll(max: N(1), faces: [Blank])],
+        )])),
+        // Ensnare: at the end of Activation, while tractored, transfer one
+        // tractor token to a ship at range 0-1 in the single turret arc.
+        "ensnare": Program((abilities: [(
+            label: "Transfer a tractor token", when: Phase(Activation, End),
+            cond: Any([
+                All([Size(This, Small), HasToken(This, Kind(Tractor), Ge, 1)]),
+                All([Size(This, Medium), HasToken(This, Kind(Tractor), Ge, 2)]),
+                All([Size(This, Large), HasToken(This, Kind(Tractor), Ge, 3)]),
+            ]),
+            targets: [(range: Some((0, 1)), arc: Some(Turret))],
+            steps: [Transfer(from: This, to: Target(0), sel: Kind(Tractor), n: N(1))],
+        )])),
+        // Gravitic Deflection: reroll one defense die per tractored ship
+        // in the attack arc. Check the tractor threshold of each base.
+        "graviticdeflection": Program((abilities: [(
+            label: "Reroll for tractored ships", when: Window(ModifyDefenseDice),
+            cond: All([Is(This, Defender),
+                NumCmp(Count((from: Attacker, arc: Some(AttackArc), cond: Any([
+                    All([Size(Each, Small), HasToken(Each, Kind(Tractor), Ge, 1)]),
+                    All([Size(Each, Medium), HasToken(Each, Kind(Tractor), Ge, 2)]),
+                    All([Size(Each, Large), HasToken(Each, Kind(Tractor), Ge, 3)]),
+                ]))), Gt, N(0))]),
+            steps: [DiceReroll(max: Count((from: Attacker, arc: Some(AttackArc), cond: Any([
+                All([Size(Each, Small), HasToken(Each, Kind(Tractor), Ge, 1)]),
+                All([Size(Each, Medium), HasToken(Each, Kind(Tractor), Ge, 2)]),
+                All([Size(Each, Large), HasToken(Each, Kind(Tractor), Ge, 3)]),
+            ]))))],
+        )])),
+        // While defending, if there is at least 1 enemy ship at range 0, you may reroll 1 of your blank results.
+        "mandaloriantactics-talent": Program((abilities: [(
+            label: "Reroll blank defense die",
+            when: Window(ModifyDefenseDice),
+            cond: All([Is(This, Defender), NumCmp(Count((side: Enemy, range: Some((0, 0)))), Ge, N(1)), HasDie(Blank)]),
+            steps: [DiceReroll(max: N(1), faces: [Blank])],
+        )])),
+        // At the start of the Engagement Phase, if there is an enemy ship in your [Front Arc], you may gain 1 deplete token to recover 1 [Force].
+        "patience": Program((abilities: [(
+            label: "Take deplete for Force",
+            when: Phase(Engagement, Start),
+            cond: NumCmp(Count((side: Enemy, arc: Some(Front))), Ge, N(1)),
+            steps: [Gain(This, Deplete, N(1)), Recover(This, Force, N(1))],
+        )])),
+        // At the start of the Engagement Phase, if you are in an enemy ship's [Front Arc], you may gain 1 strain token to recover 1 [Force].
+        "roilinganger-legendsandrelics": Program((abilities: [(
+            label: "Take strain for Force",
+            when: Phase(Engagement, Start),
+            cond: NumCmp(Count((side: Enemy, cond: InArc(of: Each, target: This, arc: Front))), Ge, N(1)),
+            steps: [Gain(This, Strain, N(1)), Recover(This, Force, N(1))],
+        )])),
+        // After you defend, if the attacker is in your [Front Arc], you may spend 1 [Charge]. If you do, the attacker gains 1 strain token.
+        "crimelord-talent": Program((abilities: [(
+            label: "Assign attacker strain",
+            when: Event(Defended, This),
+            cond: InArc(of: This, target: EvOther, arc: Front),
+            cost: [Charge(1)],
+            steps: [Gain(EvOther, Strain, N(1))],
+        )])),
+        // While you perform a primary attack, if you are not shielded, you may change 1 [Focus] result to a [Hit] result.
+        "fanatical": Program((abilities: [(
+            label: "Change focus to hit",
+            when: Window(ModifyAttackDice),
+            cond: All([Is(This, Attacker), Attack(weapon: Primary), Counter(This, Shield, Eq, N(0)), HasDie(Focus)]),
+            steps: [DiceChange(from: Focus, to: Hit, count: N(1))],
+        )])),
+        // While you perform a red Evade action, if there is an obstacle at range 0-1,
+        // treat the action as white instead.
+        "debrisgambit": Program((passives: [(
+            hook: ActionColorFrom(Evade, Red, White),
+            cond: ObstacleRange(who: This, min: 0, max: 1),
+        )])),
+        // Trick Shot: one additional attack die if an obstacle obstructs the attack.
+        "trickshot": Program((passives: [(
+            hook: AttackDice, value: 1, cond: Attack(obstructed: Some(true)),
+        )])),
+        // Shattering Shot: on an obstructed attack or against a defender at R0
+        // of an obstacle, you may spend one Force to add a focus result.
+        "shatteringshot": Program((abilities: [(
+            label: "Add focus result",
+            when: Window(ModifyAttackDice),
+            cond: All([Is(This, Attacker), Any([Attack(obstructed: Some(true)), OnObstacle(Defender)])]),
+            cost: [Force(1)],
+            steps: [DiceAdd(Focus)],
+        )])),
+        // Enduring: cancel criticals first outside bullseye. After suffering critical damage
+        // perform a red focus or calculate from the action bar, even while stressed.
+        "enduring": Program((abilities: [
+            (
+                label: "Neutralize critical hits first",
+                when: Event(AttackDeclared, Enemy(())), mode: Must,
+                cond: All([Is(This, Defender), Attack(bullseye: Some(false))]),
+                steps: [AttackFlag(CritsFirst)],
+            ),
+            (
+                label: "Red focus or calculate",
+                when: Event(CriticalDamageSuffered, This),
+                cond: Any([HasAction(This, Focus), HasAction(This, Calculate)]),
+                steps: [If(HasAction(This, Focus), [
+                    If(HasAction(This, Calculate),
+                        [GrantAction(who: This, filter: Kinds([Focus, Calculate]), color: Some(Red), even_stressed: true)],
+                        [GrantAction(who: This, filter: Kinds([Focus]), color: Some(Red), even_stressed: true)],
+                    ),
+                ], [
+                    GrantAction(who: This, filter: Kinds([Calculate]), color: Some(Red), even_stressed: true),
+                ])],
+            ),
+        ])),
+        // Crack Shot: spend one charge on a primary bullseye shot to cancel an evade.
+        "crackshot": Program((abilities: [(
+            label: "Cancel evade",
+            when: Window(BeforeNeutralize),
+            cond: All([Is(This, Attacker), Attack(weapon: Primary, bullseye: Some(true), range: Some((1, 5))), NumCmp(RemainingEvades, Ge, N(1))]),
+            cost: [Charge(1)],
+            steps: [DiceCancel(face: Evade, count: N(1))],
+        )])),
+        // Selfless: suffer a critical damage for another friendly defender in range 0-1.
+        "selfless": Program((abilities: [(
+            label: "Suffer critical damage",
+            when: Window(BeforeNeutralize),
+            cond: All([
+                Side(Defender, Friendly), Not(Is(This, Defender)),
+                Range(a: This, b: Defender, min: 0, max: 1),
+                InArc(of: Attacker, target: This, arc: AttackArc),
+                NumCmp(RemainingCrits, Ge, N(1)),
+            ]),
+            steps: [Damage(who: This, crits: N(1)), DiceCancel(face: Crit, count: N(1))],
+        )])),
+        // Battle of Yavin, same text.
+        "selfless-talent": Same("selfless"),
+        // At the start of the Engagement Phase, you may choose 1 friendly ship at range 1. If you do, that ship treats its initiative as equal to yours until the end of the round.
+        "swarmtactics": Program((abilities: [(
+            label: "Share initiative",
+            when: Phase(Engagement, Start),
+            targets: [(side: Friendly, range: Some((1, 1)))],
+            steps: [Timed(hook: Initiative, value: 1, per: Some(Initiative(This)), who: Target(0), until: EndOfRound)],
+        )])),
+        // While you perform a [Front Arc] primary attack, if the attack range is 1 and you are in the defender's
+        // [Front Arc], you may change 1 of your results to a [Hit] result.
+        "fearless": Program((abilities: [(
+            label: "Change result to hit",
+            when: Window(ModifyAttackDice),
+            cond: All([Is(This, Attacker), Attack(weapon: Primary, arc: Some(Front), range: Some((1, 1))), InArc(of: Defender, target: This, arc: Front), Any([HasDie(Blank), HasDie(Focus), HasDie(Crit)])]),
+            steps: [Choose([
+                (label: "Blank to hit", steps: [DiceChange(from: Blank, to: Hit, count: N(1))]),
+                (label: "Focus to hit", steps: [DiceChange(from: Focus, to: Hit, count: N(1))]),
+                (label: "Critical hit to hit", steps: [DiceChange(from: Crit, to: Hit, count: N(1))]),
+            ])],
+        )])),
+        // While you defend, if you are not in the attacker's [Bullseye Arc], you may spend 1 [Force] to change 2
+        // of your [Focus] results to [Evade] results.
+        "brilliantevasion": Program((abilities: [(
+            label: "Spend Force for two evades",
+            when: Window(ModifyDefenseDice),
+            cond: All([Is(This, Defender), Attack(bullseye: Some(false)), NumCmp(DieCount(Focus), Ge, N(2))]),
+            cost: [Force(1)],
+            steps: [DiceChange(from: Focus, to: Evade, count: N(2))],
+        )])),
+        // While you defend or perform an attack, if you have only blank results and have 2 or more results, you
+        // may reroll any number of your dice.
+        "heroic": Program((abilities: [
+            (
+                label: "Reroll blank attack",
+                when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), NumCmp(DiceCount, Ge, N(2)), NumCmp(DieCount(Blank), Eq, DiceCount)]),
+                steps: [DiceReroll(max: N(127))],
+            ),
+            (
+                label: "Reroll blank defense",
+                when: Window(ModifyDefenseDice),
+                cond: All([Is(This, Defender), NumCmp(DiceCount, Ge, N(2)), NumCmp(DieCount(Blank), Eq, DiceCount)]),
+                steps: [DiceReroll(max: N(127))],
+            ),
+        ])),
+        // While you perform a primary attack, if the defender is in your [Bullseye Arc], you may suffer 1 [Hit] to
+        // add 1 [Focus] result.
+        "determination-talent": Program((abilities: [(
+            label: "Suffer damage for focus",
+            when: Window(ModifyAttackDice),
+            cond: All([Is(This, Attacker), Attack(weapon: Primary, bullseye: Some(true))]),
+            steps: [Damage(who: This, hits: N(1)), DiceAdd(Focus)],
+        )])),
+        // After you defend, if the attacker is in your firing arc, you may spend 1 [Charge]. If you do, the
+        // attacker gains 1 strain token. While you perform an attack, if the defender is strained, you may reroll
+        // 1 blank result.
+        "notorious": Program((abilities: [
+            (
+                label: "Strain attacker",
+                when: Event(Defended, This),
+                cond: InArc(of: This, target: EvOther, arc: Firing),
+                cost: [Charge(1)],
+                steps: [Gain(EvOther, Strain, N(1))],
+            ),
+            (
+                label: "Reroll one blank",
+                when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), HasToken(Defender, Kind(Strain), Ge, 1), HasDie(Blank)]),
+                steps: [DiceReroll(max: N(1), faces: [Blank])],
+            ),
+        ])),
+        // Before you engage, if you are not focused and there is an enemy ship in your [Front Arc] at range 1, you
+        // may spend 1 [Charge] to perform a red [Focus] action. After you perform an attack, if the defender is
+        // destroyed, recover 1 [Charge].
+        "clantraining": Program((abilities: [
+            (
+                label: "Perform a red focus",
+                when: Window(BeforeEngage),
+                cond: All([Not(HasToken(This, Kind(Focus), Ge, 1)), NumCmp(Count((side: Enemy, range: Some((1, 1)), arc: Some(Front))), Ge, N(1))]),
+                cost: [Charge(1)],
+                steps: [GrantAction(who: This, filter: Kinds([Focus]), color: Some(Red))],
+            ),
+            (
+                label: "Recover charge after kill",
+                when: Event(AttackEnd, This), mode: Must,
+                cond: Destroyed(EvOther),
+                steps: [Recover(This, Charge, N(1))],
+            ),
+        ])),
+        // While you perform an attack, you may choose another friendly ship at range 0-1 of the defender. If you
+        // do, that ship suffers 1 [Hit] damage and you may change 1 of your die results to a [Hit] result.
+        "ruthless": Program((abilities: [(
+            label: "Damage ally for hit",
+            when: Window(ModifyAttackDice),
+            cond: All([Is(This, Attacker), Any([HasDie(Focus), HasDie(Blank), HasDie(Crit)])]),
+            targets: [(side: Friendly, other: true, from: Defender, range: Some((0, 1)))],
+            steps: [Damage(who: Target(0), hits: N(1)),
+            May("Change a result to hit?", [
+                Choose([
+                    (label: "Blank to hit", steps: [DiceChange(from: Blank, to: Hit, count: N(1))]),
+                    (label: "Focus to hit", steps: [DiceChange(from: Focus, to: Hit, count: N(1))]),
+                    (label: "Critical hit to hit", steps: [DiceChange(from: Crit, to: Hit, count: N(1))]),
+                ]),
+            ])],
+        )])),
+        // After another friendly ship at range 0-3 is destroyed, if that ship is limited or has the Hopeful
+        // upgrade, you may perform a [Focus] or [Boost] action.
+        "hopeful": Program((abilities: [(
+            label: "Focus or boost",
+            when: Event(ShipDestroyed, Friendly((
+                other: true, range: Some((0, 3)), cond: Any([Limited(Each), CardName(Each, "Hopeful")]),
+            ))),
+            steps: [GrantAction(who: This, filter: Kinds([Focus, Boost]), color: Some(White))],
+        )])),
+        // After another friendly ship at range 0-3 is destroyed, if that ship is limited or has the Disciplined
+        // upgrade, you may perform a [Lock] or [Barrel Roll] action.
+        "disciplined": Program((abilities: [(
+            label: "Lock or barrel roll",
+            when: Event(ShipDestroyed, Friendly((
+                other: true, range: Some((0, 3)), cond: Any([Limited(Each), CardName(Each, "Disciplined")]),
+            ))),
+            steps: [GrantAction(who: This, filter: Kinds([Lock, BarrelRoll]), color: Some(White))],
+        )])),
+        // You can perform special attacks even while at range 0 of asteroids. While you defend, if you are at
+        // range 0 of an obstacle, attack dice cannot be rerolled.
+        "tierfonbellyrun": Program((passives: [
+            (hook: SpecialAttackOnAsteroid),
+            (hook: NoAttackRerolls, cond: All([Is(This, Defender), OnObstacle(This)])),
+        ])),
+        // After you declare an attack, if the defender is in your [Bullseye Arc], you may spend 1 [Force]. If
+        // you do, during the Roll Defense Dice step, the defender cannot roll more defense dice than the
+        // number of your [Hit]/[Critical Hit] results.
+        "predictiveshot": Program((abilities: [(
+            label: "Limit defense dice", when: Window(BeforeAttackRoll),
+            cond: All([Is(This, Attacker), Attack(bullseye: Some(true), range: Some((1, 5)))]),
+            cost: [Force(1)], steps: [AttackFlag(DefenseLimitedByHits)],
+        )])),
+        // While you perform a [Torpedo] or [Missile] attack, you may spend 1 [Charge] from that upgrade. If
+        // you do, choose two defense dice. The defender must reroll those dice.
+        "saturationsalvo": Program((abilities: [(
+            label: "Force two defense rerolls", when: Window(ModifyDefenseDice),
+            cond: All([Is(This, Attacker), Any([Attack(weapon: Slot("Missile")), Attack(weapon: Slot("Torpedo"))])]),
+            cost: [ChargeOf(Weapon, 1)], steps: [RerollRequired(min: 2, max: 2)],
+        )])),
+        // After you reveal your dial, you may spend 1 [Force] to perform a [Barrel Roll] or [Boost] action.
+        // Then, if you performed an action you do not have on your action bar, gain 1 strain token. If you do,
+        // you cannot perform another action during your activation.
+        "precognitivereflexes": Program((abilities: [(
+            label: "Barrel roll or boost", when: Event(DialRevealed, This), cost: [Force(1)],
+            steps: [
+                GrantAction(who: This, filter: Kinds([BarrelRoll, Boost]), color: Some(White)),
+                If(GrantedOffBar, [Gain(This, Strain, N(1))], []),
+                If(GrantedAction, [Timed(hook: NoActionsActivating, value: 0, who: This, until: EndOfPhase)], []),
+            ],
+        )])),
+        // Before you activate, you may spend 1 [Force] to perform a [Barrel Roll] or [Boost] action. Then, if
+        // you performed an action you do not have on your action bar, suffer 1 [Hit] damage.
+        "supernaturalreflexes": Program((abilities: [(
+            label: "Barrel roll or boost", when: Window(BeforeActivate), cost: [Force(1)],
+            steps: [
+                GrantAction(who: This, filter: Kinds([BarrelRoll, Boost]), color: Some(White)),
+                If(GrantedOffBar, [Damage(who: This, hits: N(1), crits: N(0))], []),
+            ],
+        )])),
+        // After you fully execute a red maneuver, you may perform a [Barrel Roll] action, even while stressed.
+        // If you do, roll an attack die: On a [Hit] result gain 1 strain token, and on a [Critical Hit] result
+        // gain 1 ion token.
+        "ionlimiteroverride": Program((abilities: [(
+            label: "Barrel roll after a red maneuver", when: Event(ManeuverExecuted, This),
+            cond: Maneuver(color: Some(Red), full: true),
+            steps: [
+                GrantAction(who: This, filter: Kinds([BarrelRoll]), color: Some(White), even_stressed: true),
+                If(GrantedAction, [
+                    Roll(color: Red, count: N(1)),
+                    Gain(This, Strain, Rolled(Hit)), Gain(This, Ion, Rolled(Crit)),
+                ], []),
+            ],
+        )])),
+        // While you coordinate, the ship you choose can perform an action only if that action is also on your
+        // action bar.
+        "squadleader": Program((
+            passives: [(hook: CoordinateOwnBar)],
+            abilities: [(
+                label: "Use the coordinating ship's actions", when: Event(ActionPerformed, This), mode: Must,
+                cond: EvAction(kind: Some(Coordinate)),
+                steps: [GrantAction(who: EvOther, filter: OnBarOf(This))],
+            )],
+        )),
+        // After you fail an action, if you have no green tokens, you may perform a [Focus] action. If you do,
+        // you cannot perform additional actions this round.
+        "composure": Program((abilities: [(
+            label: "Focus after a failed action", when: Event(ActionFailed, This),
+            cond: HasToken(This, Color(Green), Eq, 0),
+            steps: [
+                GrantAction(who: This, filter: Kinds([Focus]), color: Some(White)),
+                If(GrantedAction, [Timed(hook: NoActions, value: 0, who: This, until: EndOfRound)], []),
+            ],
+        )])),
+        // After an enemy ship executes a maneuver, you may spend 1 [Force] to perform this attack against it
+        // as a bonus attack. Attack: You may change 1 [Focus] result to a [Hit] result; your dice cannot be
+        // modified otherwise.
+        "foresight": Program((
+            passives: [
+                (hook: WeaponOnlyAttackMods, cond: Attack(weapon: ThisCard)),
+            ],
+            abilities: [
+                (label: "Bonus attack after a maneuver", when: Event(ManeuverExecuted, Enemy(())), cost: [Force(1)],
+                    steps: [BonusAttack(who: This, weapon: ThisCard, target: Some(Ev))]),
+                (label: "Change one focus to a hit", when: Window(ModifyAttackDice),
+                    cond: All([Is(This, Attacker), Attack(weapon: ThisCard), HasDie(Focus)]),
+                    steps: [DiceChange(from: Focus, to: Hit, count: N(1))]),
+            ],
+        )),
+        // While you perform a white [Boost] action, you may treat it as red to use the [1 [Turn Left]] or [1
+        // [Turn Right]] template instead.
+        "daredevil": Program((abilities: [(
+            label: "Boost with a turn", when: Window(ReplaceAction(Boost)),
+            cond: WhiteAction(Boost),
+            steps: [GrantAction(who: This, filter: TurnBoost, color: Some(Red))],
+        )])),
+        // While you perform a [Boost] action, you may spend 1 [Force] to use the turn ([Turn Left] or [Turn
+        // Right]) template instead.
+        "extrememaneuvers": Program((abilities: [(
+            label: "Boost with a turn", when: Window(ReplaceAction(Boost)),
+            cond: CanPay([Force(1)]),
+            steps: [GrantAction(who: This, filter: TurnBoost),
+                If(AttemptedAction, [Lose(This, Force, N(1))], [])],
+        )])),
+        // Before you execute a speed 1-2 turn ([Turn Left] or [Turn Right]) or speed 1-2 Koiogran Turn
+        // ([Koiogran Turn]), if you are at range 0-1 of an asteroid, structure, or huge ship, you may gain 1
+        // tractor token.
+        "interloperturn": Program((abilities: [(
+            label: "Gain a tractor token before turning", when: Event(DialRevealed, This),
+            cond: All([Maneuver(speed: Some((1, 2))),
+                Any([Maneuver(bearing: Some(Turn), advanced: Some(false)), Extra(Koiogran)]),
+                ObstacleRange(who: This, kind: Some(Asteroid), min: 0, max: 1)]),
+            steps: [Gain(This, Tractor, N(1))],
+        )])),
+        // While you defend, you may choose a ship obstructing the attack and spend 1 [Charge]. If you do,
+        // cancel 1 [Hit] or [Critical Hit] result, and the ship you chose gains 1 strain token. After a ship
+        // at range 0-3 is destroyed, recover 1 [Charge].
+        "treacherous": Program((abilities: [
+            (label: "Cancel a result using an obstructing ship", when: Window(BeforeNeutralize),
+                cond: All([Is(This, Defender), NumCmp(Add(RemainingHits, RemainingCrits), Ge, N(1))]),
+                targets: [(cond: ObstructsAttack(Each))], cost: [Charge(1)],
+                steps: [
+                    If(NumCmp(RemainingHits, Eq, N(0)), [DiceCancel(face: Crit, count: N(1))], [
+                        If(NumCmp(RemainingCrits, Eq, N(0)), [DiceCancel(face: Hit, count: N(1))], [
+                            Choose([
+                                (label: "Cancel hit", steps: [DiceCancel(face: Hit, count: N(1))]),
+                                (label: "Cancel critical hit", steps: [DiceCancel(face: Crit, count: N(1))]),
+                            ]),
+                        ]),
+                    ]),
+                    Gain(Target(0), Strain, N(1)),
+                ]),
+            (label: "Recover charge after destruction nearby", when: Event(ShipDestroyed, Any((range: Some((0, 3))))),
+                mode: Must, steps: [Recover(This, Charge, N(1))]),
+        ])),
+        // While you perform an attack, you may spend 1 [Force] to change 1 [Focus] or [Hit] result to a
+        // [Critical Hit] result. If you do, after you perform that attack, if the defender was dealt 1 or more
+        // faceup Pilot or Crew damage cards, recover 2 [Force].
+        "malice": Program((abilities: [
+            (label: "Change a focus or hit to a critical hit", when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), Any([HasDie(Hit), HasDie(Focus)])]),
+                cost: [Force(1)],
+                steps: [
+                    If(All([HasDie(Focus), HasDie(Hit)]), [
+                        Choose([
+                            (label: "Change focus", steps: [DiceChange(from: Focus, to: Crit, count: N(1))]),
+                            (label: "Change hit", steps: [DiceChange(from: Hit, to: Crit, count: N(1))]),
+                        ]),
+                    ], [
+                        If(HasDie(Focus), [DiceChange(from: Focus, to: Crit, count: N(1))],
+                            [DiceChange(from: Hit, to: Crit, count: N(1))]),
+                    ]),
+                    AttackFlag(Malice),
+                ]),
+            (label: "Recover Force after pilot damage", when: Event(AttackEnd, This), mode: Must,
+                cond: All([AttackFlagged(Malice), PilotDamageDealt]), steps: [Recover(This, Force, N(2))]),
+        ])),
+        // Before removal after destruction, spend a device charge for a speed 1 straight or bank bomb.
+        "partinggift-legendsandrelics": Program((abilities: [(
+            label: "Drop or launch a final bomb", when: Event(BeforeRemoval, This),
+            steps: [DropEquipment(StraightOrBank)],
+        )])),
+        // You cannot coordinate limited ships. While you perform a purple [Coordinate] action, you may
+        // coordinate 1 additional friendly non-limited ship of the same type. Both ships must perform the same
+        // action.
+        "battlemeditation": Program((
+            passives: [(hook: CannotCoordinate, cond: Limited(Each))],
+            abilities: [(
+                label: "Coordinate a group", when: Window(ReplaceAction(Coordinate)),
+                cond: PurpleAction(Coordinate),
+                steps: [
+                    GrantAction(who: This, filter: Kinds([Coordinate]), color: Some(Purple)),
+                    If(GrantedAction, [
+                        ChooseShips((side: Friendly, other: true, count: (0, 1),
+                            cond: All([Not(Is(Each, GrantedTarget)), CoordinateAllowed(Each), SameChassis(Each, GrantedTarget)]))),
+                        CoordinateGroup(None),
+                    ], []),
+                ],
+            )],
+        )),
+        // While you boost or barrel roll, if your equipped [Configuration] upgrade has the “(Closed)” side
+        // faceup, you can move through and overlap obstacles. After you boost or barrel roll through an
+        // obstacle, if you are not at range 0 of it, gain 1 evade token.
+        "backwardstailslide": Program((
+            passives: [
+                (hook: RepositionAcrossObstacles, cond: Any([
+                    EquippedSide(This, "grapplingstruts", false),
+                    EquippedSide(This, "integratedsfoils", false),
+                    EquippedSide(This, "landingstruts", false),
+                    EquippedSide(This, "pivotwing", false),
+                    EquippedSide(This, "servomotorsfoils", false),
+                    EquippedSide(This, "stabilizedsfoils", false),
+                ])),
+            ],
+            abilities: [(
+                label: "Gain evade after crossing an obstacle", when: Event(Repositioned, This), mode: Must,
+                cond: All([PassedObstacle, Any([EvAction(kind: Some(Boost)), EvAction(kind: Some(BarrelRoll))])]),
+                steps: [Gain(This, Evade, N(1))],
+            )],
+        )),
+    },
+)

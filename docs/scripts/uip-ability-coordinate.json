@@ -1,0 +1,31 @@
+{
+  "name": "coordinate",
+  "faction": "resistance",
+  "ruleset": "xwa",
+  "points": 0,
+  "version": "50P-2.1.1",
+  "pilots": [
+    {
+      "id": "rey",
+      "ship": "scavengedyt1300",
+      "points": 0,
+      "upgrades": {
+        "crew": [
+          "c3po-crew"
+        ]
+      }
+    },
+    {
+      "id": "finn",
+      "ship": "resistancetransportpod",
+      "points": 0,
+      "upgrades": {}
+    },
+    {
+      "id": "bb8",
+      "ship": "resistancetransportpod",
+      "points": 0,
+      "upgrades": {}
+    }
+  ]
+}

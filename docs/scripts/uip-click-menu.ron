@@ -1,0 +1,22 @@
+// Krok P.5: karta z dwiema zdolnosciami z abilities.json (Zizi Tlo, statek 1: "Charge: gain
+// focus", "Charge: gain evade"): ClickCard bez `pick` otwiera male menu przy karcie (wybor
+// wymagany przez karte). Wersja z wyborem: ClickCard(ship: 1, slot: Pilot, pick: Some(1)).
+// Statki: host 1 Zizi Tlo (Deuterium Power Cells), 2 Nien Nunb; gosc 3-5 (uip-empire).
+// Zrzuty: docs\scripts\shots.ps1 -Script docs\scripts\uip-click-menu.ron -Name uip-click-menu
+(
+    host: true,
+    bot: true,
+    steps: [
+        Camera(focus: (0.0, -90.0), heading: 0.0, pitch: 62.0, distance: 1150.0),
+        Squad("e10c4-resistance.json"),
+        Guest(Squad("uip-empire.json")),
+        WaitShips(5),
+        Act(SetPose(object: 1, pose: (x: -120000, y: -200000, heading: 0))),
+        Act(SetPose(object: 2, pose: (x: 60000, y: -200000, heading: 0))),
+        Guest(Act(SetPose(object: 3, pose: (x: -60000, y: 120000, heading: 180000)))),
+        Guest(Act(SetPose(object: 4, pose: (x: 100000, y: 160000, heading: 180000)))),
+        Guest(Act(SetPose(object: 5, pose: (x: 220000, y: 80000, heading: 180000)))),
+        ClickCard(ship: 1, slot: Pilot),
+        PrintHash,
+    ],
+)

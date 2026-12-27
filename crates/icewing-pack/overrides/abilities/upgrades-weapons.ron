@@ -1,0 +1,210 @@
+// Ulepszenia: Cannon, Missile, Torpedo, Turret: programy kart silnika zdolności v2 (PLAN.md P-D14, typy w
+// crates\icewing-core\src\ability.rs, próbki w samples.ron).
+// Wpis: "<xws>": Program((abilities: [...], passives: [...])) | Same("<xws>") | None("powód");
+// strona B ulepszenia dwustronnego jako "<xws>-sideb". Nad każdym wpisem komentarz z tekstem
+// karty. Plik stały: fale P.14 dopisują wpisy, ale go nie tworzą ani nie przemianowują.
+(
+    upgrades: {
+        // Energy-Shell Charges: pay a calculate to convert a focus to a critical
+        // with this missile. The card action reloads this weapon and disarms the ship.
+        "energyshellcharges": Program((abilities: [
+            (
+                label: "Change focus to critical", when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), Attack(weapon: ThisCard), HasDie(Focus)]),
+                cost: [Token(Kind(Calculate), 1)],
+                steps: [DiceChange(from: Focus, to: Crit, count: N(1))],
+            ),
+            (
+                label: "Reload Energy-Shell Charges", when: Action(White),
+                cond: Counter(This, Charge, Eq, N(0)),
+                steps: [Recover(This, Charge, N(1)), Gain(This, Disarm, N(1))],
+            ),
+        ])),
+        // Plasma Torpedoes: cancel critical hits first, then strip a shield if the attack hits.
+        "plasmatorpedoes": Program((abilities: [
+            (
+                label: "Neutralize critical hits first",
+                when: Event(AttackDeclared, This), mode: Must,
+                cond: Attack(weapon: ThisCard),
+                steps: [AttackFlag(CritsFirst)],
+            ),
+            (
+                label: "Defender loses a shield",
+                when: Event(AttackHit, This), mode: Must,
+                cond: Attack(weapon: ThisCard),
+                steps: [Lose(Defender, Shield, N(1))],
+            ),
+        ])),
+        // Autoblasters: bullseye grants one die. Outside the defender's front arc,
+        // evade results cannot cancel critical hits.
+        "autoblasters": Program((
+            passives: [(hook: AttackDice, value: 1, cond: Attack(weapon: ThisCard, bullseye: Some(true)))],
+            abilities: [(
+                label: "Protect critical hits",
+                when: Event(AttackDeclared, This), mode: Must,
+                cond: All([Attack(weapon: ThisCard), Not(InArc(of: Defender, target: This, arc: Front))]),
+                steps: [AttackFlag(CritsProtected)],
+            )],
+        )),
+        // Attack: If the defender is in your [Bullseye Arc], add 1 [Focus] result.
+        "precisiontunedcannons-legendsandrelics": Program((abilities: [(
+            label: "Add a focus",
+            when: Window(ModifyAttackDice), mode: Must,
+            cond: All([Is(This, Attacker), Attack(weapon: ThisCard, bullseye: Some(true))]),
+            steps: [DiceAdd(Focus)],
+        )])),
+        // Attack: Spend 2 [Charge]. Change 1 [Focus] or [Hit] result to a [Critical Hit] result.
+        "protoncannons": Program((abilities: [(
+            label: "Change focus or hit to crit",
+            when: Window(ModifyAttackDice), mode: Must,
+            cond: All([Is(This, Attacker), Attack(weapon: ThisCard), Any([HasDie(Hit), HasDie(Focus)])]),
+            steps: [If(Not(HasDie(Focus)), [
+                DiceChange(from: Hit, to: Crit, count: N(1)),
+            ], [If(Not(HasDie(Hit)), [
+                DiceChange(from: Focus, to: Crit, count: N(1)),
+            ], [
+                Choose([
+                    (label: "Focus to crit", steps: [DiceChange(from: Focus, to: Crit, count: N(1))]),
+                    (label: "Hit to crit", steps: [DiceChange(from: Hit, to: Crit, count: N(1))]),
+                ]),
+            ])])],
+        )])),
+        // Attack ([Lock]): Spend 1 [Charge]. During the Modify Attack Dice step, you may spend up to 2 additional
+        // [Charge]. Change 1 [Focus] result to a [Hit] result for each [Charge] spent this way.
+        "seekermissiles-legendsandrelics": Program((abilities: [(
+            label: "Spend charges for hits",
+            when: Window(ModifyAttackDice),
+            cond: All([Is(This, Attacker), Attack(weapon: ThisCard), HasDie(Focus), Counter(This, Charge, Ge, N(1))]),
+            steps: [ChooseNumber(Min(N(2), Min(DieCount(Focus), Counter(This, Charge)))),
+            Lose(This, Charge, Chosen), DiceChange(from: Focus, to: Hit, count: Chosen)],
+        )])),
+        // Attack ([Calculate] or [Lock]): Spend 1 [Charge]. If the defender is in your [Front Arc], you may spend
+        // 1 [Charge] to roll 1 additional attack die. If the defender is in your [Bullseye Arc], you may spend up
+        // to 2 [Charge] to roll that many additional attack dice instead.
+        "multimissilepods": Program((abilities: [(
+            label: "Spend charges for dice",
+            when: Window(BeforeAttackRoll),
+            cond: All([Is(This, Attacker), Attack(weapon: ThisCard), InArc(of: This, target: Defender, arc: Front), Counter(This, Charge, Ge, N(1))]),
+            steps: [If(Attack(bullseye: Some(true)), [
+                ChooseNumber(Min(N(2), Counter(This, Charge))), Lose(This, Charge, Chosen), AttackDiceMod(Chosen),
+            ], [Lose(This, Charge, N(1)), AttackDiceMod(N(1))])],
+        )])),
+        // Attack: After this attack hits, if the defender is in your [Bullseye Arc], the defender gains 1 strain
+        // token.
+        "flechettecannons-cannon": Program((abilities: [(
+            label: "Strain defender in bullseye",
+            when: Event(AttackHit, This), mode: Must,
+            cond: Attack(weapon: ThisCard, bullseye: Some(true)),
+            steps: [Gain(Defender, Strain, N(1))],
+        )])),
+        // Attack: If you are calculating, the defender does not apply the range bonus.
+        "syncedlasercannons": Program((
+            passives: [(hook: RangeBonus, on: Enemy(()), value: 0, cond: All([Is(Affected, Defender), Is(This, Attacker), Attack(weapon: ThisCard), HasToken(This, Kind(Calculate), Ge, 1)]))],
+        )),
+        // Attack: [[Focus], [Calculate], or [Lock]]Spend 1 [Charge]. If this attack hits, each friendly ship at
+        // range 1-3 of the defender may acquire a lock on the defender. Then cancel all dice results.
+        "xx23sthreadtracers": Program((abilities: [(
+            label: "Acquire locks on the defender",
+            when: Event(AttackHit, This), mode: Must,
+            cond: Attack(weapon: ThisCard),
+            steps: [ForEach(Where((side: Friendly, from: Defender, range: Some((1, 3)))), [
+                May("Acquire lock?", [Lock(Acquire(who: Each, on: Defender))]),
+            ])],
+        )])),
+        // Attack: If this attack hits, spend 1 [Hit] or [Critical Hit] result to cause the defender to suffer 1
+        // [Hit] damage. All remaining [Hit]/[Critical Hit] results inflict ion tokens instead of damage.
+        "ioncannon": None("CardAttack: OnHit::Ion."),
+        // Attack ([Lock]): Spend 1 [Charge]. If this attack hits, spend 1 [Hit] or [Critical Hit] result to cause
+        // the defender to suffer 1 [Hit] damage. All remaining [Hit]/[Critical Hit] results inflict ion tokens
+        // instead of damage.
+        "ionmissiles": None("CardAttack: OnHit::Ion."),
+        // Attack ([Lock]): Spend 1 [Charge]. If this attack hits, spend 1 [Hit] or [Critical Hit] result to cause
+        // the defender to suffer 1 [Hit] damage. All remaining [Hit]/[Critical Hit] results inflict ion tokens
+        // instead of damage.
+        "iontorpedoes": None("CardAttack: OnHit::Ion."),
+        // Attack: If this attack hits, spend 1 [Hit] or [Critical Hit] result to cause the defender to suffer 1
+        // [Hit] damage. All remaining [Hit]/[Critical Hit] results inflict ion tokens instead of damage.
+        "ioncannonturret": None("CardAttack: OnHit::Ion."),
+        // Attack: If this attack hits, all [Hit]/[Critical Hit] results inflict tractor tokens instead of damage.
+        "tractorbeam": None("CardAttack: OnHit::Tractor."),
+        // Attack: If this attack hits, all [Hit]/[Critical Hit] results inflict jam tokens instead of damage.
+        "jammingbeam": None("CardAttack: OnHit::Jam."),
+        // Attack ([Focus]): Spend 1 [Charge].
+        "protonrockets": None("CardAttack: wymóg skupienia i koszt ładunku."),
+        // Attack
+        "dorsalturret": None("CardAttack: atak z wieżyczki."),
+        // Attack
+        "dorsalturret-turret": None("CardAttack: atak z wieżyczki."),
+        // Attack: Spend 1 [Charge]. You may spend 1 [Charge] to roll 1 additional attack die to a maximum of
+        // 3.
+        "burstlaserturret-legendsandrelics": Program((abilities: [(
+            label: "Boost the burst", when: Window(BeforeAttackRoll),
+            cond: All([Is(This, Attacker), Attack(weapon: ThisCard)]),
+            cost: [Charge(1)], steps: [AddAttackDieUpTo(3)],
+        )])),
+        // Attack ([Lock]): Spend 1 [Charge]. After this attack hits, each ship at range 0-1 of the defender
+        // exposes 1 of its damage cards.
+        "concussionmissiles": Program((abilities: [(
+            label: "Expose nearby damage", when: Window(AfterNeutralize), mode: Must,
+            cond: All([Is(This, Attacker), Attack(weapon: ThisCard, hit: Some(true))]),
+            steps: [ForEach(Where((from: Defender, range: Some((0, 1)))), [Expose(who: Each, n: N(1))])],
+        )])),
+        // Attack ([Lock]): Spend 1 [Charge]. After this attack hits, you may spend 1 [Charge]. If you do, each
+        // ship at range 0-1 of the defender with agility equal to or less than the defender's rolls 1 attack
+        // die and suffers 1 [Hit]/[Critical Hit] damage for each matching result.
+        "diamondboronmissiles": Program((abilities: [(
+            label: "Detonate warhead", when: Window(AfterNeutralize),
+            cond: All([Is(This, Attacker), Attack(weapon: ThisCard, hit: Some(true))]),
+            cost: [Charge(1)],
+            steps: [ForEach(Where((from: Defender, range: Some((0, 1)), cond: NumCmp(Agility(Each), Le, Agility(Defender)))), [
+                RollBy(who: Each, color: Red, count: N(1)),
+                Damage(who: Each, hits: Rolled(Hit), crits: Rolled(Crit)),
+            ])],
+        )])),
+        // Attack ([Lock]): Spend 1 [Charge]. After you declare the defender, the defender may choose to suffer
+        // 1 [Hit] damage. If it does, skip the Attack and Defense Dice steps and the attack is treated as
+        // hitting.
+        "homingmissiles": Program((abilities: [(
+            label: "Defender chooses how to resolve the attack", when: Event(AttackDeclared, This), mode: Must,
+            cond: Attack(weapon: ThisCard),
+            steps: [ChooseBy(Defender, [
+                (label: "Roll attack and defense dice", steps: []),
+                (label: "Suffer 1 Hit damage", steps: [AcceptHit(Hit)]),
+            ])],
+        )])),
+        // Attack ([Lock]): Spend 1 [Charge]. After you declare the defender, the defender may choose to suffer
+        // 1 [Critical Hit] damage. If it does, skip the Attack and Defense Dice steps and the attack is
+        // treated as hitting.
+        "homingtorpedoes": Program((abilities: [(
+            label: "Defender chooses how to resolve the attack", when: Event(AttackDeclared, This), mode: Must,
+            cond: Attack(weapon: ThisCard),
+            steps: [ChooseBy(Defender, [
+                (label: "Roll attack and defense dice", steps: []),
+                (label: "Suffer 1 Crit damage", steps: [AcceptHit(Crit)]),
+            ])],
+        )])),
+        // Attack ([Lock]): Spend 1 [Charge]. After this attack, you may perform this attack as a bonus attack
+        // against a different target at range 0-1 of the defender, ignoring the [Lock] requirement.
+        "clustermissiles": Program((
+            passives: [(hook: IgnoreLockRequirement, cond: All([BonusFromThisCard, Attack(weapon: ThisCard)]))],
+            abilities: [(
+                label: "Fire at a different target", when: Event(AttackEnd, This),
+                cond: All([Attack(weapon: ThisCard), CanPay([Charge(1)])]),
+                targets: [(side: Enemy, from: Defender, range: Some((0, 1)), cond: Not(Is(Each, Defender)))],
+                steps: [BonusAttack(who: This, weapon: ThisCard, target: Some(Target(0)))],
+            )],
+        )),
+        // After an enemy ship executes a maneuver, you may perform this attack against it as a bonus attack.
+        // Attack ([Lock]): Your dice can be modified only by spending a lock for the default effect.
+        "underslungblastercannon": Program((
+            passives: [
+                (hook: LockOnlyAttackMods, cond: Attack(weapon: ThisCard)),
+                (hook: NoEnemyAttackMods, cond: Attack(weapon: ThisCard)),
+            ],
+            abilities: [
+                (label: "Bonus attack after a maneuver", when: Event(ManeuverExecuted, Enemy(())),
+                    steps: [BonusAttack(who: This, weapon: ThisCard, target: Some(Ev))]),
+            ],
+        )),
+    },
+)

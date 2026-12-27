@@ -1,0 +1,19 @@
+{
+  "name": "proud",
+  "faction": "firstorder",
+  "ruleset": "xwa",
+  "points": 0,
+  "version": "50P-2.1.1",
+  "pilots": [
+    {
+      "id": "majorvonreg",
+      "ship": "tiebainterceptor",
+      "points": 0,
+      "upgrades": {
+        "talent": [
+          "proudtradition"
+        ]
+      }
+    }
+  ]
+}

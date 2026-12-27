@@ -1,0 +1,19 @@
+// Krok 12b.7: okno kości zdolności (`dice3d::AbilityDice`), które 12b.9 otworzy po kliknięciu
+// zdolności "rzuć kością": jedna pula, własny `Roll`, własna tacka (kości ataku w okienku tacy
+// zostają). Krok `CloseDiceWindow` zamyka okno (jak po rozpatrzeniu zdolności).
+// icewing --script docs\scripts\e12b-dice-ability.ron --screenshot scratch\ui\dice-ability-window.png
+//         --exit-after 200 --offline --data-dir scratch\ds-ability --pack pack
+(
+    host: true,
+    bot: true,
+    steps: [
+        Setting("graphics.preset", "high"),
+        TestShip(0),
+        Guest(TestShip(1)),
+        WaitShips(2),
+        Roll(red: 3),
+        DiceWindow(title: "Ability: roll 1 attack die", red: 1),
+        DiceWindowRoll,
+        PrintHash,
+    ],
+)

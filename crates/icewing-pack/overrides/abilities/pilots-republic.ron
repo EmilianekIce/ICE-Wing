@@ -1,0 +1,633 @@
+// Piloci Republiki (galacticrepublic): programy kart silnika zdolności v2 (PLAN.md P-D14, typy w
+// crates\icewing-core\src\ability.rs, próbki w samples.ron).
+// Wpis: "<xws>": Program((abilities: [...], passives: [...])) | Same("<xws>") | None("powód");
+// strona B ulepszenia dwustronnego jako "<xws>-sideb". Nad każdym wpisem komentarz z tekstem
+// karty. Plik stały: fale P.14 dopisują wpisy, ale go nie tworzą ani nie przemianowują.
+(
+    pilots: {
+        // After you fully execute a maneuver, you may gain 1 deplete token to choose an object in your [Front Arc] at range 1-2. If you do, another friendly ship may perform a [Lock] action to lock that object.
+        "bokatankryze": Program((abilities: [(
+            label: "Choose an object for another ship to lock", when: Event(ManeuverExecuted, This),
+            cond: Maneuver(full: true),
+            targets: [(objects: true, other: true, range: Some((1, 2)), arc: Some(Front))],
+            steps: [Gain(This, Deplete, N(1)),
+                ChooseShips((side: Friendly, other: true, count: (0, 1))),
+                GrantAction(who: Target(1), filter: LockObject(Target(0)), color: Some(White))],
+        )])),
+        "knack": Program((abilities: [(
+            label: "Assign a talent before removal", when: Event(BeforeRemoval, This),
+            cond: HasCard(Upgrade(of: This, slot: Some("Talent"), charge: Any)),
+            targets: [(side: Friendly, other: true, range: Some((0,2)), cond: All([CanReceive(Each), Not(Limited(Each))]))],
+            steps: [ChooseCard(Upgrade(of: This, slot: Some("Talent"), charge: Any)), AssignUpgrade(Target(0))],
+        )])),
+        // While an enemy ship in your [Front Arc] defends or performs an attack, that ship can modify only 1 [Focus] result (other results can still be modified).
+        "padmeamidala": Program((passives: [(
+            hook: OneFocusResult, on: Enemy(()),
+            cond: InArc(of: This, target: Affected, arc: Front),
+        )])),
+        // While you defend or perform an attack, if the attack range is 1, the attacker may gain 1 strain token to change 1 of their [Hit] results to a [Critical Hit] result.
+        "wrecker-specialoperatives": Program((abilities: [(
+            label: "Attacker gains strain to change a hit", when: Window(AttackerChoice),
+            cond: All([Attack(range: Some((1, 1))), HasDie(Hit)]),
+            steps: [Gain(Attacker, Strain, N(1)), DiceChange(from: Hit, to: Crit, count: N(1))],
+        )])),
+        // While you perform an attack, if the defender has 2 or fewer hull remaining, you may roll 1 additional attack die. If you do, gain 1 deplete token after rolling attack dice.
+        "killer": Program((abilities: [(
+            label: "Extra die against low hull", when: Window(BeforeAttackRoll),
+            cond: All([Is(This, Attacker), NumCmp(HullRemaining(Defender), Le, N(2)), Not(Attack(weapon: Primary, range: Some((0, 0))))]),
+            steps: [AttackDiceMod(N(1)), AttackFlag(DepleteAfterRoll)],
+        )])),
+        // While a friendly ship at range 0-3 defends, it may roll 1 additional defense die for each friendly bomb at 0-1 of it.
+        "goji": Program((abilities: [(
+            label: "Extra dice for nearby bombs", when: Window(BeforeDefenseRoll),
+            cond: All([Side(Defender, Friendly), Range(a: This, b: Defender, min: 0, max: 3), NumCmp(FriendlyBombs(Defender), Ge, N(1))]),
+            steps: [DefenseDiceMod(FriendlyBombs(Defender))],
+        )])),
+        // At the start of the End Phase, you may perform a purple [Coordinate] action, even while stressed
+        // After you perform a [Coordinate] action, if the chosen ship has the Born for This ship ability, you may coordinate 1 additional ship.
+        "shaakti-siegeofcoruscant": Program((abilities: [
+            (label: "Purple coordinate", when: Phase(End, Start),
+                steps: [GrantAction(who: This, filter: Kinds([Coordinate]), color: Some(Purple), even_stressed: true)]),
+            (label: "Coordinate another ship", when: Event(ActionPerformed, This),
+                cond: All([EvAction(kind: Some(Coordinate)), HasShipAbility(EvOther, "Born for This")]),
+                targets: [(side: Friendly, other: true, range: Some((1, 2)), cond: Not(Is(Each, EvOther)))],
+                steps: [Perform(who: This, action: Coordinate, target: Some(Target(0)))]),
+        ])),
+        // At the start of the End Phase, you may spend any number of [Force] to choose that many friendly ships at range 0-2. Each chosen ship does not remove 1 focus or evade token during this End Phase.
+        "shaakti": Program((abilities: [(
+            label: "Keep a focus or evade on each ship", when: Phase(End, Start),
+            targets: [(side: Friendly, range: Some((0, 2)), count: (1, 32))],
+            cost: [ForcePerTarget],
+            steps: [ForEach(Targets, [
+                If(All([HasToken(Each, Kind(Focus), Ge, 1), HasToken(Each, Kind(Evade), Ge, 1)]), [
+                    Choose([
+                        (label: "Keep one focus", steps: [Timed(hook: KeepEndTokens(Some(Focus)), who: Each, value: 1, until: EndOfPhase)]),
+                        (label: "Keep one evade", steps: [Timed(hook: KeepEndTokens(Some(Evade)), who: Each, value: 1, until: EndOfPhase)]),
+                    ]),
+                ], [
+                    If(HasToken(Each, Kind(Focus), Ge, 1), [
+                        Timed(hook: KeepEndTokens(Some(Focus)), who: Each, value: 1, until: EndOfPhase),
+                    ], [
+                        Timed(hook: KeepEndTokens(Some(Evade)), who: Each, value: 1, until: EndOfPhase),
+                    ]),
+                ]),
+            ])],
+        )])),
+        // After you or a friendly non-limited ship at range 0-2 are destroyed during the Engagement Phase, that ship is not removed until the end of that phase.
+        "warthog-clonez95headhunter": Same("warthog"),
+        // After you or a friendly non-limited ship at range 0-2 are destroyed during the Engagement Phase, that ship is not removed until the end of that phase.
+        "warthog": Program((abilities: [(
+            label: "Stay until the end of engagement", when: Event(ShipDestroyed, Friendly((range: Some((0, 2))))), mode: Must,
+            cond: All([Phase(Engagement), Any([Is(Ev, This), Not(Limited(Ev))])]),
+            steps: [Timed(hook: StayUntilEndOfEngagement, value: 1, who: Ev, until: EndOfPhase)],
+        )])),
+        // After a friendly ship at range 0-2 reveals its dial, you may spend 1 [Force]. If you do, set its dial to another maneuver of the same speed and difficulty.
+        "saeseetiin-delta7baethersprite": Same("saeseetiin"),
+        // After a friendly ship at range 0-2 reveals its dial, you may spend 1 [Force]. If you do, set its dial to another maneuver of the same speed and difficulty.
+        "saeseetiin": Program((abilities: [(
+            label: "Change maneuver at same speed and difficulty", when: Event(DialRevealed, Friendly((range: Some((0, 2))))),
+            cost: [Force(1)],
+            steps: [ChangeDial(Ev, true, true)],
+        )])),
+        // Before you reveal your maneuver, you may spend 1 [Force] to barrel roll (this is not an action).
+        "anakinskywalker-nabooroyaln1starfighter": Program((abilities: [(
+            label: "Barrel roll before reveal", when: Window(BeforeActivate),
+            cost: [Force(1)],
+            steps: [Reposition(BarrelRoll)],
+        )])),
+        // When you reveal a [2 [Bank Left]] or [2 [Bank Right]] maneuver, you may spend 2 [Charge] to execute it as a sideslip.
+        "slider": Program((abilities: [(
+            label: "Execute a sideslip", when: Event(DialRevealed, This),
+            cond: All([Extra(None), Maneuver(bearing: Some(Bank), speed: Some((2, 2)))]),
+            cost: [Charge(2)],
+            steps: [Timed(hook: ManeuverSwap(Sideslip, None), value: 0, who: This, until: ManeuverExecuted)],
+        )])),
+        // During the System Phase, you may choose an object that you have locked at range 1-3. Another friendly ship at range 1-3 may acquire a lock on that object.
+        "wilhufftarkin": Program((abilities: [(
+            label: "Share a locked object", when: Phase(System, During),
+            targets: [(objects: true, other: true, range: Some((1, 3)), cond: HasLock(who: This, on: Each)),
+                (side: Friendly, range: Some((1, 3)), cond: Lockable(Each, Target(0)))],
+            steps: [May("Acquire the lock", [Lock(Acquire(who: Target(1), on: Target(0)))])],
+        )])),
+        // After you execute a basic maneuver, you may assign the Sickening Maneuver condition to yourself.
+        "sicko": Program((abilities: [(
+            label: "Assign Sickening Maneuver", when: Event(ManeuverExecuted, This),
+            cond: Maneuver(advanced: Some(false)),
+            steps: [Condition(Assign, "sickeningmaneuver", This)],
+        )])),
+        // While you perform a [Single Turret Arc] attack, if your [Single Turret Arc] indicator is in your [Left Arc] or [Right Arc], you may change 1 blank result to a [Focus] result.
+        "broadside": Program((abilities: [(
+            label: "Turn a blank to focus", when: Window(ModifyAttackDice),
+            cond: All([Is(This, Attacker), Attack(arc: Some(Turret)), HasDie(Blank),
+                Any([TurretFacing(This, Left), TurretFacing(This, Right)])]),
+            steps: [DiceChange(from: Blank, to: Focus, count: N(1))],
+        )])),
+        // After another friendly ship at range 0-3 spends 1 or more [Force], you may spend 1 [Force]. If you do, that ship recovers 1 [Force].
+        "yoda": Program((abilities: [(
+            label: "Restore ally's Force", when: Event(ForceSpent, Friendly((other: true, range: Some((0, 3))))),
+            cost: [Force(1)], steps: [Recover(Ev, Force, N(1))],
+        )])),
+        // After you or a friendly Obi-Wan Kenobi ship at range 0-3 executes a maneuver, if there are more enemy ships than other friendly ships at range 0-1 of that ship, you may spend 1 [Force]. If you do, that ship removes 1 red token of your choice.
+        "anakinskywalker-eta2actis": Program((abilities: [(
+            label: "Remove a red token",
+            when: Event(ManeuverExecuted, Friendly((range: Some((0, 3)),
+                cond: Any([Is(Each, This), CardName(Each, "Obi-Wan Kenobi")])))),
+            cond: All([
+                NumCmp(Count((side: Enemy, from: Ev, range: Some((0, 1)))), Gt,
+                       Count((side: Friendly, from: Ev, range: Some((0, 1)), cond: Not(Is(Each, Ev))))),
+                Any([HasToken(Ev, Color(Red), Ge, 1), NumCmp(Count((cond: HasLock(who: Each, on: Ev))), Gt, N(0))]),
+            ]),
+            cost: [Force(1)],
+            // Incoming red locks are stored on their owners, separately from stress, ion, strain and deplete.
+            steps: [If(NumCmp(Count((cond: HasLock(who: Each, on: Ev))), Gt, N(0)), [
+                If(HasToken(Ev, Color(Red), Ge, 1), [
+                    Choose([
+                        (label: "Remove non-lock token", steps: [Remove(Ev, Color(Red), N(1))]),
+                        (label: "Break incoming lock", steps: [
+                            ChooseShips((cond: HasLock(who: Each, on: Ev))),
+                            Lock(Break(who: Target(0), on: Ev)),
+                        ]),
+                    ]),
+                ], [
+                    ChooseShips((cond: HasLock(who: Each, on: Ev))),
+                    Lock(Break(who: Target(0), on: Ev)),
+                ]),
+            ], [Remove(Ev, Color(Red), N(1))])],
+        )])),
+        // While you defend or perform a primary attack, if the speed of your revealed maneuver is higher than the enemy ship's, roll 1 additional die.
+        "ricolie": Program((passives: [
+            (hook: AttackDice, value: 1, cond: All([
+                Attack(weapon: Primary), Revealed(who: This), Revealed(who: Defender),
+                NumCmp(RevealedSpeed(This), Gt, RevealedSpeed(Defender)),
+            ])),
+            (hook: DefenseDice, value: 1, cond: All([
+                Revealed(who: This), Revealed(who: Attacker),
+                NumCmp(RevealedSpeed(This), Gt, RevealedSpeed(Attacker)),
+            ])),
+        ])),
+        // While you defend, if the speed of your revealed maneuver is even, roll 1 additional defense die. While you perform a primary attack, if the speed of your revealed maneuver is odd, roll 1 additional attack die.
+        "stub": Program((passives: [
+            (hook: AttackDice, value: 1, cond: All([Attack(weapon: Primary), Any([
+                Revealed(who: This, speed: Some((1, 1))),
+                Revealed(who: This, speed: Some((3, 3))),
+                Revealed(who: This, speed: Some((5, 5))),
+            ])])),
+            (hook: DefenseDice, value: 1, cond: Any([
+                Revealed(who: This, speed: Some((0, 0))),
+                Revealed(who: This, speed: Some((2, 2))),
+                Revealed(who: This, speed: Some((4, 4))),
+            ])),
+        ])),
+        // After you fully execute a maneuver, if there is an enemy ship in your [Front Arc] at range 0-1 or in your [Bullseye Arc], you may spend 1 [Force] to remove 1 stress token.
+        "anakinskywalker": Program((abilities: [
+            (
+                label: "Remove stress",
+                when: Event(ManeuverExecuted, This),
+                cond: All([
+                Maneuver(full: true),
+                Any([
+                    NumCmp(Count((side: Enemy, arc: Some(Front), range: Some((0, 1)))), Ge, N(1)),
+                    NumCmp(Count((side: Enemy, arc: Some(Bullseye))), Ge, N(1)),
+                ]),
+            ]),
+                cost: [Force(1)],
+                steps: [Remove(This, Kind(Stress), N(1))],
+            ),
+        ])),
+        // After you fully execute a maneuver, if there is an enemy ship in your [Front Arc] at range 0-1 or in your [Bullseye Arc], you may spend 1 [Force] to remove 1 stress token.
+        "anakinskywalker-btlbywing": Same("anakinskywalker"),
+        // After you fully execute a maneuver, if there is an enemy ship in your [Front Arc] at range 0-1 or in your [Bullseye Arc], you may spend 1 [Force] to remove 1 stress token.
+        "anakinskywalker-delta7baethersprite": Same("anakinskywalker"),
+        // After you fully execute a maneuver, you may choose a friendly ship at range 0-1 and spend 1 [Force]. That ship may perform an action, even if it is stressed.
+        "ahsokatano": Program((abilities: [
+            (
+                label: "Grant action",
+                when: Event(ManeuverExecuted, This),
+                cond: Maneuver(full: true),
+                targets: [(side: Friendly, range: Some((0, 1)))],
+                cost: [Force(1)],
+                steps: [GrantAction(who: Target(0), filter: Any, even_stressed: true)],
+            ),
+        ])),
+        // After you fully execute a maneuver, you may choose a friendly ship at range 0-1 and spend 1 [Force]. That ship may perform an action, even if it is stressed.
+        "ahsokatano-delta7baethersprite": Same("ahsokatano"),
+        // After you fully execute a red maneuver or perform a red action, if there is an enemy ship in your [Bullseye Arc], you may acquire a lock on that ship.
+        "oddball": Program((abilities: [
+            (
+                label: "Lock after red maneuver",
+                when: Event(ManeuverExecuted, This),
+                cond: Maneuver(color: Some(Red), full: true),
+                targets: [(side: Enemy, arc: Some(Bullseye), via_probe: true, range: Some((0, 3)))],
+                steps: [Lock(Acquire(who: This, on: Target(0)))],
+            ),
+            (
+                label: "Lock after red action",
+                when: Event(ActionPerformed, This),
+                cond: EvAction(color: Some(Red)),
+                targets: [(side: Enemy, arc: Some(Bullseye), via_probe: true, range: Some((0, 3)))],
+                steps: [Lock(Acquire(who: This, on: Target(0)))],
+            ),
+        ])),
+        // After you execute a red maneuver or perform a red action, if there is an enemy ship in your [Bullseye Arc], you may acquire a lock on that ship.
+        "oddball-btlbywing": Program((abilities: [
+            (
+                label: "Lock after red maneuver",
+                when: Event(ManeuverExecuted, This),
+                cond: Maneuver(color: Some(Red)),
+                targets: [(side: Enemy, arc: Some(Bullseye), via_probe: true, range: Some((0, 3)))],
+                steps: [Lock(Acquire(who: This, on: Target(0)))],
+            ),
+            (
+                label: "Lock after red action",
+                when: Event(ActionPerformed, This),
+                cond: EvAction(color: Some(Red)),
+                targets: [(side: Enemy, arc: Some(Bullseye), via_probe: true, range: Some((0, 3)))],
+                steps: [Lock(Acquire(who: This, on: Target(0)))],
+            ),
+        ])),
+        // After you fully execute a red maneuver or perform a red action, if there is an enemy ship in your [Bullseye Arc], you may acquire a lock on that ship.
+        "oddball-nimbusclassvwing": Same("oddball"),
+        // After you fully execute a red maneuver or perform a red action, if there is an enemy ship in your [Bullseye Arc], you may acquire a lock on that ship.
+        "oddball-arc170starfighter": Same("oddball"),
+        // After a friendly ship at range 0-2 spends a focus token, you may spend 1 [Force]. If you do, that ship gains 1 focus token.
+        "obiwankenobi": Program((abilities: [
+            (
+                label: "Restore focus",
+                when: Event(TokenSpent, Friendly((range: Some((0, 2))))),
+                cond: EvToken(Kind(Focus)),
+                cost: [Force(1)],
+                steps: [Gain(Ev, Focus, N(1))],
+            ),
+        ])),
+        // After a friendly ship at range 0-2 spends a focus token, you may spend 1 [Force]. If you do, that ship gains 1 focus token.
+        "obiwankenobi-delta7baethersprite": Same("obiwankenobi"),
+        // After you perform a [Barrel Roll] or [Boost] action, you may acquire a lock on a ship in your [Bullseye Arc].
+        "quinlanvos-legendsandrelics": Program((abilities: [
+            (
+                label: "Acquire a lock",
+                when: Event(ActionPerformed, This),
+                cond: Any([EvAction(kind: Some(BarrelRoll)), EvAction(kind: Some(Boost))]),
+                targets: [(side: Any, other: true, arc: Some(Bullseye), via_probe: true, range: Some((0, 3)))],
+                steps: [Lock(Acquire(who: This, on: Target(0)))],
+            ),
+        ])),
+        // After you perform a [Barrel Roll] action, you may perform a red [Lock] action.
+        "kickback": Program((abilities: [(
+            label: "Perform red lock",
+            when: Event(ActionPerformed, This),
+            cond: EvAction(kind: Some(BarrelRoll)),
+            steps: [GrantAction(who: This, filter: Kinds([Lock]), color: Some(Red))],
+        )])),
+        // After you fully execute a red maneuver, recover 1 [Force].
+        "macewindu": Program((abilities: [(
+            label: "Recover Force",
+            when: Event(ManeuverExecuted, This),
+            mode: Must,
+            cond: Maneuver(color: Some(Red), full: true),
+            steps: [Recover(This, Force, N(1))],
+        )])),
+        // After you fully execute a red maneuver, recover 1 [Force].
+        "macewindu-delta7baethersprite": Same("macewindu"),
+        // At the start of the Engagement Phase, if there is an enemy ship in your [Rear Arc], gain 1 calculate token.
+        "r2d2": Program((abilities: [(
+            label: "Gain calculate",
+            when: Phase(Engagement, Start),
+            mode: Must,
+            cond: NumCmp(Count((side: Enemy, arc: Some(Rear))), Ge, N(1)),
+            steps: [Gain(This, Calculate, N(1))],
+        )])),
+        // Zgodny typ manewru pozwala zmienić skupienie wroga.
+        "contrail-siegeofcoruscant": Same("contrail"),
+        // Tech: at the start of the End Phase, spend two charges while unshielded to strain and recover a shield.
+        "tech-specialoperatives": Program((abilities: [(
+            label: "Recover shield",
+            when: Phase(End, Start),
+            cond: Counter(This, Shield, Eq, N(0)),
+            cost: [Charge(2)],
+            steps: [Gain(This, Strain, N(1)), Recover(This, Shield, N(1))],
+        )])),
+        // While you defend at attack range 1, you may spend 1 [Force]. If you do, the attacker cannot apply the range bonus. While you perform an attack against a defender at attack range 3, you may spend 1 [Force], the defender cannot apply the range bonus.
+        "adigallia": Program((abilities: [
+            (
+                label: "Deny attack range bonus",
+                when: Window(BeforeAttackRoll),
+                cond: All([Is(This, Defender), Attack(range: Some((1, 1)))]),
+                cost: [Force(1)],
+                steps: [Timed(hook: RangeBonus, value: 0, who: Attacker, until: EndOfAttack)],
+            ),
+            (
+                label: "Deny defense range bonus",
+                when: Window(BeforeDefenseRoll),
+                cond: All([Is(This, Attacker), Attack(range: Some((3, 3)))]),
+                cost: [Force(1)],
+                steps: [Timed(hook: RangeBonus, value: 0, who: Defender, until: EndOfAttack)],
+            ),
+        ])),
+        // While you defend at attack range 1, you may spend 1 [Force]. If you do, the attacker cannot apply the range bonus. While you perform an attack against a defender at attack range 3, you may spend 1 [Force], the defender cannot apply the range bonus.
+        "adigallia-delta7baethersprite": Same("adigallia"),
+        // While a ship that you have locked at range 1-3 defends or performs an attack, you may spend 1 [Charge] to prevent range bonuses from being applied.
+        "klick": Program((abilities: [
+            (
+                label: "Prevent range bonuses",
+                when: Window(BeforeAttackRoll),
+                cond: Any([All([HasLock(who: This, on: Attacker), Range(a: This, b: Attacker, min: 1, max: 3)]), All([HasLock(who: This, on: Defender), Range(a: This, b: Defender, min: 1, max: 3)])]),
+                cost: [Charge(1)],
+                steps: [Timed(hook: RangeBonus, value: 0, who: Attacker, until: EndOfAttack), Timed(hook: RangeBonus, value: 0, who: Defender, until: EndOfAttack)],
+            ),
+        ])),
+        // While a ship that you have locked at range 1-3 defends or performs an attack, you may spend 1 [Charge] to prevent range bonuses from being applied.
+        "klick-siegeofcoruscant": Same("klick"),
+        // While a friendly ship at range 0-2 performs an attack, if the defender is in its [Bullseye Arc], you may spend 1 [Force] to change 1 [Focus] result to a [Hit] result or 1 [Hit] result to a [Critical Hit] result.
+        "barrissoffee": Program((abilities: [
+            (
+                label: "Change an attack result",
+                when: Window(ModifyAttackDice),
+                cond: All([Side(Attacker, Friendly), Range(a: This, b: Attacker, min: 0, max: 2), Attack(bullseye: Some(true)), Any([HasDie(Focus), HasDie(Hit)])]),
+                cost: [Force(1)],
+                steps: [If(HasDie(Focus), [If(HasDie(Hit), [Choose([(label: "Focus to Hit", steps: [DiceChange(from: Focus, to: Hit, count: N(1))]), (label: "Hit to Crit", steps: [DiceChange(from: Hit, to: Crit, count: N(1))])])], [DiceChange(from: Focus, to: Hit, count: N(1))])], [DiceChange(from: Hit, to: Crit, count: N(1))])],
+            ),
+        ])),
+        // While a friendly ship at range 0-2 performs an attack, if the defender is in its [Bullseye Arc], you may spend 1 [Force] to change 1 [Focus] result to a [Hit] result or 1 [Hit] result to a [Critical Hit] result.
+        "barrissoffee-delta7baethersprite": Same("barrissoffee"),
+        // While a friendly ship at range 0-2 defends, if it is not in the attacker's [Bullseye Arc], you may spend 1 [Force]. If you do, change 1 [Critical Hit] result to a [Hit] result or 1 [Hit] result to a [Focus] result.
+        "luminaraunduli": Program((abilities: [
+            (
+                label: "Reduce an attack result",
+                when: Window(ModifyAttackDice),
+                cond: All([Side(Defender, Friendly), Range(a: This, b: Defender, min: 0, max: 2), Attack(bullseye: Some(false)), Any([HasDie(Crit), HasDie(Hit)])]),
+                cost: [Force(1)],
+                steps: [If(HasDie(Crit), [If(HasDie(Hit), [Choose([(label: "Crit to Hit", steps: [DiceChange(from: Crit, to: Hit, count: N(1))]), (label: "Hit to Focus", steps: [DiceChange(from: Hit, to: Focus, count: N(1))])])], [DiceChange(from: Crit, to: Hit, count: N(1))])], [DiceChange(from: Hit, to: Focus, count: N(1))])],
+            ),
+        ])),
+        // While a friendly ship at range 0-2 defends, if it is not in the attacker's [Bullseye Arc], you may spend 1 [Force]. If you do, change 1 [Critical Hit] result to a [Hit] result or 1 [Hit] result to a [Focus] result.
+        "luminaraunduli-delta7baethersprite": Same("luminaraunduli"),
+        // While an enemy ship in your [Front Arc] at range 0-1 performs an attack, the defender may change 1 blank result to a [Focus] result.
+        "aaylasecura": Program((abilities: [
+            (
+                label: "Change blank to focus",
+                when: Window(ModifyDefenseDice),
+                cond: All([Side(Attacker, Enemy), InArc(of: This, target: Attacker, arc: Front), Range(a: This, b: Attacker, min: 0, max: 1), HasDie(Blank)]),
+                steps: [DiceChange(from: Blank, to: Focus, count: N(1))],
+            ),
+        ])),
+        // While another friendly ship defends, if the attacker is in its [Bullseye Arc], you may spend 1 [Force] to change 1 of the defender's blank results to a [Focus] result.
+        "kitfisto": Program((abilities: [
+            (
+                label: "Change blank to focus",
+                when: Window(ModifyDefenseDice),
+                cond: All([Side(Defender, Friendly), Not(Is(This, Defender)), InArc(of: Defender, target: Attacker, arc: Bullseye), HasDie(Blank)]),
+                cost: [Force(1)],
+                steps: [DiceChange(from: Blank, to: Focus, count: N(1))],
+            ),
+        ])),
+        // At the start of the Engagement Phase, you may spend 1 [Force] and choose another friendly ship at range 0-2. If you do, you may transfer 1 green token to it or transfer one orange token from it to yourself.
+        "plokoon": Program((abilities: [
+            (
+                label: "Transfer green or orange",
+                when: Phase(Engagement, Start),
+                targets: [(side: Friendly, other: true, range: Some((0, 2)), cond: Any([HasToken(This, Color(Green), Ge, 1), HasToken(Each, Color(Orange), Ge, 1)]))],
+                cost: [Force(1)],
+                steps: [If(HasToken(This, Color(Green), Ge, 1), [If(HasToken(Target(0), Color(Orange), Ge, 1), [Choose([(label: "Give green", steps: [Transfer(from: This, to: Target(0), sel: Color(Green), n: N(1))]), (label: "Take orange", steps: [Transfer(from: Target(0), to: This, sel: Color(Orange), n: N(1))])])], [Transfer(from: This, to: Target(0), sel: Color(Green), n: N(1))])], [Transfer(from: Target(0), to: This, sel: Color(Orange), n: N(1))])],
+            ),
+        ])),
+        // At the start of the Engagement Phase, you may spend 1 [Force] and choose another friendly ship at range 0-2. If you do, you may transfer 1 green token to it or transfer one orange token from it to yourself.
+        "plokoon-delta7baethersprite": Same("plokoon"),
+        // After you perform a [Barrel Roll] action, you may perform a red [Lock] action. If you do, before you perform the [Lock] action, you may gain 1 strain to treat it as white.
+        "kickback-siegeofcoruscant": Program((abilities: [
+            (
+                label: "Perform a lock action",
+                when: Event(ActionPerformed, This),
+                cond: EvAction(kind: Some(BarrelRoll)),
+                steps: [Choose([(label: "Red lock", steps: [GrantAction(who: This, filter: Kinds([Lock]), color: Some(Red))]), (label: "Strain for white lock", steps: [Gain(This, Strain, N(1)), GrantAction(who: This, filter: Kinds([Lock]), color: Some(White))])])],
+            ),
+        ])),
+        // After a friendly small or medium ship fully executes a speed 3-4 maneuver, if it is at range 0-1, it may perform a red [Boost] action.
+        "swoop": Program((abilities: [
+            (
+                label: "Perform red boost",
+                when: Event(ManeuverExecuted, Friendly((range: Some((0, 1))))),
+                cond: All([Maneuver(speed: Some((3, 4)), full: true), Any([Size(Ev, Small), Size(Ev, Medium)])]),
+                steps: [GrantAction(who: Ev, filter: Kinds([Boost]), color: Some(Red))],
+            ),
+        ])),
+        // While a friendly ship at range 0-1 performs an attack, if you have exactly 1 non-lock red token or exactly 1 orange token, that ship may reroll 1 attack die.
+        "drift": Program((abilities: [
+            (
+                label: "Grant attack reroll",
+                when: Window(ModifyAttackDice),
+                cond: All([Side(Attacker, Friendly), Range(a: This, b: Attacker, min: 0, max: 1), Any([HasToken(This, Color(Red), Eq, 1), HasToken(This, Color(Orange), Eq, 1)])]),
+                steps: [DiceReroll(max: N(1))],
+            ),
+        ])),
+        // While you perform a primary or [Single Turret Arc] attack, you may reroll 1 attack die for each red token you have.
+        "matchstick": Program((abilities: [
+            (
+                label: "Reroll for red tokens",
+                when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), Any([Attack(weapon: Primary), Attack(arc: Some(Turret))]), Any([HasToken(This, Color(Red), Ge, 1), NumCmp(Count((cond: HasLock(who: Each, on: This))), Gt, N(0))])]),
+                // The red half of a lock is represented on the ship maintaining it.
+                steps: [DiceReroll(max: Add(Tokens(This, Color(Red)), Count((cond: HasLock(who: Each, on: This)))))],
+            ),
+        ])),
+        // While a friendly ship at range 1-2 in your [Left Arc] or [Right Arc] performs a primary attack, it may reroll 1 attack die.
+        "sinker": Program((abilities: [
+            (
+                label: "Grant primary reroll",
+                when: Window(ModifyAttackDice),
+                cond: All([Side(Attacker, Friendly), Attack(weapon: Primary), InArc(of: This, target: Attacker, arc: AnyOf([Left, Right])), Range(a: This, b: Attacker, min: 1, max: 2)]),
+                steps: [DiceReroll(max: N(1))],
+            ),
+        ])),
+        // Setup: After placing forces, assign the Decoyed condition to 1 friendly ship other than Naboo Handmaiden.
+        "naboohandmaiden": Program((abilities: [
+            (
+                label: "Assign Decoyed",
+                when: Setup,
+                mode: Must,
+                targets: [(side: Friendly, other: true, cond: Not(CardName(Each, "Naboo Handmaiden")))],
+                steps: [Condition(Assign, "decoyed", Target(0))],
+            ),
+        ])),
+        // While you defend or perform an attack, if the speed of your revealed maneuver is the same as the enemy ship's, that ship's dice cannot be modified.
+        "dineeellberger": Program((passives: [
+            (hook: UnmodifiableDice, value: 0, on: Enemy(()), cond: All([Any([Is(This, Attacker), Is(This, Defender)]), All([Revealed(who: This), Revealed(who: Affected), NumCmp(RevealedSpeed(This), Eq, RevealedSpeed(Affected))])])),
+        ])),
+        // After you defend or perform an attack, you may choose a friendly ship at range 1-2 in your [Left Arc] or [Right Arc]. If you do, transfer 1 green token to that ship.
+        "axe": Program((abilities: [
+            (
+                label: "Pass a green token after attacking",
+                when: Event(AttackEnd, This),
+                cond: HasToken(This, Color(Green), Ge, 1),
+                targets: [(side: Friendly, range: Some((1, 2)), arc: Some(AnyOf([Left, Right])))],
+                steps: [Transfer(from: This, to: Target(0), sel: Color(Green), n: N(1))],
+            ),
+            (
+                label: "Pass a green token after defending",
+                when: Event(Defended, This),
+                cond: HasToken(This, Color(Green), Ge, 1),
+                targets: [(side: Friendly, range: Some((1, 2)), arc: Some(AnyOf([Left, Right])))],
+                steps: [Transfer(from: This, to: Target(0), sel: Color(Green), n: N(1))],
+            ),
+        ])),
+        // After you perform an attack, you may choose another friendly ship with the Born for This ability at range 0-2 in your [Left Arc] or [Right Arc]. The chosen ship gains a lock on the defender.
+        "axe-siegeofcoruscant": Program((abilities: [
+            (
+                label: "A wingmate locks the defender",
+                when: Event(AttackEnd, This),
+                targets: [(side: Friendly, other: true, range: Some((0, 2)), arc: Some(AnyOf([Left, Right])), cond: HasShipAbility(Each, "Born for This"))],
+                steps: [Lock(Acquire(who: Target(0), on: Defender))],
+            ),
+        ])),
+        // After a friendly ship at range 1-2 in your [Left Arc] or [Right Arc] defends, you may acquire a lock on the attacker.
+        "jag": Program((abilities: [
+            (
+                label: "Lock the attacker",
+                when: Event(Defended, Friendly((range: Some((1, 2)), arc: Some(AnyOf([Left, Right]))))),
+                steps: [Lock(Acquire(who: This, on: Attacker))],
+            ),
+        ])),
+        // After a friendly ship at range 0-2 in your [Left Arc] or [Right Arc] performs an attack, if you are not strained, you may acquire a lock on the defender.
+        "jag-siegeofcoruscant": Program((abilities: [
+            (
+                label: "Lock the defender",
+                when: Event(AttackEnd, Friendly((range: Some((0, 2)), arc: Some(AnyOf([Left, Right]))))),
+                cond: Not(HasToken(This, Kind(Strain), Ge, 1)),
+                steps: [Lock(Acquire(who: This, on: Defender))],
+            ),
+        ])),
+        // After a friendly ship at range 1-2 performs an attack against an enemy ship in your [Front Arc], you may perform a [Focus] action.
+        "tucker": Program((abilities: [
+            (
+                label: "Focus after a friendly attack",
+                when: Event(AttackEnd, Friendly((range: Some((1, 2))))),
+                cond: InArc(of: This, target: Defender, arc: Front),
+                steps: [GrantAction(who: This, filter: Kinds([Focus]), color: Some(White))],
+            ),
+        ])),
+        // At start of Engagement, boost if a friendly ship at range 0-1 has a revealed blue maneuver.
+        "boost": Program((abilities: [
+            (
+                label: "Boost with blue maneuver",
+                when: Phase(Engagement, Start),
+                cond: NumCmp(Count((side: Friendly, range: Some((0, 1)), cond: Revealed(who: Each, color: Some(Blue)))), Ge, N(1)),
+                steps: [GrantAction(who: This, filter: Kinds([Boost]), color: Some(White))],
+            ),
+        ])),
+        // Front primary spends a charge for a reroll. Rear primary recovers one for an extra die.
+        "wolffe": Program((abilities: [
+            (
+                label: "Reroll front primary",
+                when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), Attack(weapon: Primary, arc: Some(Front))]),
+                cost: [Charge(1)],
+                steps: [DiceReroll(max: N(1))],
+            ),
+            (
+                label: "Recover for rear shot",
+                when: Window(BeforeAttackRoll),
+                cond: All([Is(This, Attacker), Attack(weapon: Primary, arc: Some(Rear)), Counter(This, Charge, Eq, N(0))]),
+                steps: [Recover(This, Charge, N(1)), AttackDiceMod(N(1))],
+            ),
+        ])),
+        // Same front and rear primary effects, with one nonrecurring charge.
+        "wolffe-siegeofcoruscant": Same("wolffe"),
+        // Take the strain or deplete a friendly small ship in your turret just received, if you have none of that type.
+        "hound": Program((abilities: [
+            (
+                label: "Take strain or deplete",
+                when: Event(TokenGained, Friendly((arc: Some(Turret), cond: Size(Each, Small)))),
+                cond: All([EvToken(AnyOf([Kind(Strain), Kind(Deplete)])), HasToken(This, Ev, Eq, 0)]),
+                steps: [Transfer(from: Ev, to: This, sel: Ev, n: N(1))],
+            ),
+        ])),
+        // After fully executing red or completing a red action grant a nearby ally a lock on a close enemy.
+        "oddball-siegeofcoruscant": Program((abilities: [
+            (
+                label: "Lock after red maneuver",
+                when: Event(ManeuverExecuted, This),
+                cond: Maneuver(full: true, color: Some(Red)),
+                targets: [(side: Friendly, range: Some((0, 3))), (side: Enemy, range: Some((0, 1)))],
+                steps: [Lock(Acquire(who: Target(0), on: Target(1)))],
+            ),
+            (
+                label: "Lock after red action",
+                when: Event(ActionPerformed, This),
+                cond: EvAction(color: Some(Red)),
+                targets: [(side: Friendly, range: Some((0, 3))), (side: Enemy, range: Some((0, 1)))],
+                steps: [Lock(Acquire(who: Target(0), on: Target(1)))],
+            ),
+        ])),
+        // After fully executing a maneuver, spend two charges for a SLAM even while stressed.
+        "slammer": Program((abilities: [
+            (
+                label: "SLAM while stressed",
+                when: Event(ManeuverExecuted, This),
+                cond: Maneuver(full: true),
+                cost: [Charge(2)],
+                steps: [GrantAction(who: This, filter: Kinds([Slam]), color: Some(White), even_stressed: true)],
+            ),
+        ])),
+        // After a full maneuver spend three charges to boost. With any inactive charge ignore lock range limits.
+        "hunter-specialoperatives": Program((abilities: [
+            (
+                label: "Boost for three charges",
+                when: Event(ManeuverExecuted, This),
+                cond: Maneuver(full: true),
+                cost: [Charge(3)],
+                steps: [GrantAction(who: This, filter: Kinds([Boost]), color: Some(White))],
+            ),
+        ], passives: [
+            (hook: LockBeyondThree, cond: Counter(This, Charge, Lt, N(3))),
+        ])),
+        // After locking an enemy without nearby enemies choose a reinforce orientation.
+        "ursawren-legendsandrelics": Program((abilities: [
+            (
+                label: "Gain a reinforce",
+                when: Event(LockAcquired, This),
+                cond: All([Side(EvOther, Enemy), NumCmp(Count((side: Enemy, range: Some((0, 1)))), Eq, N(0))]),
+                steps: [Choose([(label: "Fore", steps: [Gain(This, ReinforceFore, N(1))]), (label: "Aft", steps: [Gain(This, ReinforceAft, N(1))])])],
+            ),
+        ])),
+        // When outnumbered after a full maneuver, spend Force for barrel roll on yourself or nearby Obi-Wan Kenobi.
+        "anakinskywalker-siegeofcoruscant": Program((abilities: [
+            (
+                label: "Grant barrel roll when outnumbered",
+                when: Event(ManeuverExecuted, Friendly((range: Some((0, 3)), cond: Any([Is(Each, This), CardName(Each, "Obi-Wan Kenobi")])))),
+                cond: All([Maneuver(full: true), NumCmp(Count((side: Enemy, from: Ev, range: Some((0, 1)))), Gt, Count((side: Friendly, from: Ev, range: Some((0, 1)), cond: Not(Is(Each, Ev)))))]),
+                cost: [Force(1)],
+                steps: [GrantAction(who: Ev, filter: Kinds([BarrelRoll]), color: Some(White))],
+            ),
+        ])),
+        // When outnumbered after a full maneuver, spend Force for boost on yourself or nearby Anakin Skywalker.
+        "obiwankenobi-siegeofcoruscant": Program((abilities: [
+            (
+                label: "Grant boost when outnumbered",
+                when: Event(ManeuverExecuted, Friendly((range: Some((0, 3)), cond: Any([Is(Each, This), CardName(Each, "Anakin Skywalker")])))),
+                cond: All([Maneuver(full: true), NumCmp(Count((side: Enemy, from: Ev, range: Some((0, 1)))), Gt, Count((side: Friendly, from: Ev, range: Some((0, 1)), cond: Not(Is(Each, Ev)))))]),
+                cost: [Force(1)],
+                steps: [GrantAction(who: Ev, filter: Kinds([Boost]), color: Some(White))],
+            ),
+        ])),
+        // When outnumbered after a maneuver, spend Force for focus on yourself or nearby Anakin Skywalker.
+        "obiwankenobi-eta2actis": Program((abilities: [
+            (
+                label: "Grant focus when outnumbered",
+                when: Event(ManeuverExecuted, Friendly((range: Some((0, 3)), cond: Any([Is(Each, This), CardName(Each, "Anakin Skywalker")])))),
+                cond: NumCmp(Count((side: Enemy, from: Ev, range: Some((0, 1)))), Gt, Count((side: Friendly, from: Ev, range: Some((0, 1)), cond: Not(Is(Each, Ev))))),
+                cost: [Force(1)],
+                steps: [Gain(Ev, Focus, N(1))],
+            ),
+        ])),
+        // At the start of End each nearby friendly ship showing speed 3-5 may gain strain for boost or barrel roll.
+        "hawk": Program((abilities: [
+            (
+                label: "Strain for reposition",
+                when: Phase(End, Start),
+                cond: NumCmp(Count((side: Friendly, range: Some((0, 1)), cond: Revealed(who: Each, speed: Some((3, 5))))), Ge, N(1)),
+                steps: [ForEach(Where((side: Friendly, range: Some((0, 1)), cond: Revealed(who: Each, speed: Some((3, 5))))), [May("Take strain to reposition", [Gain(Each, Strain, N(1)), GrantAction(who: Each, filter: Kinds([Boost, BarrelRoll]), color: Some(White))])])],
+            ),
+        ])),
+        // Same end phase reposition for fast friendly ships.
+        "hawk-clonez95headhunter": Same("hawk"),
+    },
+)

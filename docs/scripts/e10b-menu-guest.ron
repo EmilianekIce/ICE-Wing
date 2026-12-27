@@ -1,0 +1,16 @@
+// Krok 10b.4, widok gościa: przy statku 1 hosta jest znacznik "dial set", menu przy nim mówi
+// tylko "Maneuver set."; treści manewru nie ma ani na zrzucie, ani w dzienniku.
+// icewing --offline --data-dir scratch\e10b\gg --pack pack --join <ticket>
+//         --no-relay --bind 127.0.0.1:0
+//         --script docs\scripts\e10b-menu-guest.ron --screenshot scratch\e10b\menu-guest.png --exit-after 120
+(
+    steps: [
+        Camera(focus: (60.0, -170.0), heading: 0.0, pitch: 62.0, distance: 1000.0),
+        WaitShips(4),
+        Squad("../../crates/icewing-core/tests/fixtures/xws/lbn-empire.json"),    // 2
+        WaitSeq(5),
+        Act(SetPose(object: 5, pose: (x: -40000, y: 80000, heading: 180000))),    // 6
+        OpenMenu(1),
+        PrintHash,
+    ],
+)

@@ -1,0 +1,20 @@
+// Vult Skerris przed walką wydaje ładunek, a jako przyznaną akcję wybiera akcję z własnej karty.
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 77.0, distance: 620.0),
+    Squad("uip-ability-granted-card.json"), Guest(Squad("uip-ability-guest.json")), WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: 0, heading: 0))),
+    Act(SetPhase(phase: Engagement, round: 1)),
+    ExpectCounter(ship: 1, counter: Charges, value: 1),
+    ClickCard(ship: 1, slot: Pilot, pick: Some(1)),
+    ExpectCounter(ship: 1, counter: Charges, value: 0),
+    ExpectRejected(ClickCard(ship: 1, slot: Pilot, pick: Some(1))),
+    ClickCard(ship: 1, slot: Pilot, pick: Some(0)), WaitSeq(6),
+    ExpectToken(ship: 1, token: Strain, count: 1),
+    ExpectCounter(ship: 1, counter: Charges, value: 1),
+    Act(Undo), WaitSeq(7),
+    ExpectToken(ship: 1, token: Strain, count: 0),
+    ExpectCounter(ship: 1, counter: Charges, value: 0),
+    ClickCard(ship: 1, slot: Pilot, pick: Some(0)), WaitSeq(8),
+    ExpectToken(ship: 1, token: Strain, count: 1),
+    Pass(1), PrintHash,
+])

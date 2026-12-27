@@ -1,0 +1,22 @@
+// Próba sieciowa z p134-dial-guest.ron. Inicjatywa 0 pozwala na ruch przed gościem.
+// Czerwony manewr staje się biały. Po cofnięciu wykonujemy go ponownie.
+[
+    Act(SpawnSquad(player: Host, squad: (name: "", faction: "rebelalliance", points_set: "XWA", points: 4, ships: [
+        (pilot: (xws: "test", name: "Test"), ship: (xws: "test", name: "Test"),
+         faction: "rebelalliance", size: Small, initiative: 4, points: 4, loadout: 0, limited: 1,
+         attacks: [(arc: "Front Arc", value: 3)],
+         agility: 1, hull: 6, shields: 2, charges: 0, force: 0,
+         dial: [(maneuver: (bearing: Straight, speed: 3, direction: None, extra: None), difficulty: Red)],
+         upgrades: [], charge_recover: 0, force_recover: 0,
+         program: (passives: [(hook: Initiative, value: 0), (hook: DialDifficulty, value: -1)])),
+    ]))),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: -200000, heading: 0))),
+    Act(AddToken(ship: 1, token: Stress)),
+    Act(SetPhase(phase: Activation, round: 1)),
+    Dial(ship: 1, code: "s3"),
+    Reveal(ship: 1),
+    Act(ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 3, direction: None, extra: None))),
+    Act(Undo),
+    Act(ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 3, direction: None, extra: None))),
+]

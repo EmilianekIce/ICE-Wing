@@ -1,0 +1,429 @@
+// Piloci Najwyższego Porządku (firstorder): programy kart silnika zdolności v2 (PLAN.md P-D14, typy w
+// crates\icewing-core\src\ability.rs, próbki w samples.ron).
+// Wpis: "<xws>": Program((abilities: [...], passives: [...])) | Same("<xws>") | None("powód");
+// strona B ulepszenia dwustronnego jako "<xws>-sideb". Nad każdym wpisem komentarz z tekstem
+// karty. Plik stały: fale P.14 dopisują wpisy, ale go nie tworzą ani nie przemianowują.
+(
+    pilots: {
+        // While you coordinate or resolve the effect of one of your upgrades, you may treat friendly ships at range 2-3 as being at range 0 or range 1.
+        "majorstridan": Program((passives: [(hook: CoordinateRange, value: 3), (hook: CloseAlliesForUpgrades)])),
+        "agentterex": Program((abilities: [(
+            label: "Assign an illicit upgrade to a fighter", when: Setup, limit: Unlimited,
+            cond: All([AfterForces, HasCard(Upgrade(of: This, slot: Some("Illicit"), charge: Any))]),
+            targets: [(side: Friendly, other: true, cond: All([CanReceive(Each),
+                    Any([ShipType(Each,"tiefofighter"), ShipType(Each,"tiesffighter")])]))],
+            steps: [ChooseCard(Upgrade(of: This, slot: Some("Illicit"), charge: Any)), AssignUpgrade(Target(0))],
+        )])),
+        // While you or a friendly small ship at range 0-2 performs a primary attack against a damaged defender, if the attacker rolled 2 or fewer attack dice, it may gain 1 strain token to roll 1 additional attack die.
+        "gideonhask-xiclasslightshuttle": Program((abilities: [(
+            label: "Gain strain for an extra attack die", when: Window(BeforeAttackRoll),
+            cond: All([
+                Attack(weapon: Primary), Damaged(Defender), AttackPoolAtMost(2),
+                Any([Is(This, Attacker), All([Side(Attacker, Friendly), Size(Attacker, Small), Range(a: This, b: Attacker, min: 0, max: 2)])]),
+            ]),
+            steps: [Gain(Attacker, Strain, N(1)), AttackDiceMod(N(1))],
+        )])),
+        // At the start of the Engagement Phase, you must transfer 1 of your tokens to another friendly ship at range 0-2.
+        "holo": Program((abilities: [(
+            label: "Transfer one token", when: Phase(Engagement, Start), mode: Must,
+            cond: Any([HasToken(This, AnyOf([Color(Green), Color(Red), Color(Orange), Kind(Cloak)]), Ge, 1), NumCmp(Count((cond: HasLock(who: Each, on: This))), Ge, N(1))]),
+            targets: [(side: Friendly, other: true, range: Some((0, 2)), cond: Any([HasToken(This, AnyOf([Color(Green), Color(Red), Color(Orange), Kind(Cloak)]), Ge, 1), NumCmp(Count((cond: HasLock(who: Each, on: This))), Gt, Tokens(Each, LockOn(This)))]))],
+            steps: [If(NumCmp(Count((cond: All([Not(Is(Each, Target(0))), HasLock(who: Each, on: This)]))), Ge, N(1)), [
+                If(HasToken(This, AnyOf([Color(Green), Color(Red), Color(Orange), Kind(Cloak)]), Ge, 1), [
+                    Choose([
+                        (label: "Move a token", steps: [Transfer(from: This, to: Target(0), sel: AnyOf([Color(Green), Color(Red), Color(Orange), Kind(Cloak)]), n: N(1))]),
+                        (label: "Move incoming lock", steps: [
+                            ChooseShips((cond: All([Not(Is(Each, Target(0))), HasLock(who: Each, on: This)]))),
+                            Lock(Break(who: Target(1), on: This)),
+                            Lock(Acquire(who: Target(1), on: Target(0)))
+                        ]),
+                    ]),
+                ], [
+                    ChooseShips((cond: All([Not(Is(Each, Target(0))), HasLock(who: Each, on: This)]))),
+                    Lock(Break(who: Target(1), on: This)),
+                    Lock(Acquire(who: Target(1), on: Target(0)))
+                ]),
+            ], [Transfer(from: This, to: Target(0), sel: AnyOf([Color(Green), Color(Red), Color(Orange), Kind(Cloak)]), n: N(1))])],
+        )])),
+        "disruptor-specialoperatives": Program((abilities: [(
+            label: "Spend three charges", when: Phase(System, During), cost: [Charge(3)], steps: [],
+        )],passives: [
+            (hook: NoCoordinate, on: Any((range: Some((0,1)))), cond: Counter(This, Charge, Eq, N(0))),
+            (hook: CannotBeLocked, on: Any((range: Some((0,1)))), cond: Counter(This, Charge, Eq, N(0))),
+            (hook: NoJamToken, on: Any((range: Some((0,1)))), cond: Counter(This, Charge, Eq, N(0))),
+        ])),
+        // While you are stressed, you may treat enemy ships in your [Front Arc] at range 0-1 as being in your [Bullseye Arc].
+        "recoil": Program((passives: [(hook: CloseBullseye, cond: Stressed(This))])),
+        // Before dealing a facedown card to an enemy in bullseye,
+        // spend one Force to deal it faceup instead.
+        "kyloren-tiewiwhispermodifiedinterceptor": Program((abilities: [(
+            label: "Deal a damage card faceup", when: Window(Damage(DealFaceup)), cost: [Force(1)],
+            cond: All([Side(Ev, Enemy), InArc(of: This, target: Ev, arc: Bullseye)]),
+        )])),
+        "kyloren-evacuationofdqar": Same("kyloren-tiewiwhispermodifiedinterceptor"),
+        // While a friendly ship at range 0-2 performs a primary attack, before the Modify Dice step, if it has 1 or more blank results, that ship must gain 1 strain token to reroll 1 blank result, if able.
+        "commandermalarus-xiclasslightshuttle": Program((abilities: [(
+            label: "Gain strain and reroll a blank", when: Event(CombatRoll, Friendly((range: Some((0, 2))))), mode: Must,
+            cond: All([Is(Ev, Attacker), Attack(weapon: Primary), CanReroll(Blank)]),
+            steps: [Gain(Attacker, Strain, N(1)), RerollMatching(Blank, 1)],
+        )])),
+        "lieutenantdormitz": None("Deployment near an already placed Dormitz checked by deployment::alternate and xwa_dormitz_setup."),
+        // While a friendly ship at range 0-1 performs a primary attack, it may spend 1 [Hit] result. If it does, after defending, the defender gains 1 strain token.
+        "scorch-tiesebomber": Program((abilities: [(
+            label: "Spend a hit to strain the defender", when: Window(ModifyAttackDice),
+            cond: All([Side(Attacker, Friendly), Range(a: This, b: Attacker, min: 0, max: 1), Attack(weapon: Primary)]),
+            cost: [DieResult(Hit, 1)],
+            steps: [AttackFlag(StrainAfterDefense)],
+        )])),
+        // While you peform a [Cannon] attack, you may treat the [Bullseye Arc] requirement as [Single Turret Arc] for that attack. If you do, treat the range requirement as 2.
+        "tormentor-specialoperatives": Program((passives: [(hook: TurretCannon)])),
+        // At the start of the Engagement Phase, you may spend 1 [Charge] and gain 1 stress token. If you do, until the end of the round, while you defend or perform an attack, you may change all of your [Focus] results to [Evade] or [Hit] results.
+        "commandermalarus": Program((abilities: [
+            (label: "Gain stress for dice conversions", when: Phase(Engagement, Start), cost: [Charge(1)],
+                steps: [Gain(This, Stress, N(1)),
+                    Timed(hook: AbilityMarker, value: 1, who: This, until: EndOfRound)]),
+            (label: "All focus to hits", when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), Marked(This), HasDie(Focus)]),
+                steps: [DiceChange(from: Focus, to: Hit, count: N(127))]),
+            (label: "All focus to evades", when: Window(ModifyDefenseDice),
+                cond: All([Is(This, Defender), Marked(This), HasDie(Focus)]),
+                steps: [DiceChange(from: Focus, to: Evade, count: N(127))]),
+        ])),
+        // After you defend, you may spend 1 [Force] to assign the I'll Show You the Dark Side condition to the attacker.
+        "kyloren": Program((abilities: [(
+            label: "Assign the Dark Side", when: Event(Defended, This),
+            cost: [Force(1)],
+            steps: [Condition(Assign, "illshowyouthedarkside", Attacker)],
+        )])),
+        // Setup: After placing forces, you must assign the Broken Trust condition to an enemy ship.
+        "agenttierny": Program((abilities: [(
+            label: "Assign Broken Trust", when: Setup, mode: Must,
+            targets: [(side: Enemy)],
+            steps: [Condition(Assign, "brokentrust", Target(0))],
+        )])),
+        // While an enemy ship in your [Single Turret Arc] performs an attack you may spend 1 [Charge]. If you do, spend 1 [Charge] from your [Missile] upgrade to choose two attack dice. The attacker must reroll those dice.
+        "theta4-evacuationofdqar": Program((abilities: [(
+            label: "Force two attack rerolls", when: Window(ModifyAttackDice),
+            cond: All([Side(Attacker, Enemy), InArc(of: This, target: Attacker, arc: Turret)]),
+            cost: [Charge(1), ChargeOf(Upgrade(of: This, slot: Some("Missile"), charge: Has), 1)],
+            steps: [RerollRequired(min: 2, max: 2)],
+        )])),
+        // After another friendly ship at range 0-2 is destroyed, you may perform a [Coordinate] action, even while stressed. While you coordinate, the ship you choose can perform an action only if that action is also on your action bar.
+        "lieutenantgalek": Program((passives: [(hook: CoordinateOwnBar)], abilities: [
+            (label: "Coordinate after a loss", when: Event(ShipDestroyed, Friendly((other: true, range: Some((0, 2))))),
+                steps: [GrantAction(who: This, filter: Kinds([Coordinate]), color: Some(White), even_stressed: true)]),
+            (label: "Match Galek's action bar", when: Event(ActionPerformed, This), mode: Must,
+                cond: EvAction(kind: Some(Coordinate)),
+                steps: [GrantAction(who: EvOther, filter: OnBarOf(This))]),
+        ])),
+        // At the start of the Engagement Phase, you may acquire a lock on an object at range 1-3 that has a friendly lock. If you do, break a friendly lock on that object.
+        "lieutenantlehuse-evacuationofdqar": Program((abilities: [(
+            label: "Take over a lock", when: Phase(Engagement, Start),
+            targets: [(objects: true, other: true, range: Some((1, 3)), via_probe: true,
+                cond: NumCmp(FriendlyLocks(Each), Ge, N(1))),
+                (side: Friendly, cond: HasLock(who: Each, on: Target(0)))],
+            steps: [Lock(Acquire(who: This, on: Target(0))),
+                If(HasLock(who: This, on: Target(0)), [Lock(Break(who: Target(1), on: Target(0)))], [])],
+        )])),
+        // Friendly TIE ships can acquire locks onto objects at range 0-3 of you, ignoring range restrictions.
+        "omega2-evacuationofdqar": Program((passives: [(
+            hook: LockBeyondThree, on: Friendly(()),
+            cond: All([Tie(Affected), Range(a: This, b: Each, min: 0, max: 3)]),
+        )])),
+        // While another friendly ship performs an attack, if you are at range 0-1 of the defender, you may suffer 1 [Critical Hit] damage to change 1 of the attacker's results to a [Critical Hit] result.
+        "tn3465": Program((abilities: [(
+            label: "Suffer a critical damage", when: Window(ModifyAttackDice),
+            cond: All([Side(Attacker, Friendly), Not(Is(This, Attacker)), Range(a: This, b: Defender, min: 0, max: 1),
+                Any([HasDie(Hit), HasDie(Blank), HasDie(Focus)])]),
+            steps: [Damage(who: This, hits: N(0), crits: N(1)), DiceChangeAny(Crit)],
+        )])),
+        // While you perform an attack, you may spend another friendly ship's lock on the defender to reroll any number of your results.
+        "lieutenantlehuse": Program((abilities: [(
+            label: "Use a friendly lock", when: Window(ModifyAttackDice),
+            cond: Is(This, Attacker),
+            targets: [(side: Friendly, other: true, cond: HasLock(who: Each, on: Defender))],
+            cost: [TokenOf(Target(0), LockOn(Defender), 1)],
+            steps: [DiceReroll(max: N(127))],
+        )])),
+        // After you fully execute a maneuver or perform a [Boost] action, each ship you moved through gains 2 jam tokens.
+        "nightfall": Program((abilities: [
+            (label: "Jam after maneuver",
+                when: Event(ManeuverExecuted, This), mode: Must,
+                cond: Maneuver(full: true),
+                steps: [ForEach(Where((cond: MovedThrough(Each))), [Gain(Each, Jam, N(2))])]),
+            (label: "Jam after boost",
+                when: Event(ActionPerformed, This), mode: Must,
+                cond: EvAction(kind: Some(Boost)),
+                steps: [ForEach(Where((cond: MovedThrough(Each))), [Gain(Each, Jam, N(2))])]),
+        ])),
+        // After you fully execute a maneuver or perform a [Boost] action, if you moved through an enemy ship, you may acquire a lock on that ship.
+        "breach": Program((abilities: [
+            (label: "Lock after maneuver",
+                when: Event(ManeuverExecuted, This),
+                cond: Maneuver(full: true),
+                targets: [(side: Enemy, cond: MovedThrough(Each))],
+                steps: [Lock(Acquire(who: This, on: Target(0)))]),
+            (label: "Lock after boost",
+                when: Event(ActionPerformed, This),
+                cond: EvAction(kind: Some(Boost)),
+                targets: [(side: Enemy, cond: MovedThrough(Each))],
+                steps: [Lock(Acquire(who: This, on: Target(0)))]),
+        ])),
+        // While you perform an attack, if there is a damaged ship friendly to the defender at range 0-1 of the defender, the defender cannot spend focus or calculate tokens.
+        "ember": Program((passives: [
+            (hook: NoSpend(Focus), on: Enemy(()), cond: All([
+                Is(This, Attacker), Is(Affected, Defender),
+                NumCmp(Count((side: Enemy, from: Defender, range: Some((0, 1)), cond: Damaged(Each))), Gt, N(0)),
+            ])),
+            (hook: NoSpend(Calculate), on: Enemy(()), cond: All([
+                Is(This, Attacker), Is(Affected, Defender),
+                NumCmp(Count((side: Enemy, from: Defender, range: Some((0, 1)), cond: Damaged(Each))), Gt, N(0)),
+            ])),
+        ])),
+        // After you lose a shield, you may spend 1 [Charge]. If you do, you may perform a bonus primary attack.
+        "quickdraw": Program((abilities: [(
+            label: "Bonus primary attack",
+            when: Event(ShieldLost, This),
+            cost: [Charge(1)],
+            steps: [BonusAttack(who: This, weapon: Primary)],
+        )])),
+        // While you perform a primary attack, if you are not stressed, you may gain 1 stress token to roll 1 additional attack die.
+        "scorch": Program((abilities: [(
+            label: "Take stress for attack die",
+            when: Window(BeforeAttackRoll),
+            cond: All([Is(This, Attacker), Attack(weapon: Primary, range: Some((1, 5))), Not(Stressed(This))]),
+            steps: [Gain(This, Stress, N(1)), AttackDiceMod(N(1))],
+        )])),
+        // While you perform a primary attack, if you are not stressed, you may gain 1 stress token to roll 1 additional attack die.
+        "scorch-evacuationofdqar": Same("scorch"),
+        // At the start of the Engagement Phase, you may choose a friendly ship at range 0-1. If you do, that ship removes 1 stress token.
+        "muse": Program((abilities: [(
+            label: "Remove stress",
+            when: Phase(Engagement, Start),
+            targets: [(side: Friendly, range: Some((0, 1)), cond: Stressed(Each))],
+            steps: [Remove(Target(0), Kind(Stress), N(1))],
+        )])),
+        // At the start of the engagement phase, if you have no green tokens, you may spend 1 [Charge] to gain an evade token.
+        "theta3-evacuationofdqar": Program((abilities: [(
+            label: "Gain evade",
+            when: Phase(Engagement, Start),
+            cond: HasToken(This, Color(Green), Eq, 0),
+            cost: [Charge(1)],
+            steps: [Gain(This, Evade, N(1))],
+        )])),
+        // Screech: after an enemy overlaps you, you may take one strain to give that ship one strain.
+        "screech-specialoperatives": Program((abilities: [(
+            label: "Share strain",
+            when: Event(Bumped, This),
+            cond: Side(EvOther, Enemy),
+            steps: [Gain(This, Strain, N(1)), Gain(EvOther, Strain, N(1))],
+        )])),
+        // W R3 dodaje kość przy ataku podstawowym.
+        "longshot-evacuationofdqar": Same("longshot"),
+        // Pulse: before engaging, spend either reinforce for an action on the action bar.
+        "pulse-specialoperatives": Program((abilities: [(
+            label: "Spend reinforce for action",
+            when: Window(BeforeEngage),
+            cost: [Token(AnyOf([Kind(ReinforceFore), Kind(ReinforceAft)]), 1)],
+            steps: [GrantAction(who: This, filter: OnBarOf(This))],
+        )])),
+        // Thunderclap: after a cannon attack take an ion token to attack the same ship with a primary weapon.
+        "thunderclap-specialoperatives": Program((abilities: [(
+            label: "Bonus primary attack",
+            when: Event(AttackEnd, This),
+            cond: Attack(weapon: Slot("Cannon")),
+            steps: [Gain(This, Ion, N(1)), BonusAttack(who: This, weapon: Primary, target: Some(Defender))],
+        )])),
+        // Captain Phasma: another nearby friendly ship must suffer damage for a matching result.
+        "captainphasma": Program((abilities: [(
+            label: "Assign damage to ally",
+            when: Window(AfterNeutralize), mode: Must,
+            cond: All([
+                Is(This, Defender), NumCmp(Add(RemainingHits, RemainingCrits), Ge, N(1)),
+                NumCmp(Count((side: Friendly, other: true, range: Some((0, 1)))), Ge, N(1)),
+            ]),
+            targets: [(side: Friendly, other: true, range: Some((0, 1)))],
+            steps: [SufferToCancel(Target(0))],
+        )])),
+        // Longshot: one additional die on a primary attack at range 3.
+        "longshot": Program((passives: [
+            (hook: AttackDice, value: 1, cond: Attack(weapon: Primary, range: Some((3, 3)))),
+        ])),
+        // While you are not damaged, treat your initiative value as 7.
+        "null": Program((passives: [(hook: Initiative, value: 7, cond: Not(Damaged(This)))])),
+        // While you are damaged, treat your initiative as 6.
+        "rush": Program((passives: [(hook: Initiative, value: 6, cond: Damaged(This))])),
+        // While you perform a primary attack, if you are not strained, you may gain 1 strain token to roll 1 additional die.
+        "dt798": Program((abilities: [
+            (
+                label: "Strain for attack die",
+                when: Window(BeforeAttackRoll),
+                cond: All([Is(This, Attacker), Attack(weapon: Primary), Not(Attack(weapon: Primary, range: Some((0, 0)))), Not(HasToken(This, Kind(Strain), Ge, 1))]),
+                steps: [Gain(This, Strain, N(1)), AttackDiceMod(N(1))],
+            ),
+        ])),
+        // While you perform a primary attack, you may spend your lock on the defender and a focus token to change all of your results to [Critical Hit] results.
+        "static": Program((abilities: [
+            (
+                label: "Convert all to critical hits",
+                when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), Attack(weapon: Primary), Any([HasDie(Blank), HasDie(Focus), HasDie(Hit)])]),
+                cost: [LockOn(Defender), Token(Kind(Focus), 1)],
+                steps: [DiceChange(from: Blank, to: Crit, count: N(127)), DiceChange(from: Focus, to: Crit, count: N(127)), DiceChange(from: Hit, to: Crit, count: N(127))],
+            ),
+        ])),
+        // After you perform a [Boost] action, you may spend 1 [Charge] to remove 1 non-lock red or orange token.
+        "juljerjerrod": Program((abilities: [
+            (
+                label: "Remove red or orange",
+                when: Event(ActionPerformed, This),
+                cond: All([EvAction(kind: Some(Boost)), HasToken(This, AnyOf([Color(Red), Color(Orange)]), Ge, 1)]),
+                cost: [Charge(1)],
+                steps: [Remove(This, AnyOf([Color(Red), Color(Orange)]), N(1))],
+            ),
+        ])),
+        // After you reload, each ship in your [Bullseye Arc] gains 1 deplete token.
+        "dread": Program((abilities: [
+            (
+                label: "Deplete ships in bullseye",
+                when: Event(ActionPerformed, This),
+                mode: Must,
+                cond: EvAction(kind: Some(Reload)),
+                steps: [ForEach(Where((arc: Some(Bullseye))), [Gain(Each, Deplete, N(1))])],
+            ),
+        ])),
+        // After a ship at range 1-2 gains a red or orange token, if you do not have that ship locked, you may acquire a lock on that ship.
+        "lieutenantrivas": Program((abilities: [
+            (
+                label: "Acquire lock",
+                when: Event(TokenGained, Any((range: Some((1, 2))))),
+                cond: All([EvToken(AnyOf([Color(Red), Color(Orange)])), Not(HasLock(who: This, on: Ev))]),
+                steps: [Lock(Acquire(who: This, on: Ev))],
+            ),
+            (
+                label: "Lock a ship receiving a red lock",
+                when: Event(LockAcquired, Any(())),
+                cond: All([Range(a: This, b: EvOther, min: 1, max: 2), Not(HasLock(who: This, on: EvOther))]),
+                steps: [Lock(Acquire(who: This, on: EvOther))],
+            ),
+        ])),
+        // After you suffer damage, you may spend 1 [Charge] to perform an action.
+        "lieutenanttavson": Program((abilities: [
+            (
+                label: "Perform an action",
+                when: Event(DamageSuffered, This),
+                cost: [Charge(1)],
+                steps: [GrantAction(who: This, filter: Any)],
+            ),
+        ])),
+        // During the Activation or Engagement Phase, after a ship in your [Front Arc] at range 0-2 gains 1 stress token, you may spend 1 [Charge]. If you do, that ship gains 1 tractor token.
+        "pettyofficerthanisson": Program((abilities: [
+            (
+                label: "Give tractor",
+                when: Event(TokenGained, Any((range: Some((0, 2)), arc: Some(Front)))),
+                cond: All([Any([Phase(Activation), Phase(Engagement)]), EvToken(Kind(Stress))]),
+                cost: [Charge(1)],
+                steps: [Gain(Ev, Tractor, N(1))],
+            ),
+        ])),
+        // During the Activation or Engagement Phase, after a ship in your [Front Arc] at range 0-2 gains 1 deplete or strain token, you may spend 1[Charge]. If you do, that ship gains 1 stress token.
+        "pettyofficerthanisson-evacuationofdqar": Program((abilities: [
+            (
+                label: "Give stress",
+                when: Event(TokenGained, Any((range: Some((0, 2)), arc: Some(Front)))),
+                cond: All([Any([Phase(Activation), Phase(Engagement)]), Any([EvToken(Kind(Strain)), EvToken(Kind(Deplete))])]),
+                cost: [Charge(1)],
+                steps: [Gain(Ev, Stress, N(1))],
+            ),
+        ])),
+        // While you defend or perform an attack, if you have a lock on the enemy ship, that ship's dice cannot be modified.
+        "midnight": Program((passives: [
+            (hook: UnmodifiableDice, value: 0, on: Enemy(()), cond: All([Any([Is(This, Attacker), Is(This, Defender)]), HasLock(who: This, on: Affected)])),
+        ])),
+        // While you defend or perform an attack, if you have a lock on the enemy ship, that ship's dice cannot be modified.
+        "midnight-evacuationofdqar": Same("midnight"),
+        // Setup: After placing forces, assign the Primed for Speed condition to yourself and up to 2 other friendly TIE/fo or TIE/sf Fighters that have no equipped [Modification] upgrades.
+        "lingaava": Program((abilities: [
+            (
+                label: "Assign Primed for Speed",
+                when: Setup,
+                mode: Must,
+                steps: [Condition(AssignCopy, "primedforspeed", This),
+                                ChooseShips((side: Friendly, other: true, count: (0, 2),
+                                cond: All([Not(HasUpgrade(Each, "Modification")), Any([
+                                    ShipType(Each, "tiefofighter"), ShipType(Each, "tiesffighter"),
+                                ])]))),
+                                ForEach(Targets, [Condition(AssignCopy, "primedforspeed", Each)])],
+            ),
+        ])),
+        // After another friendly ship is destroyed, perform an action even while stressed.
+        "avenger": Program((abilities: [
+            (
+                label: "Act after friendly loss",
+                when: Event(ShipDestroyed, Friendly((other: true))),
+                steps: [GrantAction(who: This, filter: Any, even_stressed: true)],
+            ),
+        ])),
+        // Single turret primary attacks gain a die against a defender in the rear arc.
+        "backdraft": Program((passives: [
+            (hook: AttackDice, value: 1, cond: All([Attack(weapon: Primary, arc: Some(Turret)), InArc(of: This, target: Defender, arc: Rear)])),
+        ])),
+        // Without shields, add a focus result when attacking a higher-initiative defender.
+        "zeta5-evacuationofdqar": Program((abilities: [
+            (
+                label: "Add focus against higher I",
+                when: Window(ModifyAttackDice),
+                mode: Must,
+                cond: All([Is(This, Attacker), Counter(This, Shield, Eq, N(0)), Initiative(Defender, Gt, Initiative(This))]),
+                steps: [DiceAdd(Focus)],
+            ),
+        ])),
+        // Choose a die to reroll while a ship you lock attacks.
+        "tamararyvora-legendsandrelics": Program((abilities: [
+            (
+                label: "Reroll locked attack die",
+                when: Window(ModifyAttackDice),
+                cond: HasLock(who: This, on: Attacker),
+                steps: [DiceReroll(max: N(1))],
+            ),
+        ])),
+        // With an active charge let a nearby lower initiative ally reroll a focus. Lose a charge on enemy destruction at range 0-3.
+        "captaincardinal": Program((abilities: [
+            (
+                label: "Reroll attack focus",
+                when: Window(ModifyAttackDice),
+                cond: All([Side(Attacker, Friendly), Range(a: This, b: Attacker, min: 1, max: 2), Initiative(Attacker, Lt, Initiative(This)), Counter(This, Charge, Ge, N(1)), HasDie(Focus)]),
+                steps: [DiceReroll(max: N(1), faces: [Focus])],
+            ),
+            (
+                label: "Reroll defense focus",
+                when: Window(ModifyDefenseDice),
+                cond: All([Side(Defender, Friendly), Range(a: This, b: Defender, min: 1, max: 2), Initiative(Defender, Lt, Initiative(This)), Counter(This, Charge, Ge, N(1)), HasDie(Focus)]),
+                steps: [DiceReroll(max: N(1), faces: [Focus])],
+            ),
+            (
+                label: "Lose charge on enemy loss",
+                when: Event(ShipDestroyed, Enemy((range: Some((0, 3))))),
+                mode: Must,
+                steps: [Lose(This, Charge, N(1))],
+            ),
+        ])),
+        // After a bullseye attack with a non-lock red or orange token, attack a different target.
+        "wrath": Program((abilities: [
+            (
+                label: "Attack another target",
+                when: Event(AttackEnd, This),
+                cond: All([Attack(arc: Some(Bullseye)), HasToken(This, AnyOf([Color(Red), Color(Orange)]), Ge, 1)]),
+                steps: [BonusAttack(who: This, weapon: Any, fresh: Target)],
+            ),
+        ])),
+        // Reroll up to one attack die from each roll for a friendly mine or bomb at range 0-2.
+        "grudge": Program((
+            passives: [(hook: ReviewDeviceRoll)],
+            abilities: [(
+                label: "Reroll one device die", when: Window(AfterAbilityRoll), limit: Unlimited,
+                cond: DeviceRoll, steps: [RepeatDeviceDie],
+            )],
+        )),
+    },
+)

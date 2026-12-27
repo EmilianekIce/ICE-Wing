@@ -1,0 +1,16 @@
+// Krok 12b.7: dużo kości (7 czerwonych, 16 zielonych = MAX_DICE) mieści się w tackach bez
+// nakładania (przy 16 rzędy się stykają).
+// icewing --script docs\scripts\e12b-dice-many.ron --screenshot scratch\e12b\dice-many.png
+//         --exit-after 200 --offline --data-dir scratch\ds12b --pack pack
+(
+    host: true,
+    bot: true,
+    steps: [
+        TestShip(0),
+        Guest(TestShip(1)),
+        WaitShips(2),
+        Roll(red: 7),
+        Guest(Roll(green: 16)),
+        PrintHash,
+    ],
+)

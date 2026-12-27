@@ -1,0 +1,238 @@
+// Próbka P.14.0 krok 2 (PLAN.md): pełne wpisy wg P-D14 dla 15 losowych kart klasy D z pilots-a.csv,
+// spoza P.11 i spoza próbek P-D14. Losowanie: scratch\tools\classify_pilots_a.py, random.Random(140).
+// Typy i nazwy jak w icewing-core\src\ability.rs (szkic P.13.0). Elementy spoza dzisiejszego słownika są
+// oznaczone komentarzem "NEW" (pojęcie z kolumny `potrzeby`) albo "etap 14" (warianty, które dopisze etap 14);
+// tych wpisów nie da się wczytać, dopóki wariant nie istnieje.
+// Wynik: 5 z 15 mieści się w dzisiejszym słowniku bez zmian (ahsokatano, ahsokatano-rz1awing, ezrabridger,
+// sapphire2-battleoverendor, wolffe); 7 potrzebuje NEW (anakinskywalker-eta2actis, backstabber-battleofyavin,
+// dineeellberger, goji, idenversio-battleofyavin, ricolie, ursawren-legendsandrelics: porównanie liczb, nazwa
+// pilota/typ statku, prędkość ujawnionego manewru, zapobieganie obrażeniom, okno przed rzutem obrony, liczba
+// urządzeń); 4 czeka na warianty etapu 14 (captainjonus-swz98, goji, lieutenanthebsly-battleoverendor,
+// lieutenantlorrir). Żadna nie wymaga Special.
+{
+    // After you fully execute a maneuver, you may choose a friendly ship at range 0-1 and spend 1 [Force].
+    // That ship may perform an action, even if it is stressed.
+    "ahsokatano": Program((
+        abilities: [(
+            label: "Force: friendly ship acts",
+            when: Event(ManeuverExecuted, This),
+            cond: Maneuver(full: true),
+            targets: [(side: Friendly, range: Some((0, 1)))],
+            cost: [Force(1)],
+            steps: [GrantAction(who: Target(0), filter: Any, even_stressed: true)],
+        )],
+    )),
+
+    // After you fully execute a maneuver, you may choose a friendly ship at range 1-2 and spend 2 [Force].
+    // That ship may perform an action, even while stressed.
+    "ahsokatano-rz1awing": Program((
+        abilities: [(
+            label: "2 Force: friendly ship acts",
+            when: Event(ManeuverExecuted, This),
+            cond: Maneuver(full: true),
+            targets: [(side: Friendly, range: Some((1, 2)))],
+            cost: [Force(2)],
+            steps: [GrantAction(who: Target(0), filter: Any, even_stressed: true)],
+        )],
+    )),
+
+    // After you or a friendly Obi-Wan Kenobi ship at range 0-3 executes a maneuver, if there are more enemy
+    // ships than other friendly ships at range 0-1 of that ship, you may spend 1 [Force]. If you do, that ship
+    // removes 1 red token of your choice.
+    "anakinskywalker-eta2actis": Program((
+        abilities: [(
+            label: "Force: remove red token",
+            when: Event(ManeuverExecuted, Friendly((
+                range: Some((0, 3)),
+                // NEW:ShipName (Named: pilot o tej nazwie, dowolny wariant karty)
+                cond: Any([Is(Each, This), Named(Each, "Obi-Wan Kenobi")]),
+            ))),
+            // NEW:CondCount (Cond::NumCmp(Num, Cmp, Num))
+            cond: NumCmp(
+                Count((side: Enemy, range: Some((0, 1)), from: Ev)),
+                Gt,
+                Count((side: Friendly, range: Some((0, 1)), from: Ev, cond: Not(Is(Each, Ev)))),
+            ),
+            cost: [Force(1)],
+            steps: [Remove(Ev, Color(Red), N(1))],
+        )],
+    )),
+
+    // While you perform a primary attack, if a friendly Darth Vader or "Mauler" Mithel is in your [Left Arc]
+    // or [Right Arc] at range 0-1, roll 1 additional attack die.
+    "backstabber-battleofyavin": Program((
+        passives: [(
+            hook: AttackDice,
+            value: 1,
+            cond: All([
+                Attack(weapon: Primary),
+                // NEW:CondCount, NEW:ShipName
+                NumCmp(
+                    Count((
+                        side: Friendly,
+                        other: true,
+                        range: Some((0, 1)),
+                        arc: Some(AnyOf([Left, Right])),
+                        cond: Any([Named(Each, "Darth Vader"), Named(Each, "\"Mauler\" Mithel")]),
+                    )),
+                    Ge,
+                    N(1),
+                ),
+            ]),
+        )],
+    )),
+
+    // After you drop or launch a device, gain an evade token.
+    "captainjonus-swz98": Program((
+        abilities: [(
+            label: "Device: gain evade",
+            // etap 14: Ev::DeviceDropped (ma obejmować także wystrzelenie)
+            when: Event(DeviceDropped, This),
+            mode: Must,
+            steps: [Gain(This, Evade, N(1))],
+        )],
+    )),
+
+    // While you defend or perform an attack, if the speed of your revealed maneuver is the same as the enemy
+    // ship's, that ship's dice cannot be modified.
+    "dineeellberger": Program((
+        abilities: [
+            (
+                label: "Same speed: attacker cannot modify",
+                when: Event(AttackDeclared, Enemy(())),
+                mode: Must,
+                // NEW:RevealedManeuver (Num::Speed: prędkość ujawnionego manewru statku)
+                cond: All([Is(EvOther, This), NumCmp(Speed(This), Eq, Speed(Ev))]),
+                steps: [Timed(hook: NoDiceMods, value: 0, who: Ev, until: EndOfAttack)],
+            ),
+            (
+                label: "Same speed: defender cannot modify",
+                when: Event(AttackDeclared, This),
+                mode: Must,
+                // NEW:RevealedManeuver
+                cond: NumCmp(Speed(This), Eq, Speed(EvOther)),
+                steps: [Timed(hook: NoDiceMods, value: 0, who: EvOther, until: EndOfAttack)],
+            ),
+        ],
+    )),
+
+    // While you defend or perform an attack, if you are stressed, you may spend 1 [Force] to change up to 2 of
+    // your [Focus] results to [Evade] or [Hit] results.
+    "ezrabridger": Program((
+        abilities: [
+            (
+                label: "Force: 2 focus to hits",
+                when: Window(ModifyAttackDice),
+                cond: All([Is(Attacker, This), Stressed(This)]),
+                cost: [Force(1)],
+                steps: [DiceChange(from: Focus, to: Hit, count: 2)],
+            ),
+            (
+                label: "Force: 2 focus to evades",
+                when: Window(ModifyDefenseDice),
+                cond: All([Is(Defender, This), Stressed(This)]),
+                cost: [Force(1)],
+                steps: [DiceChange(from: Focus, to: Evade, count: 2)],
+            ),
+        ],
+    )),
+
+    // While a friendly ship at range 0-3 defends, it may roll 1 additional defense die for each friendly bomb
+    // at 0-1 of it.
+    "goji": Program((
+        abilities: [(
+            label: "Extra defense dice per bomb",
+            // NEW:Window::BeforeDefenseRoll
+            when: Window(BeforeDefenseRoll),
+            cond: All([Side(Defender, Friendly), Range(a: This, b: Defender, min: 0, max: 3)]),
+            // NEW:DiceModNum, NEW:CountDevices (etap 14: urządzenia na stole)
+            steps: [DefenseDiceModBy(CountDevices(side: Friendly, kind: Bomb, range: (0, 1), from: Defender))],
+        )],
+    )),
+
+    // Before a friendly TIE at range 0-1 would suffer damage, you may spend 2 [Charge]. If you do, prevent 1
+    // damage.
+    "idenversio-battleofyavin": Program((
+        abilities: [(
+            label: "2 charges: prevent 1 damage",
+            // Moment przed zadaniem obrażeń (zastępowalny jak TokenGained)
+            when: Event(DamageSuffered, Friendly((
+                range: Some((0, 1)),
+                // NEW:ShipName (ShipType: typ statku zawiera "TIE")
+                cond: ShipType(Each, "TIE"),
+            ))),
+            cost: [Charge(2)],
+            // NEW:DamageReplace
+            steps: [PreventDamage(who: Ev, n: N(1))],
+        )],
+    )),
+
+    // After you defend, you may perform a red [Boost] action, even while stressed.
+    "lieutenanthebsly-battleoverendor": Program((
+        abilities: [(
+            label: "Red boost after defending",
+            when: Event(Defended, This),
+            // etap 14: ActionKind::Boost
+            steps: [GrantAction(who: This, filter: Kinds([Boost]), color: Some(Red), even_stressed: true)],
+        )],
+    )),
+
+    // While you barrel roll, you must use the ([Bank Left] or [Bank Right]) template instead of the [Straight]
+    // template.
+    "lieutenantlorrir": Program((
+        // etap 14: hak szablonu beczki
+        passives: [(hook: BarrelRollTemplate(Bank), value: 0)],
+    )),
+
+    // While you defend or perform a primary attack, if the speed of your revealed maneuver is higher than the
+    // enemy ship's, roll 1 additional die.
+    "ricolie": Program((
+        passives: [
+            // NEW:RevealedManeuver
+            (hook: DefenseDice, value: 1, cond: All([Is(Defender, This), NumCmp(Speed(This), Gt, Speed(Attacker))])),
+            (hook: AttackDice, value: 1, cond: All([Attack(weapon: Primary), NumCmp(Speed(This), Gt, Speed(Defender))])),
+        ],
+    )),
+
+    // While you defend, if you are focused, roll 1 additional defense die.
+    "sapphire2-battleoverendor": Program((
+        passives: [(hook: DefenseDice, value: 1, cond: HasToken(This, Kind(Focus), Ge, 1))],
+    )),
+
+    // After you acquire a lock on an enemy ship, if there are no enemy ships at range 0-1 of you, you may gain
+    // 1 reinforce token.
+    "ursawren-legendsandrelics": Program((
+        abilities: [(
+            label: "Gain reinforce",
+            when: Event(LockAcquired, This),
+            // NEW:CondCount
+            cond: All([Side(EvOther, Enemy), NumCmp(Count((side: Enemy, range: Some((0, 1)))), Eq, N(0))]),
+            steps: [Choose([
+                (label: "Reinforce fore", steps: [Gain(This, ReinforceFore, N(1))]),
+                (label: "Reinforce aft", steps: [Gain(This, ReinforceAft, N(1))]),
+            ])],
+        )],
+    )),
+
+    // While you perform a primary [Front Arc] attack, you may spend 1 [Charge] to reroll 1 attack die. While you
+    // perform a primary [Rear Arc] attack, you may recover 1 [Charge] to roll 1 additional attack die.
+    "wolffe": Program((
+        abilities: [
+            (
+                label: "Charge: reroll 1 (front arc)",
+                when: Window(ModifyAttackDice),
+                cond: All([Is(Attacker, This), Attack(weapon: Primary), InArc(of: This, target: Defender, arc: Front)]),
+                cost: [Charge(1)],
+                steps: [DiceReroll(max: N(1))],
+            ),
+            (
+                // Łuk ataku przybliżony położeniem obrońcy w łuku tylnym. Brak warunku "ładunek poniżej
+                // maksimum" (Num nie ma maksimum licznika karty): przy pełnym liczniku Recover nic nie da.
+                label: "Recover charge: +1 die (rear arc)",
+                when: Window(BeforeAttackRoll),
+                cond: All([Is(Attacker, This), Attack(weapon: Primary), InArc(of: This, target: Defender, arc: Rear)]),
+                steps: [Recover(This, Charge, N(1)), AttackDiceMod(1)],
+            ),
+        ],
+    )),
+}

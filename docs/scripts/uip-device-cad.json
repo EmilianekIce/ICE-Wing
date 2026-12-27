@@ -1,0 +1,9 @@
+{
+  "name": "Cad Bane",
+  "faction": "scumandvillainy",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {"id": "bobafett", "ship": "firesprayclasspatrolcraft", "upgrades": {"device": ["ionbombs"], "crew": ["cadbane"]}}
+  ]
+}

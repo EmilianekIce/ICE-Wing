@@ -1,0 +1,11 @@
+// Krok UI.6: ekran startowy bez sesji. Trzy elementy główne: pole `Your name` (tu "Wedge"),
+// `Host a game` (Primary), `Join a game` z polem kodu i `Paste` (`Join` wyszarzony, dopóki pole
+// jest puste); pod spodem `Continue` z ostatnimi zapisami, gdy w profilu są zapisy hosta.
+// W rogu `Settings`. Żadnych wersji danych ani diagnostyki.
+// icewing --offline --data-dir scratch\dsui --pack pack
+//         --script docs\scripts\ui-start.ron --screenshot scratch\ui\start.png --exit-after 60
+(
+    steps: [
+        Setting("player_name", "Wedge"),
+    ],
+)

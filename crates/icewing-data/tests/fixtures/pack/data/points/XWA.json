@@ -1,0 +1,35 @@
+{
+  "id": "XWA",
+  "revision": "r1",
+  "effective_date": "2026-01-01",
+  "format": "XWA fixture",
+  "pilots": {
+    "aceone": {
+      "cost": 6,
+      "loadout": 12,
+      "legal": {
+        "standard": true
+      },
+      "restricted": 0
+    },
+    "ghostpilot": {
+      "cost": 2,
+      "loadout": 0
+    },
+    "novapilot-xwa": {
+      "cost": 4,
+      "loadout": 0,
+      "legal": {
+        "standard": true
+      }
+    }
+  },
+  "upgrades": {
+    "boostcoil": {
+      "cost": 3
+    },
+    "fluxcap-xwa": {
+      "cost": 1
+    }
+  }
+}

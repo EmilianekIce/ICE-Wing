@@ -1,0 +1,9 @@
+(host: true, steps: [
+    Camera(focus: (0.0, -65.0), heading: 0.0, pitch: 86.0, distance: 820.0),
+    Squad("training-commandos.json"), WaitShips(1),
+    Act(SetPose(object: 1, pose: (x: 0, y: 160000, heading: 0))),
+    WaitSeq(4), Act(SetPhase(phase: System, round: 1)),
+    ClickCard(ship: 1, slot: Upgrade(0), pick: Some(0)), WaitSeq(6),
+    NextPhase, WaitSeq(7),
+    ExpectDevices([(Commando(ClanWren), 0)]), CloseMenu, PrintHash,
+])
