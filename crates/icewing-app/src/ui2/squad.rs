@@ -28,10 +28,34 @@ use crate::game::Game;
 use crate::table::SelectGameShip;
 use crate::text as t;
 
-/// Najszersza zakładka i plakietka.
+/// Szerokości własnych zakładek i plakietek przeciwnika.
 const TAB_MAX_W: f32 = 200.0;
+const TAB_MIN_W: f32 = 76.0;
+const TAB_GAP: f32 = 4.0;
 const PLATE_MAX_W: f32 = 172.0;
 const PLATE_MIN_W: f32 = 112.0;
+
+fn tab_width(width: f32, count: usize) -> f32 {
+    let n = count as f32;
+    ((width - TAB_GAP * (n - 1.)) / n)
+        .floor()
+        .clamp(TAB_MIN_W, TAB_MAX_W)
+}
+
+/// W bardzo wąskim oknie lub przy dużym powiększeniu zostają kółko
+/// i przeciąganie. Suwak nie przykrywa ikon kadłuba i tarcz.
+fn tab_scroll(ui: &mut egui::Ui) -> egui::ScrollArea {
+    use egui::scroll_area::{DragScroll, ScrollBarVisibility, ScrollSource};
+    ui.style_mut().always_scroll_the_only_direction = true;
+    egui::ScrollArea::horizontal()
+        .id_salt("squad_strip_scroll")
+        .min_scrolled_width(0.)
+        .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
+        .scroll_source(ScrollSource {
+            drag: DragScroll::Always,
+            ..Default::default()
+        })
+}
 
 /// Statki przeciwnika w kolejności inicjatywy (rosnąco), przy równej po numerze.
 fn opponent_order(st: &GameState, me: PlayerId) -> Vec<ObjectId> {
@@ -53,6 +77,7 @@ pub fn squad_ui(
     selected: Res<Selected>,
     mut select: ResMut<SelectGameShip>,
     mut cards: ResMut<CardsUi>,
+    mut last_tab: Local<(Option<ObjectId>, f32)>,
 ) -> Result {
     let Some(s) = game.session.as_ref() else {
         return Ok(());
@@ -72,9 +97,11 @@ pub fn squad_ui(
     let own = selection::own_tab_order(st, me);
     if cards.own_open && !own.is_empty() {
         let rect = layout.squad_tabs;
-        let gap = 4.0;
+        let gap = TAB_GAP;
         let n = own.len() as f32;
-        let tab_w = ((rect.width() - gap * (n - 1.0)) / n).clamp(98., TAB_MAX_W);
+        let tab_w = tab_width(rect.width(), own.len());
+        let focus = *last_tab != (current, rect.width());
+        *last_tab = (current, rect.width());
         area(&ctx, "ui2_squad_tabs", rect, |ui| {
             // Nieprzezroczyste tło pod pasem: napisy stołu (`dial set`) nie prześwitują przez
             // szczeliny między zakładkami ani przez półprzezroczyste zakładki.
@@ -93,48 +120,48 @@ pub fn squad_ui(
                 },
                 th.col.app_bg,
             );
-            ui.spacing_mut().scroll.floating_allocated_width = 0.;
-            egui::ScrollArea::horizontal()
-                .id_salt("squad_strip_scroll")
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = gap;
-                        for (pos, &id) in own.iter().enumerate() {
-                            let Some(ship) = st.ship(id) else {
-                                continue;
-                            };
-                            let sx = stats(ship);
-                            let tab = ShipTab {
-                                init: icewing_core::rules::initiative(st, id),
-                                player: me.index() + 1,
-                                name: &t::damaged_name(&ship.name, ship),
-                                hull: sx.hull,
-                                shield: sx.shields,
-                                key: (pos < 8).then(|| pos as u8 + 1),
-                                dial_set: (st.phase == Phase::Planning)
-                                    .then(|| st.dials.contains_key(&id)),
-                                selected: current == Some(id),
-                            };
-                            let r = w::ship_tab(ui, Id::new(("ui2_tab", id)), tab, tab_w);
-                            let r = r
-                                .on_hover_text(format!(
-                                    "{} · {}",
-                                    game.names.get(ship.owner),
-                                    t::ship_label(st, id)
-                                ))
-                                .on_hover_cursor(egui::CursorIcon::PointingHand);
-                            if let Some(c) = pulse(id) {
-                                outline(ui, r.rect, c);
-                            }
-                            if r.clicked() {
-                                pick = Some(id);
-                            }
-                            if r.hovered() {
-                                hover = Some(id);
-                            }
+            tab_scroll(ui).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    for (pos, &id) in own.iter().enumerate() {
+                        let Some(ship) = st.ship(id) else {
+                            continue;
+                        };
+                        let sx = stats(ship);
+                        let tab = ShipTab {
+                            init: icewing_core::rules::initiative(st, id),
+                            player: me.index() + 1,
+                            name: &t::damaged_name(&ship.name, ship),
+                            hull: sx.hull,
+                            shield: sx.shields,
+                            key: (pos < 8).then(|| pos as u8 + 1),
+                            dial_set: (st.phase == Phase::Planning)
+                                .then(|| st.dials.contains_key(&id)),
+                            selected: current == Some(id),
+                        };
+                        let r = w::ship_tab(ui, Id::new(("ui2_tab", id)), tab, tab_w);
+                        if focus && current == Some(id) {
+                            r.scroll_to_me(None);
                         }
-                    })
-                });
+                        let r = r
+                            .on_hover_text(format!(
+                                "{} · {}",
+                                game.names.get(ship.owner),
+                                t::ship_label(st, id)
+                            ))
+                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        if let Some(c) = pulse(id) {
+                            outline(ui, r.rect, c);
+                        }
+                        if r.clicked() {
+                            pick = Some(id);
+                        }
+                        if r.hovered() {
+                            hover = Some(id);
+                        }
+                    }
+                })
+            });
         });
     }
     // Plakietki przeciwnika u góry.
@@ -272,4 +299,74 @@ fn outline(ui: &egui::Ui, rect: Rect, color: egui::Color32) {
         egui::Stroke::new(2.0, color),
         egui::StrokeKind::Outside,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui2::layout::{self, LayoutFlags};
+
+    #[test]
+    fn eight_tabs_fit_with_cards_open_and_still_scroll_on_tiny_screens() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, true, None);
+        let frame = |width, events| {
+            let mut last = Rect::NOTHING;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.set_width(width);
+                    tab_scroll(ui).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = TAB_GAP;
+                            for k in 1..=8 {
+                                let tab = ShipTab {
+                                    init: 1,
+                                    player: 1,
+                                    name: "Academy Pilot 5",
+                                    hull: (3, 3),
+                                    shield: (0, 0),
+                                    key: Some(k),
+                                    dial_set: Some(false),
+                                    selected: k == 8,
+                                };
+                                last =
+                                    w::ship_tab(ui, Id::new(("tab", k)), tab, tab_width(width, 8))
+                                        .rect;
+                            }
+                        });
+                    });
+                },
+            );
+            output.textures_delta.clear();
+            last
+        };
+        for width in [1920., 1280., 1024.] {
+            let layout = layout::compute(
+                vec2(width, 720.),
+                LayoutFlags {
+                    dock: true,
+                    console: true,
+                    ..Default::default()
+                },
+            );
+            let available = layout.squad_tabs.width();
+            let last = frame(available, vec![]);
+            assert!(last.right() <= available, "screen {width}: {last:?}");
+        }
+        let initial = frame(350., vec![egui::Event::PointerMoved(pos2(20., 15.))]);
+        let _ = frame(
+            350.,
+            vec![egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0., -80.),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert!(frame(350., vec![]).left() < initial.left());
+    }
 }

@@ -30,8 +30,8 @@ Use **Scramble the Transmissions** for the first run. The host selects the missi
 
 1. **Check the obstacle lists.** ICE-Wing takes a valid set of three obstacles from each XWS list. If a list is missing its set, choose three different tokens in the gallery and click **Confirm selection**. Reopen **Obstacles** on the top bar to revise your set before the roll.
 2. **Roll first player.** Check that both players see the same result. Try placing an obstacle before completing the objectives. The game should reject it and leave the table unchanged.
-3. **Place the objectives.** In Scramble, the central satellite is already on the mat. Take turns placing the other two. Use `Q` and `E` to rotate by 15° or hold `Shift` for 1° steps. Click to place. Check the orientation from both windows.
-4. **Place all six obstacles.** The player whose turn it is can pick any remaining token, including one from the other player's set. Try a position too close to an edge and another overlapping an objective. Check the reason for each refusal, then pick a legal position. You can adjust the most recent obstacle you placed until the next placement. Once your opponent places a token, try dragging or undoing your earlier placement. It should stay put.
+3. **Place the objectives.** In Scramble, the central satellite is already on the mat. Take turns placing the other two. Use `Q` and `E` to rotate by 15° or hold `Shift` for 1° steps. Only the player placing the token should see the teal area for its center. Click to place. Check the orientation from both windows.
+4. **Place all six obstacles.** Pick an obstacle, click **Cancel** and check that all six tiles reappear and the tint disappears. Repeat with `Esc`. Pick any remaining token, including one from the other player's set. Try a position too close to an edge and another overlapping an objective. Check the reason for each refusal, then pick a legal position. You can adjust your most recent obstacle until the next placement. Once your opponent places a token, try dragging or undoing your earlier placement. It should stay put.
 5. **Deploy ships.** Follow the initiative order shown by the game. Drag a ship with the left mouse button and use `Q` or `E` to turn it. If it has a turret, set its initial facing under **Attack**. Check that deploying the next ship locks the previous ship's position and turret. Resolve any required card or device placements at their own steps.
 6. **Start round 1.** Choose **Next phase**. An incomplete setup should tell you what is missing. Both clients should enter Planning together.
 
@@ -43,6 +43,7 @@ These shortcuts apply to the player window. Click outside chat and other text fi
 | --- | --- |
 | Select a ship | Left click, or `1`–`8` for your own ships in initiative order |
 | Cycle through ships | `Tab` or `Shift+Tab` |
+| Scroll the pilot tabs in a narrow window | Drag the bottom strip or use the mouse wheel over it |
 | Reveal and execute a dial | `Space` once per step |
 | Start an attack | `A`, then click a target |
 | Cancel a selection, deselect or open the game menu | `Esc` |

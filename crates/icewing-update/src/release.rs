@@ -131,9 +131,15 @@ pub fn check_latest() -> Result<Option<String>, String> {
     Ok(latest()?.map(|r| r.version.to_string()))
 }
 
-fn download(input: impl Read, file: &mut File, release: &Release) -> Result<(), String> {
+fn download(
+    input: impl Read,
+    file: &mut File,
+    release: &Release,
+    mut progress: impl FnMut(u8),
+) -> Result<(), String> {
     let mut stream = input.take(release.size + 1);
     let mut left = release.size;
+    let mut last_percent = 0;
     let mut digest = Sha256::new();
     let mut buf = vec![0; 128 * 1024];
     loop {
@@ -147,6 +153,11 @@ fn download(input: impl Read, file: &mut File, release: &Release) -> Result<(), 
         digest.update(&buf[..n]);
         file.write_all(&buf[..n])
             .map_err(|_| "Cannot save update")?;
+        let percent = ((release.size - left) * 100 / release.size) as u8;
+        if percent != last_percent {
+            progress(percent);
+            last_percent = percent;
+        }
     }
     if left != 0 || digest.finalize()[..] != release.hash {
         return Err("Update size or checksum mismatch".into());
@@ -205,9 +216,19 @@ fn replace(exe: &Path, staged: &Path) -> io::Result<()> {
 
 /// Install only the release signed for this OS and version. No shell, elevation or auto-launch.
 pub fn install_latest() -> Result<Option<String>, String> {
+    install_latest_with_progress(|_, _| {})
+}
+
+/// Reports a newer signed release before staging it, then whole download percentages.
+/// Only the return value indicates a successful verification and installation.
+pub fn install_latest_with_progress(
+    mut progress: impl FnMut(&str, u8),
+) -> Result<Option<String>, String> {
     let Some(release) = latest()? else {
         return Ok(None);
     };
+    let version = release.version.to_string();
+    progress(&version, 0);
     let exe = std::env::current_exe().map_err(|_| "Cannot locate application")?;
     let dir = exe.parent().ok_or("Cannot locate application directory")?;
     let mut file = {
@@ -222,8 +243,11 @@ pub fn install_latest() -> Result<Option<String>, String> {
         file
     };
     let url = format!("{RELEASES}/download/v{}/{}", release.version, release.name);
-    let result =
-        request(&url, 3600).and_then(|mut body| download(body.as_reader(), &mut file, &release));
+    let result = request(&url, 3600).and_then(|mut body| {
+        download(body.as_reader(), &mut file, &release, |percent| {
+            progress(&version, percent);
+        })
+    });
     drop(file);
     let mut state = INSTALL.lock().map_err(|_| "Update stopped")?;
     let Some(path) = state.staged.take() else {
@@ -239,7 +263,7 @@ pub fn install_latest() -> Result<Option<String>, String> {
     replace(&exe, &path).map_err(
         |_| "Cannot replace program. Check folder permissions and previous version backup.",
     )?;
-    Ok(Some(release.version.to_string()))
+    Ok(Some(version))
 }
 
 #[cfg(test)]
@@ -304,7 +328,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         for bad in ["abcd", "ab", "xyz"] {
             let mut tmp = NamedTempFile::new_in(root.path()).unwrap();
-            assert!(download(bad.as_bytes(), tmp.as_file_mut(), &release).is_err());
+            assert!(download(bad.as_bytes(), tmp.as_file_mut(), &release, |_| {}).is_err());
         }
         let exe = root.path().join("game");
         let staged = root.path().join("new");
@@ -312,7 +336,15 @@ mod tests {
         fs::write(&exe, b"old").unwrap();
         assert!(replace(&exe, &staged).is_err());
         assert_eq!(fs::read(&exe).unwrap(), b"old");
-        download(&b"abc"[..], &mut File::create(&staged).unwrap(), &release).unwrap();
+        let mut progress = Vec::new();
+        download(
+            b"a".as_slice().chain(b"bc".as_slice()),
+            &mut File::create(&staged).unwrap(),
+            &release,
+            |percent| progress.push(percent),
+        )
+        .unwrap();
+        assert_eq!(progress, [33, 100]);
         replace(&exe, &staged).unwrap();
         assert_eq!(fs::read(&exe).unwrap(), b"abc");
         assert_eq!(fs::read(&backup).unwrap(), b"old");

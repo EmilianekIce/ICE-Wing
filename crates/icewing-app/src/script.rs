@@ -294,6 +294,15 @@ pub enum Step {
         id: ObjectId,
         pose: Pose,
     },
+    /// Do zrzutów po losowym rzucie. Bot wykonuje ten krok tylko w swojej kolejce.
+    PlaceIfTurn(Action),
+    /// Wybierz na stole przeszkodę albo kolejny cel, bez zatwierdzania pozycji.
+    PreviewPlacement {
+        #[serde(default)]
+        obstacle: Option<ObjectId>,
+        #[serde(default)]
+        degrees: i32,
+    },
     /// Każdy statek umieszcza właściciel w kolejności wynikającej ze stanu.
     /// W trybie bota wspólna lista, przy dwóch oknach osobna lista na gracza.
     DeployShips(Vec<(ObjectId, Pose)>),
@@ -1043,6 +1052,42 @@ fn exec(
             s.roll(spec);
         }
         Step::Act(a) => s.propose(a.clone()),
+        Step::PlaceIfTurn(action) => {
+            let actor = match action {
+                Action::PlaceObstacle { .. } => rules::obstacle::placing(s.state()),
+                Action::PlaceSatellite { .. } => rules::mission::placing(s.state()),
+                _ => return Err("PlaceIfTurn expects PlaceObstacle or PlaceSatellite".into()),
+            };
+            if actor == Some(s.me()) {
+                s.propose(action.clone());
+            }
+        }
+        Step::PreviewPlacement { obstacle, degrees } => {
+            use crate::measure::{Tool, obstacles::Grab};
+            let st = s.state();
+            if !cx.echo {
+                return Err("PreviewPlacement requires the local player".into());
+            }
+            let degrees = degrees.rem_euclid(360);
+            cx.measure.tool = if let Some(id) = obstacle {
+                let mut grab = st
+                    .obstacles
+                    .token(*id)
+                    .and_then(|token| Grab::new(st, token))
+                    .filter(|grab| grab.active(st, s.me()))
+                    .ok_or_else(|| format!("Cannot pick up obstacle {id}"))?;
+                grab.rotate(degrees);
+                Tool::Obstacle(grab)
+            } else if rules::mission::placing(st) == Some(s.me()) {
+                Tool::Satellite {
+                    scenario: st.mission.scenario,
+                    index: st.mission.satellites().len(),
+                    heading: degrees * 1000,
+                }
+            } else {
+                return Err("No local objective placement".into());
+            };
+        }
         Step::DeployShips(ships) => {
             let st = s.state();
             if !rules::deployment::active(st) {

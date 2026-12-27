@@ -466,7 +466,6 @@ fn top_bar(
         super::obstacles::window(&ctx, &mut overlays.obstacles, choices.editing(), |ui| {
             if let Some(tool) = choices.panel(ui, st, s.me(), &game.names, &mut out) {
                 measure.tool = tool;
-                ui.close();
             }
         });
     } else if overlays.mission && !covered {
@@ -491,7 +490,7 @@ fn top_bar(
                     if let Some(state) = roll_button(st, s.me()) {
                         roll_ui(ui, state, s, &game, &mut out);
                     } else if placement_ui(ui, st, s.me(), &game.names, &mut measure) {
-                        ui.close();
+                        ui.close_kind(egui::UiKind::Window);
                     }
                 }
             });
@@ -822,7 +821,7 @@ fn mission_panel(
                     .clicked()
             {
                 out.push(GameCmd::Propose(Action::ForgetKnowledge { ship }));
-                ui.close();
+                ui.close_kind(egui::UiKind::Window);
             }
         }
     } else if scenario == Scenario::Manual
@@ -986,7 +985,7 @@ fn right_group(
                 .add(button(Kind::Secondary, t::CANCEL).key("Esc"))
                 .clicked()
             {
-                measure.tool = Tool::None;
+                overlays.cancel_placement(measure);
             }
         }
         _ if let Some(label) = setup.label(me) => {

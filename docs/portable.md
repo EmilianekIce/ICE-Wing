@@ -61,6 +61,13 @@ python3 docs/scripts/portable.py target/release/icewing scratch/release-pack dis
 
 The Linux build requires a Vulkan driver and system libraries for the desktop, audio and input devices. On X11, check that `libxkbcommon-x11.so.0` is available. If you copy the file through Windows, restore the execute permission with `chmod +x`.
 
+On a normal launch with the default profile, the portable build creates a per-user menu entry and icon. Wayland matches the window to this entry by its application ID. X11 also receives the icon directly. After moving the executable, open it once from its new location to update the launcher. Edited launchers and existing icons are preserved. Scripts, observer processes, previous-version backups and launches with `--data-dir` skip registration.
+
+To remove the launcher and icon, delete these two files under `$XDG_DATA_HOME` (usually `~/.local/share`).
+
+- `applications/io.github.EmilianekIce.ICEWing.desktop`
+- `icons/hicolor/256x256/apps/io.github.EmilianekIce.ICEWing.png`
+
 ## Test and publish a release
 
 The packaging script appends the manifest, game data, media, YASB snapshot and licenses to the executable and verifies the CRC checksums. It refuses to overwrite an existing output file. Keep keys, profiles, invitation codes and saved games out of the data directory.
@@ -92,6 +99,8 @@ The application contains only the [public key](../crates/icewing-update/src/rele
 ## How updates work
 
 The application fetches a small manifest over HTTPS and verifies its Ed25519 signature before using its contents. It accepts only a newer stable release for the current platform. It constructs the download URL from the version and a fixed filename.
+
+When a new version is available, a dialog on the start screen shows download progress. Choose **Run in background** to keep playing. Click the version in the upper left to reopen the dialog. Keep the application open until installation finishes. If you are in a match, a brief notification appears and the full result waits until you return to the start screen. Routine checks and card data updates do not open this dialog.
 
 The updater downloads the new executable alongside the running one and checks its size and SHA-256 digest against the signed manifest. It then backs up the previous version in a separate directory and replaces the executable. It will not overwrite an existing backup with the same name. The new version takes effect on the next launch.
 

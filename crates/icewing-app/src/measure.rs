@@ -47,6 +47,7 @@ use crate::ui2::widgets::{self as w, Kind};
 
 pub mod devices;
 pub mod obstacles;
+mod placement;
 
 /// Wysokość rysunku nad matą (mm), pod znacznikami wskazań.
 const DRAW_Y: f32 = 2.8;
@@ -1115,6 +1116,7 @@ impl Plugin for MeasurePlugin {
                 Update,
                 (
                     measure_clicks.in_set(ToolInput),
+                    placement::sync,
                     obstacles::sync,
                     obstacles::outlines,
                     obstacles::draw,
@@ -1547,7 +1549,11 @@ fn measure_clicks(
             m.tool = Tool::None;
             return;
         };
-        if !window.focused || keys.just_pressed(KeyCode::Escape) || !grab.active(s.state(), s.me())
+        // Po zmianie okna możemy zgubić puszczenie przycisku w trakcie
+        // przeciągania. Zwykły wybór z puli nie wymaga trzymania myszy.
+        if (!window.focused && grab.dragging())
+            || keys.just_pressed(KeyCode::Escape)
+            || !grab.active(s.state(), s.me())
         {
             m.tool = Tool::None;
             return;
@@ -1656,13 +1662,7 @@ fn satellite_guides(g: &mut Gizmos<MeasureGizmos>, st: &GameState, me: PlayerId,
     };
     let moving = points(Pose::new(0, 0, heading));
     let markers = &st.mission;
-    let own = matches!(markers.scenario, Scenario::Assault | Scenario::Salvage)
-        && markers.satellites().len() <= 2;
-    let side = if (me == PlayerId::Host) == own {
-        -1.
-    } else {
-        1.
-    };
+    let side = placement::satellite_side(st, me);
     let ink = Color::srgba(0.60, 0.88, 1.0, 0.52);
     let extent = extreme(&moving, Vec2::Y).y;
     let Some(origin) = markers.objective_pose(0) else {

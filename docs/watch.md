@@ -25,6 +25,8 @@ The live observer receives only public match information. Chat, hidden maneuver 
 
 ## Camera and playback controls
 
+The observer looks straight down at the mat. Each player's deployment edge faces their squad panel. The host starts on the left and the guest on the right. Press **F** to swap both sides together. The players keep their own camera angles.
+
 Use these shortcuts **in the observer window**. Pausing, rewinding or changing playback speed has no effect on the players' match.
 
 | Control | Effect |

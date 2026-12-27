@@ -352,6 +352,96 @@ fn tile<R>(ui: &mut Ui, th: &Theme, size: egui::Vec2, add: impl FnOnce(&mut Ui) 
     .inner
 }
 
+#[cfg(feature = "self-update")]
+fn update_notice(
+    ctx: &egui::Context,
+    th: &Theme,
+    update: &mut crate::app_update::AppUpdate,
+    overlays: &Overlays,
+) {
+    use crate::app_update::Status;
+    let status = &update.status;
+    let details = t::app_update_popup(status);
+    egui::Area::new(Id::new("ui2_start_version"))
+        .anchor(Align2::LEFT_TOP, vec2(th.sp.lg, th.sp.lg))
+        .order(Order::Middle)
+        .show(ctx, |ui| {
+            let color = match status {
+                Status::Installed(_) | Status::Downloading { .. } => th.col.accent,
+                _ => th.col.text_muted,
+            };
+            let text = RichText::new(t::app_update_status(status))
+                .font(th.small())
+                .color(color);
+            if details.is_some() {
+                let label = ui
+                    .add(egui::Label::new(text).sense(Sense::click()))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                if label.clicked() {
+                    update.popup = true;
+                }
+                if let Status::Failed(error) = status {
+                    label.on_hover_text(error.as_str());
+                }
+            } else {
+                ui.label(text);
+            }
+        });
+    let Some((title, body, action)) = details else {
+        return;
+    };
+    if !update.popup || overlays.settings || overlays.help {
+        return;
+    }
+    let id = Id::new("ui2_app_update");
+    let response = super::game_menu::modal(id, None).show(ctx, |ui| {
+        ui.set_width((ctx.content_rect().width() - 64.).clamp(180., CARD_W));
+        ui.horizontal(|ui| {
+            let color = match status {
+                Status::Installed(_) => th.col.success,
+                Status::Failed(_) => th.col.warning,
+                _ => th.col.accent,
+            };
+            ui.label(w::caption_text(ui, "Application update").color(color));
+            if let Status::Downloading { percent, .. } = status {
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(format!("{percent}%"))
+                            .font(th.body_strong())
+                            .color(color),
+                    );
+                });
+            }
+        });
+        ui.add_space(th.sp.xs);
+        card_title(ui, th, &title);
+        if let Status::Downloading { percent, .. } = status {
+            ui.add_space(th.sp.xs);
+            ui.add(
+                egui::ProgressBar::new(f32::from(*percent) / 100.)
+                    .desired_height(th.sp.sm)
+                    .fill(th.col.accent),
+            );
+        }
+        ui.add_space(th.sp.sm);
+        card_body(ui, th, &body);
+        ui.add_space(th.sp.md);
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), th.size.control_h),
+            egui::Layout::right_to_left(Align::Center),
+            |ui| {
+                ui.add(button(Kind::Primary, action).min_width(96.))
+                    .clicked()
+            },
+        )
+        .inner
+    });
+    super::game_menu::raise(ctx, id);
+    if response.inner || response.should_close() {
+        update.popup = false;
+    }
+}
+
 /// Ekran startowy (bez sesji).
 #[allow(clippy::too_many_arguments)] // parametry systemu Bevy
 pub fn start_screen(
@@ -367,7 +457,22 @@ pub fn start_screen(
     mut overlays: ResMut<Overlays>,
     mut clipboard: ResMut<EguiClipboard>,
 ) -> Result {
-    if game.session.is_some() || !inbox.0.is_empty() {
+    let in_game = game.session.is_some() || !inbox.0.is_empty();
+    #[cfg(feature = "self-update")]
+    {
+        if let Some(preview) = overlays.update_preview.take() {
+            update.status = preview;
+            update.popup = true;
+        }
+        // W partii tylko toast. Okno pozostaje do pokazania po powrocie do menu.
+        if update.poll() && in_game {
+            game.toasts.push(crate::game::Toast {
+                text: t::app_update_status(&update.status),
+                left: 8.0,
+            });
+        }
+    }
+    if in_game {
         st.ready = false;
         return Ok(());
     }
@@ -396,27 +501,7 @@ pub fn start_screen(
     let th = theme::get();
     backdrop(&ctx, th);
     #[cfg(feature = "self-update")]
-    {
-        use crate::app_update::AppUpdate;
-        update.poll();
-        egui::Area::new(Id::new("ui2_start_version"))
-            .anchor(Align2::LEFT_TOP, vec2(th.sp.lg, th.sp.lg))
-            .order(Order::Middle)
-            .show(&ctx, |ui| {
-                let color = match &*update {
-                    AppUpdate::Installed(_) => th.col.accent,
-                    _ => th.col.text_muted,
-                };
-                let label = ui.label(
-                    RichText::new(t::app_update_status(&update))
-                        .font(th.small())
-                        .color(color),
-                );
-                if let AppUpdate::Failed(error) = &*update {
-                    label.on_hover_text(error.as_str());
-                }
-            });
-    }
+    update_notice(&ctx, th, &mut update, &overlays);
     // Pierwsze uruchomienie (pusta nazwa w ustawieniach, bez `--name`): tylko okno nazwy.
     if needs_name(&settings, &net) {
         let confirmed = name_window(&ctx, th, &mut st.name);
@@ -718,7 +803,11 @@ fn name_window(ctx: &egui::Context, th: &Theme, name: &mut String) -> bool {
                     let inner_w = ui.available_width();
                     w::caption(ui, t::NAME_FIRST_TITLE);
                     let r = ui.add(field(name, t::NAME_HINT, th, inner_w).char_limit(t::NAME_MAX));
-                    r.request_focus();
+                    // Pole pod oknem aktualizacji nie może przejąć klawiatury.
+                    let active = ui.memory(|mem| mem.allows_interaction(r.layer_id));
+                    if active {
+                        r.request_focus();
+                    }
                     ui.label(
                         RichText::new(t::NAME_FIRST_HINT)
                             .font(th.small())
@@ -726,7 +815,8 @@ fn name_window(ctx: &egui::Context, th: &Theme, name: &mut String) -> bool {
                     );
                     ui.add_space(th.sp.md);
                     let ok = !t::clip_name(name).is_empty();
-                    let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    let enter =
+                        active && r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     let w = ui.available_width();
                     let clicked = big_button(
                         ui,
@@ -1115,6 +1205,68 @@ pub fn empty_state_cards(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "self-update")]
+    #[test]
+    fn update_dialog_fits_the_screen_and_can_be_dismissed() {
+        use crate::app_update::{AppUpdate, Status};
+        let args = crate::args::Args::parse(["--offline".into()]).unwrap();
+        let mut update = AppUpdate::start(&args, &AppSettings::default());
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, true, None);
+        let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(800., 480.));
+        let frame = |update: &mut AppUpdate, events| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                update_notice(ui.ctx(), theme::get(), update, &Overlays::default());
+            });
+            output.textures_delta.clear();
+            output.shapes
+        };
+        for status in [
+            Status::Downloading {
+                version: "2.0.0".into(),
+                percent: 62,
+            },
+            Status::Installed("2.0.0".into()),
+            Status::Failed("Cannot save update".into()),
+        ] {
+            update.status = status;
+            update.popup = true;
+            let (title, _, action) = t::app_update_popup(&update.status).unwrap();
+            frame(&mut update, vec![]);
+            let shapes = frame(&mut update, vec![]);
+            for label in [title.as_str(), action] {
+                assert!(
+                    shapes.iter().any(|s| {
+                        let egui::Shape::Text(text) = &s.shape else {
+                            return false;
+                        };
+                        let rect = Rect::from_min_size(text.pos, text.galley.size());
+                        text.galley.text() == label
+                            && screen.contains_rect(rect)
+                            && s.clip_rect.contains_rect(rect)
+                    }),
+                    "missing or clipped {label}"
+                );
+            }
+            frame(
+                &mut update,
+                vec![egui::Event::Key {
+                    key: egui::Key::Escape,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+            assert!(!update.popup);
+        }
+    }
 
     fn net(name: &str) -> NetSettings {
         NetSettings {

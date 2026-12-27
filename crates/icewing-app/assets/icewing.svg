@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="512" height="512" viewBox="0 0 256 256">
+  <title>ICE-Wing</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#173657"/>
+      <stop offset="1" stop-color="#070f1c"/>
+    </linearGradient>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#447098"/>
+      <stop offset="1" stop-color="#132844"/>
+    </linearGradient>
+    <g id="wing">
+      <path fill="#c6f4ff" d="M14 65 88 92 97 136 41 102Z"/>
+      <path fill="#68cbff" d="M14 65 97 136 41 102Z"/>
+      <path fill="#79deff" d="M45 122 101 153 112 192 67 152Z"/>
+      <path fill="#3498eb" d="M45 122 112 192 67 152Z"/>
+    </g>
+  </defs>
+  <rect width="256" height="256" rx="54" fill="url(#rim)"/>
+  <rect x="3" y="3" width="250" height="250" rx="51" fill="url(#sky)"/>
+  <use xlink:href="#wing"/>
+  <use xlink:href="#wing" transform="translate(256 0) scale(-1 1)"/>
+  <path fill="#f3fdff" d="M128 27 156 112 128 224 100 112Z"/>
+  <path fill="#69d6ff" d="M128 27 156 112 128 224 128 127Z"/>
+  <path fill="#2b8ce5" d="M100 112 128 134 156 112 128 224Z"/>
+</svg>

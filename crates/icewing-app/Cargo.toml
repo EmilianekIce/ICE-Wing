@@ -28,3 +28,11 @@ ttf-parser = "0.25"
 postcard = { workspace = true, features = ["alloc"] }
 # Napisy na nadruku podstawek (UI.7c); ta sama wersja co w bevy/egui.
 ab_glyph = "0.2.33"
+
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+# Używamy natywnej ikony okna z tej samej wersji winit co Bevy.
+winit = { version = "0.30", default-features = false }
+
+[build-dependencies]
+image = { workspace = true, features = ["ico"] }
+winresource = { version = "0.1.34", default-features = false }

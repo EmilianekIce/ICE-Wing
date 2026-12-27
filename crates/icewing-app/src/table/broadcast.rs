@@ -4,7 +4,7 @@
 use super::{MAT_SIZE_MM, ObserverCut, OrbitCamera, Ship, TableClock};
 use crate::observer::{Lens, ObserverCamera};
 use bevy::{prelude::*, window::PrimaryWindow};
-use std::f32::consts::{FRAC_PI_2, PI};
+use std::f32::consts::FRAC_PI_2;
 
 // Obiektyw o wąskim kącie widzenia. Dla podstawki na macie skala jest
 // dokładna, a przesunięcie modelu na trzpieniu przy krawędzi pozostaje małe.
@@ -13,7 +13,8 @@ const HEIGHT: f32 = 3600.;
 fn orbit(focus: Vec3, flipped: bool) -> OrbitCamera {
     OrbitCamera {
         focus,
-        heading: if flipped { PI } else { 0. },
+        // Host zaczyna przy +Z Bevy, po stronie lewego panelu eskadry.
+        heading: if flipped { FRAC_PI_2 } else { -FRAC_PI_2 },
         pitch: FRAC_PI_2,
         distance: HEIGHT,
     }
@@ -79,7 +80,8 @@ impl Framing {
     fn camera(&self, area: Rect, window: UVec2, flipped: bool) -> (OrbitCamera, f32) {
         let mm_per_px = self.side / area.height();
         let offset = (window.as_vec2() * 0.5 - area.center()) * mm_per_px;
-        let shift = Vec3::new(offset.x, 0., offset.y);
+        // W kadrze widza prawo to -Z, dół to +X. Przy F odwracamy obie osie.
+        let shift = Vec3::new(offset.y, 0., -offset.x);
         let focus = self.center + if flipped { -shift } else { shift };
         (orbit(focus, flipped), fov(window.y as f32 * mm_per_px))
     }
@@ -236,7 +238,7 @@ mod tests {
     }
 
     #[test]
-    fn projection_fills_exactly_the_square_from_either_side() {
+    fn projection_aligns_deployment_edges_with_squad_panels_at_every_zoom() {
         let window = UVec2::new(1920, 1080);
         let pixels = window.as_vec2();
         let area = Rect::from_center_size(Vec2::new(954.5, 509.76), Vec2::splat(857.52));
@@ -257,7 +259,8 @@ mod tests {
                         let ndc = matrix.project_point3(corner);
                         let sign = if flipped { -1. } else { 1. };
                         let at = (Vec2::new(ndc.x, -ndc.y) + Vec2::ONE) * pixels * 0.5;
-                        let expected = area.center() + area.size() * Vec2::new(x, -y) * sign * 0.5;
+                        // Współrzędna y w grze rośnie od krawędzi hosta do gościa.
+                        let expected = area.center() + area.size() * Vec2::new(y, x) * sign * 0.5;
                         assert!(at.distance(expected) < 0.01);
                     }
                 }

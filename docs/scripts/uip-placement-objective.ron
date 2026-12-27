@@ -1,0 +1,13 @@
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, 20.0), heading: 0.0, pitch: 87.0, distance: 1340.0),
+    SquadWithObstacles("training-rebels.json"),
+    Guest(SquadWithObstacles("training-empire.json")),
+    WaitShips(10),
+    Act(SetScenario(scenario: Assault)),
+    RollFirstPlayer,
+    PlaceSatellite(host: (x: -200000, y: -200000), guest: (x: 200000, y: 200000)),
+    PlaceSatellite(host: (x: -200000, y: -200000), guest: (x: 200000, y: 200000)),
+    Guest(PlaceIfTurn(PlaceSatellite(center: (x: 200000, y: -200000), heading: 0))),
+    PreviewPlacement(degrees: 30),
+    Sleep(180), PrintHash,
+])

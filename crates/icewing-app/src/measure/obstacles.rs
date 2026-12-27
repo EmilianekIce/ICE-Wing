@@ -20,6 +20,11 @@ pub struct Grab {
 }
 
 impl Grab {
+    pub(super) fn footprint(self) -> (ObjectId, icewing_core::geometry::Shape) {
+        let def = lookup(self.xws).expect("Grab wymaga znanej przeszkody");
+        (self.id, def.shape(Pose::new(0, 0, self.heading)))
+    }
+
     pub fn new(st: &GameState, token: &Token) -> Option<Self> {
         Some(Self {
             game: st.game_id,

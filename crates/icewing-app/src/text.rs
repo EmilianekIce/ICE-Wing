@@ -127,15 +127,58 @@ pub const AUTO_UPDATE_APP: &str = "Automatically update ICE-Wing at startup";
 pub const AUTO_UPDATE_APP_HINT: &str = "Download and install signed releases from GitHub in the background. \
     Restart to play the new version. This setting applies from the next launch.";
 #[cfg(feature = "self-update")]
-pub fn app_update_status(update: &crate::app_update::AppUpdate) -> String {
-    use crate::app_update::AppUpdate;
+pub fn app_update_status(update: &crate::app_update::Status) -> String {
+    use crate::app_update::Status;
     let version = concat!("ICE-Wing ", env!("CARGO_PKG_VERSION"));
     match update {
-        AppUpdate::Off => version.into(),
-        AppUpdate::Running(_) => format!("{version} · Checking for updates…"),
-        AppUpdate::Current => format!("{version} · Up to date"),
-        AppUpdate::Installed(next) => format!("{version} · Restart to use {next}"),
-        AppUpdate::Failed(_) => format!("{version} · Update unavailable"),
+        Status::Off => version.into(),
+        Status::Checking => format!("{version} · Checking for updates…"),
+        Status::Current => format!("{version} · Up to date"),
+        Status::Downloading {
+            version: next,
+            percent: 100,
+        } => format!("{version} · Installing {next}…"),
+        Status::Downloading {
+            version: next,
+            percent,
+        } => format!("{version} · Downloading {next} · {percent}%"),
+        Status::Installed(next) => format!("{version} · Restart to use {next}"),
+        Status::Failed(_) => format!("{version} · Update unavailable"),
+    }
+}
+#[cfg(feature = "self-update")]
+pub fn app_update_popup(
+    update: &crate::app_update::Status,
+) -> Option<(String, String, &'static str)> {
+    use crate::app_update::Status;
+    let current = env!("CARGO_PKG_VERSION");
+    match update {
+        Status::Downloading { version, percent } => {
+            let action = if *percent == 100 {
+                "Installing"
+            } else {
+                "Downloading"
+            };
+            Some((
+                format!("{action} ICE-Wing {version}"),
+                "Keep ICE-Wing open until the update finishes. You can play while it downloads."
+                    .into(),
+                "Run in background",
+            ))
+        }
+        Status::Installed(next) => Some((
+            format!("ICE-Wing {next} is ready"),
+            format!(
+                "Quit and reopen ICE-Wing to use the update. Until then, you can keep playing on version {current}."
+            ),
+            CLOSE,
+        )),
+        Status::Failed(error) => Some((
+            "Update unavailable".into(),
+            format!("{error}\nYou can keep playing on version {current}."),
+            CLOSE,
+        )),
+        _ => None,
     }
 }
 pub const SETTINGS_ADVANCED: &str = "Technical settings";
@@ -289,7 +332,7 @@ pub fn import_warnings(count: usize, placed: bool) -> String {
 pub const PLACE_SQUAD: &str = "Place squad";
 pub const SLAM_DIAL: &str = "Choose a maneuver on the dial.";
 pub const SATELLITE_SETUP: &str =
-    "Click to place. Q / E rotate by 15°, Shift + Q / E by 1°. Esc cancels.";
+    "Place the center in the teal area. Q / E rotate by 15°, Shift + Q / E by 1°. Esc cancels.";
 pub const OBJECTIVE_DISTANCE: &str =
     "Take turns placing objectives at range 3 from #0 and beyond range 2 from all others.";
 pub const OWN_EDGE_FIRST: &str = "Place your first at range 2–4 from your edge, then your second at range 2–4 from your opponent’s edge.";
@@ -2056,7 +2099,7 @@ pub const OBSTACLE_YOUR_TURN: &str = "Pick any remaining obstacle";
 pub const OBSTACLE_THEIR_TURN: &str = "Your opponent is placing an obstacle";
 pub const OBSTACLE_DONE: &str = "All obstacles placed";
 pub const OBSTACLE_DISTANCE: &str = "Stay beyond range 2 of the edges and beyond range 1 of other obstacles. Keep clear of objectives and ships.";
-pub const OBSTACLE_DRAG: &str = "Click the mat to place. Q / E rotate by 15°, Shift + Q / E by 1°. You can adjust your last token until the next placement.";
+pub const OBSTACLE_DRAG: &str = "Place the center in the teal area. Q / E rotate by 15°, Shift + Q / E by 1°. You can adjust your last token until the next placement.";
 pub const OBSTACLE_SETUP: &str = "Q / E rotate · Shift for 1° · Esc cancels";
 
 pub fn obstacle_kind(kind: ObstacleKind) -> &'static str {

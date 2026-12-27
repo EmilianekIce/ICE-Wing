@@ -4,10 +4,11 @@ Play X-Wing 2.5 online with a friend. ICE-Wing connects two players over a peer-
 
 [Download for Windows x64](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-windows-x86_64.exe) · [Download for Linux x86-64](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-linux-x86_64) · [All releases](https://github.com/EmilianekIce/ICE-Wing/releases)
 
-> **Choose the same build and card data as your opponent.** Version 0.2.0 brings the local OBS observer, replays and updated rules checks. It uses a new network protocol and save format.
+> **Choose the same build and card data as your opponent.** Version 0.2.1 adds placement guides, aligns the observer table with the squad panels and shows progress during application updates. It uses the same network protocol, save format and asset pack as 0.2.0.
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Portable release 0.2.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.1) | `icewing/27` | 24 | Yes |
 | [Portable release 0.2.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.0) | `icewing/27` | 24 | Yes |
 | [Portable release 0.1.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.1.0) | `icewing/26` | 23 | No |
 | [Build from source](#build-from-source) on `main` | `icewing/27` | 24 | Yes |
@@ -30,7 +31,7 @@ chmod +x ICE-Wing-linux-x86_64
 
 In a match on 0.2.0 or later, open **Esc → Observer · OBS → Open observer window**. Either player can do this. In OBS, add **Window Capture**, choose **ICE-Wing Observer** and require an exact window title match. Disable cursor capture. This keeps the player's private controls out of the recording.
 
-The observer shows both squads, the score, recent maneuvers, actions, attack targets, weapon, range, dice and damage. Click a ship to follow it. Press **Tab** for controls, **R** to replay recent plays and **End** to return to live play. Use **Replay** next to a saved match to watch it offline.
+The observer shows both squads, the score, recent maneuvers, actions, attack targets, weapon, range, dice and damage. In 0.2.1, the host starts on the left and the guest on the right. Press **F** to swap the table and panels together. Click a ship to follow it. Press **Tab** for controls, **R** to replay recent plays and **End** to return to live play. Use **Replay** next to a saved match to watch it offline.
 
 [Observer and OBS guide](docs/watch.md) · [Two-player playtest guide](docs/playtest.md)
 
@@ -62,7 +63,9 @@ The score panel separates ship points, half points, deficit and objective points
 <details>
 <summary>Obstacles, deployment and firing lines</summary>
 
-Each player brings three different obstacles. ICE-Wing uses the selection from the imported squad when available. Resolve mission objectives, then take turns placing tokens from the shared pool, starting with the first player. Rotate with **Q** and **E**, hold **Shift** for one-degree steps, and click the mat to place. Press **Esc** to cancel a selection. You can adjust your latest placement until the opponent places the next obstacle.
+Each player brings three different obstacles. ICE-Wing uses the selection from the imported squad when available. Resolve mission objectives, then take turns placing tokens from the shared pool, starting with the first player.
+
+Select an objective or obstacle to see where its **center** can go. The teal area changes as you rotate the token with **Q** and **E**. Hold **Shift** for one-degree steps. The outline turns green at a legal position and red elsewhere. Click the mat to place the token. **Cancel** or **Esc** returns a selected obstacle to the pool. You can adjust your latest placement until the opponent places the next obstacle.
 
 The entire [obstacle outline](docs/obstacle-geometry.md) must be more than 200 mm from the edges and more than 100 mm from other obstacles. Keep mission objectives clear. Deploy ships within range 1 of your edge in ascending initiative order, with the first player breaking ties. Choose the initial turret direction in **Attack**.
 
@@ -102,7 +105,9 @@ Add `-Capture` to verify the starting state and both replays without opening int
 
 ## Updates and privacy
 
-Portable builds check for signed application updates at startup. The updater verifies the signature, size and SHA-256 digest before offering **Restart to use**. The previous executable stays in a folder ending in `.previous-<version>`. In **Settings → Updates and card data**, you can change application updates and YASB card updates independently. Use `--check-update` to check without installing or `--offline` to disable both update checks. Multiplayer connectivity is separate.
+Portable builds check for signed application updates at startup. Starting with 0.2.1, a dialog shows download progress. Choose **Run in background** to keep playing, or click the version on the start screen to reopen the dialog. The updater checks the signature, size and SHA-256 digest before installing. Restart the game to use the new version. The previous executable stays in a folder ending in `.previous-<version>`.
+
+In **Settings → Updates and card data**, you can change application updates and YASB card updates independently. Use `--check-update` to check without installing or `--offline` to disable both update checks. Multiplayer connectivity is separate.
 
 The default profile is `%APPDATA%\ICE-Wing` on Windows or `~/.icewing` on Linux. Use `--data-dir` to select another directory. Moving the executable leaves your settings, keys and saves in the original profile.
 

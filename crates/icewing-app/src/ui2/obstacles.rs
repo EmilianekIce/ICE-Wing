@@ -323,6 +323,10 @@ impl Choices {
                 }
             });
         }
+        if tool.is_some() {
+            // `ui.close()` zwija wnętrze okna egui na stałe, także po Cancel.
+            ui.close_kind(egui::UiKind::Window);
+        }
         tool
     }
 }
@@ -437,7 +441,91 @@ fn tile(ui: &mut Ui, def: &ObstacleDef, selected: bool, enabled: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::measure::Measure;
     use icewing_core::reducer::apply;
+
+    #[test]
+    fn cancelling_placement_reopens_the_pool_with_six_clickable_tiles() {
+        let mut st = GameState::new(GameId([4; 16]));
+        let me = PlayerId::Host;
+        for (player, set) in PlayerId::ALL.into_iter().zip(CATALOG.chunks(3)) {
+            let xws = set.iter().map(|d| d.xws.to_owned()).collect();
+            apply(&mut st, player, &Action::SelectObstacles { xws }).unwrap();
+        }
+        st.first_player = Some(me);
+        let mut choices = Choices::default();
+        choices.sync(&st, me, &ImportState::default(), false);
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, true, None);
+        let mut overlays = Overlays::default();
+        Setup::Place.open(me, &mut overlays);
+        let mut measure = Measure::default();
+        let mut frame = |events, overlays: &mut Overlays, measure: &mut Measure| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    vec2(1280., 720.),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut out = Vec::new();
+            let mut output = ctx.run_ui(input, |ui| {
+                window(ui.ctx(), &mut overlays.obstacles, choices.editing(), |ui| {
+                    if let Some(tool) =
+                        choices.panel(ui, &st, me, &t::PlayerNames::default(), &mut out)
+                    {
+                        measure.tool = tool;
+                    }
+                });
+            });
+            output.textures_delta.clear();
+            assert!(out.is_empty());
+            output
+                .shapes
+                .into_iter()
+                .filter_map(|s| {
+                    let egui::Shape::Text(text) = s.shape else {
+                        return None;
+                    };
+                    let center = text.pos + text.galley.size() * 0.5;
+                    (s.clip_rect.contains(center)
+                        && st
+                            .obstacles
+                            .tokens
+                            .iter()
+                            .any(|t| t::obstacle_key(&t.xws) == text.galley.text()))
+                    .then_some(center)
+                })
+                .collect::<Vec<_>>()
+        };
+        for index in [0, 5] {
+            frame(vec![], &mut overlays, &mut measure);
+            let tiles = frame(vec![], &mut overlays, &mut measure);
+            assert_eq!(tiles.len(), 6);
+            let pos = tiles[index];
+            for pressed in [true, false] {
+                frame(
+                    vec![
+                        egui::Event::PointerMoved(pos),
+                        egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                    &mut overlays,
+                    &mut measure,
+                );
+            }
+            assert!(matches!(measure.tool, Tool::Obstacle(_)));
+            assert!(!overlays.obstacles);
+            assert!(overlays.cancel_placement(&mut measure));
+            assert_eq!(measure.tool, Tool::None);
+            assert!(overlays.obstacles);
+        }
+    }
 
     #[test]
     fn gallery_keeps_all_tiles_visible_after_reopening_and_resizing() {

@@ -23,7 +23,7 @@ use crate::camera::OrbitCamera;
 use crate::coords::bevy_to_core_mm;
 use crate::data_update::AppSettings;
 use crate::game::{Game, GameCmd, GameInbox, GameSet};
-use crate::measure::Measure;
+use crate::measure::{Measure, Tool};
 use crate::pack::Pack;
 use crate::profile::hex;
 use crate::squad_ui::ImportState;
@@ -50,6 +50,7 @@ impl Plugin for GameMenuPlugin {
                 (
                     overlay_keys
                         .after(hotkeys::read_keys)
+                        .before(crate::measure::ToolInput)
                         .before(hotkeys::apply_cmds),
                     super::start::note_start.before(GameSet),
                     super::help::first_game_help,
@@ -85,6 +86,9 @@ pub struct Overlays {
     /// "obok").
     pub menu_button: Option<Rect>,
     pub settings: bool,
+    /// Jednorazowy podgląd ze skryptu. Tryb skryptu wyłącza rzeczywistą aktualizację.
+    #[cfg(feature = "self-update")]
+    pub update_preview: Option<crate::app_update::Status>,
     pub watch: bool,
     pub mission: bool,
     pub obstacles: bool,
@@ -115,6 +119,17 @@ impl Overlays {
                 self.mission = false;
             }
             "settings" => self.settings = true,
+            #[cfg(feature = "self-update")]
+            "update.downloading" => {
+                self.update_preview = Some(crate::app_update::Status::Downloading {
+                    version: "1.0.0".into(),
+                    percent: 62,
+                });
+            }
+            #[cfg(feature = "self-update")]
+            "update.installed" => {
+                self.update_preview = Some(crate::app_update::Status::Installed("1.0.0".into()));
+            }
             "settings.mat" => {
                 self.settings = true;
                 self.mat_list = true;
@@ -136,6 +151,21 @@ impl Overlays {
             }
         }
         Ok(())
+    }
+
+    /// Cancel i Esc odkładają żeton do puli. Przeciąganie żetonu już leżącego
+    /// na stole i ustawianie boi nie zaczynają się w oknie przeszkód.
+    pub(super) fn cancel_placement(&mut self, measure: &mut Measure) -> bool {
+        match measure.tool {
+            Tool::Obstacle(grab) if !grab.dragging() => {
+                self.mission = false;
+                self.obstacles = true;
+            }
+            Tool::Obstacle(_) | Tool::Buoy { .. } => {}
+            _ => return false,
+        }
+        measure.tool = Tool::None;
+        true
     }
 
     /// `Esc`: zamyka najwyższą nakładkę; zwraca, czy coś zamknął.
@@ -186,7 +216,7 @@ pub fn overlay_keys(
     mut cmds: ResMut<UiCmds>,
     game: Res<Game>,
     selected: Res<Selected>,
-    measure: Res<Measure>,
+    mut measure: ResMut<Measure>,
     mut overlays: ResMut<Overlays>,
     mut import: ResMut<ImportState>,
 ) {
@@ -197,7 +227,9 @@ pub fn overlay_keys(
             overlays.help = !overlays.help;
             true
         }
-        UiCmd::Cancel => !overlays.esc(&mut import, menu_allowed),
+        UiCmd::Cancel => {
+            !overlays.esc(&mut import, menu_allowed) && !overlays.cancel_placement(&mut measure)
+        }
         _ => true,
     });
 }

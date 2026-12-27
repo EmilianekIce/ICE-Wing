@@ -2,6 +2,8 @@
 #![cfg_attr(all(windows, feature = "portable"), windows_subsystem = "windows")]
 
 mod abilities_ui;
+#[cfg(any(windows, target_os = "linux"))]
+mod app_icon;
 #[cfg(feature = "self-update")]
 mod app_update;
 mod args;
@@ -166,6 +168,15 @@ fn main() -> ExitCode {
             ..default()
         }
     };
+    #[cfg(target_os = "linux")]
+    let window = Window {
+        name: Some(app_icon::APP_ID.into()),
+        ..window
+    };
+    #[cfg(all(target_os = "linux", feature = "portable"))]
+    if let Err(error) = app_icon::desktop::register(&args) {
+        eprintln!("Could not register the ICE-Wing desktop icon: {error}");
+    }
     let default_plugins = DefaultPlugins
         .set(AssetPlugin {
             file_path: asset_root,
@@ -190,6 +201,8 @@ fn main() -> ExitCode {
         });
 
     let mut app = App::new();
+    #[cfg(any(windows, target_os = "linux"))]
+    app.add_systems(PreUpdate, app_icon::set_window_icon);
     if args.view_only() {
         app.add_plugins(default_plugins);
         return observer::run(app, &args, pack_dir, profile);

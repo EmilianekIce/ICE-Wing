@@ -1980,15 +1980,17 @@ pub struct TabRows {
 
 /// Największa kratka w zakładce (wysokość wiersza 2).
 const TAB_UNIT_MAX: f32 = 14.0;
+const COMPACT_TAB_W: f32 = 112.0;
 
 /// Wiersze zakładki o prostokącie `rect` (wysokość [`SHIP_TAB_H`]).
 pub fn tab_rows(rect: Rect) -> TabRows {
-    let x = rect.min.x + 8.0;
+    let pad = if rect.width() < COMPACT_TAB_W { 4. } else { 8. };
+    let x = rect.min.x + pad;
     TabRows {
         badge: Rect::from_min_size(pos2(x, rect.min.y + 4.0), Vec2::splat(18.0)),
         units: Rect::from_min_max(
             pos2(x, rect.min.y + 26.0),
-            pos2((rect.max.x - 8.0).max(x), rect.min.y + 26.0 + TAB_UNIT_MAX),
+            pos2((rect.max.x - pad).max(x), rect.min.y + 26.0 + TAB_UNIT_MAX),
         ),
     }
 }
@@ -2026,15 +2028,19 @@ pub fn ship_tab(ui: &mut Ui, id: Id, tab: ShipTab<'_>, width: f32) -> Response {
         );
         p.rect_filled(bar, 1.0, c.accent);
     }
-    let rows = tab_rows(rect);
+    let mut rows = tab_rows(rect);
     let ir = rows.badge;
     let ty = ir.center().y;
     paint_init_badge(p, ir, tab.init, tab.player, false);
-    let name_x = ir.max.x + 6.0;
-    let mut right = rect.max.x - 6.0;
+    // Przy dużej eskadrze skrót i stan tarczy manewru trafiają do drugiego
+    // wiersza, dzięki czemu widać początek nazwy oraz numer kopii pilota.
+    let compact = rect.width() < COMPACT_TAB_W;
+    let name_x = ir.max.x + if compact { 3. } else { 6. };
+    let info_y = if compact { rows.units.center().y } else { ty };
+    let mut right = rect.max.x - if compact { 4. } else { 6. };
     if let Some(k) = tab.key {
         let kr = p.text(
-            pos2(right, ty),
+            pos2(right, info_y),
             Align2::RIGHT_CENTER,
             k.to_string(),
             th.font_strong(10.0),
@@ -2043,7 +2049,7 @@ pub fn ship_tab(ui: &mut Ui, id: Id, tab: ShipTab<'_>, width: f32) -> Response {
         right = kr.min.x - 5.0;
     }
     if let Some(set) = tab.dial_set {
-        let dc = pos2(right - 4.0, ty);
+        let dc = pos2(right - 4.0, info_y);
         if set {
             p.circle_filled(dc, 3.5, c.success);
         } else {
@@ -2051,11 +2057,16 @@ pub fn ship_tab(ui: &mut Ui, id: Id, tab: ShipTab<'_>, width: f32) -> Response {
         }
         right -= 12.0;
     }
+    if compact {
+        rows.units.max.x = right.max(rows.units.min.x);
+        right = rect.max.x - 4.;
+    }
     let name_col = mix(mix(c.text_muted, c.text, ht), c.accent_hover, sel);
-    let font = if tab.selected {
-        th.body_strong()
-    } else {
-        th.body()
+    let font = match (compact, tab.selected) {
+        (true, true) => th.small_strong(),
+        (true, false) => th.small(),
+        (false, true) => th.body_strong(),
+        (false, false) => th.body(),
     };
     let g = fit_name(p, tab.name, font, name_col, right - 2.0 - name_x);
     p.galley(pos2(name_x, ty - g.size().y * 0.5), g, name_col);
