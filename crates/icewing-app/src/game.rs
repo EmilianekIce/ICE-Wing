@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 use icewing_core::action::{Action, ActionError, Event};
-use icewing_core::geometry::{Maneuver, MoveKind, ObjectId, PART_MAX, Pose, pose_along};
+use icewing_core::geometry::{
+    Direction, FULL_TURN, Maneuver, Move, MoveKind, ObjectId, PART_MAX, Pose, pose_along,
+};
 use icewing_core::log::{LogEntry, apply_entry};
 use icewing_core::save::SaveFile;
 use icewing_core::signal::Signal;
@@ -31,8 +33,6 @@ use crate::text::{self, LineKind};
 
 /// Najwięcej wierszy dziennika w pamięci.
 const MAX_JOURNAL: usize = 1000;
-/// Czas animacji manewru i ruchu z akcji (s).
-const MOVE_SECONDS: f32 = 0.9;
 /// Czas animacji cofnięcia (s).
 const UNDO_SECONDS: f32 = 0.3;
 /// Liczba próbek trajektorii w animacji.
@@ -96,17 +96,31 @@ pub struct Toast {
 }
 
 /// Animacja statku: próbki pozy od startu do końca ruchu.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct AnimRequest {
     pub ship: ObjectId,
     pub samples: Vec<Pose>,
     pub seconds: f32,
+    pub undo: bool,
+}
+
+/// Dopiero potwierdzone zakończenie ataku wyzwala lokalną salwę na stole.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Shot {
+    pub attacker: ObjectId,
+    pub defender: ObjectId,
+    pub hit: bool,
+    pub shield: bool,
+    pub hull: bool,
+    pub critical: bool,
 }
 
 /// Sesja i wszystko, co interfejs o niej wie.
 #[derive(Resource, Default)]
 pub struct Game {
     pub session: Option<Session>,
+    /// Read-only public data, exclusively in the isolated OBS process.
+    pub observer: Option<std::sync::Arc<crate::observer::Packet>>,
     /// Gość w tym samym procesie (tylko skrypt z `bot: true`), żeby rzuty i ruchy gościa
     /// działały w jednej instancji.
     pub bot: Option<Session>,
@@ -116,6 +130,7 @@ pub struct Game {
     pub save_path: Option<PathBuf>,
     pub ticket: Option<String>,
     pub peer_name: Option<String>,
+    pub names: text::PlayerNames,
     /// Ostatni stan sieci w słowach (łączenie, ponawianie).
     pub net_note: Option<String>,
     pub journal: Vec<JournalLine>,
@@ -134,6 +149,7 @@ pub struct Game {
     /// Zdarzenia rzutów kości (rzut, przerzut, zmiana ścianki) dla kości 3D (`dice3d.rs`).
     pub dice_events: Vec<Event>,
     pub anims: Vec<AnimRequest>,
+    pub shots: Vec<Shot>,
     /// Statki, których `SetPose` odrzucono (interfejs puszcza ich pozę z przeciągania).
     pub rejected_poses: Vec<ObjectId>,
     /// Gość: wersja danych hosta do zdobycia (po `DataNeeded`, obsługa w `data_update.rs`).
@@ -151,7 +167,10 @@ pub struct Game {
 
 impl Game {
     pub fn state(&self) -> Option<&GameState> {
-        self.session.as_ref().map(Session::state)
+        self.observer
+            .as_ref()
+            .map(|p| &p.frame.state)
+            .or_else(|| self.session.as_ref().map(Session::state))
     }
 
     /// `state_hash` bieżącego stanu (liczony raz na zmianę `seq`).
@@ -198,7 +217,7 @@ impl Game {
     }
 
     fn journal_entry(&mut self, state: &GameState, entry: &LogEntry, events: &[Event]) {
-        for (kind, t) in text::describe(state, entry.actor, &entry.action, events) {
+        for (kind, t) in text::describe(&self.names, state, entry.actor, &entry.action, events) {
             self.line(Some(entry.seq), kind, t);
         }
     }
@@ -279,7 +298,8 @@ fn base_config(settings: &NetSettings, role: Role, data: DataVersion) -> Session
 pub fn start_host(
     settings: &NetSettings,
     load: Option<&Path>,
-    data: DataVersion,
+    pack: &Pack,
+    scripted: bool,
 ) -> Result<(Session, PathBuf), String> {
     let (save, path) = match load {
         Some(p) => (read_save(p)?, p.to_path_buf()),
@@ -295,7 +315,9 @@ pub fn start_host(
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    let mut cfg = base_config(settings, Role::Host, data);
+    let mut cfg = base_config(settings, Role::Host, pack.data_version());
+    cfg.squad_verifier = pack.squad_verifier();
+    cfg.scripted = scripted;
     cfg.secret_key = Some(settings.profile.key(KeyRole::Host)?);
     cfg.load = Some(save);
     cfg.secrets_path = Some(secrets_path(&path));
@@ -309,7 +331,8 @@ pub fn start_host(
 pub fn start_guest(
     settings: &NetSettings,
     ticket: &str,
-    data: DataVersion,
+    pack: &Pack,
+    scripted: bool,
 ) -> Result<(Session, PathBuf), String> {
     let ticket: Ticket = ticket.trim().parse().map_err(|e| format!("{e}"))?;
     let path = settings.profile.guest_save(&ticket.addr.id.to_string());
@@ -327,7 +350,9 @@ pub fn start_guest(
     } else {
         None
     };
-    let mut cfg = base_config(settings, Role::Join(ticket), data);
+    let mut cfg = base_config(settings, Role::Join(ticket), pack.data_version());
+    cfg.squad_verifier = pack.squad_verifier();
+    cfg.scripted = scripted;
     cfg.secret_key = Some(settings.profile.key(KeyRole::Guest)?);
     cfg.load = load;
     cfg.secrets_path = Some(secrets_path(&path));
@@ -379,7 +404,20 @@ pub fn handle_inbox(
     mut card: ResMut<CardData>,
     mut pack: ResMut<Pack>,
     mut pointers: ResMut<Pointers>,
+    runner: Option<Res<crate::script::ScriptRunner>>,
 ) {
+    let scripted = runner.as_ref().map_or_else(
+        || pack.data().is_none(),
+        |r| !(r.live_rules || r.done && r.restore_rules),
+    );
+    if runner.is_some() {
+        if let Some(session) = game.session.as_mut() {
+            session.set_scripted(scripted);
+        }
+        if let Some(bot) = game.bot.as_mut() {
+            bot.set_scripted(scripted);
+        }
+    }
     for cmd in std::mem::take(&mut inbox.0) {
         match cmd {
             GameCmd::Host { load } => {
@@ -387,9 +425,10 @@ pub fn handle_inbox(
                 card.end_session(&mut pack);
                 // Wersja danych z zapisu (jeśli jest w magazynie) na czas tej sesji.
                 let note = card.begin_host(&mut pack, load.as_deref());
-                match start_host(&settings, load.as_deref(), pack.data_version()) {
+                match start_host(&settings, load.as_deref(), &pack, scripted) {
                     Ok((s, path)) => {
                         let save = s.save_file();
+                        game.names.set(s.me(), &settings.name);
                         game.session = Some(s);
                         game.save_path = Some(path.clone());
                         game.line(
@@ -417,9 +456,10 @@ pub fn handle_inbox(
             GameCmd::Join { ticket } => {
                 game.reset();
                 card.end_session(&mut pack);
-                match start_guest(&settings, &ticket, pack.data_version()) {
+                match start_guest(&settings, &ticket, &pack, scripted) {
                     Ok((s, path)) => {
                         let save = s.save_file();
+                        game.names.set(s.me(), &settings.name);
                         game.session = Some(s);
                         game.save_path = Some(path.clone());
                         game.line(
@@ -485,7 +525,7 @@ pub fn handle_inbox(
 
 /// Próbki pozy wzdłuż trajektorii ruchu z wpisu (do animacji).
 /// `executed` = manewr faktycznie wykonany (z `Event::Moved`, po zamianie na biały prosty 2).
-fn move_samples(
+pub(crate) fn move_samples(
     state: &GameState,
     action: &Action,
     executed: Option<icewing_core::geometry::Maneuver>,
@@ -533,9 +573,59 @@ fn move_samples(
             pose_along(from, mv, size, part).ok()
         })
         .collect();
-    // Koniec zawsze w pozie ze stanu (np. koiogran obraca dopiero na końcu).
-    out.push(to);
+    // pose_along zwraca pozę bez modyfikatorów końcowych. W ostatnim
+    // odcinku płynnie dołączamy obrót K/Segnora oraz ustawienie Talona.
+    // Dotyczy tylko animacji już rozliczonego ruchu.
+    let left = matches!(
+        mv,
+        Move::Maneuver(Maneuver {
+            direction: Some(Direction::Left),
+            ..
+        })
+    );
+    finish_path(&mut out, from, to, left);
     out
+}
+
+fn finish_path(path: &mut Vec<Pose>, from: Pose, to: Pose, left: bool) {
+    if path.len() < 2 {
+        *path = vec![from, to];
+        return;
+    }
+    let last = path.len() - 1;
+    let end = path[last];
+    let mut turn = (to.heading - end.heading).rem_euclid(FULL_TURN);
+    if turn > FULL_TURN / 2 || (turn == FULL_TURN / 2 && left) {
+        turn -= FULL_TURN;
+    }
+    let stationary = end.x == from.x && end.y == from.y;
+    let start = if stationary { 0. } else { 0.42 };
+    for (i, p) in path.iter_mut().enumerate() {
+        let t = ((i as f32 / last as f32 - start) / (1. - start)).clamp(0., 1.);
+        let k = t * t * (3. - 2. * t);
+        let correction = |v: i32| (v as f32 * k).round() as i32;
+        *p = Pose::new(
+            p.x + correction(to.x - end.x),
+            p.y + correction(to.y - end.y),
+            p.heading + correction(turn),
+        );
+    }
+    path[0] = from;
+    path[last] = to;
+}
+
+/// Czas rośnie z długością drogi i obrotem. Krótka korekta nie trwa
+/// tak długo jak pełny nawrót, również po częściowym manewrze.
+pub(crate) fn flight_seconds(path: &[Pose]) -> f32 {
+    let mut distance = 0.;
+    let mut angle = 0.;
+    for pair in path.windows(2) {
+        let [a, b] = [pair[0], pair[1]];
+        distance += ((b.x - a.x) as f32).hypot((b.y - a.y) as f32) / 1000.;
+        let delta = (b.heading - a.heading).rem_euclid(FULL_TURN);
+        angle += delta.min(FULL_TURN - delta) as f32 / 1000.;
+    }
+    (0.32 + 0.043 * distance.sqrt() + 0.0019 * angle).clamp(0.42, 1.32)
 }
 
 pub fn poll_sessions(
@@ -555,6 +645,11 @@ pub fn poll_sessions(
     let mut new_ships = Vec::new();
     let mut need_rebuild = false;
     for ev in events {
+        if matches!(&ev, SessionEvent::Synced { .. })
+            && let Some(path) = &g.save_path
+        {
+            crate::observer::record_names(path, session.state(), &g.names);
+        }
         match ev {
             SessionEvent::Listening { ticket } => {
                 let t = ticket.to_string();
@@ -573,7 +668,10 @@ pub fn poll_sessions(
                 );
                 if g.want_bot && g.bot.is_none() {
                     match start_bot(&ticket, session.data_version()) {
-                        Ok(b) => g.bot = Some(b),
+                        Ok(mut b) => {
+                            b.set_scripted(!session.is_live_game());
+                            g.bot = Some(b);
+                        }
                         Err(e) => error!("bot: {e}"),
                     }
                 }
@@ -605,7 +703,10 @@ pub fn poll_sessions(
                         text::guest_other_data(&peer.hello.data_hash),
                     );
                 }
-                g.peer_name = Some(text::clip_name(&peer.name));
+                let previous = g.names.clone();
+                g.names.set(me.opponent(), &peer.name);
+                need_rebuild |= previous != g.names && !session.log().is_empty();
+                g.peer_name = Some(g.names.get(me.opponent()).to_owned());
             }
             SessionEvent::Disconnected { .. } if g.data_switch => {
                 // Ponowne połączenie z nowym `Hello` po przełączeniu danych kart.
@@ -654,7 +755,9 @@ pub fn poll_sessions(
             },
             SessionEvent::Applied { entry, events } => {
                 let state = session.state();
-                for (kind, t) in text::describe(state, entry.actor, &entry.action, &events) {
+                for (kind, t) in
+                    text::describe(&g.names, state, entry.actor, &entry.action, &events)
+                {
                     g.journal.push(JournalLine {
                         seq: Some(entry.seq),
                         kind,
@@ -675,11 +778,12 @@ pub fn poll_sessions(
                             let executed = maneuver.map(|r| r.maneuver);
                             let samples =
                                 move_samples(state, &entry.action, executed, *from, *to, *kind);
-                            if samples.len() >= 2 {
+                            if samples.len() >= 2 && from != to {
                                 g.anims.push(AnimRequest {
                                     ship: *ship,
+                                    seconds: flight_seconds(&samples),
                                     samples,
-                                    seconds: MOVE_SECONDS,
+                                    undo: false,
                                 });
                             }
                             if !bumped.is_empty() {
@@ -705,6 +809,7 @@ pub fn poll_sessions(
                             ship: *ship,
                             samples: vec![*from, *to],
                             seconds: UNDO_SECONDS,
+                            undo: true,
                         }),
                         Event::ShipSpawned { ship, owner } if *owner == me && entry.actor == me => {
                             new_ships.push(*ship);
@@ -727,6 +832,34 @@ pub fn poll_sessions(
                         Event::DiceRolled { .. }
                         | Event::DiceRerolled { .. }
                         | Event::DieFaceSet { .. } => g.dice_events.push(e.clone()),
+                        Event::AttackFinished {
+                            attacker,
+                            defender,
+                            result,
+                        } => {
+                            let damage = events.iter().find_map(|e| match e {
+                                Event::DamageSuffered {
+                                    ship,
+                                    shields_lost,
+                                    cards,
+                                    ..
+                                } if ship == defender => Some((
+                                    *shields_lost > 0,
+                                    !cards.is_empty(),
+                                    cards.iter().any(|c| c.faceup),
+                                )),
+                                _ => None,
+                            });
+                            let (shield, hull, critical) = damage.unwrap_or_default();
+                            g.shots.push(Shot {
+                                attacker: *attacker,
+                                defender: *defender,
+                                hit: result.hit,
+                                shield,
+                                hull,
+                                critical,
+                            });
+                        }
                         _ => {}
                     }
                 }
@@ -992,7 +1125,7 @@ mod tests {
         let to =
             icewing_core::geometry::final_pose(Pose::new(0, 0, 0), m, st.ships[&1].size).unwrap();
         let s = move_samples(&st, &a, None, Pose::new(0, 0, 0), to, MoveKind::Full);
-        assert_eq!(s.len(), usize::from(MOVE_SAMPLES) + 2);
+        assert_eq!(s.len(), usize::from(MOVE_SAMPLES) + 1);
         assert_eq!(s.first(), Some(&Pose::new(0, 0, 0)));
         assert_eq!(s.last(), Some(&to));
         // Skręt w prawo: po drodze x rośnie, kurs rośnie.
@@ -1007,5 +1140,35 @@ mod tests {
             s
         );
         assert!(move_samples(&st, &a, None, to, to, MoveKind::Blocked).is_empty());
+        for (m, left) in [
+            (
+                Maneuver::straight(4).with_extra(icewing_core::geometry::ManeuverExtra::Koiogran),
+                false,
+            ),
+            (
+                Maneuver::bank(Direction::Left, 3)
+                    .with_extra(icewing_core::geometry::ManeuverExtra::Segnor),
+                true,
+            ),
+            (
+                Maneuver::turn(Direction::Right, 3)
+                    .with_extra(icewing_core::geometry::ManeuverExtra::TalonForward),
+                false,
+            ),
+        ] {
+            let from = Pose::new(0, 0, 338_000);
+            let end = icewing_core::geometry::final_pose(from, m, st.ships[&1].size).unwrap();
+            let path = move_samples(&st, &a, Some(m), from, end, MoveKind::Full);
+            assert_eq!(path[0], from);
+            assert_eq!(path.last(), Some(&end));
+            for w in path.windows(2) {
+                let delta = (w[1].heading - w[0].heading + 180_000).rem_euclid(FULL_TURN) - 180_000;
+                assert!(delta.abs() < 16_000, "{m:?} {w:?}");
+                assert!(if left { delta <= 0 } else { delta >= 0 });
+            }
+            assert!(
+                flight_seconds(&path) > flight_seconds(&[from, Pose::new(0, 40_000, from.heading)])
+            );
+        }
     }
 }

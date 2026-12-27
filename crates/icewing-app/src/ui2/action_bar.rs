@@ -254,7 +254,12 @@ pub fn click(cx: &mut Ctx, ship: ObjectId, it: BarItem, groups: &[MoveGroup]) {
                 cx.toast(t::NO_TARGET_SHIP);
                 return;
             };
-            match rules::check(st, s.me(), &act(a)) {
+            let policy = if s.is_live_game() {
+                rules::validate_live(st, s.me(), &act(a))
+            } else {
+                Ok(())
+            };
+            match policy.and_then(|_| rules::check(st, s.me(), &act(a))) {
                 Err(e) if !target_only(&e) => cx.toast(t::rejected_action(st, &act(a), &e)),
                 _ => {
                     cx.cs.pick = Some(Pick::Action {
@@ -278,11 +283,18 @@ pub fn click(cx: &mut Ctx, ship: ObjectId, it: BarItem, groups: &[MoveGroup]) {
                 .moves
                 .first()
                 .map(|(_, m)| move_command(ship, *m, Some(it.difficulty)));
-            if let Some(a) = probe
-                && let Err(e) = rules::validate(st, s.me(), &a)
-            {
-                cx.toast(t::rejected_action(st, &a, &ActionError::Rule(e)));
-                return;
+            if let Some(a) = probe {
+                let policy = if s.is_live_game() {
+                    rules::validate_live(st, s.me(), &a)
+                } else {
+                    Ok(())
+                };
+                if let Err(e) =
+                    policy.and_then(|_| rules::validate(st, s.me(), &a).map_err(ActionError::Rule))
+                {
+                    cx.toast(t::rejected_action(st, &a, &e));
+                    return;
+                }
             }
             cx.preview.0 = None;
             cx.cs.detail = Some((ship, Detail::Move(set, Some(it.difficulty))));
@@ -333,11 +345,7 @@ pub fn visible(world: &World, sc: &SectionCx) -> bool {
 
 /// Wybór z paska trwa tylko w kroku akcji lub podczas akcji przyznanej kartą.
 pub fn action_window(s: &icewing_net::Session, id: ObjectId) -> bool {
-    let granted = matches!(
-        s.state().abilities.runs.last().and_then(|f| f.wait.as_ref()),
-        Some((who, rules::ability::Wait::Action {ship,..})) if *who==s.me() && *ship==id
-    );
-    granted || action_step(s.state()) == Some(id)
+    rules::action_window(s.state(), id)
 }
 
 pub fn section(world: &mut World, ui: &mut Ui, sc: &SectionCx) {

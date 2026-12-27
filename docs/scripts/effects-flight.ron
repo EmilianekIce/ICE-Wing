@@ -1,0 +1,15 @@
+// ICEWING_TABLE_FRAME=move:0.55 daje klatkę w trakcie skrętu.
+// Bez zmiennej zrzut pozostaje końcową pozycją stanu gry.
+(host: true, bot: true, steps: [
+    Setting("graphics.preset","high"),
+    Camera(focus: (5.0, -55.0), heading: 338.0, pitch: 47.0, distance: 300.0),
+    Squad("uip-ability-guest.json"),
+    Guest(Squad("uip-ability-fo.json")),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: -40000, y: -125000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 220000, y: 210000, heading: 180000)))),
+    Act(SetPhase(phase: Activation, round: 1)),
+    Dial(ship: 1, code: "tr2"), Reveal(ship: 1),
+    Move(ship: 1, code: "tr2"),
+    PrintHash,
+])

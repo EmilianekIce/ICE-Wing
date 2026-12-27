@@ -4,8 +4,8 @@
 //!
 //! Napis (P-D5): plakietka inicjatywy w kolorze gracza (jak w zakładkach i plakietkach, Bramka
 //! UI.1), kadłub/tarcze liczbami i znacznik tarczy manewru, w stylu motywu; bez nazwy (jest na
-//! nadruku podstawki i w panelach). Napis, którego środek wpada w panel z `Layout`, nie jest
-//! rysowany, a nachodzące na siebie są rozsuwane w pionie ([`place_labels`]). Napisy leżą
+//! nadruku podstawki i w panelach). Napisy pod panelami są ukrywane. Za rozdzielenie
+//! sąsiadujących podpisów i ograniczenie ich odsunięcia odpowiada [`place_labels`]. Napisy leżą
 //! w warstwie tła i nie przechwytują myszy.
 
 use bevy::prelude::*;
@@ -19,8 +19,9 @@ use crate::coords::viewport_to_egui;
 use crate::game::Game;
 use crate::table::{Ship, player_color};
 use crate::text as t;
+use crate::ui2::icons::Sym;
 use crate::ui2::layout::Layout;
-use crate::ui2::{UiPanels, theme, widgets as w};
+use crate::ui2::{UiPanels, anim, theme, widgets as w};
 
 /// Odstęp napisu od krawędzi bazy na ekranie (pt).
 const LABEL_GAP: f32 = 4.0;
@@ -32,12 +33,66 @@ const LABEL_PAD_X: f32 = 4.0;
 const LABEL_PAD_Y: f32 = 2.0;
 const LABEL_ITEM_GAP: f32 = 5.0;
 
+/// Wymiary podpisu oblicza ten sam układ, który następnie malujemy. Symbole
+/// kadłuba i osłon pochodzą z czcionki X-Wing, tak jak w konsoli i na kartach.
+fn health_job(label: &str, symbols: bool) -> egui::text::LayoutJob {
+    let th = theme::get();
+    let mut job = egui::text::LayoutJob::default();
+    let mut part = |text: &str, gap, font, color| {
+        let mut format = egui::TextFormat::simple(font, color);
+        format.valign = egui::Align::Center;
+        job.append(text, gap, format);
+    };
+    if let Some((hull, rest)) = label.split_once('/') {
+        let (shield, suffix) = rest.split_at(rest.find(' ').unwrap_or(rest.len()));
+        for (sym, n, gap, color) in [
+            (Sym::Hull, hull, 0., th.col.hull),
+            (Sym::Shield, shield, 4., th.col.shield),
+        ] {
+            let (glyph, fallback) = sym.glyph();
+            if symbols {
+                part(
+                    &glyph.to_string(),
+                    gap,
+                    theme::symbol_font(LABEL_BADGE),
+                    color,
+                );
+            } else {
+                part(fallback, gap, th.small_strong(), color);
+            }
+            part(n, 1., th.small_strong(), color);
+        }
+        if !suffix.is_empty() {
+            part(suffix, 0., th.small_strong(), th.col.text);
+        }
+    } else {
+        part(label, 0., th.small_strong(), th.col.text);
+    }
+    job
+}
+
 pub struct HudPlugin;
+
+/// Zajęte przez modele i podpisy celów misji w tej samej klatce.
+#[derive(Resource, Default)]
+pub(crate) struct ObjectiveBounds(pub Vec<Rect>);
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
-        // Po panelach: układ (`Layout`) tej klatki jest już policzony.
-        app.add_systems(EguiPrimaryContextPass, ship_labels.after(UiPanels));
+        // EguiPrimaryContextPass działa z EndPass. Bez jawnej kolejności zarówno
+        // kamera, jak i statek mogły mieć GlobalTransform sprzed przesunięcia.
+        app.configure_sets(
+            PostUpdate,
+            bevy_egui::EguiPostUpdateSet::EndPass
+                .after(TransformSystems::Propagate)
+                .after(bevy::camera::CameraUpdateSystems),
+        );
+        app.init_resource::<ObjectiveBounds>().add_systems(
+            EguiPrimaryContextPass,
+            ship_labels
+                .after(UiPanels)
+                .after(crate::measure::measure_labels),
+        );
     }
 }
 
@@ -55,48 +110,84 @@ pub fn player_egui(p: PlayerId) -> egui::Color32 {
     egui_color(player_color(p.index() + 1).lighter(0.15))
 }
 
-/// Miejsca napisów (lewy górny róg) dla prostokątów `wanted` (napis tuż pod bazą). Napis,
-/// którego środek wpada w któryś z `blocked` (panele), dostaje `None`. Pozostałe idą od
-/// najwyższego (`y`, przy równym `x`, potem kolejność wejścia); każdy, który nachodzi na już
-/// położony (w poziomie się pokrywają, w pionie bliżej niż [`LABEL_SPACING`]), zjeżdża pod
-/// niego. Napis zepchnięty pod panel też dostaje `None`.
-pub fn place_labels(wanted: &[Rect], blocked: &[Rect]) -> Vec<Option<Pos2>> {
-    let under_panel = |r: &Rect| blocked.iter().any(|b| b.contains(r.center()));
-    let mut out = vec![None; wanted.len()];
-    let mut order: Vec<usize> = (0..wanted.len())
-        .filter(|&i| !under_panel(&wanted[i]))
-        .collect();
-    order.sort_by(|&a, &b| {
-        let (ra, rb) = (wanted[a], wanted[b]);
-        ra.min
-            .y
-            .total_cmp(&rb.min.y)
-            .then(ra.min.x.total_cmp(&rb.min.x))
-    });
+/// Pierwszeństwo według stałego ID. Nawet przy minimalnym obrocie kamery
+/// sąsiednie napisy w szyku nie zamienią się wierszami wskutek zmiany kolejności Y.
+fn place_labels(
+    wanted: &[Rect],
+    blocked: &[Rect],
+    screen: Rect,
+    bodies: &[Rect],
+) -> Vec<Option<Pos2>> {
     let mut placed: Vec<Rect> = Vec::new();
-    for i in order {
-        let mut r = wanted[i];
-        // Każdy krok przesuwa w dół o dodatnią wartość, a położonych jest skończenie wiele.
-        while let Some(bottom) = placed
-            .iter()
-            .filter(|p| {
-                p.min.x < r.max.x
-                    && r.min.x < p.max.x
-                    && p.min.y < r.max.y + LABEL_SPACING
-                    && r.min.y < p.max.y + LABEL_SPACING
-            })
-            .map(|p| p.max.y)
-            .reduce(f32::max)
-        {
-            r = r.translate(vec2(0.0, bottom + LABEL_SPACING - r.min.y));
+    wanted
+        .iter()
+        .enumerate()
+        .map(|(i, &r)| {
+            let obstacles = || {
+                placed
+                    .iter()
+                    .chain(bodies)
+                    .chain(blocked)
+                    .filter(|p| p.is_positive())
+            };
+            let visible = |b: Rect| {
+                screen.contains_rect(b) && !obstacles().any(|o| o.expand(0.5).intersects(b))
+            };
+            let body = bodies.get(i);
+            let side = body.map_or(0., |_| r.width().min(64.));
+            // W każdym wierszu sprawdzamy tylko żądane położenie i krawędzie
+            // sąsiadów. Odsunięcie ograniczamy do szerokości etykiety, do 64 pt.
+            let row = |b: Rect| {
+                let at = b.left();
+                if visible(b) {
+                    return Some(b);
+                }
+                let xs = obstacles()
+                    .filter(|o| o.bottom() + 1. >= b.top() && o.top() - 1. <= b.bottom())
+                    .flat_map(|o| {
+                        [
+                            o.right() + LABEL_SPACING,
+                            o.left() - b.width() - LABEL_SPACING,
+                        ]
+                    });
+                let x = xs
+                    .filter(|x| (x - at).abs() <= side)
+                    .filter(|&x| visible(b.translate(vec2(x - at, 0.))))
+                    .min_by(|x, y| (x - at).abs().total_cmp(&(y - at).abs()))?;
+                Some(b.translate(vec2(x - at, 0.)))
+            };
+            // Preferowany jest pion tuż pod statkiem. Rzędy poniżej pozwalają
+            // rozsunąć szyk. Nad modelem szukamy miejsca w ostatniej kolejności.
+            let found = (0..=2)
+                .filter_map(|n| row(r.translate(vec2(0., n as f32 * (r.height() + LABEL_SPACING)))))
+                .min_by(|x, y| {
+                    let cost = |p: &Rect| (p.left() - r.left()).abs() * 1.5 + (p.top() - r.top());
+                    cost(x).total_cmp(&cost(y))
+                })
+                .or_else(|| row(r.translate(vec2(0., body?.top() - LABEL_GAP - r.bottom()))))?;
+            placed.push(found);
+            Some(found.min)
+        })
+        .collect()
+}
+
+/// Najniższy punkt rzeczywistej podstawki po rzucie perspektywicznym.
+/// Zmiana nachylenia kamery skraca widoczną głębokość kwadratu.
+fn anchor(
+    base_mm: f32,
+    mast: f32,
+    mut project: impl FnMut(Vec3) -> Option<Pos2>,
+) -> Option<(Pos2, Rect)> {
+    let c = project(Vec3::ZERO)?;
+    let mut body = Rect::from_two_pos(c, c);
+    let h = base_mm * 0.5;
+    for (x, z) in [(-h, -h), (-h, h), (h, -h), (h, h)] {
+        body.extend_with(project(Vec3::new(x, 0., z))?);
+        if let Some(top) = project(Vec3::new(x, mast, z)) {
+            body.min.y = body.min.y.min(top.y);
         }
-        if under_panel(&r) {
-            continue;
-        }
-        placed.push(r);
-        out[i] = Some(r.min);
     }
-    out
+    Some((egui::pos2(c.x, body.bottom() + LABEL_GAP), body))
 }
 
 /// Treść napisu jednego statku.
@@ -104,21 +195,30 @@ struct Label {
     id: ObjectId,
     /// Środek górnej krawędzi napisu (pod bazą), punkty egui.
     anchor: Pos2,
+    body: Rect,
     init: u8,
     player: u8,
     health: String,
+    integrity: i64,
+    /// Oś tego samego wskaźnika co na bazie, także gdy jest zasłonięty przez model.
+    turret: Option<(egui::Vec2, crate::table::turrets::Turret)>,
+    dial_set: bool,
     /// Znacznik tarczy: tekst i kolor.
     mark: Option<(String, Color32)>,
 }
 
 /// Plakietka inicjatywy, kadłub/tarcze i znacznik tarczy pod każdym statkiem gry.
+#[allow(clippy::too_many_arguments)] // parametry systemu Bevy
 fn ship_labels(
     mut contexts: EguiContexts,
     game: Res<Game>,
     layout: Res<Layout>,
+    objectives: Res<ObjectiveBounds>,
+    pack: Res<crate::pack::Pack>,
     window: Single<&Window>,
     camera: Single<(&Camera, &GlobalTransform), With<crate::camera::OrbitCamera>>,
-    ships: Query<(&Ship, &GlobalTransform)>,
+    ships: Query<(&Ship, &GlobalTransform, &Children)>,
+    pointers: Query<(&crate::table::turrets::Turret, &GlobalTransform)>,
 ) -> Result {
     let Some(st) = game.state() else {
         return Ok(());
@@ -131,32 +231,37 @@ fn ship_labels(
     let (camera, cam_t) = *camera;
     let (scale, ppp) = (window.scale_factor(), ctx.pixels_per_point());
     let mut labels = Vec::new();
-    for (ship, gt) in &ships {
+    for (ship, gt, children) in &ships {
         let Some(id) = ship.game else { continue };
         let Some(s) = st.ship(id) else { continue };
-        // Pod bazą na ekranie, żeby napis nie zasłaniał statku: promień bazy w pikselach
-        // z rzutu punktu odsuniętego wzdłuż osi "w prawo" kamery.
-        let center = gt.translation();
-        let edge = center + cam_t.right().as_vec3() * (ship.base_mm * 0.72);
-        let (Ok(c), Ok(e)) = (
-            camera.world_to_viewport(cam_t, center),
-            camera.world_to_viewport(cam_t, edge),
-        ) else {
+        let Some((anchor, body)) = anchor(ship.base_mm, pack.ship_height_mm, |point| {
+            let p = camera
+                .world_to_viewport(cam_t, gt.transform_point(point))
+                .ok()?;
+            Some(viewport_to_egui(p, scale, ppp))
+        }) else {
             continue;
         };
-        // Dalej w punktach egui (P-D1).
-        let (c, e) = (
-            viewport_to_egui(c, scale, ppp),
-            viewport_to_egui(e, scale, ppp),
-        );
-        let radius = c.distance(e);
+        if !layout.screen.intersects(body)
+            || layout.blocking().iter().any(|p| p.contains_rect(body))
+        {
+            continue;
+        }
+        let turret = children.iter().find_map(|e| {
+            let (turret, pose) = pointers.get(e).ok()?;
+            let project = |p| camera.world_to_viewport(cam_t, p).ok();
+            let a = project(pose.translation())?;
+            let b = project(pose.transform_point(Vec3::NEG_Z * 1.28))?;
+            let axis = (b - a).try_normalize()?;
+            Some((vec2(axis.x, axis.y), *turret))
+        });
         // Znacznik tarczy dla obu graczy: zakryta = sam znak bez treści; odsłonięta
         // i niewykonana = manewr w kolorze z tarczy statku; inaczej nic.
         let mark = st
             .dials
             .get(&id)
             .and_then(|d| match d.revealed.or(d.shown) {
-                None => Some((t::DIAL_SET_MARK.to_string(), th.col.text_muted)),
+                None => None,
                 Some(m) if !d.executed => {
                     let diff = s.card.as_ref().and_then(|c| {
                         c.dial
@@ -173,7 +278,13 @@ fn ship_labels(
             });
         labels.push(Label {
             id,
-            anchor: c + vec2(0.0, radius + LABEL_GAP),
+            anchor,
+            body,
+            turret,
+            dial_set: st
+                .dials
+                .get(&id)
+                .is_some_and(|d| d.revealed.or(d.shown).is_none()),
             init: icewing_core::rules::initiative(st, id),
             player: s.owner.index() + 1,
             health: t::ship_label_status(
@@ -182,25 +293,33 @@ fn ship_labels(
                 s.counter(Counter::Hull),
                 s.counter(Counter::Shields),
             ),
+            integrity: i64::from(s.counter(Counter::Hull)) + i64::from(s.counter(Counter::Shields)),
             mark,
         });
     }
-    // Kolejność niezależna od kolejności zapytania (równe `y` rozsuwa ta sama kolejność).
+    // Kolejność niezależna od kolejności zapytania i ruchu kamery.
     labels.sort_by_key(|l| l.id);
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Background,
         egui::Id::new("ship_labels"),
     ));
     // Pomiar: plakietka, liczby, znacznik tarczy.
+    let symbols = theme::symbols_ready(&ctx);
     let built: Vec<_> = labels
         .iter()
         .map(|l| {
-            let health = painter.layout_no_wrap(l.health.clone(), th.small_strong(), th.col.text);
+            let health = painter.layout_job(health_job(&l.health, symbols));
             let mark = l
                 .mark
                 .as_ref()
                 .map(|(m, col)| painter.layout_no_wrap(m.clone(), th.small(), *col));
             let mut w_total = LABEL_PAD_X * 2.0 + LABEL_BADGE + LABEL_ITEM_GAP + health.size().x;
+            if l.turret.is_some() {
+                w_total += LABEL_ITEM_GAP + LABEL_BADGE;
+            }
+            if l.dial_set {
+                w_total += LABEL_ITEM_GAP + 7.;
+            }
             if let Some(g) = &mark {
                 w_total += LABEL_ITEM_GAP + g.size().x + 2.0 * LABEL_PAD_X;
             }
@@ -210,15 +329,38 @@ fn ship_labels(
         })
         .collect();
     let wanted: Vec<Rect> = built.iter().map(|b| b.0).collect();
-    let places = place_labels(&wanted, &layout.blocking());
+    let mut blocked = layout.blocking().to_vec();
+    blocked.extend_from_slice(&objectives.0);
+    let bodies: Vec<_> = labels.iter().map(|l| l.body).collect();
+    let places = place_labels(&wanted, &blocked, layout.screen, &bodies);
+    for (l, (rect, at)) in labels.iter().zip(wanted.iter().zip(&places)) {
+        if let Some(at) = at
+            && *at != rect.min
+        {
+            let color = th.player(l.player);
+            let to = Rect::from_min_size(*at, rect.size());
+            let a = l.body.clamp(to.center());
+            painter.line_segment([a, to.clamp(a)], Stroke::new(1.25, color));
+            painter.circle_filled(a, 2., color);
+        }
+    }
     for ((l, (rect, health, mark)), at) in labels.iter().zip(built).zip(places) {
         let Some(at) = at else { continue };
         let r = rect.translate(at - rect.min);
+        let flash = anim::flash(&ctx, egui::Id::new(("hull", st.game_id, l.id)), l.integrity);
+        let color = if flash.rising {
+            th.col.success
+        } else {
+            th.col.danger
+        };
         painter.rect(
             r,
             CornerRadius::same(th.r.small),
-            th.col.panel.gamma_multiply(0.88),
-            Stroke::new(1.0, th.col.border),
+            th.col
+                .panel
+                .lerp_to_gamma(color, flash.strength * 0.4)
+                .gamma_multiply(0.94),
+            Stroke::new(1.0, th.col.border.lerp_to_gamma(color, flash.strength)),
             StrokeKind::Inside,
         );
         let cy = r.center().y;
@@ -234,9 +376,32 @@ fn ship_labels(
             health,
             th.col.text,
         );
-        if let Some(g) = mark {
+        let mut x = hx + health_w + LABEL_ITEM_GAP;
+        if let Some((axis, turret)) = l.turret {
+            let center = egui::pos2(x + LABEL_BADGE * 0.5, cy);
+            let [r, g, b] = turret.rgb();
+            let color = Color32::from_rgb(r, g, b);
+            painter.circle_stroke(center, 5., Stroke::new(2., th.col.border_strong));
+            for d in [axis, -axis]
+                .into_iter()
+                .take(if turret.double { 2 } else { 1 })
+            {
+                let base = center + d * 3.;
+                let wing = d.rot90() * 3.;
+                painter.add(egui::Shape::convex_polygon(
+                    vec![base - wing, base + wing, center + d * 8.],
+                    color,
+                    Stroke::NONE,
+                ));
+            }
+            x += LABEL_ITEM_GAP + LABEL_BADGE;
+        }
+        if l.dial_set {
+            // Zakryta tarcza ma tę samą zieloną kropkę co zakładka statku.
+            painter.circle_filled(egui::pos2(x + 3.5, cy), 3.5, th.col.success);
+        } else if let Some(g) = mark {
             let chip = Rect::from_min_size(
-                egui::pos2(hx + health_w + LABEL_ITEM_GAP, badge.min.y),
+                egui::pos2(x, badge.min.y),
                 vec2(g.size().x + 2.0 * LABEL_PAD_X, LABEL_BADGE),
             );
             painter.rect(
@@ -254,17 +419,25 @@ fn ship_labels(
 
 /// Ostatni wpis własnego stosu cofania i czy można go teraz cofnąć (u gościa nie, dopóki
 /// poprzednia propozycja czeka na `Commit`: podwójne kliknięcie nie cofnie dwóch akcji).
-pub(crate) fn undo_state(s: &Session) -> (Option<String>, Option<&'static str>) {
+pub(crate) fn undo_state(s: &Session, names: &t::PlayerNames) -> (Option<String>, Option<String>) {
     let st = s.state();
-    let last = st.player(s.me()).undo.last().map(|e| t::undo_label(st, e));
+    let last = st
+        .player(s.me())
+        .undo
+        .last()
+        .map(|e| t::undo_label(names, st, e));
     let block = if last.is_none() {
-        Some(t::UNDO_NOTHING)
+        Some(t::UNDO_NOTHING.to_owned())
     } else if st.mission.finished()
         && icewing_core::rules::validate(st, s.me(), &icewing_core::Action::Undo).is_err()
     {
-        Some("Only the player who ended the game can reopen it")
+        Some("Only the player who ended the game can reopen it".to_owned())
     } else if s.pending_proposals() > 0 {
-        Some(t::UNDO_WAIT)
+        Some(t::UNDO_WAIT.to_owned())
+    } else if s.is_live_game() {
+        icewing_core::rules::validate_live(st, s.me(), &icewing_core::Action::Undo)
+            .err()
+            .map(|e| t::blocked_reason(st, &e))
     } else {
         None
     };
@@ -275,52 +448,138 @@ pub(crate) fn undo_state(s: &Session) -> (Option<String>, Option<&'static str>) 
 mod tests {
     use super::*;
 
+    #[test]
+    fn labels_use_card_symbols_and_keep_towing_or_knowledge() {
+        let j = health_job("13/0 · Tow #2", true);
+        assert_eq!(j.text, "&13*0 · Tow #2");
+        for index in [0, 2] {
+            assert_eq!(
+                j.sections[index].format.font_id,
+                theme::symbol_font(LABEL_BADGE)
+            );
+        }
+        assert_eq!(
+            health_job("2/4 · Knowledge", false).text,
+            "H2S4 · Knowledge"
+        );
+    }
+
     fn r(x: f32, y: f32, w: f32, h: f32) -> Rect {
         Rect::from_min_size(egui::pos2(x, y), vec2(w, h))
     }
 
+    fn place_labels(wanted: &[Rect], blocked: &[Rect], screen: Rect) -> Vec<Option<Pos2>> {
+        super::place_labels(wanted, blocked, screen, &[])
+    }
+
     #[test]
-    fn overlapping_labels_are_pushed_apart_vertically() {
-        // Dwa napisy prawie w tym samym miejscu: wyższy zostaje, drugi zjeżdża pod niego.
+    fn labels_avoid_a_satellite_or_a_panel_under_the_base() {
+        let screen = r(0., 0., 800., 720.);
+        let base = r(260., 620., 40., 32.);
+        let label = r(256., 656., 48., 20.);
+        let panel = r(0., 668., 800., 44.);
+        let positions = super::place_labels(&[label], &[panel], screen, &[base]);
+        assert_eq!(positions[0], Some(egui::pos2(256., 596.)));
+        let satellite = r(272., 654., 30., 22.);
+        let above = r(255., 584., 50., 28.);
+        let positions = super::place_labels(&[label], &[satellite, above], screen, &[base]);
+        let rect = Rect::from_min_size(positions[0].unwrap(), label.size());
+        assert!(!rect.intersects(satellite));
+        assert!(!rect.intersects(base));
+    }
+
+    #[test]
+    fn two_ranks_of_fighters_fit_between_the_tabs_and_a_satellite() {
+        // Górny szyk z uip-live-setup, z zakrytymi tarczami i bez nich.
+        let screen = r(0., 0., 1280., 720.);
+        let blocked = [
+            r(290., 52., 977., 72.),
+            r(628., 224., 24., 24.),
+            r(649., 226., 17., 20.),
+        ];
+        let bodies = [
+            r(728., 138., 32., 48.),
+            r(610., 132., 22., 38.),
+            r(654., 132., 22., 38.),
+            r(568., 132., 22., 38.),
+            r(589., 156., 22., 38.),
+            r(632., 156., 22., 38.),
+        ];
+        for width in [46., 60.] {
+            let wanted = bodies.map(|b| {
+                r(
+                    b.center().x - width / 2.,
+                    b.bottom() + LABEL_GAP,
+                    width,
+                    20.,
+                )
+            });
+            let positions = super::place_labels(&wanted, &blocked, screen, &bodies);
+            let mut used = blocked.to_vec();
+            used.extend(bodies);
+            for position in positions {
+                let rect = Rect::from_min_size(position.unwrap(), vec2(width, 20.));
+                assert!(used.iter().all(|other| !other.intersects(rect)));
+                used.push(rect);
+            }
+        }
+    }
+
+    #[test]
+    fn overlapping_labels_keep_their_order_across_camera_motion() {
+        let screen = r(0., 0., 800., 720.);
         let a = r(100.0, 200.0, 60.0, 20.0);
-        let b = r(120.0, 205.0, 60.0, 20.0);
-        let out = place_labels(&[b, a], &[]);
-        assert_eq!(out[1], Some(a.min));
-        let pb = out[0].unwrap();
-        assert_eq!(pb.x, b.min.x);
-        assert_eq!(pb.y, a.max.y + LABEL_SPACING);
-        // Trzeci w tej samej kolumnie zjeżdża pod oba.
-        let c = r(110.0, 201.0, 60.0, 20.0);
-        let out = place_labels(&[a, b, c], &[]);
-        let ys: Vec<f32> = out.iter().map(|p| p.unwrap().y).collect();
-        assert_eq!(ys[0], 200.0);
-        assert_eq!(ys[2], 200.0 + 20.0 + LABEL_SPACING);
-        assert_eq!(ys[1], 200.0 + 2.0 * (20.0 + LABEL_SPACING));
+        for y in [199.8, 200., 200.2] {
+            let b = r(120., y, 60., 20.);
+            let out = place_labels(&[a, b], &[], screen);
+            assert_eq!(out[0], Some(a.min));
+            assert!(out[1].unwrap().distance(egui::pos2(120., 222.)) < 0.21);
+        }
+        let out = place_labels(&[a; 4], &[], screen);
+        assert_eq!(out[2], Some(a.min + vec2(0., 44.)));
+        assert_eq!(out[3], None);
         // Napisy obok siebie (bez wspólnego zakresu x) zostają na miejscu.
         let d = r(300.0, 205.0, 60.0, 20.0);
-        assert_eq!(place_labels(&[a, d], &[]), vec![Some(a.min), Some(d.min)]);
+        assert_eq!(
+            place_labels(&[a, d], &[], screen),
+            vec![Some(a.min), Some(d.min)]
+        );
+    }
+
+    #[test]
+    fn label_anchor_tracks_projected_bottom_corner_at_a_shallow_pitch() {
+        let p = anchor(40., 30., |v| {
+            Some(egui::pos2(v.x, 100. + 0.1 * (v.z - v.x)))
+        });
+        assert_eq!(p.unwrap().0, egui::pos2(0., 104. + LABEL_GAP));
+        assert!(anchor(40., 30., |v| (v.z >= 0.).then_some(Pos2::ZERO)).is_none());
     }
 
     #[test]
     fn label_under_a_panel_is_hidden() {
+        let screen = r(0., 0., 800., 720.);
         let panel = r(0.0, 600.0, 800.0, 120.0);
         let inside = r(100.0, 610.0, 60.0, 20.0);
         let free = r(300.0, 300.0, 60.0, 20.0);
         assert_eq!(
-            place_labels(&[inside, free], &[panel]),
+            place_labels(&[inside, free], &[panel], screen),
             vec![None, Some(free.min)]
         );
         // Ukryty nie spycha innych; zepchnięty pod panel też znika.
         let above = r(100.0, 560.0, 60.0, 20.0);
         let pushed = r(100.0, 565.0, 60.0, 20.0);
-        let out = place_labels(&[inside, above, pushed], &[panel]);
+        let out = place_labels(&[inside, above, pushed], &[panel], screen);
         assert_eq!(out[0], None);
         assert_eq!(out[1], Some(above.min));
-        assert_eq!(out[2], Some(egui::pos2(100.0, 582.0)));
+        assert_eq!(out[2], None);
         let low = r(100.0, 579.0, 60.0, 20.0);
         let pushed_more = r(100.0, 580.0, 60.0, 20.0);
-        let out = place_labels(&[low, pushed_more], &[panel]);
+        let out = place_labels(&[low, pushed_more], &[panel], screen);
         assert_eq!(out[0], Some(low.min));
         assert_eq!(out[1], None);
+        assert_eq!(
+            place_labels(&[r(5., 701., 40., 20.)], &[], screen),
+            vec![None]
+        );
     }
 }

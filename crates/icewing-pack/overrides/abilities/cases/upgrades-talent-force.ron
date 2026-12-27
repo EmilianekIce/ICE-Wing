@@ -1740,6 +1740,25 @@
     ],
     "upgrades.squadleader": [
         (
+            name: "Squad Leader cannot lend an action missing from the recipient or use a linked action alone",
+            ships: [
+                (owner: Host, at: (0, 0),
+                 bar: Some([(kind: Standard(Focus), color: White), (kind: Standard(Calculate), color: Red, linked: true),
+                            (kind: Standard(Evade), color: White), (kind: Standard(Coordinate), color: Red)]),
+                 upgrades: [(key: "upgrades.squadleader", slot: "Talent")]),
+                (owner: Host, at: (100, 0),
+                 bar: Some([(kind: Standard(Focus), color: White), (kind: Standard(Calculate), color: White)])),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, PerformAction(ship: 1, action: Coordinate(target: 2), difficulty: Red)),
+                Fail(Host, PerformAction(ship: 2, action: Evade, difficulty: White)),
+                Fail(Host, PerformAction(ship: 2, action: Calculate, difficulty: White)),
+                Do(Host, PerformAction(ship: 2, action: Focus, difficulty: White)),
+            ],
+            expect: [Tokens(2, Focus, 1), Waiting(None)],
+        ),
+        (
             name: "Squad Leader restricts the recipient to actions shared by both ships",
             ships: [
                 (owner: Host, at: (0, 0), initiative: 5, bar: Some([(kind: Standard(Focus), color: White), (kind: Standard(Coordinate), color: Red)]),

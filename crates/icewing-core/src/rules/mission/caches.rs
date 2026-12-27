@@ -2,7 +2,6 @@
 //! FlyCasual, Sandrem, MIT, c5ed93ae, NOTICE) o mechanikę obu misji XWA.
 
 use super::*;
-use crate::geometry::Pose;
 use crate::rules::{RANGE_BAND_UM, activation, tokens};
 use crate::state::Token;
 use std::collections::BTreeSet;
@@ -27,12 +26,27 @@ pub struct Caches {
     seq: u64,
 }
 
-fn inside(p: Point) -> bool {
-    let edge = 457_200 - (SATELLITE_RADIUS_MM * 1000.) as u32;
-    p.x.unsigned_abs() <= edge && p.y.unsigned_abs() <= edge
-}
-
 impl Caches {
+    pub(super) fn public_board(&self) -> Self {
+        Self {
+            carriers: self.carriers,
+            spent: self.spent,
+            knowledge: self.knowledge.clone(),
+            // on_table wymaga wyłącznie numeru żetonu oczekującego na zrzut.
+            drops: self
+                .drops
+                .iter()
+                .map(|d| DropSite {
+                    cache: d.cache,
+                    player: d.player,
+                    pose: Pose::default(),
+                    size: d.size,
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
     pub(super) fn locations<'a>(&'a self, original: &'a [Point]) -> &'a [Point] {
         if self.positions.is_empty() {
             original
@@ -51,7 +65,11 @@ impl Caches {
         let mut pending = BTreeSet::new();
         self.seq <= st.seq
             && matches!(self.positions.len(), 0 | 5)
-            && self.positions.iter().copied().all(inside)
+            && self
+                .positions
+                .iter()
+                .enumerate()
+                .all(|(i, p)| objective_shape(Pose::new(p.x, p.y, st.mission.heading(i))).on_mat())
             && self.drops.len() <= 5
             && self.drops.iter().all(|d| {
                 d.cache < 5 && pending.insert(d.cache) && self.carriers[d.cache as usize].is_none()
@@ -151,9 +169,8 @@ impl Mission {
 }
 
 fn reachable(st: &GameState, s: &Ship, index: usize) -> bool {
-    st.mission.on_table(index)
-        && (st.mission.scenario == Scenario::Salvage || st.mission.charged(index))
-        && satellite_distance(s, mm(st.mission.satellites()[index])) <= RANGE_BAND_UM
+    (st.mission.scenario == Scenario::Salvage || st.mission.charged(index))
+        && st.mission.within_one(s, index)
 }
 
 pub(super) fn validate(st: &GameState, actor: PlayerId, a: &Action) -> Result<(), RuleError> {
@@ -167,17 +184,17 @@ pub(super) fn validate(st: &GameState, actor: PlayerId, a: &Action) -> Result<()
         return Ok(());
     }
     let m = &st.mission;
-    if let Some((p, _, pose, size)) = m.dropping() {
-        return match a {
-            Action::DropCache { center }
-                if p == actor
-                    && inside(*center)
-                    && (1..=RANGE_BAND_UM).contains(&base_distance(pose, size, mm(*center))) =>
+    if let Some((p, index, pose, size)) = m.dropping() {
+        if let Action::DropCache { center } = a {
+            let target = objective_shape(Pose::new(center.x, center.y, m.heading(index.into())));
+            if p == actor
+                && target.on_mat()
+                && (1..=RANGE_BAND_UM).contains(&target.ship_distance_um(pose, size))
             {
-                Ok(())
+                return Ok(());
             }
-            _ => Err(RuleError::PlaceCache),
-        };
+        }
+        return Err(RuleError::PlaceCache);
     }
     if let Some(p) = m.must_forget() {
         return match a {

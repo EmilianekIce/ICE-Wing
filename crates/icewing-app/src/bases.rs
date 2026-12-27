@@ -4,11 +4,10 @@
 //! Mod (`Spawner.lua`, `CompositeBase.xml`): siatka `bases\<rozmiar>\base.obj` z teksturą
 //! `bases\<rozmiar>\<arcs.fixed.type[1]>\<frakcja>.png` (grafika frakcji z wydrukowanymi łukami)
 //! i nakładka interfejsu z obrazkiem inicjatywy (z lewej), ikoną statku (z prawej) i nazwą
-//! pilota z kropkami unikalności (na dole). U nas: prostopadłościan podstawki w kolorze gracza
-//! (boki i listwy, jak kolorowy znacznik `ColorId` w modzie), na nim płyta z teksturą modu
-//! (wycinek tekstury wg współrzędnych UV płyty z `base.obj`), nad płytą przezroczysta
-//! nakładka z napisami liczona tutaj (czcionka Inter z repo, sylwetka z czcionki
-//! `xwing-miniatures-ships` z paczki).
+//! pilota z kropkami unikalności (na dole). Trzpień i podstawka mają wspólną teksturę.
+//! Kolor gracza i podświetlenie wyboru trafiają tylko na listwy `ColorId`. Nakładkę
+//! z napisami liczymy tutaj (Inter, sylwetka z `xwing-miniatures-ships` lub PNG z paczki).
+//! W starszej paczce bez modeli podstawki używamy płaskiego wycinka tej samej tekstury.
 //!
 //! Rodzaj nadruku łuków wynika z łuków ataku z karty statku (te same dane, z których liczy
 //! cele etap 11), nie z osobnej tabeli. Bez paczki albo bez tekstury dla danej pary (rozmiar,
@@ -19,6 +18,7 @@ use std::collections::BTreeMap;
 
 use ab_glyph::{Font, FontArc, PxScale, ScaleFont, point};
 use bevy::asset::RenderAssetUsages;
+use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
@@ -306,12 +306,53 @@ pub fn ship_glyph(xws: &str) -> Option<char> {
     SHIP_GLYPHS.iter().find(|(s, _)| *s == key).map(|(_, c)| *c)
 }
 
+/// Katalogi modeli ships-v2 o nazwach innych niż XWS. Obie wersje
+/// BTA-NR2 mają tę samą sylwetkę i osobne karty.
+const SHIP_ICON_ALIASES: &[(&str, &str)] = &[
+    ("btanr2ywing-wartime", "btanr2ywing"),
+    ("delta7baethersprite", "delta7aethersprite"),
+    ("scavengedyt1300", "scavengedyt1300lightfreighter"),
+    ("tieddefender", "tiededefender"),
+    ("tiereaper", "tierereaper"),
+    ("upsilonclassshuttle", "upsilonclasscommandshuttle"),
+];
+
+pub(crate) fn icon_key(xws: &str) -> Option<&str> {
+    let key = SHIP_ICON_ALIASES
+        .iter()
+        .find(|(name, _)| *name == xws)
+        .map_or(xws, |(_, k)| *k);
+    (!key.is_empty()
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
+    .then_some(key)
+}
+
+pub(crate) fn load_icon(pack: &Pack, key: &str) -> Option<Image> {
+    let path = pack
+        .dir
+        .as_ref()?
+        .join(format!("media/ships/{key}/icon.png"));
+    let image = Image::from_buffer(
+        &std::fs::read(path).ok()?,
+        ImageType::Extension("png"),
+        CompressedImageFormats::NONE,
+        true,
+        ImageSampler::default(),
+        RenderAssetUsages::MAIN_WORLD,
+    )
+    .ok()?;
+    (image.texture_descriptor.format == TextureFormat::Rgba8UnormSrgb).then_some(image)
+}
+
 /// Stan nadruków: czcionki, siatki płyt i materiały płyt (wspólne dla statków z tym samym
 /// nadrukiem).
 #[derive(Resource)]
 pub struct Plates {
     text: FontArc,
     ships: Option<FontArc>,
+    icons: BTreeMap<String, Option<Image>>,
     meshes: BTreeMap<(u8, bool), Handle<Mesh>>,
     materials: BTreeMap<String, Handle<StandardMaterial>>,
 }
@@ -332,6 +373,7 @@ impl Plates {
         Plates {
             text,
             ships,
+            icons: BTreeMap::new(),
             meshes: BTreeMap::new(),
             materials: BTreeMap::new(),
         }
@@ -349,15 +391,144 @@ pub struct PlateCtx<'a> {
     pub pack: &'a Pack,
 }
 
-/// Płyta i nakładka nadruku dla bazy o boku `base_mm`, której wierzch leży na `top_y`
-/// (encje do podpięcia pod statek).
+/// Początek układu podstawki w modzie jest w połowie grubości płyty.
+/// Dolne i górne wierzchołki płyt trzech rozmiarów leżą na ±0,145255 j. OBJ.
+const HALF_PLATE: f32 = 0.145255;
+const COLOR_ID_SCALE: f32 = 0.99;
+
+#[derive(Component)]
+pub struct MountedBase {
+    pub origin_y: f32,
+}
+
+impl MountedBase {
+    /// Najwyższy punkt listew ColorId (duża podstawka) i mały
+    /// odstęp obrysu od powierzchni. Nie zmienia prostokąta kolizji.
+    pub fn outline_y(&self) -> f32 {
+        self.origin_y * (1. + 0.288998 * COLOR_ID_SCALE / HALF_PLATE) + 0.12
+    }
+}
+
+/// Powierzchnie przyjmujące wskazanie kursorem, także gdy wystają
+/// poza logiczny kwadrat po rzucie na ekran.
+#[derive(Component)]
+pub struct StandPart;
+
+pub struct Stand {
+    pub ship: Entity,
+    pub marker: Entity,
+    pub peg: Entity,
+}
+
+/// W razie braku któregokolwiek modelu lub błędu dekodowania zostaje
+/// kompletna podstawka zastępcza z płaskim nadrukiem.
+#[derive(Component)]
+pub struct PendingStand {
+    parts: Stand,
+    plate: Entity,
+    overlay: Entity,
+    overlay_z: f32,
+    meshes: [Handle<Mesh>; 3],
+    diffuse: Option<Handle<StandardMaterial>>,
+}
+
+fn stand_files(size: BaseSize, ship: Option<&str>) -> [String; 3] {
+    let dir = size_dir(size);
+    // ShipDb.lua zawiera tylko jedno odstępstwo od pegtype = size.
+    let peg = match (size, ship) {
+        (BaseSize::Small, Some("asf01bwing")) => "bwing",
+        _ => dir,
+    };
+    [
+        format!("media/bases/{dir}/base.glb"),
+        format!("media/bases/{dir}/id.glb"),
+        format!("media/bases/pegs/{peg}.glb"),
+    ]
+}
+
+fn stand_transform(scale: f32) -> Transform {
+    Transform::from_xyz(0., HALF_PLATE * scale, 0.).with_scale(Vec3::splat(scale))
+}
+
+/// Podmiana wszystkich części razem. Zostają encje i materiał znacznika,
+/// więc wybranie statku w trakcie ładowania nie gubi podświetlenia.
+pub fn finish_stands(
+    mut commands: Commands,
+    pack: Res<Pack>,
+    server: Res<AssetServer>,
+    meshes: Res<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    stands: Query<&PendingStand>,
+) {
+    for pending in &stands {
+        let parts = &pending.parts;
+        if let Some(bad) = pending
+            .meshes
+            .iter()
+            .find(|m| matches!(server.load_state(m.id()), bevy::asset::LoadState::Failed(_)))
+        {
+            warn!("model podstawki nie wczytany: {:?}", bad.path());
+            commands.entity(parts.ship).remove::<PendingStand>();
+            continue;
+        }
+        if !pending.meshes.iter().all(|m| meshes.contains(m)) {
+            continue;
+        }
+        let pose = stand_transform(pack.model_scale);
+        let origin_y = pose.translation.y;
+        let top = 2. * origin_y;
+        let [base, marker, peg] = &pending.meshes;
+        let mut ship = commands.entity(parts.ship);
+        ship.remove::<PendingStand>()
+            .insert(MountedBase { origin_y });
+        if let Some(material) = &pending.diffuse {
+            // Nadruk jest w UV oryginalnego modelu. Nie nakładamy drugiej płyty.
+            commands
+                .entity(pending.plate)
+                .remove::<NotShadowCaster>()
+                .insert((Mesh3d(base.clone()), pose));
+            commands
+                .entity(parts.peg)
+                .insert(MeshMaterial3d(material.clone()));
+        } else {
+            // Brak grafiki frakcji (np. statek testowy). Nadruk liczony tutaj
+            // zajmuje pełną teksturę, dlatego zachowujemy oddzielną płaszczyznę.
+            let plastic = materials.add(Color::srgb(0.10, 0.12, 0.15));
+            ship.with_child((
+                StandPart,
+                Mesh3d(base.clone()),
+                MeshMaterial3d(plastic),
+                pose,
+            ));
+            commands
+                .entity(pending.plate)
+                .insert(Transform::from_xyz(0., top + PLATE_LIFT_MM, 0.));
+        }
+        commands.entity(parts.marker).insert((
+            Mesh3d(marker.clone()),
+            pose.with_scale(pose.scale * COLOR_ID_SCALE),
+        ));
+        commands
+            .entity(parts.peg)
+            .insert((Mesh3d(peg.clone()), pose));
+        commands.entity(pending.overlay).insert(Transform::from_xyz(
+            0.,
+            top + OVERLAY_LIFT_MM,
+            pending.overlay_z,
+        ));
+    }
+}
+
+/// Płyta i nakładka nadruku dla bazy o boku `base_mm`, której wierzch
+/// przed wczytaniem modelu leży na `top_y`.
 pub fn spawn_plate(
     commands: &mut Commands,
     ctx: &mut PlateCtx,
+    parts: Stand,
     spec: &PlateSpec,
     base_mm: f32,
     top_y: f32,
-) -> Vec<Entity> {
+) {
     let size = base_size(base_mm);
     let g = geom(size);
     let hz = base_mm / 2.0;
@@ -379,6 +550,7 @@ pub fn spawn_plate(
             .filter(|p| ctx.pack.file_exists(p))
             .cloned()
     });
+    let textured = tex_path.is_some();
     let (mesh, material) = match tex_path {
         Some(path) => {
             let mesh = plate_mesh(ctx, size, true, hx, hz, &g);
@@ -418,8 +590,9 @@ pub fn spawn_plate(
     let plate = commands
         .spawn((
             Name::new("Nadruk podstawki"),
+            StandPart,
             Mesh3d(mesh),
-            MeshMaterial3d(material),
+            MeshMaterial3d(material.clone()),
             Transform::from_xyz(0.0, top_y + PLATE_LIFT_MM, 0.0),
             NotShadowCaster,
         ))
@@ -428,6 +601,15 @@ pub fn spawn_plate(
     // Nakładka: inicjatywa, sylwetka, nazwa.
     let z0 = OVERLAY_FROM * hz;
     let len = hz - z0;
+    if let Some(ship) = spec.ship.as_deref()
+        && (ctx.plates.ships.is_none() || ship_glyph(ship).is_none())
+        && let Some(key) = icon_key(ship)
+    {
+        ctx.plates
+            .icons
+            .entry(key.to_string())
+            .or_insert_with(|| load_icon(ctx.pack, key));
+    }
     let overlay_img = overlay_image(ctx.plates, spec, hx, hz, z0);
     let img = ctx.images.add(overlay_img);
     let overlay_mat = ctx.materials.add(StandardMaterial {
@@ -450,7 +632,27 @@ pub fn spawn_plate(
             NotShadowCaster,
         ))
         .id();
-    vec![plate, overlay]
+    let mut ship = commands.entity(parts.ship);
+    ship.add_children(&[plate, overlay]);
+    let files = stand_files(size, spec.ship.as_deref().map(|s| ctx.pack.ship_key(s)));
+    if files.iter().all(|path| ctx.pack.file_exists(path)) {
+        ship.insert(PendingStand {
+            parts,
+            plate,
+            overlay,
+            overlay_z: z0 + len / 2.,
+            meshes: files.map(|path| {
+                ctx.server.load(
+                    GltfAssetLabel::Primitive {
+                        mesh: 0,
+                        primitive: 0,
+                    }
+                    .from_asset(path),
+                )
+            }),
+            diffuse: textured.then_some(material),
+        });
+    }
 }
 
 fn plate_material(texture: Option<Handle<Image>>) -> StandardMaterial {
@@ -535,6 +737,36 @@ impl Canvas {
             d[i] = (rgb[i] * a + d[i] * d[3] * (1.0 - a)) / out_a;
         }
         d[3] = out_a;
+    }
+
+    /// Maska z kanału alfa ikony modu. Jak w CompositeBase.xml zachowujemy
+    /// proporcje, również dla szerokich sylwetek i bardzo małych plików PNG.
+    fn silhouette(&mut self, icon: &Image, center: Vec2, room: Vec2) {
+        let Some(pixels) = &icon.data else { return };
+        let width = icon.texture_descriptor.size.width as usize;
+        let height = icon.texture_descriptor.size.height as usize;
+        if width == 0 || height == 0 || pixels.len() < width * height * 4 {
+            return;
+        }
+        let native = Vec2::new(width as f32, height as f32);
+        let scale = (room / native).min_element();
+        let size = (native * scale).round();
+        let start = (center - size * 0.5).round();
+        let rgb = ICON_RGB.map(|c| f32::from(c) / 255.);
+        let sample = |x: usize, y: usize| {
+            f32::from(pixels[(y.min(height - 1) * width + x.min(width - 1)) * 4 + 3]) / 255.
+        };
+        for y in 0..size.y as usize {
+            for x in 0..size.x as usize {
+                let at = Vec2::new(x as f32, y as f32);
+                let uv = ((at + 0.5) * native / size - 0.5).max(Vec2::ZERO);
+                let (u, v) = (uv.x as usize, uv.y as usize);
+                let row = |j| sample(u, j).lerp(sample(u + 1, j), uv.x.fract());
+                let alpha = row(v).lerp(row(v + 1), uv.y.fract());
+                let dst = start + at;
+                self.blend(dst.x as usize, dst.y as usize, rgb, alpha);
+            }
+        }
     }
 
     /// Tekst wyśrodkowany w (`cx`, `cy`) px; `em` = rozmiar czcionki w px, zmniejszany, gdy
@@ -656,6 +888,19 @@ fn overlay_image(plates: &Plates, spec: &PlateSpec, hx: f32, hz: f32, z0: f32) -
             0.40 * hx * PX_PER_MM,
             ICON_RGB,
         );
+    } else if let Some(icon) = spec
+        .ship
+        .as_deref()
+        .and_then(icon_key)
+        .and_then(|key| plates.icons.get(key))
+        .and_then(Option::as_ref)
+    {
+        let (x, y) = at(0.78 * hx, 0.41 * hz);
+        c.silhouette(
+            icon,
+            Vec2::new(x, y),
+            Vec2::new(0.40 * hx, 6.5 * s) * PX_PER_MM,
+        );
     }
     let mut name = String::new();
     for _ in 0..spec.limited {
@@ -764,6 +1009,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn stand_models_follow_size_and_bwing_peg_override() {
+        for (size, folder) in [
+            (BaseSize::Small, "small"),
+            (BaseSize::Medium, "medium"),
+            (BaseSize::Large, "large"),
+        ] {
+            assert_eq!(
+                stand_files(size, None),
+                [
+                    format!("media/bases/{folder}/base.glb"),
+                    format!("media/bases/{folder}/id.glb"),
+                    format!("media/bases/pegs/{folder}.glb"),
+                ]
+            );
+        }
+        let bwing = stand_files(BaseSize::Small, Some("asf01bwing"));
+        let xwing = stand_files(BaseSize::Small, Some("t65xwing"));
+        assert_eq!(&bwing[..2], &xwing[..2]);
+        assert_eq!(bwing[2], "media/bases/pegs/bwing.glb");
+        assert_eq!(xwing[2], "media/bases/pegs/small.glb");
+    }
+
+    #[test]
+    fn plate_lies_on_mat_and_peg_aligns_with_hull() {
+        let pack = Pack::default();
+        let pose = stand_transform(pack.model_scale);
+        let height = |y| pose.transform_point(Vec3::Y * y).y;
+        assert!(height(-0.145255).abs() < 0.001);
+        assert!((height(0.145255) - 5.024).abs() < 0.001);
+        assert!((height(0.) + 2.2 / 0.03637 - pack.ship_height_mm).abs() < 0.05);
+        // Wierzchołki trzpieni z GLB. B-Wing ma wygięte, wyższe mocowanie.
+        assert!((height(3.434304) - pack.ship_height_mm).abs() < 1.2);
+        assert!((height(3.493484) - pack.ship_height_mm).abs() < 0.1);
+        assert!(height(3.721491) > pack.ship_height_mm);
+        for (width, size) in [(2.311874, 40.), (3.494686, 60.), (4.65958, 80.)] {
+            let actual = width * pose.scale.x;
+            assert!((actual - size).abs() < size * 0.008);
+            assert!(actual * COLOR_ID_SCALE < actual);
+        }
+    }
+
+    #[test]
     fn print_kind_follows_attack_arcs() {
         let k = |v: &[&str]| print_kind(&attack_arcs(v.iter().copied()));
         assert_eq!(k(&["Front Arc"]), "front");
@@ -801,6 +1088,20 @@ mod tests {
         assert_eq!(ship_glyph("t65xwing"), Some('x'));
         assert_eq!(ship_glyph("delta7baethersprite"), Some('\\'));
         assert_eq!(ship_glyph("nope"), None);
+    }
+
+    #[test]
+    fn png_fallback_uses_the_model_directory_and_preserves_aspect() {
+        assert_eq!(icon_key("btanr2ywing-wartime"), Some("btanr2ywing"));
+        assert_eq!(icon_key("gauntletfighter"), Some("gauntletfighter"));
+        assert_eq!(icon_key("../bad"), None);
+        assert_eq!(ship_glyph("clonez95headhunter"), None);
+        let mask = Canvas::new(8, 4, [1.; 4]).into_image();
+        let mut dst = Canvas::new(40, 40, [0.; 4]);
+        dst.silhouette(&mask, Vec2::splat(20.), Vec2::splat(24.));
+        assert_eq!(dst.px.iter().filter(|p| p[3] > 0.5).count(), 24 * 12);
+        assert_eq!(dst.px[20 * 40 + 20][3], 1.);
+        assert_eq!(dst.px[13 * 40 + 20][3], 0.);
     }
 
     #[test]

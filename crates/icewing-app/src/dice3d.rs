@@ -1162,6 +1162,14 @@ impl DiceTable {
         self.rolls.iter().any(|r| r.tray == tray)
     }
 
+    pub fn current_roll(&self, tray: TrayId) -> Option<RollId> {
+        self.rolls
+            .iter()
+            .rev()
+            .find(|r| r.tray == tray && r.fade.is_none())
+            .map(|r| r.roll)
+    }
+
     /// Kto rzucił kości leżące w tacce (najnowszy rzut, który nie gaśnie).
     pub fn owner(&self, tray: TrayId) -> Option<PlayerId> {
         self.rolls

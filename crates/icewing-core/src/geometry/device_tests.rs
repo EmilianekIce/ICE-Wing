@@ -5,6 +5,47 @@ use crate::geometry::{BaseSize::*, Blocker, obstacle, parse_code, resolve_move};
 const ORIGIN: Pose = Pose::new(0, 0, 0);
 
 #[test]
+fn objective_outline_and_measurement_keep_the_four_guides_and_both_notches() {
+    let points = objective_outline(ORIGIN);
+    assert_eq!(points.len(), 20);
+    assert_eq!(points[0], Vec2::new(-18., -15.1));
+    assert_eq!(points[4], Vec2::new(-9.83, -15.1));
+    let marker = objective_shape(ORIGIN);
+    assert_eq!(marker.parts().len(), 5);
+    for sign in [-1., 1.] {
+        assert_eq!(marker.point_distance_um(Vec2::new(0., sign * 18.)), 2900);
+        assert_eq!(marker.point_distance_um(Vec2::new(sign * 18., 0.)), 0);
+        for side in [-1., 1.] {
+            assert_eq!(
+                marker.point_distance_um(Vec2::new(side * 13., sign * 18.)),
+                0
+            );
+            assert_eq!(
+                marker.point_distance_um(Vec2::new(side * 18., sign * 18.)),
+                2051
+            );
+        }
+    }
+    let moved = Pose::new(5_000, -20_000, 90_000);
+    assert_eq!(
+        objective_shape(moved).point_distance_um(Vec2::new(23., -20.)),
+        2900
+    );
+    assert_eq!(
+        objective_shape(moved).point_distance_um(Vec2::new(5., -2.)),
+        0
+    );
+    assert_eq!(
+        objective_outline(moved),
+        outline(Commando(Team::ClanWren), moved)
+    );
+    assert_eq!(
+        objective_shape(moved),
+        shape(Commando(Team::ClanWren), moved)
+    );
+}
+
+#[test]
 fn curved_templates_end_on_the_tangent_with_the_selected_guides() {
     let place = |guides, template| {
         place_template(ProtonBomb, ORIGIN, Small, Placement { guides, template })

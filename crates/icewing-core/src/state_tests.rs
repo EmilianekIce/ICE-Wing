@@ -2760,7 +2760,7 @@ fn undo_save_keeps_stacks_and_rejects_format_4() {
     assert_eq!(state_hash(&restored), state_hash(&g.s));
     assert_eq!((g.stack(HOST), g.stack(GUEST)), (2, 0));
 
-    assert_eq!(SAVE_FORMAT, 23);
+    assert_eq!(SAVE_FORMAT, 24);
     let old = SaveFile {
         format: 12,
         ..save.clone()

@@ -30,7 +30,6 @@ use bevy_egui::{EguiContext, PrimaryEguiContext};
 use icewing_core::action::Action;
 use icewing_core::geometry::{Maneuver, ObjectId};
 use icewing_core::rules::{self, Weapon};
-use icewing_core::signal::CardSlot;
 use icewing_core::squad::Difficulty;
 use icewing_core::state::{ActionKind, Counter, GameState, Phase, PlayerId, Ship as StateShip};
 use icewing_net::Session;
@@ -40,9 +39,7 @@ use super::hotkeys::UiCmd;
 use super::icons::Sym;
 use super::layout::Layout;
 use super::theme;
-use super::widgets::{self as w, Glyph, Unit};
-use crate::abilities_ui;
-use crate::data_update::AppSettings;
+use super::widgets::{self as w, Unit};
 use crate::game::{Game, GameCmd, GameInbox, TOAST_SECONDS, Toast};
 use crate::move_preview::AlignPreview;
 use crate::pack::Pack;
@@ -96,7 +93,6 @@ pub struct SectionCx {
     pub ship: ObjectId,
     pub me: PlayerId,
     pub own: bool,
-    pub advanced: bool,
 }
 
 /// Sekcja zakładki konsoli.
@@ -431,6 +427,7 @@ pub fn next_tab(cur: Tab, last_used: Tab, prev: Option<View>, now: Option<View>,
 /// Gra i stan konsoli w czasie rysowania sekcji; polecenia i komunikaty idą po rysowaniu.
 pub struct Ctx<'a> {
     pub s: &'a Session,
+    pub names: &'a t::PlayerNames,
     pub cs: &'a mut ConsoleState,
     pub pack: &'a Pack,
     pub preview: &'a mut AlignPreview,
@@ -441,7 +438,14 @@ pub struct Ctx<'a> {
 impl Ctx<'_> {
     /// Zasady pozwalają (pełna kontrola rdzenia na kopii stanu); inaczej toast z powodem.
     pub fn allowed(&mut self, a: &Action) -> bool {
-        match rules::check(self.s.state(), self.s.me(), a) {
+        let st = self.s.state();
+        let me = self.s.me();
+        let policy = if self.s.is_live_game() {
+            rules::validate_live(st, me, a)
+        } else {
+            Ok(())
+        };
+        match policy.and_then(|_| rules::check(st, me, a)) {
             Ok(()) => true,
             Err(e) => {
                 self.toasts.push(t::rejected_action(self.s.state(), a, &e));
@@ -475,6 +479,7 @@ pub fn with_ctx<R>(world: &mut World, f: impl FnOnce(&mut Ctx) -> R) -> Option<R
                 let pack = world.resource::<Pack>();
                 let mut cx = Ctx {
                     s,
+                    names: &game.names,
                     cs: &mut cs,
                     pack,
                     preview: &mut preview,
@@ -589,13 +594,12 @@ pub fn console_ui(world: &mut World) {
     }
     let selected = table_selection(world);
     let pending_select = world.resource::<SelectGameShip>().0.is_some();
-    let advanced = world.resource::<AppSettings>().advanced;
     let layout = *world.resource::<Layout>();
     let dice = world.resource::<super::combat::Selection>().dice.clone();
     let Some(sc) = with_ctx(world, |cx| {
-        super::ability::show(&ctx, cx, &dice);
+        super::ability::show(&ctx, cx, &dice, layout.center);
         target_overlap(&ctx, cx);
-        prepare(cx, selected, pending_select, advanced)
+        prepare(cx, selected, pending_select)
     }) else {
         return;
     };
@@ -668,12 +672,7 @@ const IDENTITY_W: f32 = 170.0;
 
 /// Wejścia klatki (klawisze, kliknięcia celu, prośby skryptu) i zakładka; zwraca kontekst
 /// sekcji wybranego statku (`None` = brak wyboru albo statku już nie ma).
-fn prepare(
-    cx: &mut Ctx,
-    selected: Option<ObjectId>,
-    pending_select: bool,
-    advanced: bool,
-) -> Option<SectionCx> {
+fn prepare(cx: &mut Ctx, selected: Option<ObjectId>, pending_select: bool) -> Option<SectionCx> {
     let s = cx.s;
     let st = s.state();
     let me = s.me();
@@ -682,6 +681,15 @@ fn prepare(
     if cx.cs.turn_key.as_ref() != Some(&turn_key) {
         cx.cs.pick = None;
         cx.cs.turn_key = Some(turn_key);
+    }
+    if s.is_live_game()
+        && cx
+            .cs
+            .pick
+            .is_some_and(|p| !crate::measure::pick_window(st, me, p))
+    {
+        cx.cs.pick = None;
+        cx.cs.target_clicks.clear();
     }
     if let Some((id, Detail::Slam(_))) = cx.cs.detail
         && !super::action_bar::action_window(s, id)
@@ -750,12 +758,7 @@ fn prepare(
     if !Tab::list(own).contains(&cx.cs.tab) {
         cx.cs.tab = Tab::Fly;
     }
-    Some(SectionCx {
-        ship,
-        me,
-        own,
-        advanced,
-    })
+    Some(SectionCx { ship, me, own })
 }
 
 /// Tylko gdy kliknięty punkt należy do kilku obiektów. O legalności celu
@@ -781,7 +784,7 @@ fn target_overlap(ctx: &egui::Context, cx: &mut Ctx) {
                     .max_height(200.)
                     .show(ui, |ui| {
                         for &click in hits {
-                            let label = t::target_label(st, click.target);
+                            let label = t::target_label(cx.names, st, click.target);
                             if ui.add(w::button(w::Kind::Secondary, &label)).clicked() {
                                 selected = Some(click);
                             }
@@ -849,12 +852,21 @@ fn target_click(cx: &mut Ctx, click: TargetClick) {
 /// Pasek zakładek konsoli.
 /// Pasek zakładek konsoli; z prawej stan tarczy albo przycisk główny ([`super::dial`]).
 fn tabs_row(world: &mut World, ui: &mut Ui, sc: &SectionCx) {
-    let list = Tab::list(sc.own);
+    let ruler = world
+        .resource::<Game>()
+        .state()
+        .is_some_and(crate::measure::free_measure);
+    let list: Vec<Tab> = Tab::list(sc.own)
+        .iter()
+        .copied()
+        .filter(|tab| *tab != Tab::Measure || ruler)
+        .collect();
     let names: Vec<&str> = list.iter().map(|t| t.name()).collect();
     ui.horizontal(|ui| {
         {
             let mut cs = world.resource_mut::<ConsoleState>();
             let mut idx = list.iter().position(|t| *t == cs.tab).unwrap_or(0);
+            cs.tab = list[idx];
             if w::tab_bar(ui, Id::new("ui2_console_tabs"), &names, &mut idx).is_some() {
                 cs.tab = list[idx];
                 cs.last_used = list[idx];
@@ -942,11 +954,15 @@ pub fn stats(ship: &StateShip) -> Stats {
 }
 
 /// Żetony statku do pokazania symbolami: symbol, liczba, nazwa.
-pub fn token_syms(ship: &StateShip, st: &GameState) -> Vec<(Sym, u16, String)> {
+pub fn token_syms(
+    ship: &StateShip,
+    st: &GameState,
+    names: &t::PlayerNames,
+) -> Vec<(Sym, u16, String)> {
     let mut out: Vec<(Sym, u16, String)> = Vec::new();
     for (tok, n) in &ship.tokens {
         let name = match tok {
-            icewing_core::state::Token::Lock { target } => t::lock_on(st, *target),
+            icewing_core::state::Token::Lock { target } => t::lock_on(names, st, *target),
             other => t::token_name(other),
         };
         out.push((Sym::token(tok), *n, name));
@@ -1058,22 +1074,10 @@ fn identity(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
         width,
         th.size.unit,
     );
-    let mut edits: Vec<(Counter, i32, i32)> = vec![
-        (Counter::Hull, s.hull.0, s.hull.1),
-        (Counter::Shields, s.shields.0, s.shields.1),
-    ];
-    if sc.own {
-        let r = ui
-            .interact(resp.rect, resp.id.with("edit"), egui::Sense::click())
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
-        counter_popup(
-            cx,
-            sc.ship,
-            egui::Popup::from_toggle_button_response(&r),
-            &edits,
-        );
-    }
-    edits.clear();
+    resp.on_hover_text(format!(
+        "Hull {}/{} · Shields {}/{}",
+        s.hull.0, s.hull.1, s.shields.0, s.shields.1
+    ));
     if s.force.1 > 0 || s.charges.1 > 0 {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = th.sp.md;
@@ -1089,43 +1093,17 @@ fn identity(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
                         v.1,
                         v.0,
                     );
-                    if sc.own {
-                        // P-D7: klik w glif Mocy / ładunek pilota wydaje 1; `-`/`+` tylko przy
-                        // `Advanced controls` (prawy klik).
-                        let r = ui
-                            .interact(
-                                r.rect,
-                                Id::new(("ui2_console_spend", sc.ship, c)),
-                                egui::Sense::click(),
-                            )
-                            .on_hover_cursor(egui::CursorIcon::PointingHand);
-                        if r.clicked() && !ui.input(|i| i.modifiers.alt) {
-                            let a = match c {
-                                Counter::Force => abilities_ui::force_action(st, sc.ship),
-                                _ => abilities_ui::charge_action(sc.ship, CardSlot::Pilot),
-                            };
-                            cx.propose(a);
-                        }
-                        if sc.advanced {
-                            let r = r.on_hover_text(t::ADJUST_BY_HAND);
-                            counter_popup(
-                                cx,
-                                sc.ship,
-                                egui::Popup::context_menu(&r),
-                                &[(c, v.0, v.1)],
-                            );
-                        }
-                    }
+                    r.on_hover_text(format!("{} {}/{}", t::counter_name(c), v.0, v.1));
                 }
             }
         });
     }
-    status_tokens(ui, ship, st);
+    status_tokens(ui, ship, st, cx.names);
 }
 
-/// Żetony do odczytu. Zmiana w zakładce `Tokens`.
-fn status_tokens(ui: &mut Ui, ship: &StateShip, st: &GameState) {
-    let toks = token_syms(ship, st);
+/// Żetony do odczytu.
+fn status_tokens(ui: &mut Ui, ship: &StateShip, st: &GameState, names: &t::PlayerNames) {
+    let toks = token_syms(ship, st, names);
     if !toks.is_empty() || !ship.damage.is_empty() {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
@@ -1165,48 +1143,6 @@ fn token_icon(ui: &mut Ui, sym: Sym, n: u16, side: f32) -> egui::Response {
         );
     }
     resp
-}
-
-/// `-`/`+` liczników własnego statku w okienku `popup` (D2: liczniki zmienia właściciel;
-/// kadłub i tarcze po kliknięciu kratek, Moc i ładunki prawym klikiem przy `Advanced`).
-fn counter_popup(cx: &mut Ctx, ship: ObjectId, popup: egui::Popup, rows: &[(Counter, i32, i32)]) {
-    popup
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .show(|ui| {
-            let th = theme::of(ui);
-            for &(counter, v, max) in rows {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = th.sp.xs;
-                    ui.add_sized(
-                        vec2(64.0, 20.0),
-                        egui::Label::new(
-                            RichText::new(t::counter_name(counter))
-                                .font(th.small())
-                                .color(th.col.text_muted),
-                        ),
-                    );
-                    if w::icon_button(ui, Glyph::Minus, "-1").clicked() && v > 0 {
-                        cx.propose(Action::SetCounter {
-                            ship,
-                            counter,
-                            value: u16::try_from(v - 1).unwrap_or(0),
-                        });
-                    }
-                    ui.label(
-                        RichText::new(format!("{v}/{max}"))
-                            .font(th.body_strong())
-                            .color(th.col.text),
-                    );
-                    if w::icon_button(ui, Glyph::Plus, "+1").clicked() {
-                        cx.propose(Action::SetCounter {
-                            ship,
-                            counter,
-                            value: u16::try_from(v + 1).unwrap_or(u16::MAX),
-                        });
-                    }
-                });
-            }
-        });
 }
 
 #[cfg(test)]
@@ -1254,7 +1190,19 @@ mod tests {
         assert!(cs.overlap_choices(&st).is_some());
         assert!(cs.target_clicks.is_empty());
         assert!(cs.target_exists(&st, 3));
-        assert_eq!(t::lock_on(&st, 3), "Lock on P1 · Seismic Charge #3");
+        assert_eq!(
+            t::lock_on(&t::PlayerNames::default(), &st, 3),
+            "Lock on Host · Seismic Charge #3"
+        );
+        let mut names = t::PlayerNames::default();
+        names.set(PlayerId::Host, "Aurora");
+        names.set(PlayerId::Guest, "Nowa");
+        assert_eq!(
+            t::lock_on(&names, &st, 3),
+            "Lock on Aurora · Seismic Charge #3"
+        );
+        // Przeszkodę wystawiła Aurora, ale należy do Nowej.
+        assert_eq!(t::target_label(&names, &st, 10_001), "Nowa · Core 0");
         st.devices.choice = Some(DeviceChoice {
             prompt: rules::devices::DevicePrompt::Seismic(3),
             owner: PlayerId::Host,
@@ -1408,7 +1356,7 @@ mod tests {
                     offset = stats_scroll(1, 80.0)
                         .show(ui, |ui| {
                             combat_stats(ui, ship);
-                            status_tokens(ui, ship, &st);
+                            status_tokens(ui, ship, &st, &t::PlayerNames::default());
                         })
                         .state
                         .offset

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use icewing_core::save::SaveFile;
 use icewing_core::state::Digest;
 use icewing_data::{Manifest, PackData};
-use icewing_net::{DataVersion, Session};
+use icewing_net::{DataVersion, Session, SquadVerifier};
 use icewing_update::{Active, Store, StoreError, VersionInfo, hex_to_bytes, to_hex};
 
 use crate::data_cmd::find_pack;
@@ -34,6 +34,7 @@ fn version_of(a: &Active) -> DataVersion {
 }
 
 pub struct CliData {
+    pub verifier: Option<SquadVerifier>,
     store: Option<Store>,
     store_dir: Option<PathBuf>,
     pack: Option<PathBuf>,
@@ -46,6 +47,13 @@ pub struct CliData {
 }
 
 type FetchRx = Receiver<Result<VersionInfo, StoreError>>;
+
+fn verifier(active: Active) -> Option<SquadVerifier> {
+    let data = active.data?;
+    Some(SquadVerifier::new(move |squad| {
+        icewing_data::squad::matches_pack(squad, &data)
+    }))
+}
 
 pub struct Options<'a> {
     pub pack: Option<&'a Path>,
@@ -86,14 +94,14 @@ impl CliData {
             },
             None => None,
         };
-        let active = match (&mut store, &pack) {
+        let mut active = match (&mut store, &pack) {
             _ if o.no_pack => None,
             (Some(s), p) => Some(s.startup(p.as_deref())),
             (None, Some(p)) => {
                 let d = PackData::load(p).map_err(|e| format!("{}: {e}", p.display()))?;
                 let h = hex_to_bytes(&d.manifest.data_hash).unwrap_or([0; 32]);
                 Some(Active {
-                    data: None,
+                    data: Some(d),
                     data_hash: h,
                     base_hash: pack_base.unwrap_or(h),
                     yasb_sha: [0; 20],
@@ -131,6 +139,7 @@ impl CliData {
                         .as_ref()
                         .map_or("pack", |i| i.origin.as_str())
                         .to_string();
+                    active = Some(a);
                 }
                 _ => eprintln!(
                     "[dane] zapis ma dane kart {}, których nie ma w magazynie; gram na bieżących",
@@ -144,6 +153,7 @@ impl CliData {
             let _ = s.touch(&to_hex(&version.data_hash));
         }
         Ok(CliData {
+            verifier: active.and_then(verifier),
             store,
             store_dir,
             pack,
@@ -168,9 +178,9 @@ impl CliData {
             s.refresh();
             if s.version(&hex).is_some() {
                 match s.activate(&hex) {
-                    Ok(_) => {
+                    Ok(active) => {
                         println!("[dane] Using host's card data {hex} (z magazynu)");
-                        session.set_data(need.data_hash, need.base_hash, need.yasb_sha);
+                        session.set_verified_data(need, verifier(active));
                         return;
                     }
                     Err(e) => eprintln!("[dane] wersja {hex} z magazynu: {e}"),
@@ -219,17 +229,21 @@ impl CliData {
         self.fetch = None;
         match res {
             Ok(info) => {
-                if let Some(s) = self.store.as_mut() {
+                let active = self.store.as_mut().and_then(|s| {
                     s.refresh();
-                    let _ = s.activate(&info.data_hash);
-                }
+                    s.activate(&info.data_hash).ok()
+                });
+                let Some(check) = active.and_then(verifier) else {
+                    session.data_unavailable("nie udało się aktywować danych hosta");
+                    return;
+                };
                 println!(
                     "[dane] Using host's card data {} (YASB, origin={}, {} ms)",
                     info.data_hash,
                     info.origin.as_str(),
                     took.as_millis()
                 );
-                session.set_data(need.data_hash, need.base_hash, need.yasb_sha);
+                session.set_verified_data(need, Some(check));
             }
             Err(e) => session.data_unavailable(format!("pobranie wersji hosta z YASB: {e}")),
         }

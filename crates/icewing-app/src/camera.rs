@@ -21,6 +21,32 @@ const MAX_DISTANCE: f32 = 4000.0;
 const ROTATE_SPEED: f32 = 0.005;
 const ZOOM_STEP: f32 = 0.12;
 
+/// Tłumiony zoom w skali logarytmicznej. Kolejne impulsy dodają się
+/// do odległości docelowej, nawet gdy poprzedni jeszcze nie wygasł.
+#[derive(Default)]
+struct Zoom {
+    goal: Option<f32>,
+}
+
+impl Zoom {
+    fn step(&mut self, distance: f32, wheel: f32, dt: f32, instant: bool) -> f32 {
+        if wheel != 0. {
+            let goal = self.goal.unwrap_or(distance) * (-wheel * ZOOM_STEP).exp();
+            self.goal = Some(goal.clamp(MIN_DISTANCE, MAX_DISTANCE));
+        }
+        let Some(goal) = self.goal else {
+            return distance;
+        };
+        let error = (distance / goal).ln() * (-24. * dt).exp();
+        if instant || error.abs() < 0.0001 {
+            self.goal = None;
+            goal
+        } else {
+            goal * error.exp()
+        }
+    }
+}
+
 /// Stan kamery orbitalnej.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct OrbitCamera {
@@ -109,6 +135,7 @@ pub struct FocusRequest(pub Option<ObjectId>);
 /// Trwający dojazd środka obrotu: skąd, dokąd, upływ i czas całkowity (s).
 #[derive(Component, Debug, Clone, Copy)]
 struct FocusFly {
+    ship: ObjectId,
     from: Vec3,
     to: Vec3,
     elapsed: f32,
@@ -148,6 +175,7 @@ fn focus_ship(
             commands.entity(cam_e).remove::<FocusFly>();
         } else {
             commands.entity(cam_e).insert(FocusFly {
+                ship: id,
                 from: cam.focus,
                 to,
                 elapsed: 0.0,
@@ -163,36 +191,56 @@ fn focus_ship(
         commands.entity(cam_e).remove::<FocusFly>();
         return;
     }
-    f.elapsed += time.delta_secs();
+    // Podczas dojazdu F statek może wciąż wykonywać manewr.
+    if let Some((_, gt)) = ships.iter().find(|(s, _)| s.game == Some(f.ship)) {
+        f.to = gt.translation().with_y(0.);
+    }
+    f.elapsed = if clock.instant() {
+        f.seconds
+    } else {
+        f.elapsed + time.delta_secs()
+    };
     cam.focus = fly_point(&f, theme::get().dur.easing);
     if f.elapsed >= f.seconds {
         commands.entity(cam_e).remove::<FocusFly>();
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn orbit_input(
+    mut commands: Commands,
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
     egui_input: Res<EguiWantsInput>,
     window: Single<&Window>,
-    mut cams: Query<&mut OrbitCamera>,
+    time: Res<Time>,
+    clock: Res<UiClock>,
+    mut zoom: Local<Zoom>,
+    mut cams: Query<(Entity, &mut OrbitCamera)>,
 ) {
-    let Ok(mut cam) = cams.single_mut() else {
+    let Ok((entity, mut cam)) = cams.single_mut() else {
         return;
     };
     let pointer_free = !egui_input.wants_pointer_input();
 
     if keys.just_pressed(KeyCode::KeyT) && !egui_input.wants_keyboard_input() {
+        zoom.goal = None;
+        commands.entity(entity).remove::<FocusFly>();
         *cam = OrbitCamera::top_view();
         return;
     }
-    if !pointer_free {
+    if zoom.goal.is_none()
+        && (!pointer_free || (motion.delta == Vec2::ZERO && scroll.delta.y == 0.))
+    {
         return;
     }
-
-    let delta = motion.delta;
+    let delta = if pointer_free {
+        motion.delta
+    } else {
+        Vec2::ZERO
+    };
     if mouse.pressed(MouseButton::Right) && delta != Vec2::ZERO {
         cam.heading += delta.x * ROTATE_SPEED;
         cam.pitch += delta.y * ROTATE_SPEED;
@@ -211,8 +259,13 @@ fn orbit_input(
         MouseScrollUnit::Line => scroll.delta.y,
         MouseScrollUnit::Pixel => scroll.delta.y / 40.0,
     };
-    if lines != 0.0 {
-        cam.distance *= (-lines * ZOOM_STEP).exp();
+    if pointer_free && lines != 0. || zoom.goal.is_some() {
+        cam.distance = zoom.step(
+            cam.distance,
+            if pointer_free { lines } else { 0. },
+            time.delta_secs(),
+            clock.instant(),
+        );
     }
     cam.clamp();
 }
@@ -268,6 +321,7 @@ mod tests {
     #[test]
     fn focus_fly_eases_from_start_to_target() {
         let f = |elapsed| FocusFly {
+            ship: 1,
             from: Vec3::ZERO,
             to: Vec3::new(100.0, 0.0, -50.0),
             elapsed,
@@ -285,6 +339,23 @@ mod tests {
         ));
         // Wygładzanie `cubic_out`: w połowie czasu dalej niż w połowie drogi.
         assert!(fly_point(&f(0.25), ease).x > 50.0);
+    }
+
+    #[test]
+    fn zoom_accumulates_input_and_has_the_same_response_per_second() {
+        let mut a = Zoom::default();
+        let mut b = Zoom::default();
+        let mut distance = a.step(900., 2., 0., false);
+        distance = a.step(distance, 1., 0., false);
+        for _ in 0..12 {
+            distance = a.step(distance, 0., 1. / 120., false);
+        }
+        assert!((distance - b.step(900., 3., 0.1, false)).abs() < 0.001);
+        let at_rest = a.step(distance, 0., 0., true);
+        assert!((at_rest - 900. * (-3. * ZOOM_STEP).exp()).abs() < 0.001);
+        assert_eq!(a.step(at_rest, 1000., 0., true), MIN_DISTANCE);
+        assert_eq!(a.step(at_rest, -1000., 0., true), MAX_DISTANCE);
+        assert!(a.goal.is_none());
     }
 
     #[test]

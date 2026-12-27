@@ -168,6 +168,23 @@ impl Shape {
         &self.parts
     }
 
+    /// Narożniki prostokąta otaczającego w osiach maty (minimum, maksimum) w mm.
+    pub fn bounds(&self) -> (Vec2, Vec2) {
+        (self.aabb.min, self.aabb.max)
+    }
+
+    /// Cały obrys mieści się na macie, z dopuszczalnym stykiem z jej brzegiem.
+    pub fn on_mat(&self) -> bool {
+        let (min, max) = self.bounds();
+        (-min.x).max(-min.y).max(max.x).max(max.y) <= 457.2 + EPS
+    }
+
+    /// Zasięg do samej płytki statku, bez bolców służących do ruchu.
+    pub fn ship_distance_um(&self, ship: Pose, size: BaseSize) -> i64 {
+        let plate = ship_plate(ship.frame(), size.mm() / 2.);
+        self.distance_um(&Shape::new(vec![plate]))
+    }
+
     /// Najkrótsza odległość od punktu do wypełnienia kształtu, w µm.
     pub fn point_distance_um(&self, p: Vec2) -> i64 {
         let d2 = self
@@ -239,7 +256,7 @@ const PEG_OUT: f64 = 0.858;
 const PEG_R: f64 = 1.7;
 
 /// Sama płytka bez prowadnic służy do pomiaru zasięgu.
-pub(super) fn ship_plate(f: Frame, h: f64) -> Convex {
+fn ship_plate(f: Frame, h: f64) -> Convex {
     Convex::new(
         [(-h, -h), (h, -h), (h, h), (-h, h)]
             .iter()

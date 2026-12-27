@@ -1,0 +1,612 @@
+//! Independent, read-only director window. This process has no GamePlugin,
+//! network session, player inputs or private overlays.
+mod bridge;
+mod overlay;
+mod public;
+mod roster;
+pub use bridge::{WindowFeed, publish};
+
+use std::collections::VecDeque;
+use std::io;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::{Arc, Mutex, mpsc};
+
+use crate::{
+    args::Args,
+    game::{AnimRequest, Game, Shot},
+    pack::Pack,
+    profile::Profile,
+    text::PlayerNames,
+    ui2::{anim::UiClock, icons::SymbolFont},
+};
+use bevy::{prelude::*, window::PrimaryWindow};
+use bevy_egui::{EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass};
+use icewing_core::{geometry::ObjectId, save::SaveFile, state::PlayerId};
+use public::Frame;
+
+pub const TITLE: &str = "ICE-Wing Observer";
+const MAX_HISTORY: usize = 240;
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Packet {
+    pub(crate) frame: Frame,
+    anims: Vec<AnimRequest>,
+    shots: Vec<Shot>,
+}
+
+#[derive(Resource)]
+pub struct Lens {
+    pub rect: Rect,
+    pub focus: Option<ObjectId>,
+    pub flipped: bool,
+    pub zoom: f32,
+}
+impl Lens {
+    fn reset(&mut self) {
+        self.focus = None;
+        self.zoom = 1.;
+    }
+    fn select(&mut self, id: ObjectId) {
+        if self.focus == Some(id) {
+            self.reset();
+        } else {
+            self.focus = Some(id);
+            self.zoom = 2.45;
+        }
+    }
+}
+
+#[derive(Component)]
+pub struct ObserverCamera;
+
+#[derive(Resource)]
+struct InputPipe(Mutex<mpsc::Receiver<Vec<Packet>>>);
+
+#[derive(Resource, Default)]
+struct Director {
+    history: VecDeque<Arc<Packet>>,
+    cursor: usize,
+    // Set on any discontinuity. Never fly through an unseen position on seek.
+    shown: Option<Arc<Packet>>,
+    replay: bool,
+    paused: bool,
+    catching_up: bool,
+    elapsed: f32,
+    auto: bool,
+    labels_off: bool,
+    clean: bool,
+    controls: bool,
+    previous: Option<public::Cue>,
+    recent: Vec<public::Cue>,
+    cue_age: f32,
+    speed: f32,
+    focus_frame: bool,
+}
+impl Director {
+    fn push(&mut self, p: Packet) {
+        if !self.replay && self.history.len() >= MAX_HISTORY {
+            self.history.pop_front();
+            self.cursor = self.cursor.saturating_sub(1);
+        }
+        self.history.push_back(Arc::new(p));
+        if !self.paused && !self.catching_up && !self.replay {
+            self.cursor = self.last();
+        }
+    }
+    fn last(&self) -> usize {
+        self.history.len().saturating_sub(1)
+    }
+    fn seek(&mut self, index: usize) {
+        self.cursor = index.min(self.last());
+        self.paused = true;
+        self.catching_up = false;
+        self.elapsed = 0.;
+        self.focus_frame = true;
+    }
+    fn live(&mut self) {
+        self.seek(self.last());
+        self.paused = self.replay;
+    }
+    fn play(&mut self) {
+        if self.replay && self.cursor == self.last() {
+            self.seek(0);
+        }
+        self.paused = false;
+        self.catching_up = self.cursor < self.last();
+    }
+    fn next(&mut self, dt: f32) {
+        if !self.paused {
+            self.cue_age += dt;
+        }
+        if !self.catching_up || self.paused {
+            return;
+        }
+        self.elapsed += dt * self.speed;
+        let step = if self
+            .history
+            .get(self.cursor)
+            .is_some_and(|p| p.frame.cue.is_some())
+        {
+            1.8
+        } else {
+            0.65
+        };
+        if self.elapsed >= step {
+            self.elapsed = 0.;
+            self.cursor = (self.cursor + 1).min(self.last());
+            if self.cursor == self.last() {
+                self.catching_up = false;
+                self.paused = self.replay;
+            }
+        }
+    }
+    fn recent(&mut self) {
+        let start = (0..self.cursor)
+            .rev()
+            .filter(|&i| self.history[i].frame.cue.is_some())
+            .nth(5)
+            .unwrap_or(0);
+        self.seek(start);
+        self.play();
+    }
+    fn present(&mut self, game: &mut Game, lens: &mut Lens, cut: &mut crate::table::ObserverCut) {
+        let Some(packet) = self.history.get(self.cursor).cloned() else {
+            return;
+        };
+        if !self.focus_frame && self.shown.as_ref().is_some_and(|v| Arc::ptr_eq(v, &packet)) {
+            return;
+        }
+        let f = &packet.frame;
+        let forward = !self.focus_frame
+            && self.cursor > 0
+            && self.shown.as_ref().is_some_and(|prev| {
+                self.history
+                    .get(self.cursor - 1)
+                    .is_some_and(|p| Arc::ptr_eq(prev, p))
+            });
+        if forward {
+            game.anims.extend(packet.anims.iter().cloned());
+            game.shots.extend(packet.shots.iter().cloned());
+        } else {
+            cut.0 = true;
+            game.anims.clear();
+            game.shots.clear();
+        }
+        if !forward || f.cue.is_some() {
+            self.previous = self
+                .history
+                .range(..=self.cursor)
+                .rev()
+                .find_map(|p| p.frame.cue.clone());
+            self.cue_age = 0.;
+        }
+        if lens
+            .focus
+            .is_some_and(|id| !f.state.ships.contains_key(&id))
+        {
+            lens.reset();
+        }
+        if self.auto {
+            if f.attack.is_some() {
+                lens.reset();
+            } else if let Some(actor) = f
+                .cue
+                .as_ref()
+                .and_then(|c| c.actor)
+                .filter(|id| f.state.ships.contains_key(id))
+            {
+                lens.focus = Some(actor);
+                lens.zoom = 1.8;
+            } else if matches!(
+                f.cue.as_ref().map(|c| c.kind),
+                Some(public::Kind::Phase | public::Kind::Score)
+            ) {
+                lens.reset();
+            }
+        }
+        self.recent = self
+            .history
+            .range(..=self.cursor)
+            .rev()
+            .filter_map(|p| p.frame.cue.as_ref().map(|c| (p.frame.state.round, c)))
+            .filter(|(_, c)| {
+                c.actor.is_some()
+                    && matches!(
+                        c.kind,
+                        public::Kind::Move
+                            | public::Kind::Action
+                            | public::Kind::Attack
+                            | public::Kind::Ability
+                            | public::Kind::Damage
+                    )
+            })
+            .take(24)
+            .map(|(round, c)| {
+                let mut c = c.clone();
+                if round > 0 {
+                    c.title = format!("R{round}  ·  {}", c.title);
+                }
+                c
+            })
+            .collect();
+        self.focus_frame = false;
+        game.observer = Some(packet.clone());
+        self.shown = Some(packet);
+    }
+}
+
+// Display metadata stays local, outside the deterministic log and save format.
+// A guest save path can be reused, so bind names to the full match identifier.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct MatchNames {
+    id: icewing_core::state::GameId,
+    players: [String; 2],
+}
+
+pub fn record_names(path: &std::path::Path, state: &icewing_core::GameState, names: &PlayerNames) {
+    let data = MatchNames {
+        id: state.game_id,
+        players: PlayerId::ALL.map(|id| names.get(id).to_owned()),
+    };
+    if let Ok(bytes) = serde_json::to_vec(&data) {
+        let _ = std::fs::write(path.with_extension("iceplayers"), bytes);
+    }
+}
+
+fn replay_names(
+    path: &std::path::Path,
+    id: icewing_core::state::GameId,
+    alias: Option<&str>,
+) -> PlayerNames {
+    let stored = std::fs::read(path.with_extension("iceplayers"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<MatchNames>(&bytes).ok())
+        .filter(|data| data.id == id);
+    let (a, b) = alias
+        .and_then(|s| s.split_once('|'))
+        .or_else(|| {
+            stored
+                .as_ref()
+                .map(|data| (data.players[0].as_str(), data.players[1].as_str()))
+        })
+        .unwrap_or(("Red Squadron", "Blue Squadron"));
+    let mut names = PlayerNames::default();
+    names.set(PlayerId::Host, a);
+    names.set(PlayerId::Guest, b);
+    names
+}
+
+fn archive(path: &std::path::Path, viewer: &mut Director, args: &Args) -> io::Result<()> {
+    let save = SaveFile::from_bytes(&std::fs::read(path)?).map_err(io::Error::other)?;
+    let names = replay_names(path, save.snapshot.game_id, args.name.as_deref());
+    let (_, frames) = bridge::Projection::history(save, &names, usize::MAX)?;
+    viewer.replay = true;
+    viewer.history = frames.into_iter().map(Arc::new).collect();
+    if args.target_frame().is_some() {
+        let frame = std::env::var("ICEWING_OBSERVER_FRAME")
+            .ok()
+            .and_then(|x| x.parse().ok())
+            .unwrap_or(viewer.last());
+        viewer.seek(frame);
+        for (i, p) in viewer.history.iter().enumerate() {
+            if let Some(c) = &p.frame.cue {
+                println!("observer {i} {:?} {} {}", c.kind, c.title, c.detail);
+            }
+        }
+    } else {
+        viewer.seek(
+            viewer
+                .history
+                .iter()
+                .position(|p| !p.frame.roster.is_empty())
+                .unwrap_or(0),
+        );
+        viewer.play();
+    }
+    Ok(())
+}
+
+fn controls(keys: Res<ButtonInput<KeyCode>>, mut d: ResMut<Director>, mut lens: ResMut<Lens>) {
+    let press = |key| keys.just_pressed(key);
+    let pos = d.cursor;
+    if press(KeyCode::Space) {
+        if d.paused {
+            d.play();
+        } else {
+            d.seek(pos);
+        }
+    }
+    if press(KeyCode::ArrowLeft) {
+        d.seek(pos.saturating_sub(1));
+    }
+    if press(KeyCode::ArrowRight) {
+        d.seek(pos + 1);
+    }
+    if press(KeyCode::Home) {
+        d.seek(0);
+    }
+    if press(KeyCode::End) {
+        d.live();
+    }
+    if press(KeyCode::KeyR) {
+        d.recent();
+    }
+    if press(KeyCode::KeyF) {
+        lens.flipped = !lens.flipped;
+    }
+    if press(KeyCode::KeyA) {
+        d.auto = !d.auto;
+        d.focus_frame = true;
+        if !d.auto {
+            lens.reset();
+        }
+    }
+    if press(KeyCode::KeyH) {
+        d.labels_off = !d.labels_off;
+    }
+    if press(KeyCode::KeyO) {
+        d.clean = !d.clean;
+    }
+    if press(KeyCode::Tab) {
+        d.controls = !d.controls;
+    }
+    if press(KeyCode::Escape) {
+        lens.reset();
+        d.controls = false;
+        d.auto = false;
+    }
+    if press(KeyCode::Equal) || press(KeyCode::NumpadAdd) {
+        lens.zoom = (lens.zoom + 0.35).min(4.);
+    }
+    if press(KeyCode::Minus) || press(KeyCode::NumpadSubtract) {
+        lens.zoom = (lens.zoom - 0.35).max(1.);
+    }
+    if press(KeyCode::Digit1) {
+        d.speed = 0.5;
+    }
+    if press(KeyCode::Digit2) {
+        d.speed = 1.;
+    }
+    if press(KeyCode::Digit3) {
+        d.speed = 2.;
+    }
+}
+
+fn ingest(
+    pipe: Option<Res<InputPipe>>,
+    mut viewer: ResMut<Director>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let Some(pipe) = pipe else {
+        return;
+    };
+    // Keep confirmed maneuvers and their immediate follow-up actions legible
+    // without delaying a pause, step or manual jump to the live feed.
+    if !viewer.paused
+        && !viewer.catching_up
+        && viewer.shown.is_some()
+        && viewer.previous.as_ref().is_some_and(|c| {
+            matches!(
+                c.kind,
+                public::Kind::Move
+                    | public::Kind::Action
+                    | public::Kind::Damage
+                    | public::Kind::Ability
+            )
+        })
+        && viewer.cue_age < 0.92
+    {
+        return;
+    }
+    let rx = pipe.0.lock().unwrap();
+    // Give each confirmed action a chance to appear, even in a short burst.
+    for _ in 0..8 {
+        match rx.try_recv() {
+            Ok(updates) => {
+                let highlight = updates.len() > 1
+                    || updates
+                        .iter()
+                        .any(|u| u.frame.cue.is_some() || !u.anims.is_empty());
+                for update in updates {
+                    viewer.push(update);
+                }
+                if highlight {
+                    break;
+                }
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                exit.write(AppExit::Success);
+                return;
+            }
+            Err(mpsc::TryRecvError::Empty) => return,
+        }
+    }
+}
+
+fn advance(
+    mut viewer: ResMut<Director>,
+    mut lens: ResMut<Lens>,
+    mut game: ResMut<Game>,
+    mut cut: ResMut<crate::table::ObserverCut>,
+    time: Res<Time>,
+    window: Single<&Window, With<PrimaryWindow>>,
+) {
+    let w = window.physical_width() as f32;
+    let h = window.physical_height() as f32;
+    lens.rect = overlay::bounds(w, h, viewer.clean);
+    viewer.next(time.delta_secs());
+    viewer.present(&mut game, &mut lens, &mut cut);
+}
+pub fn run(mut app: App, args: &Args, pack_dir: Option<PathBuf>, profile: Profile) -> ExitCode {
+    let mut viewer = Director {
+        speed: 1.,
+        ..default()
+    };
+    if let Some(file) = args.observe_save.as_ref() {
+        if let Err(e) = archive(file, &mut viewer, args) {
+            eprintln!("Observer: {e}");
+            return ExitCode::FAILURE;
+        }
+    } else {
+        let (tx, rx) = mpsc::sync_channel(32);
+        app.insert_resource(InputPipe(Mutex::new(rx)));
+        std::thread::spawn(move || {
+            let mut input = io::stdin().lock();
+            let Ok(initial) = bridge::read_initial(&mut input) else {
+                return;
+            };
+            if tx.send(initial).is_err() {
+                return;
+            }
+            while let Ok(packet) = bridge::read_packet(&mut input) {
+                if tx.send(vec![packet]).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+    let cards = crate::data_update::CardData::init(&crate::data_update::DataOptions {
+        profile_dir: &profile.dir,
+        explicit_dir: args.data_dir.is_some(),
+        pack_dir: pack_dir.as_deref(),
+        no_pack: args.no_pack,
+        offline: true,
+        headless: true,
+        check_updates: false,
+    });
+    let pack = Pack::new(pack_dir, cards.own().clone());
+    let mut settings = crate::data_update::AppSettings::default();
+    settings.graphics.preset = crate::data_update::GraphicsPreset::Low;
+    let (w, h) = args.size.unwrap_or((1280, 720));
+    let lens = Lens {
+        rect: overlay::bounds(w as f32, h as f32, false),
+        focus: None,
+        flipped: false,
+        zoom: 1.,
+    };
+    app.insert_resource(EguiGlobalSettings {
+        auto_create_primary_context: false,
+        ..default()
+    })
+    .add_plugins((
+        EguiPlugin::default(),
+        bevy::diagnostic::FrameTimeDiagnosticsPlugin::default(),
+        crate::media::MediaPlugin,
+        crate::table::ObserverTablePlugin,
+    ))
+    .init_resource::<Game>()
+    .insert_resource(SymbolFont::from_pack(&pack))
+    .insert_resource(pack)
+    .insert_resource(settings)
+    .insert_resource(UiClock {
+        frozen: args.target_frame().is_some(),
+        enabled: true,
+    })
+    .insert_resource(lens)
+    .insert_resource(viewer)
+    .add_systems(
+        PreUpdate,
+        (ingest, controls.after(bevy::input::InputSystems), advance).chain(),
+    )
+    .add_systems(EguiPrimaryContextPass, overlay::draw);
+    if let Some(frame) = args.target_frame() {
+        app.add_plugins(crate::capture::CapturePlugin(
+            crate::capture::CaptureConfig {
+                frame,
+                screenshot: args.screenshot.clone(),
+            },
+        ));
+    }
+    match app.run() {
+        AppExit::Success => ExitCode::SUCCESS,
+        AppExit::Error(c) => ExitCode::from(c.get()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn packet(round: u16) -> Packet {
+        let mut state = icewing_core::GameState::new(Default::default());
+        state.round = round;
+        bridge::Projection::new(state, &PlayerNames::default()).current()
+    }
+
+    #[test]
+    fn nicknames_follow_the_save_only_for_the_same_game() {
+        use icewing_core::state::GameId;
+        let path = std::env::temp_dir().join(format!("ice-names-{}.icesave", std::process::id()));
+        let mut names = PlayerNames::default();
+        names.set(PlayerId::Host, "Aurora");
+        names.set(PlayerId::Guest, "Zenith");
+        let id = GameId([3; 16]);
+        record_names(&path, &icewing_core::GameState::new(id), &names);
+        assert_eq!(replay_names(&path, id, None), names);
+        assert_eq!(
+            replay_names(&path, id, Some("R|B")).get(PlayerId::Guest),
+            "B"
+        );
+        assert_eq!(
+            replay_names(&path, GameId([2; 16]), None).get(PlayerId::Host),
+            "Red Squadron"
+        );
+        let _ = std::fs::remove_file(path.with_extension("iceplayers"));
+    }
+
+    #[test]
+    fn replay_does_not_pause_the_underlying_match() {
+        let mut d = Director {
+            speed: 1.,
+            ..default()
+        };
+        d.push(packet(1));
+        d.seek(0);
+        d.push(packet(2));
+        d.push(packet(3));
+        assert_eq!(d.history[d.cursor].frame.state.round, 1);
+        d.play();
+        d.next(2.);
+        assert_eq!(d.history[d.cursor].frame.state.round, 2);
+        d.live();
+        assert_eq!(d.history[d.cursor].frame.state.round, 3);
+        d.push(packet(4));
+        assert_eq!(d.history[d.cursor].frame.state.round, 4);
+        d.recent();
+        assert_eq!(d.cursor, 0);
+        assert!(d.catching_up);
+        d.next(2.);
+        assert_eq!(d.cursor, 1);
+    }
+
+    #[test]
+    fn paused_live_history_is_bounded_and_can_resume_after_eviction() {
+        let mut d = Director {
+            speed: 1.,
+            ..default()
+        };
+        d.push(packet(1));
+        d.seek(0);
+        for i in 2..=(MAX_HISTORY + 6) {
+            d.push(packet(i as u16));
+        }
+        assert_eq!(d.history.len(), MAX_HISTORY);
+        assert_eq!(d.history[d.cursor].frame.state.round, 7);
+        d.live();
+        assert_eq!(d.cursor, MAX_HISTORY - 1);
+        assert!(!d.paused);
+    }
+
+    #[test]
+    fn observer_command_line_never_starts_a_network_player() {
+        for flag in ["--host", "--observer", "--live"] {
+            assert!(Args::parse(["--observer-pipe", flag].into_iter().map(String::from)).is_err());
+        }
+        let args = Args::parse(
+            ["--observe-save", "match.icesave", "--size", "1920x1080"]
+                .into_iter()
+                .map(String::from),
+        )
+        .unwrap();
+        assert!(args.view_only());
+    }
+}

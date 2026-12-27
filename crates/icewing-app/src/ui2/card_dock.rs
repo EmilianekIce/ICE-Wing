@@ -6,11 +6,8 @@
 //!   Moc/ładunki, żetony), karta pilota na całą szerokość bez ilustracji, ulepszenia w dwóch
 //!   kolumnach po 138 px bez szarego panelu i górnej grafiki (P-D6; karta bez przycięcia,
 //!   pozioma, na dwie kolumny). Wysuwa się przy wyborze statku, `C` chowa.
-//! - Karty i zasoby klika się wprost (P-D7, krok P.5; pod kartami nie ma przycisków): klik
-//!   w kartę własnego statku używa jej zdolności (`card_view::card_click`; kilka zdolności =
-//!   małe menu przy karcie), klik w kratkę ładunku wydaje ładunek tej karty, klik w glif Mocy
-//!   wydaje Moc, ikona w rogu karty dwustronnej ją obraca. Odmowa zasad = toast z gry. `-`/`+`
-//!   Mocy i ładunków tylko przy `Advanced controls` (prawy klik). `Alt` + klik = wskazanie.
+//! - Klik karty uruchamia program zdolności, Alt + klik wskazuje ją rywalowi.
+//!   Kadłub, osłony, żetony, ładunki i Moc to odczyt stanu gry.
 //! - Najechanie na kartę na 0,25 s = cała karta (z szarą częścią) obok doku, w granicach okna.
 //! - Podgląd statku pod kursorem stoi w wolnym środku stołu (`Layout::center`) po stronie
 //!   przeciwnej do kursora; karty maleją, gdy się nie mieszczą.
@@ -32,10 +29,10 @@ use super::card_view::{
 use super::icons::{Sym, UiImages};
 use super::layout::{self, Layout, LayoutFlags};
 use super::selection::Selected;
-use super::theme::{self, Theme};
-use super::widgets::{self as w, Glyph, Kind, Stat, button};
+use super::theme;
+use super::widgets::{self as w, Glyph, Kind, button};
 use crate::abilities_ui;
-use crate::coords::{point_in_base, viewport_to_egui};
+use crate::coords::viewport_to_egui;
 use crate::data_update::{AppSettings, CardView};
 use crate::game::{Game, GameCmd, GameInbox};
 use crate::pack::Pack;
@@ -63,17 +60,9 @@ pub struct CardDockPlugin;
 impl Plugin for CardDockPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CardsUi>()
-            .add_systems(Update, find_peek_ship)
+            .add_systems(Update, find_peek_ship.after(crate::table::HitTest))
             .add_systems(EguiPrimaryContextPass, card_overlay.in_set(super::UiPanels));
     }
-}
-
-/// Licznik edytowany w doku (`-`/`+` po kliknięciu plakietki, D2; tylko własny statek).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Edit {
-    /// Kadłub i tarcze (klik w kratki zdrowia).
-    Health,
-    Counter(Counter),
 }
 
 /// Stan kart na ekranie (lokalny, nie wchodzi do gry).
@@ -101,7 +90,6 @@ pub struct CardsUi {
     last_dock: Option<(Rect, ObjectId)>,
     /// Przewinięcie doku wymuszone krokiem skryptu `CardScroll` (punkty od góry).
     pub scroll_to: Option<f32>,
-    edit: Option<(ObjectId, Edit)>,
     /// Karta z otwartym menu zdolności (P-D7; klik w kartę z kilkoma zdolnościami albo krok
     /// skryptu `ClickCard` bez `pick`).
     pub menu: Option<CardKey>,
@@ -121,7 +109,6 @@ impl Default for CardsUi {
             hover: None,
             last_dock: None,
             scroll_to: None,
-            edit: None,
             menu: None,
         }
     }
@@ -147,40 +134,6 @@ impl CardsUi {
     }
 }
 
-/// Moc albo ładunki: ikona na każdy punkt, zużyte czerwone (decyzja użytkownika 2026-12-02,
-/// `widgets::unit_pips`, UI.4); `clickable` (własny statek): klik wydaje 1 (P-D7), a przy
-/// `Advanced controls` prawy klik otwiera `-`/`+` u wołającego.
-fn stat_chip(
-    ui: &mut Ui,
-    id: Id,
-    stat: Stat,
-    value: u16,
-    max: u16,
-    clickable: bool,
-    advanced: bool,
-) -> egui::Response {
-    let r = ui
-        .horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.;
-            w::unit_pips(ui, stat.into(), i32::from(max.max(value)), i32::from(value));
-            ui.label(
-                egui::RichText::new(format!("{value}/{max}")).font(theme::of(ui).body_strong()),
-            );
-        })
-        .response;
-    if !clickable {
-        return r;
-    }
-    let r = ui
-        .interact(r.rect, id, Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    if advanced {
-        r.on_hover_text(t::ADJUST_BY_HAND)
-    } else {
-        r
-    }
-}
-
 /// Zwykły klik (bez `Alt`, który jest wskazaniem).
 fn plain_click(ui: &Ui, r: &egui::Response) -> bool {
     r.clicked() && !ui.input(|i| i.modifiers.alt)
@@ -203,24 +156,19 @@ fn player_no(p: PlayerId) -> u8 {
     p.index() + 1
 }
 
-/// Nagłówek karty statku: inicjatywa, nazwa, podpis, kratki zdrowia, Moc, żetony.
-/// `mine`: klik w kratki zdrowia otwiera `-`/`+`, klik w glif Mocy wydaje
-/// 1 (P-D7; `-`/`+` Mocy i ładunków tylko przy `advanced`, prawym klikiem); `tools`: przyciski
-/// po prawej stronie nazwy.
-#[allow(clippy::too_many_arguments)]
+/// Nagłówek karty statku. Zwraca kliknięcie zamknięcia w doku. W podglądzie
+/// cała szerokość obok inicjatywy jest dostępna na pełną nazwę statku.
 fn ship_header(
     ui: &mut Ui,
     cx: &CardCx,
     id: ObjectId,
     ship: &StateShip,
     mine: bool,
-    advanced: bool,
-    edit: &mut Option<(ObjectId, Edit)>,
-    out: &mut Vec<GameCmd>,
-    tools: impl FnOnce(&mut Ui),
-) {
+    closable: bool,
+) -> bool {
     let th = theme::of(ui);
     let width = ui.available_width();
+    let mut closed = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = th.sp.sm;
         w::ship_badge(
@@ -229,19 +177,27 @@ fn ship_header(
             player_no(ship.owner),
             24.0,
         );
-        let right = 64.0;
+        let right = if closable {
+            th.size.control_h + th.sp.sm
+        } else {
+            0.
+        };
         let name_w = (ui.available_width() - right).max(40.0);
-        let g = w::fit_name(ui.painter(), &ship.name, th.heading(), th.col.text, name_w);
-        let (r, _) = ui.allocate_exact_size(vec2(name_w, 24.0), Sense::hover());
+        let g = ui
+            .painter()
+            .layout(ship.name.clone(), th.heading(), th.col.text, name_w);
+        let (r, _) = ui.allocate_exact_size(vec2(name_w, g.size().y.max(24.)), Sense::hover());
         ui.painter().galley(
             pos2(r.min.x, r.center().y - g.size().y * 0.5),
             g,
             th.col.text,
         );
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), tools);
+        if closable {
+            closed = w::icon_button(ui, Glyph::Close, t::HIDE_CARD).clicked();
+        }
     });
     w::muted(ui, &t::dock_subtitle(mine, ship.card.as_ref()));
-    // Kadłub i tarcze kratkami; u właściciela klik otwiera `-`/`+`.
+    // Kadłub i tarcze wprost ze stanu po rozliczeniu efektów.
     let (hull_max, shield_max) = health_max(ship);
     let hp = w::health_bar(
         ui,
@@ -253,25 +209,15 @@ fn ship_header(
         width,
         HEALTH_ROW_H,
     );
-    if mine {
-        let hp = ui
-            .interact(
-                hp.rect.expand(3.0),
-                Id::new(("dock_hp", id)),
-                Sense::click(),
-            )
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
-        if hp.clicked() {
-            toggle(edit, id, Edit::Health);
-        }
-        if *edit == Some((id, Edit::Health)) {
-            ui.horizontal_wrapped(|ui| {
-                stepper(ui, t::HULL, id, ship, Counter::Hull, hull_max, out);
-                ui.add_space(th.sp.sm);
-                stepper(ui, t::SHIELDS, id, ship, Counter::Shields, shield_max, out);
-            });
-        }
-    }
+    hp.on_hover_text(format!(
+        "{} {}/{} · {} {}/{}",
+        t::HULL,
+        ship.counter(Counter::Hull),
+        hull_max,
+        t::SHIELDS,
+        ship.counter(Counter::Shields),
+        shield_max
+    ));
     // Moc i żetony statku.
     let card = ship.card.as_ref();
     let force = card.map_or(0, |c| c.force);
@@ -280,27 +226,22 @@ fn ship_header(
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(th.sp.xs + 2., th.sp.xs);
             if force > 0 || value > 0 {
-                let r = stat_chip(
+                w::unit_pips(
                     ui,
-                    Id::new(("dock_stat", id, Counter::Force)),
-                    Stat::Force,
-                    value,
-                    force,
-                    mine,
-                    advanced,
-                );
-                if mine && plain_click(ui, &r) {
-                    out.push(GameCmd::Propose(abilities_ui::force_action(cx.state, id)));
-                }
-                if mine && advanced && r.secondary_clicked() {
-                    toggle(edit, id, Edit::Counter(Counter::Force));
-                }
-                if mine && advanced && *edit == Some((id, Edit::Counter(Counter::Force))) {
-                    plus_minus(ui, id, ship, Counter::Force, out);
-                }
+                    w::Unit::Force,
+                    i32::from(force.max(value)),
+                    i32::from(value),
+                )
+                .on_hover_text(format!("Force {value}/{force}"));
             }
             for (tok, n) in &ship.tokens {
-                token_glyph(ui, th, Sym::token(tok), *n);
+                super::console::token_glyph(
+                    ui,
+                    Sym::token(tok),
+                    *n,
+                    &t::token_label(cx.names, cx.state, tok),
+                    22.,
+                );
             }
         });
     }
@@ -309,94 +250,7 @@ fn ship_header(
             ui.label(t::card_token(cx.state, id, slot, token, *n));
         }
     }
-}
-
-fn toggle(edit: &mut Option<(ObjectId, Edit)>, id: ObjectId, what: Edit) {
-    *edit = if *edit == Some((id, what)) {
-        None
-    } else {
-        Some((id, what))
-    };
-}
-
-/// Żeton jako glif w kolorze rodzaju (liczba obok, gdy więcej niż jeden).
-fn token_glyph(ui: &mut Ui, th: &Theme, sym: Sym, n: u16) {
-    let glyphs = theme::symbols_ready(ui.ctx());
-    let side = if glyphs { 22.0 } else { 26.0 };
-    let extra = if n > 1 { 10.0 } else { 0.0 };
-    let (r, _) = ui.allocate_exact_size(vec2(side + extra, th.size.chip_h), Sense::hover());
-    let gr = Rect::from_min_size(r.min, vec2(side, r.height()));
-    w::paint_sym(ui.painter(), gr, sym, w::token_color(th, sym));
-    if n > 1 {
-        ui.painter().text(
-            pos2(gr.max.x - 1.0, r.center().y + 4.0),
-            Align2::LEFT_CENTER,
-            n.to_string(),
-            th.font_strong(11.0),
-            th.col.text,
-        );
-    }
-}
-
-/// `-`/`+` licznika (wartość ustawia `SetCounter`, jak dawny panel).
-fn plus_minus(ui: &mut Ui, id: ObjectId, ship: &StateShip, c: Counter, out: &mut Vec<GameCmd>) {
-    let v = ship.counter(c);
-    let minus = ui.add(button(Kind::Secondary, "").glyph(Glyph::Minus).small());
-    if minus.clicked() && v > 0 {
-        out.push(GameCmd::Propose(Action::SetCounter {
-            ship: id,
-            counter: c,
-            value: v - 1,
-        }));
-    }
-    let plus = ui.add(button(Kind::Secondary, "").glyph(Glyph::Plus).small());
-    if plus.clicked() {
-        out.push(GameCmd::Propose(Action::SetCounter {
-            ship: id,
-            counter: c,
-            value: v.saturating_add(1),
-        }));
-    }
-}
-
-/// Licznik z nazwą: `Hull - 3/4 +`.
-fn stepper(
-    ui: &mut Ui,
-    label: &str,
-    id: ObjectId,
-    ship: &StateShip,
-    c: Counter,
-    max: u16,
-    out: &mut Vec<GameCmd>,
-) {
-    let th = theme::of(ui);
-    ui.label(
-        RichText::new(label)
-            .font(th.small())
-            .color(th.col.text_muted),
-    );
-    let v = ship.counter(c);
-    let minus = ui.add(button(Kind::Secondary, "").glyph(Glyph::Minus).small());
-    if minus.clicked() && v > 0 {
-        out.push(GameCmd::Propose(Action::SetCounter {
-            ship: id,
-            counter: c,
-            value: v - 1,
-        }));
-    }
-    ui.label(
-        RichText::new(format!("{v}/{max}"))
-            .font(th.body_strong())
-            .color(th.col.text),
-    );
-    let plus = ui.add(button(Kind::Secondary, "").glyph(Glyph::Plus).small());
-    if plus.clicked() {
-        out.push(GameCmd::Propose(Action::SetCounter {
-            ship: id,
-            counter: c,
-            value: v.saturating_add(1),
-        }));
-    }
+    closed
 }
 
 // --- Dok ------------------------------------------------------------------------------------------
@@ -433,9 +287,6 @@ fn dock_card(
     width: f32,
     ship: &StateShip,
     mine: bool,
-    advanced: bool,
-    edit: &mut Option<(ObjectId, Edit)>,
-    out: &mut Vec<GameCmd>,
 ) -> Drawn {
     let Some((counter, n, max)) = charges(ship, key.slot) else {
         let resp = card_view(ui, cx, key, width, CropMode::Cropped);
@@ -459,21 +310,8 @@ fn dock_card(
             if mine { Sense::click() } else { Sense::hover() },
         );
         hovered |= r.hovered();
-        if mine {
-            let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
-            if plain_click(ui, &r) {
-                out.push(GameCmd::Propose(abilities_ui::charge_action(
-                    key.ship,
-                    core_slot(key.slot),
-                )));
-            }
-            if advanced && r.secondary_clicked() {
-                toggle(edit, key.ship, Edit::Counter(counter));
-            }
-            if advanced && *edit == Some((key.ship, Edit::Counter(counter))) {
-                ui.horizontal(|ui| plus_minus(ui, key.ship, ship, counter, out));
-            }
-        }
+        // Przechwytujemy klik nad ładunkami, aby nie aktywował karty pod nimi.
+        r.on_hover_text(format!("{} {n}/{max}", t::counter_name(counter)));
     }
     Drawn {
         key,
@@ -525,33 +363,15 @@ fn dock_body(
     ship: &StateShip,
     session: &icewing_net::Session,
     ui_state: &mut CardsUi,
-    advanced: bool,
     out: &mut Vec<GameCmd>,
 ) -> Vec<Drawn> {
     let th = theme::of(ui);
     let mine = ship.owner == session.me();
     let mut drawn = Vec::new();
-    let mut close = false;
-    ship_header(
-        ui,
-        cx,
-        id,
-        ship,
-        mine,
-        advanced,
-        &mut ui_state.edit,
-        out,
-        |ui| {
-            if w::icon_button(ui, Glyph::Close, t::HIDE_CARD).clicked() {
-                close = true;
-            }
-        },
-    );
-    if close {
+    if ship_header(ui, cx, id, ship, mine, true) {
         ui_state.panel_open = false;
     }
     ui.add_space(th.sp.xs);
-    let full_w = ui.available_width();
     let mut scroll = egui::ScrollArea::vertical()
         .id_salt("card_dock_scroll")
         .auto_shrink([false, false]);
@@ -559,6 +379,9 @@ fn dock_body(
         scroll = scroll.vertical_scroll_offset(y);
     }
     scroll.show(ui, |ui| {
+        // Po odjęciu obramowania i faktycznej szerokości paska przewijania.
+        let full_w = ui.available_width();
+        let half_w = ((full_w - GAP) * 0.5).clamp(1., UPGRADE_W);
         ui.spacing_mut().item_spacing = vec2(GAP, th.sp.xs + 2.0);
         for c in &ship.conditions {
             if c.secret.is_none() {
@@ -569,9 +392,6 @@ fn dock_body(
                     full_w,
                     ship,
                     mine,
-                    advanced,
-                    &mut ui_state.edit,
-                    out,
                 ));
                 continue;
             }
@@ -600,23 +420,16 @@ fn dock_body(
                     ui.horizontal(|ui| {
                         ui.colored_label(th.col.danger, kind.title());
                         if mine
+                            && let Some(ability) = icewing_core::rules::repair_action(kind)
                             && ui
                                 .add(button(Kind::Secondary, t::REPAIR_CARD).small())
                                 .clicked()
                         {
-                            let action =
-                                if let Some(ability) = icewing_core::rules::repair_action(kind) {
-                                    Action::UseCardAbility {
-                                        ship: id,
-                                        card: CardSlot::Damage(i as u8),
-                                        ability,
-                                    }
-                                } else {
-                                    Action::RepairDamage {
-                                        ship: id,
-                                        card: i as u8,
-                                    }
-                                };
+                            let action = Action::UseCardAbility {
+                                ship: id,
+                                card: CardSlot::Damage(i as u8),
+                                ability,
+                            };
                             out.push(GameCmd::Propose(action));
                         }
                     });
@@ -632,17 +445,7 @@ fn dock_body(
             }
         }
         let key = CardKey::pilot(id);
-        let drawn_card = dock_card(
-            ui,
-            cx,
-            key,
-            full_w,
-            ship,
-            mine,
-            advanced,
-            &mut ui_state.edit,
-            out,
-        );
+        let drawn_card = dock_card(ui, cx, key, full_w, ship, mine);
         drawn.push(drawn_card);
         let Some(card) = &ship.card else {
             return;
@@ -658,27 +461,22 @@ fn dock_body(
                     let wide = row.len() == 1
                         && (cx.view != CardView::Original
                             || cv::is_wide(cx, CardKey::upgrade(id, i), CropMode::Cropped));
-                    let cw = if wide { full_w } else { UPGRADE_W };
+                    let cw = if wide { full_w } else { half_w };
                     ui.vertical(|ui| {
                         ui.set_width(cw);
                         ui.spacing_mut().item_spacing.y = th.sp.xs;
                         let key = CardKey::upgrade(id, i);
-                        let drawn_card = dock_card(
-                            ui,
-                            cx,
-                            key,
-                            cw,
-                            ship,
-                            mine,
-                            advanced,
-                            &mut ui_state.edit,
-                            out,
-                        );
+                        let drawn_card = dock_card(ui, cx, key, cw, ship, mine);
                         // Obrót karty dwustronnej: ikona na rogu miniatury, dodana po karcie
                         // (leży nad nią, więc jej klik nie jest klikiem karty).
                         let dual = card.upgrades.get(usize::from(i)).is_some_and(|u| u.dual);
-                        if mine && dual && flip_icon(ui, id, i, drawn_card.resp.rect) {
-                            out.push(GameCmd::Propose(Action::FlipCard { ship: id, card: i }));
+                        if mine
+                            && dual
+                            && let Some(action) = flip_action(cx.state, id, i)
+                            && flip_icon(ui, id, i, drawn_card.resp.rect)
+                        {
+                            ui_state.menu = None;
+                            out.push(GameCmd::Propose(action));
                         }
                         drawn.push(drawn_card);
                     });
@@ -692,8 +490,23 @@ fn dock_body(
 /// Bok ikony obrotu karty dwustronnej na rogu miniatury.
 const FLIP_ICON: f32 = 22.0;
 
-/// Ikona obrotu w prawym górnym rogu miniatury karty `card_rect` (P-D7: jedyna droga obrotu
-/// ręcznego). Zwraca zwykły klik (bez `Alt`).
+/// Skrót wyłącznie do zdolności obrotu tej karty. Nie sprawdza aktualnego
+/// okna ani kosztu. Rozliczy je silnik, jak przy kliknięciu na karcie.
+fn flip_action(st: &GameState, ship: ObjectId, idx: u8) -> Option<Action> {
+    use icewing_core::ability::{CardSel, Mode, Step};
+    let card = CardSlot::Upgrade(idx);
+    let program = icewing_core::rules::ability::program(st, st.ship(ship)?, card)?;
+    let index = program.abilities.iter().position(|a| {
+        a.mode == Mode::May && matches!(a.steps.as_slice(), [Step::Flip(CardSel::This)])
+    })?;
+    Some(Action::UseCardAbility {
+        ship,
+        card,
+        ability: u8::try_from(index).ok()?,
+    })
+}
+
+/// Ikona obrotu w prawym górnym rogu miniatury karty. Zwraca zwykły klik (bez `Alt`).
 fn flip_icon(ui: &mut Ui, ship: ObjectId, idx: u8, card_rect: Rect) -> bool {
     let th = theme::of(ui);
     let rect = Rect::from_min_size(
@@ -705,19 +518,23 @@ fn flip_icon(ui: &mut Ui, ship: ObjectId, idx: u8, card_rect: Rect) -> bool {
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(t::FLIP);
     let p = ui.painter();
-    let fill = if r.hovered() {
-        Color32::from_black_alpha(230)
-    } else {
-        Color32::from_black_alpha(170)
-    };
+    let h = super::anim::open_for(ui.ctx(), r.id.with("focus"), r.hovered(), th.dur.fast);
+    let fill = Color32::from_black_alpha(170).lerp_to_gamma(th.col.hover, h);
     p.rect_filled(rect, th.control_radius(), fill);
     p.rect_stroke(
         rect,
         th.control_radius(),
-        egui::Stroke::new(1.0, th.col.border_strong),
+        egui::Stroke::new(
+            1.0 + h,
+            th.col.border_strong.lerp_to_gamma(th.col.accent_hover, h),
+        ),
         egui::StrokeKind::Inside,
     );
-    paint_flip(p, rect.shrink(5.0), th.col.text);
+    paint_flip(
+        p,
+        rect.shrink(5.0 - h),
+        th.col.text.lerp_to_gamma(th.col.accent_hover, h),
+    );
     cv::note_pointed(ui, &r, CardKey::upgrade(ship, idx));
     plain_click(ui, &r)
 }
@@ -866,9 +683,21 @@ fn clamp_into(r: Rect, bounds: Rect) -> Rect {
     Rect::from_min_size(pos2(x, y), r.size())
 }
 
-/// Najmniejsza skala kart w podglądzie statku (niżej karta byłaby nieczytelna; wtedy podgląd
-/// wychodzi poza dół środka stołu).
+/// Minimalna skala przy układaniu kolumn. Podgląd jeszcze raz dopasowuje
+/// gotowy rysunek, gdy np. nazwy, żetony lub tekst zastępczy zajęły więcej miejsca.
 const PEEK_MIN_SCALE: f32 = 0.4;
+
+fn peek_transform(source: Rect, room: Rect, right_side: bool) -> egui::emath::TSTransform {
+    let size = fit_size(source.size(), room.size());
+    let scale = size.x / source.width().max(1.);
+    let x = if right_side {
+        room.right() - size.x
+    } else {
+        room.left()
+    };
+    let offset = pos2(x, room.top()) - source.min * scale;
+    egui::emath::TSTransform::new(offset, scale)
+}
 
 /// Podgląd kart statku (tylko do odczytu, warstwa podpowiedzi: nie przechwytuje myszy).
 /// Stoi w wolnym środku stołu (`Layout::center`, więc nie na doku ani na pasku przeciwnika):
@@ -881,11 +710,27 @@ fn ship_peek(
     id: ObjectId,
     ship: &StateShip,
     cursor_x: Option<f32>,
+    mine: bool,
 ) {
     let th = theme::get();
     let pad = th.sp.md;
-    let room = layout.center;
-    let header_h = 76.0;
+    let mut room = layout.center;
+    let right_side = cursor_x.is_none_or(|x| x < room.center().x);
+    if let Some(x) = cursor_x {
+        if right_side {
+            room.min.x = room.left().max(x + GAP);
+        } else {
+            room.max.x = room.right().min(x - GAP);
+        }
+    }
+    if !room.is_positive() {
+        return;
+    }
+    let header_h = if ship.tokens.is_empty() && ship.counter(Counter::Force) == 0 {
+        76.
+    } else {
+        102.
+    };
     let pilot = CardKey::pilot(id);
     let pilot_w0 = if cv::is_wide(cx, pilot, CropMode::Full) {
         PEEK_PILOT_WIDE_W
@@ -899,67 +744,55 @@ fn ship_peek(
     let (pilot_w, cols, body_w) = loop {
         let pilot_w = pilot_w0 * scale;
         let cols = peek_columns(ctx, cx, id, n, body_h, scale);
-        let body_w = pilot_w + cols.iter().map(|col| col.width + GAP).sum::<f32>();
+        let body_w = (pilot_w + cols.iter().map(|col| col.width + GAP).sum::<f32>()).max(218.);
         let pilot_h = peek_size(ctx, cx, pilot, pilot_w).y;
-        let fits = pilot_h <= body_h && body_w + pad * 2.0 <= room.width();
+        let fits = pilot_h <= body_h
+            && cols.iter().all(|c| c.height <= body_h)
+            && body_w + pad * 2.0 <= room.width();
         if fits || scale <= PEEK_MIN_SCALE {
             break (pilot_w, cols, body_w);
         }
         scale = (scale * 0.9).max(PEEK_MIN_SCALE);
     };
-    let width = body_w + pad * 2.0;
-    let right_side = cursor_x.is_none_or(|x| x < room.center().x);
-    let x = if right_side {
-        room.max.x - width
-    } else {
-        room.min.x
-    };
-    let mut sink = Vec::new();
-    let mut edit = None;
-    egui::Area::new(Id::new("ship_peek"))
+    let shown = egui::Area::new(Id::new("ship_peek"))
         .order(egui::Order::Tooltip)
-        .fixed_pos(pos2(x.max(room.min.x), room.min.y))
+        .fixed_pos(room.min)
         .interactable(false)
         .constrain(false)
         .show(ctx, |ui| {
-            ui.shrink_clip_rect(room);
+            // Warstwa nie obsługuje kliknięć. Skala i pozycja wynikają
+            // z faktycznego rozmiaru po ułożeniu całej zawartości.
+            ui.set_clip_rect(Rect::EVERYTHING);
             w::panel_frame(th)
                 .inner_margin(egui::Margin::same(pad as i8))
                 .show(ui, |ui| {
                     ui.set_width(body_w);
                     ui.spacing_mut().item_spacing.y = th.sp.xs;
-                    ship_header(ui, cx, id, ship, false, false, &mut edit, &mut sink, |_| {});
+                    ship_header(ui, cx, id, ship, mine, false);
                     ui.add_space(th.sp.xs);
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = GAP;
                         ui.vertical(|ui| {
                             ui.set_width(pilot_w);
-                            dock_card(
-                                ui, cx, pilot, pilot_w, ship, false, false, &mut edit, &mut sink,
-                            );
+                            dock_card(ui, cx, pilot, pilot_w, ship, false);
                         });
                         for col in &cols {
                             ui.vertical(|ui| {
                                 ui.set_width(col.width);
                                 ui.spacing_mut().item_spacing.y = GAP;
                                 for &(i, cw) in &col.cards {
-                                    dock_card(
-                                        ui,
-                                        cx,
-                                        CardKey::upgrade(id, i),
-                                        cw,
-                                        ship,
-                                        false,
-                                        false,
-                                        &mut edit,
-                                        &mut sink,
-                                    );
+                                    dock_card(ui, cx, CardKey::upgrade(id, i), cw, ship, false);
                                 }
                             });
                         }
                     });
                 });
         });
+    let response = shown.response;
+    ctx.transform_layer_shapes(
+        response.layer_id,
+        peek_transform(response.rect, room, right_side),
+    );
 }
 
 // --- Powiększenie --------------------------------------------------------------------------------
@@ -1017,11 +850,12 @@ fn zoom(
 
 // --- Systemy ---------------------------------------------------------------------------------------
 
-/// Statek gry pod kursorem (baza zawiera punkt stołu pod kursorem), gdy mysz nie jest nad
+/// Statek gry pod kursorem (podstawka albo widoczny kadłub), gdy mysz nie jest nad
 /// panelem egui i nic nie jest przeciągane. Krok skryptu `HoverShip` wymusza podgląd.
 #[allow(clippy::too_many_arguments)] // parametry systemu Bevy
 fn find_peek_ship(
     game: Res<Game>,
+    hit: Res<crate::table::ShipHit>,
     window: Single<&Window>,
     camera: Single<(&Camera, &GlobalTransform), With<crate::camera::OrbitCamera>>,
     ships: Query<(&Ship, &Transform)>,
@@ -1056,13 +890,8 @@ fn find_peek_ship(
         None
     } else {
         window.cursor_position().and_then(|cursor| {
-            let ray = camera.viewport_to_world(cam_t, cursor).ok()?;
-            let point = ray.plane_intersection_point(Vec3::ZERO, InfinitePlane3d::new(Vec3::Y))?;
-            ships
-                .iter()
-                .find(|(s, t)| s.game.is_some() && point_in_base(t, s.base_mm, point))
-                .and_then(|(s, _)| s.game)
-                .map(|id| (id, viewport_to_egui(cursor, scale, ppp)))
+            let (ship, _) = ships.get(hit.entity?).ok()?;
+            Some((ship.game?, viewport_to_egui(cursor, scale, ppp)))
         })
     };
     if ui_state.peek != peek {
@@ -1113,7 +942,7 @@ fn click_card(
     out: &mut Vec<GameCmd>,
 ) {
     match card_click_for(st, pack, me, key) {
-        CardClick::Use(b) => {
+        CardClick::Use(b) if b.program.is_some() => {
             info!("ui: card click {key:?} -> {}", b.label);
             *menu = None;
             out.push(GameCmd::Propose(abilities_ui::use_action(
@@ -1122,11 +951,11 @@ fn click_card(
                 &b,
             )));
         }
-        CardClick::Menu(_) => {
+        CardClick::Menu(items) if items.iter().any(|b| b.program.is_some()) => {
             // Drugi klik w tę samą kartę zamyka menu.
             *menu = if *menu == Some(key) { None } else { Some(key) };
         }
-        CardClick::Nothing => *menu = None,
+        _ => *menu = None,
     }
 }
 
@@ -1221,6 +1050,7 @@ fn card_overlay(
     let selected = selected.ship().filter(|id| st.ship(*id).is_some());
     let pulse = std::mem::take(&mut ui_state.pulse);
     let cx = CardCx {
+        names: &game.names,
         state: st,
         pack: &pack,
         images: &images,
@@ -1248,7 +1078,6 @@ fn card_overlay(
         let rect = rect.translate(anim::slide(open_t, vec2(rect.width() + th.sp.lg, 0.0)));
         dock_rect = Some(rect);
         let frame = w::panel_frame(th).inner_margin(egui::Margin::same(th.sp.sm as i8));
-        let advanced = settings.advanced;
         egui::Area::new(Id::new("card_dock"))
             .fixed_pos(rect.min)
             .constrain(false)
@@ -1261,7 +1090,7 @@ fn card_overlay(
                 frame.show(ui, |ui| {
                     ui.set_min_size(inner);
                     ui.set_max_size(inner);
-                    drawn = dock_body(ui, &cx, id, ship, s, &mut ui_state, advanced, &mut out);
+                    drawn = dock_body(ui, &cx, id, ship, s, &mut ui_state, &mut out);
                 });
             });
     }
@@ -1380,7 +1209,7 @@ fn card_overlay(
             pulse: &[],
             ..cx
         };
-        ship_peek(&ctx, &pcx, &layout, id, ship, cursor_x);
+        ship_peek(&ctx, &pcx, &layout, id, ship, cursor_x, ship.owner == me);
     }
 
     ui_state.pulse = pulse;
@@ -1500,6 +1329,7 @@ mod tests {
                 let ctx = egui::Context::default();
                 ctx.set_fonts(theme::fonts(None));
                 let cx = CardCx {
+                    names: &t::PlayerNames::default(),
                     state: &st,
                     pack: &Pack::default(),
                     images: &UiImages::default(),
@@ -1507,7 +1337,6 @@ mod tests {
                     pulse: &[],
                 };
                 let frame = |events| {
-                    let mut out = Vec::new();
                     let mut clicked = false;
                     let mut hovered = false;
                     let mut output = ctx.run_ui(
@@ -1517,15 +1346,13 @@ mod tests {
                         },
                         |ui| {
                             ui.set_width(width);
-                            let drawn = dock_card(
-                                ui, &cx, key, width, ship, true, false, &mut None, &mut out,
-                            );
+                            let drawn = dock_card(ui, &cx, key, width, ship, true);
                             hovered = drawn.hovered;
                             clicked = drawn.resp.clicked();
                         },
                     );
                     output.textures_delta.clear();
-                    (clicked, hovered, out)
+                    (clicked, hovered)
                 };
                 frame(vec![]);
                 let rect = ctx
@@ -1545,11 +1372,8 @@ mod tests {
                     modifiers: Default::default(),
                 };
                 frame(vec![egui::Event::PointerMoved(pos), event(true)]);
-                let (clicked, _, out) = frame(vec![event(false)]);
+                let (clicked, _) = frame(vec![event(false)]);
                 assert!(!clicked);
-                assert!(
-                    matches!(out.as_slice(),[GameCmd::Propose(a)] if *a==abilities_ui::charge_action(1,slot))
-                );
             }
         }
     }
@@ -1608,6 +1432,24 @@ mod tests {
         assert_eq!(cols[0].width, 140.0);
         assert_eq!(cols[0].height, max_h);
         assert_eq!(cols[0].cards, [(0, 70.0), (1, 140.0)]);
+    }
+
+    #[test]
+    fn hover_fits_after_tokens_or_a_long_caption_expand_the_panel() {
+        let room = Rect::from_min_size(pos2(533., 132.), vec2(226., 231.));
+        for size in [vec2(520., 395.), vec2(191., 340.), vec2(115., 117.)] {
+            let source = Rect::from_min_size(room.min, size);
+            for right in [true, false] {
+                let fit = peek_transform(source, room, right) * source;
+                assert!(room.expand(0.01).contains_rect(fit));
+                assert!((fit.top() - room.top()).abs() < 0.01);
+                if right {
+                    assert!((fit.right() - room.right()).abs() < 0.01);
+                } else {
+                    assert!((fit.left() - room.left()).abs() < 0.01);
+                }
+            }
+        }
     }
 
     #[test]

@@ -131,7 +131,26 @@ fn repair_buttons(
     answer
 }
 
-pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8]) {
+/// Jednolite przyciski odpowiedzi, z pełną treścią długich nazw po najechaniu.
+fn choice_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    let th = theme::of(ui);
+    let width = ui.available_width();
+    let fitted = w::fit_name(
+        ui.painter(),
+        label,
+        th.body_strong(),
+        th.col.text,
+        width - 2. * th.sp.md,
+    );
+    let r = ui.add(button(Kind::Secondary, fitted.text()).min_width(width));
+    if fitted.text() != label {
+        r.on_hover_text(label)
+    } else {
+        r
+    }
+}
+
+pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) {
     let st = cx.s.state();
     let pick = &mut cx.cs.ability;
     pick.placing = false;
@@ -242,7 +261,7 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8]) {
                                     for d in
                                         choice.targets.iter().filter_map(|&id| st.devices.token(id))
                                     {
-                                        let name = t::device_label(d);
+                                        let name = t::device_label(cx.names, d);
                                         if ui.add(button(Kind::Secondary, &name)).clicked() {
                                             selected = Some(d.id);
                                         }
@@ -318,18 +337,22 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8]) {
         };
     }
     let th = theme::get();
+    let max_height = if matches!(wait, Wait::Illicit { .. }) {
+        260.
+    } else {
+        200.
+    };
+    let visible_h = (center.height() - 105.).clamp(72., max_height);
+    // Poza rzędem statków i dokiem kart. Okno można odsunąć z linii strzału.
+    let width = 250.;
+    let right = center.right() - width - 2. * (th.sp.md + th.size.border);
     egui::Area::new("card_choice".into())
-        .anchor(
-            egui::Align2::CENTER_TOP,
-            egui::vec2(
-                0.,
-                th.size.top_bar_h + if st.attack.is_some() { 90. } else { 12. },
-            ),
-        )
+        .default_pos(egui::pos2(right.max(center.left()), center.top()))
+        .movable(true)
         .order(egui::Order::Foreground)
         .show(ctx, |ui| {
             w::panel_frame(th).show(ui, |ui| {
-                ui.set_width(250.);
+                ui.set_width(width);
                 // Area zapamiętuje wysokość poprzedniego pytania. Lista musi móc urosnąć.
                 ui.set_max_height(300.);
                 ui.horizontal(|ui| {
@@ -349,22 +372,21 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8]) {
                                 } => t::ship_label(st, *ship),
                                 _ => t::ability_title(st, f.src.ship, f.src.card),
                             })
-                            .font(th.body_strong()),
+                            .font(th.body_strong())
+                            .color(th.col.accent_hover),
                         )
                         .wrap(),
                     );
                 });
+                w::divider_h(ui);
                 egui::ScrollArea::vertical()
                     .id_salt(("ability_input", st.seq))
                     .auto_shrink([false, true])
-                    .max_height(if matches!(wait, Wait::Illicit { .. }) {
-                        260.
-                    } else {
-                        200.
-                    })
+                    .min_scrolled_height(visible_h)
+                    .max_height(visible_h)
                     .show(ui, |ui| {
                         let mut choose = |ui: &mut egui::Ui, label: &str, value: Input| {
-                            if ui.add(button(Kind::Secondary, label)).clicked() {
+                            if choice_button(ui, label).clicked() {
                                 answer = Some(value)
                             }
                         };

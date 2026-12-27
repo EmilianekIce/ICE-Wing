@@ -69,6 +69,7 @@ pub struct LayoutFlags {
 pub struct Layout {
     pub screen: Rect,
     pub top_bar: Rect,
+    pub dice: Rect,
     pub queue: Rect,
     /// Kolejka jest zwinięta do samych numerów.
     pub queue_collapsed: bool,
@@ -102,9 +103,10 @@ impl Layout {
 
     /// Prostokąty paneli, które zasłaniają stół (wszystko poza `center` i regionem toastów,
     /// który leży w `center`): napisy pod statkami w nich nie są rysowane (P-D5).
-    pub fn blocking(&self) -> [Rect; 7] {
+    pub fn blocking(&self) -> [Rect; 8] {
         [
             self.top_bar,
+            self.dice,
             self.queue,
             self.journal,
             self.opp_strip,
@@ -117,9 +119,10 @@ impl Layout {
     /// Regiony paneli (bez `screen` i `center`, które je zawierają) z nazwami, do testów
     /// i diagnostyki.
     #[cfg(test)]
-    pub fn panels(&self) -> [(&'static str, Rect); 8] {
+    pub fn panels(&self) -> [(&'static str, Rect); 9] {
         [
             ("top_bar", self.top_bar),
+            ("dice", self.dice),
             ("queue", self.queue),
             ("journal", self.journal),
             ("opp_strip", self.opp_strip),
@@ -162,17 +165,25 @@ pub fn compute_open(size: Vec2, flags: LayoutFlags, console_open: f32) -> Layout
     };
     let column_w = if flags.journal { QUEUE_W } else { queue_w };
     let column_h = y1 - y0;
+    // Dwa stałe rzędy kości w lewej kolumnie, również przy zwiniętej kolejce.
+    let dice_h = (if column_w < QUEUE_W {
+        100.0_f32
+    } else {
+        142.0_f32
+    })
+    .min((column_h - QUEUE_MIN_H - m).max(0.0));
+    let dice = span(pos2(m, y0), pos2(m + column_w, y0 + dice_h));
     let journal = if flags.journal {
         let jh = (column_h * JOURNAL_FRAC)
             .clamp(JOURNAL_MIN_H, JOURNAL_MAX_H)
-            .min(column_h - m - QUEUE_MIN_H)
+            .min(column_h - dice_h - 2.0 * m - QUEUE_MIN_H)
             .max(0.0);
         span(pos2(m, y1 - jh), pos2(m + QUEUE_W, y1))
     } else {
         span(pos2(m, y1), pos2(m + QUEUE_W, y1))
     };
     let queue_bottom = if flags.journal { journal.min.y - m } else { y1 };
-    let queue = span(pos2(m, y0), pos2(m + queue_w, queue_bottom));
+    let queue = span(pos2(m, dice.max.y + m), pos2(m + queue_w, queue_bottom));
 
     // Prawy dok.
     let card_dock = if flags.dock {
@@ -223,6 +234,7 @@ pub fn compute_open(size: Vec2, flags: LayoutFlags, console_open: f32) -> Layout
     Layout {
         screen,
         top_bar,
+        dice,
         queue,
         queue_collapsed,
         journal,
@@ -379,6 +391,8 @@ mod tests {
         );
         assert_eq!(l.top_bar.height(), 44.0);
         assert_eq!(l.queue.width(), QUEUE_W);
+        assert_eq!(l.dice.width(), QUEUE_W);
+        assert!(l.dice.bottom() < l.queue.top());
         assert!(!l.queue_collapsed);
         assert_eq!(l.card_dock.width(), DOCK_W);
         assert_eq!(l.console.height(), CONSOLE_H);

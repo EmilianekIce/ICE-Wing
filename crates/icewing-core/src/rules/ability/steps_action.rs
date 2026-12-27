@@ -10,7 +10,7 @@
 //! `even_stressed`; jonizacji, "raz na rundę" i Damaged Sensor Array karta nie omija), albo
 //! `Done`. Dla `OnBarOf` zapamiętujemy akcje z paska wskazanego statku w chwili przyznania.
 
-use crate::ability::{ActionFilter, Hook, Step, When};
+use crate::ability::{ActionFilter, Ev, Hook, ShipRef, Step, When, Window};
 use crate::action::{Event, ShipAction};
 use crate::geometry::ObjectId;
 use crate::squad::{BarKind, Difficulty};
@@ -20,7 +20,83 @@ use super::super::Effects;
 use super::super::tokens::{gain, gained};
 use super::eval::Env;
 use super::steps_basic::Flow;
-use super::{Frame, Wait, steps_lock};
+use super::{Frame, Moment, Wait, steps_lock};
+
+/// Niektóre karty rozpatrują akcję koordynowanego statku wewnątrz
+/// programu, żeby później odwołać się do jej wyniku. Kilka takich
+/// kart obserwuje ten sam wybór, także gdy gracz z niego rezygnuje.
+pub(crate) fn resolves_coordinate(steps: &[Step]) -> bool {
+    matches!(
+        steps.first(),
+        Some(Step::GrantAction {
+            who: ShipRef::EvOther,
+            ..
+        })
+    )
+}
+
+pub(crate) fn coordinate_handled(state: &GameState, moment: &Moment) -> bool {
+    moment.ev == Ev::ActionPerformed
+        && matches!(moment.action, Some((ActionKind::Coordinate, _)))
+        && moment.used.iter().any(|&src| {
+            src.ship == moment.subject
+                && super::spec(state, src).is_some_and(|a| {
+                    matches!(
+                        a.when,
+                        When::Window(Window::ReplaceAction(ActionKind::Coordinate))
+                    ) || resolves_coordinate(&a.steps)
+                })
+        })
+}
+
+/// Squad Leader i Galek ograniczają wybór do akcji wspólnych. AP-5
+/// zmienia wyłącznie warunek stresu. Obie reguły dotyczą też koordynacji
+/// grupowej i tej wykonywanej jako skutek innej karty.
+fn coordinate_limits(
+    state: &GameState,
+    source: ObjectId,
+    target: ObjectId,
+    kinds: &mut Option<Vec<BarKind>>,
+    even_stressed: &mut bool,
+) {
+    let Some(ship) = state.ship(source) else {
+        return;
+    };
+    let mut shared = false;
+    super::hooks::visit(
+        state,
+        source,
+        ship,
+        Some(target),
+        |h| match h {
+            Hook::CoordinateStressed => Some(true),
+            Hook::CoordinateOwnBar => Some(false),
+            _ => None,
+        },
+        |stress, _| {
+            if stress {
+                *even_stressed = true
+            } else {
+                shared = true
+            }
+        },
+    );
+    if shared {
+        let mut common = action_choices(state, source, true, false);
+        if state
+            .ship(target)
+            .and_then(|s| s.card.as_ref())
+            .is_some_and(|c| c.bar.is_some())
+        {
+            let recipient = action_choices(state, target, true, false);
+            common.retain(|kind| recipient.contains(kind));
+        }
+        if let Some(allowed) = kinds {
+            common.retain(|kind| allowed.contains(kind));
+        }
+        *kinds = Some(common);
+    }
+}
 
 /// Kolor sprawdzamy przed narzuceniem nowego koloru przez GrantAction.
 /// Samodzielna akcja nie uprawnia do wykonania drugiej części akcji łączonej.
@@ -188,31 +264,7 @@ pub(crate) fn exec(state: &mut GameState, fx: &mut Effects, f: &Frame, s: &Step)
                     }
                     let mut even_stressed = false;
                     let mut kinds = None;
-                    if let Some(ship) = state.ship(w) {
-                        super::hooks::visit(
-                            state,
-                            w,
-                            ship,
-                            Some(t),
-                            |h| match h {
-                                Hook::CoordinateStressed => Some(true),
-                                Hook::CoordinateOwnBar => Some(false),
-                                _ => None,
-                            },
-                            |stress, _| {
-                                if stress {
-                                    even_stressed = true;
-                                } else {
-                                    kinds = Some(
-                                        crate::rules::action_bar(state, w)
-                                            .into_iter()
-                                            .map(|e| e.kind)
-                                            .collect(),
-                                    );
-                                }
-                            },
-                        );
-                    }
+                    coordinate_limits(state, w, t, &mut kinds, &mut even_stressed);
                     fx.events.push(Event::ActionEffect {
                         ship: w,
                         action: ShipAction::Coordinate { target: t },
@@ -294,7 +346,7 @@ pub(crate) fn exec(state: &mut GameState, fx: &mut Effects, f: &Frame, s: &Step)
             let Some(w) = env.ship(*who) else {
                 return Flow::Next;
             };
-            let kinds = match filter {
+            let mut kinds = match filter {
                 ActionFilter::LockObject(_) => Some(vec![ActionKind::Lock.into()]),
                 ActionFilter::Kinds(v) => {
                     Some(v.iter().copied().map(crate::squad::BarKind::from).collect())
@@ -315,18 +367,18 @@ pub(crate) fn exec(state: &mut GameState, fx: &mut Effects, f: &Frame, s: &Step)
                     let Some(id) = env.ship(*source) else {
                         return Flow::Next;
                     };
-                    let mut kinds = Vec::new();
-                    for entry in crate::rules::action_bar(state, id) {
-                        if !kinds.contains(&entry.kind) {
-                            kinds.push(entry.kind);
-                        }
-                    }
-                    Some(kinds)
+                    Some(action_choices(state, id, true, false))
                 }
             };
             let owner = state.ship(w).map_or(f.owner, |s| s.owner);
             let mut action_color = *color;
             let mut action_stressed = *even_stressed;
+            if matches!(filter, ActionFilter::GroupCoordinate)
+                || (*who == ShipRef::EvOther
+                    && matches!(f.ctx.action, Some((ActionKind::Coordinate, _))))
+            {
+                coordinate_limits(state, f.src.ship, w, &mut kinds, &mut action_stressed);
+            }
             let mut attempt = *gain_on_attempt;
             if f.root
                 && super::spec(state, f.src).is_some_and(|a| {

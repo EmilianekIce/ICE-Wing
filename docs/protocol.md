@@ -1,6 +1,6 @@
-# Protokół sieci ICE-Wing (`icewing/26`)
+# Protokół sieci ICE-Wing (`icewing/27`)
 
-Obie strony używają wersji 26 i formatu zapisu 23. Wersja 25 wymaga zapisu 22. Wersja 24 wymaga zapisu 21. Wersja 23 wymaga zapisu 20. Wersja 22 wymaga zapisu 19. Wersja 21 wymaga zapisu 18. Wersja 20 z przeszkodami używała zapisu 17, a wersja 19 z misjami zapisu 16. Do odtworzenia starszej partii zachowaj odpowiadający jej program.
+Obie strony używają wersji 27 i formatu zapisu 24. Wersja 26 wymaga zapisu 23. Wersja 25 wymaga zapisu 22. Wersja 24 wymaga zapisu 21. Wersja 23 wymaga zapisu 20. Wersja 22 wymaga zapisu 19. Wersja 21 wymaga zapisu 18. Wersja 20 z przeszkodami używała zapisu 17, a wersja 19 z misjami zapisu 16. Do odtworzenia starszej partii zachowaj odpowiadający jej program.
 
 ## Tarcze i wyposażenie
 
@@ -50,7 +50,7 @@ Do odczytu zapisów z wersji 13 użyj starszego buildu. Rozwojowe wersje 11 prot
 ## Transport
 
 - Biblioteka: `iroh 1.5.0` (QUIC w implementacji `noq 1.5`, TLS przez `rustls` + `ring`).
-- ALPN: `icewing/26`. Niezgodna zmiana formatu ramek = nowy ALPN (etap 1 miał `icewing/1`,
+- ALPN: `icewing/27`. Niezgodna zmiana formatu ramek = nowy ALPN (etap 1 miał `icewing/1`,
   etap 6 `icewing/2`, krok 8b.4 `icewing/3`, 10b.2 `icewing/4`, 10c.1 `icewing/5`, 10c.1b `icewing/6`: zobowiązania w stanie, 10c.2 `icewing/7`: automaty manewrów, `UseAbility`, odnawianie, 10c.4 `icewing/8`: ładunki strony B kart dwustronnych, etap 11 `icewing/9`: broń w `Engage`, `RotateTurret`, wieżyczka w stanie, broń specjalna w kartach, razem z krokiem 12a: akcje statku `PerformAction`, zagłuszenie `ResolveJam`, 12b `icewing/10`: atak w stanie, nowe akcje i rzuty, patrz "Atak i rzuty 12b", P.13.1 `icewing/11`: silnik zdolności kart, patrz "Zdolności kart P.13.1"). Program z innym ALPN nie przejdzie TLS (iroh
   odrzuca połączenie przed `Hello`); kod zamknięcia 2 dostaje peer z tym samym ALPN i innym
   `Hello.proto`.
@@ -310,6 +310,14 @@ ALPN, protokół i zapis idą w górę razem.
   `Engage` z uprawnienia ataku dodatkowego (bez `engaged`), nowe pola `Attack`, `AttackResult::hit`,
   `Ship::attacks_round`, `UndoOp::AttackHistory`. Próba: `docs\scripts\p133-cli-host.ron` i
   `p133-cli-guest.ron` (modyfikacja i przerzut z karty, atak dodatkowy).
+
+### Wspólny stan w wersji 27
+
+Akcja `PlaceSatellite` i stan misji zapisują także kąt znacznika w milistopniach. Zmiana obejmuje format akcji, migawki, cofania, zapisu i hasha. Obaj gracze i odtwarzanie zapisu używają tego kąta do obrotu wspólnego obrysu celu z 20 wierzchołkami. Akcja `DropCache` zachowuje ustalony przy rozstawieniu kąt zasobnika.
+
+Zwykła sesja stosuje `rules::validate_live` przed reducerem, także dla intencji drugiej strony, odtwarzania i synchronizacji. Ustawianie pozycji testowej wymaga lokalnej konfiguracji `SessionConfig::scripted`. Skrypt może włączyć reguły partii przez `LiveRules(true)`. Flaga diagnostyczna nie jest poleceniem sieciowym.
+
+Nicki z Hello pozostają poza stanem deterministycznym. Aplikacja zapisuje je lokalnie obok zapisu partii w pliku .iceplayers. [ICE-Wing Observer](watch.md) otrzymuje jawne klatki przez lokalny jednokierunkowy potok. Nie jest uczestnikiem sesji iroh, nie otrzymuje biletu ani surowego dziennika. Powtórka z pliku odtwarza dziennik lokalnie i wyświetla ten sam publiczny widok.
 
 ### Wspólny stan w wersji 20
 

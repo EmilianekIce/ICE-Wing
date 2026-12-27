@@ -4,7 +4,7 @@
 use super::collision::used_template;
 use super::moves::{TemplateGeom, spec};
 use super::pose::{Offset, apply};
-use super::shape::{TokenGeometry, ship_plate};
+use super::shape::TokenGeometry;
 use super::special_obstacle::{self, Kind};
 use super::{BaseSize, Move, MoveKind, MoveResult, Pose, Shape, Vec2, ship_shape};
 use super::{Direction, Maneuver, ManeuverExtra};
@@ -254,7 +254,7 @@ impl DeviceKind {
 
     fn geometry(self) -> &'static TokenGeometry {
         match self {
-            Self::Commando(_) => &COMMANDO,
+            Self::Commando(_) => &OBJECTIVE,
             Self::Drk1 => &PROBE,
             Self::BuzzSwarm => &SWARM,
             Self::RedBuoy | Self::BlueBuoy => &BUOY,
@@ -437,6 +437,16 @@ pub fn shape(kind: DeviceKind, pose: Pose) -> Shape {
     kind.geometry().shape(pose)
 }
 
+/// Zewnętrzna krawędź celu misji w mm, przeciwnie do ruchu wskazówek zegara.
+pub fn objective_outline(pose: Pose) -> Vec<Vec2> {
+    OBJECTIVE.outline(pose)
+}
+
+/// Znacznik celu misji z czterema prowadnicami i wcięciami z przodu oraz z tyłu.
+pub fn objective_shape(pose: Pose) -> Shape {
+    OBJECTIVE.shape(pose)
+}
+
 /// Styk z linią brzegową jest dozwolony. Tolerancja odpowiada testowi bazy statku.
 pub fn on_mat(kind: DeviceKind, pose: Pose) -> bool {
     outline(kind, pose)
@@ -451,8 +461,7 @@ pub fn distance_um(kind: DeviceKind, pose: Pose, other: &Shape) -> i64 {
 
 /// Zasięg od żetonu (z prowadnicami) do płytki statku (bez bolców).
 pub fn ship_distance_um(kind: DeviceKind, pose: Pose, ship: Pose, size: BaseSize) -> i64 {
-    let plate = ship_plate(ship.frame(), size.mm() / 2.);
-    distance_um(kind, pose, &Shape::new(vec![plate]))
+    shape(kind, pose).ship_distance_um(ship, size)
 }
 
 /// Nałożenie obejmuje prowadnice urządzenia i statku. Sam styk nie wystarcza.

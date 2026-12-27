@@ -82,6 +82,7 @@ pub enum Tool {
     Satellite {
         scenario: Scenario,
         index: usize,
+        heading: i32,
     },
     /// Każda boja wymaga osobnego wskazania statku z Sensor Buoy Suite.
     Buoy {
@@ -116,7 +117,21 @@ pub struct Measure {
     pub consumed: bool,
 }
 
+/// Po rozstawieniu pomiary są częścią deklaracji ataku, akcji lub wyboru z karty.
+pub fn free_measure(state: &GameState) -> bool {
+    state.phase == icewing_core::state::Phase::Setup && !state.mission.finished()
+}
+
 impl Measure {
+    fn clear_rulers(&mut self) {
+        self.arc = None;
+        self.ruler = None;
+        self.edge = None;
+        if matches!(self.tool, Tool::Ruler { .. } | Tool::EdgeRuler) {
+            self.tool = Tool::None;
+        }
+    }
+
     /// Narzędzie bierze kliknięcia stołu (stół ich wtedy nie używa do wyboru statków).
     pub fn captures_clicks(&self) -> bool {
         self.tool != Tool::None
@@ -198,7 +213,7 @@ fn mm(p: Point) -> Vec2 {
 }
 
 /// Wypełnienie żetonu z dokładnie tych samych wielokątów co pole kolizji.
-fn token_mesh(shape: &icewing_core::geometry::Shape) -> Mesh {
+pub(crate) fn token_mesh(shape: &icewing_core::geometry::Shape) -> Mesh {
     let mut pos = Vec::new();
     let mut idx = Vec::new();
     for part in shape.parts() {
@@ -462,6 +477,9 @@ pub fn edge_ruler(p: Point) -> (Vec2, Vec2, Vec<(Vec2, u8)>) {
 /// Linie do pokazania przeciwnikowi (`Signal::Segment`, µm): linie do celów nakładki (najwyżej
 /// [`MAX_SHOWN`]), miarka i linijka przy krawędzi.
 pub fn show_signals(state: &GameState, m: &Measure) -> Vec<Signal> {
+    if !free_measure(state) {
+        return Vec::new();
+    }
     let seg = |a: Vec2, b: Vec2| {
         let (a, b) = (um(a), um(b));
         Signal::Segment {
@@ -584,6 +602,58 @@ pub fn overlay_name(o: Option<AutoOverlay>) -> &'static str {
         Some(AutoOverlay::Bands { .. }) => "bands",
         Some(AutoOverlay::Limit { .. }) => "limit",
     }
+}
+
+/// Wybór celu może się zdezaktualizować w tej samej fazie, np. gdy
+/// druga strona zamknie okno karty. Sprawdzamy źródło, bez szukania
+/// dostępnego celu i bez podpowiadania, czy którykolwiek jest w zasięgu.
+pub fn pick_window(st: &GameState, me: PlayerId, pick: Pick) -> bool {
+    let id = pick.ship();
+    if st.unit_owner(id) != Some(me) || st.mission.finished() || st.attack.is_some() {
+        return false;
+    }
+    let probe = match pick {
+        Pick::Attack(ship) => Action::Engage {
+            ship,
+            target: ship,
+            weapon: Weapon::default(),
+        },
+        Pick::Action {
+            ship,
+            kind,
+            difficulty,
+        } => {
+            let Some(actor) = st.ship(ship) else {
+                return false;
+            };
+            let Some(action) = crate::tokens_ui::actions_for(kind, Some(ship), actor)
+                .into_iter()
+                .next()
+            else {
+                return false;
+            };
+            Action::PerformAction {
+                ship,
+                action,
+                difficulty,
+            }
+        }
+    };
+    rules::validate_live(st, me, &probe).is_ok()
+        && (!matches!(pick, Pick::Attack(_)) || rules::validate(st, me, &probe).is_ok())
+}
+
+pub fn session_overlay(session: &icewing_net::Session, cs: &ConsoleState) -> Option<AutoOverlay> {
+    let st = session.state();
+    if session.is_live_game()
+        && !cs.ability.active
+        && st.attack.is_none()
+        && let Some(pick) = cs.pick
+        && !pick_window(st, session.me(), pick)
+    {
+        return None;
+    }
+    auto_overlay(st, cs)
 }
 
 /// Nakładka ze stanu konsoli (lokalnego: widzi ją tylko wybierający) i gry. Uzbrojony atak:
@@ -896,12 +966,17 @@ fn turret_section(world: &mut World, ui: &mut egui::Ui, sc: &SectionCx) {
     });
 }
 
-/// Rząd wieżyczki widoczny: własny statek z łukiem wieżyczki.
+/// Kierunek początkowy podczas rozstawienia. Późniejsze obroty należą
+/// do paska akcji lub programu karty.
 fn turret_visible(world: &World, sc: &SectionCx) -> bool {
     sc.own
         && world
             .resource::<Game>()
-            .state()
+            .session
+            .as_ref()
+            .filter(|s| !s.is_live_game() || rules::setup_window(s.state(), s.me(), sc.ship))
+            .map(|s| s.state())
+            .filter(|st| st.phase == icewing_core::state::Phase::Setup)
             .and_then(|st| st.ship(sc.ship))
             .is_some_and(rules::has_turret)
 }
@@ -993,6 +1068,33 @@ pub struct MeasurePlugin;
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, SystemSet)]
 pub struct ToolInput;
 
+fn piece_lines() -> GizmoConfig {
+    GizmoConfig {
+        line: GizmoLineConfig {
+            width: 1.5,
+            ..default()
+        },
+        ..default()
+    }
+}
+
+/// Widok transmisji korzysta wyłącznie z modeli i nadruków wystawionych
+/// żetonów. Nie rejestruje zasobu Measure, podglądów ani obsługi wejścia.
+pub(crate) fn observer_pieces(app: &mut App) {
+    app.insert_gizmo_config(AutoGizmos, piece_lines())
+        .add_systems(
+            Update,
+            (
+                obstacles::sync,
+                obstacles::outlines,
+                devices::sync,
+                devices::draw,
+            )
+                .chain()
+                .in_set(crate::table::ObserverTableSet),
+        );
+}
+
 impl Plugin for MeasurePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Measure>()
@@ -1008,21 +1110,13 @@ impl Plugin for MeasurePlugin {
                     ..default()
                 },
             )
-            .insert_gizmo_config(
-                AutoGizmos,
-                GizmoConfig {
-                    line: GizmoLineConfig {
-                        width: 1.5,
-                        ..default()
-                    },
-                    ..default()
-                },
-            )
+            .insert_gizmo_config(AutoGizmos, piece_lines())
             .add_systems(
                 Update,
                 (
                     measure_clicks.in_set(ToolInput),
                     obstacles::sync,
+                    obstacles::outlines,
                     obstacles::draw,
                     devices::sync,
                     devices::draw,
@@ -1036,14 +1130,18 @@ impl Plugin for MeasurePlugin {
             )
             .add_systems(
                 EguiPrimaryContextPass,
-                (measure_labels, auto_labels, devices::labels),
+                (
+                    measure_labels.after(crate::ui2::UiPanels),
+                    auto_labels,
+                    devices::labels,
+                ),
             )
             // Zakładka `Measure` konsoli statku (krok UI.4).
             .add_console_section(Section {
                 id: "measure",
                 tab: Tab::Measure,
                 order: 10,
-                visible: |_, _| true,
+                visible: |world, _| world.resource::<Game>().state().is_some_and(free_measure),
                 ui: console_section,
             })
             // Obrót wieżyczki w zakładce `Attack` (P-D8), prawa kolumna obok ataku.
@@ -1174,7 +1272,10 @@ fn sync_auto_overlay(
     bands: Query<Entity, With<AutoBand>>,
 ) {
     let state = game.state();
-    let overlay = state.and_then(|st| auto_overlay(st, &console));
+    let overlay = game
+        .session
+        .as_ref()
+        .and_then(|s| session_overlay(s, &console));
     let key = state.zip(overlay).and_then(|(st, o)| {
         let (pose, size, turret) = if let Some(s) = st.ship(o.ship()) {
             (s.pose, Some(s.size), s.turret)
@@ -1319,7 +1420,7 @@ fn cursor_core(window: &Window, camera: &Camera, cam: &GlobalTransform) -> Optio
 
 /// Zmiana misji, Undo, zmiana gracza lub koniec rozstawienia unieważnia stary wybór.
 fn placing_satellite(tool: Tool, st: &GameState, me: PlayerId) -> bool {
-    matches!(tool, Tool::Satellite { scenario, index }
+    matches!(tool, Tool::Satellite { scenario, index, .. }
         if scenario == st.mission.scenario && index == st.mission.satellites().len()
             && mission::placing(st) == Some(me))
 }
@@ -1367,7 +1468,7 @@ fn marker_click(
             heading,
         },
         Tool::DropCache { .. } => Action::DropCache { center },
-        Tool::Satellite { .. } => Action::PlaceSatellite { center },
+        Tool::Satellite { heading, .. } => Action::PlaceSatellite { center, heading },
         _ => unreachable!("kliknięcie poza narzędziem rozstawienia"),
     };
     rules::validate(st, me, &action)?;
@@ -1388,7 +1489,9 @@ fn rotate_placement(tool: &mut Tool, keys: &ButtonInput<KeyCode>) {
     };
     match tool {
         Tool::Obstacle(grab) => grab.rotate(degrees),
-        Tool::Reinforcement { heading, .. } | Tool::Buoy { heading, .. } => {
+        Tool::Satellite { heading, .. }
+        | Tool::Reinforcement { heading, .. }
+        | Tool::Buoy { heading, .. } => {
             *heading = (*heading + degrees * 1000).rem_euclid(icewing_core::geometry::FULL_TURN);
         }
         _ => {}
@@ -1409,6 +1512,9 @@ fn measure_clicks(
     mut inbox: ResMut<GameInbox>,
     console: Res<ConsoleState>,
 ) {
+    if !game.state().is_some_and(free_measure) {
+        m.clear_rulers();
+    }
     if m.consumed {
         m.consumed = false;
     }
@@ -1428,7 +1534,10 @@ fn measure_clicks(
     if !egui_input.wants_keyboard_input()
         && matches!(
             m.tool,
-            Tool::Obstacle(_) | Tool::Reinforcement { .. } | Tool::Buoy { .. }
+            Tool::Obstacle(_)
+                | Tool::Satellite { .. }
+                | Tool::Reinforcement { .. }
+                | Tool::Buoy { .. }
         )
     {
         rotate_placement(&mut m.tool, &keys);
@@ -1528,72 +1637,85 @@ fn satellite_color(owner: Option<PlayerId>) -> Color {
     )
 }
 
-fn satellite_mark(g: &mut Gizmos<MeasureGizmos>, center: Vec2, ink: Color) {
-    let r = mission::SATELLITE_RADIUS_MM as f32;
-    for radius in [r, r * 0.71] {
-        g.linestrip(
-            (0..=48).map(|i| {
-                let angle = std::f32::consts::TAU * i as f32 / 48.0;
-                at(center + Vec2::from_angle(angle) * radius)
-            }),
-            ink,
-        );
-    }
-    for axis in [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y] {
-        g.line(at(center + axis * r * 0.42), at(center + axis * r), ink);
-    }
-}
-
-/// Linie dla środka kładzionego znacznika. Odległość mierzymy od krawędzi,
-/// stąd promień jednego żetonu przy brzegu i dwóch przy innym żetonie.
-fn satellite_guides(g: &mut Gizmos<MeasureGizmos>, st: &GameState, me: PlayerId) {
-    let r = mission::SATELLITE_RADIUS_MM as f32;
-    let markers = st.mission.satellites();
-    let own =
-        matches!(st.mission.scenario, Scenario::Assault | Scenario::Salvage) && markers.len() <= 2;
+/// Linie rozstawienia są obwiednią dla środka obróconego żetonu.
+/// Dla każdego kierunku bierzemy skrajne wierzchołki obu obrysów.
+/// Dokładny test pozycji pod kursorem wykonuje rdzeń na wielokątach.
+fn satellite_guides(g: &mut Gizmos<MeasureGizmos>, st: &GameState, me: PlayerId, heading: i32) {
+    use icewing_core::geometry::objective_outline;
+    let points = |pose| {
+        objective_outline(pose)
+            .into_iter()
+            .map(|p| Vec2::new(p.x as f32, p.y as f32))
+            .collect::<Vec<_>>()
+    };
+    let extreme = |edge: &[Vec2], dir: Vec2| {
+        edge.iter()
+            .copied()
+            .max_by(|a, b| dir.dot(*a).total_cmp(&dir.dot(*b)))
+            .unwrap_or_default()
+    };
+    let moving = points(Pose::new(0, 0, heading));
+    let markers = &st.mission;
+    let own = matches!(markers.scenario, Scenario::Assault | Scenario::Salvage)
+        && markers.satellites().len() <= 2;
     let side = if (me == PlayerId::Host) == own {
         -1.
     } else {
         1.
     };
-    let outer = band_mm(3) as f32 + 2. * r;
-    let inner = band_mm(2) as f32 + 2. * r;
     let ink = Color::srgba(0.60, 0.88, 1.0, 0.52);
+    let extent = extreme(&moving, Vec2::Y).y;
+    let Some(origin) = markers.objective_pose(0) else {
+        return;
+    };
+    let center = points(origin);
+    let width = band_mm(3) as f32 + extreme(&moving, Vec2::X).x + extreme(&center, Vec2::X).x;
     for range in [1, 4] {
-        let y = side * (MAT_SIZE_MM * 0.5 - r - band_mm(range) as f32);
-        g.line(at(Vec2::new(-outer, y)), at(Vec2::new(outer, y)), ink);
+        let y = side * (MAT_SIZE_MM * 0.5 - extent - band_mm(range) as f32);
+        g.line(at(Vec2::new(-width, y)), at(Vec2::new(width, y)), ink);
     }
-    for (p, radius) in markers
-        .iter()
-        .map(|&p| (mm(p), inner))
-        .chain([(Vec2::ZERO, outer)])
-    {
-        // Przerywane łuki przycinamy do obszaru rozstawienia.
-        let point = |i| p + Vec2::from_angle(std::f32::consts::TAU * i as f32 / 192.) * radius;
-        for i in (0..192).step_by(2) {
-            let a = point(i);
-            if a.y * side >= 0. && a.length() <= outer + 0.01 {
-                g.line(at(a), at(point(i + 1)), ink);
+    for i in 0..markers.satellites().len() {
+        let Some(pose) = markers.objective_pose(i) else {
+            continue;
+        };
+        let fixed = points(pose);
+        for band in 2..=if i == 0 { 3 } else { 2 } {
+            let point = |n| {
+                let d = Vec2::from_angle(std::f32::consts::TAU * n as f32 / 192.);
+                extreme(&fixed, d) - extreme(&moving, -d) + d * band_mm(band) as f32
+            };
+            for n in (0..192).step_by(2) {
+                let a = point(n);
+                if a.y * side >= 0. && a.x.abs() <= width && a.y.abs() < MAT_SIZE_MM * 0.5 {
+                    g.line(at(a), at(point(n + 1)), ink);
+                }
             }
         }
     }
 }
 
-fn draw_satellites(
+fn objective_edge(g: &mut Gizmos<MeasureGizmos>, pose: Pose, ink: Color) {
+    let edge = icewing_core::geometry::objective_outline(pose);
+    g.linestrip(
+        edge.iter()
+            .chain(edge.first())
+            .map(|p| at(Vec2::new(p.x as f32, p.y as f32))),
+        ink,
+    );
+}
+
+pub(crate) fn draw_satellites(
     game: Res<Game>,
     m: Res<Measure>,
+    mut ghost: ResMut<crate::table::models::ObjectiveGhost>,
     window: Single<&Window>,
     camera: Single<(&Camera, &GlobalTransform), With<crate::camera::OrbitCamera>>,
     egui_input: Res<EguiWantsInput>,
     mut g: Gizmos<MeasureGizmos>,
 ) {
+    ghost.0 = None;
     let Some(s) = &game.session else { return };
     let st = s.state();
-    for (i, &point) in st.mission.satellites().iter().enumerate() {
-        if st.mission.on_table(i) {
-            satellite_mark(&mut g, mm(point), satellite_color(st.mission.control(i)));
-        }
-    }
     if let Tool::Buoy { heading, .. } = m.tool {
         if !egui_input.wants_pointer_input()
             && let Some(p) = cursor_core(&window, camera.0, camera.1)
@@ -1610,20 +1732,32 @@ fn draw_satellites(
         }
         return;
     }
+    for i in 0..st.mission.satellites().len() {
+        if let Some(pose) = st.mission.objective_pose(i)
+            && let Some(owner) = st.mission.control(i)
+        {
+            objective_edge(&mut g, pose, satellite_color(Some(owner)));
+        }
+    }
     if !placing_satellite(m.tool, st, s.me()) {
         return;
     }
-    satellite_guides(&mut g, st, s.me());
-    if !egui_input.wants_pointer_input()
+    if let Tool::Satellite { heading, .. } = m.tool {
+        satellite_guides(&mut g, st, s.me(), heading);
+    }
+    if let Tool::Satellite { heading, .. } = m.tool
+        && !egui_input.wants_pointer_input()
         && let Some(p) = cursor_core(&window, camera.0, camera.1)
     {
-        let a = Action::PlaceSatellite { center: um(p) };
+        let center = um(p);
+        ghost.0 = Some(Pose::new(center.x, center.y, heading));
+        let a = Action::PlaceSatellite { center, heading };
         let ink = if rules::validate(st, s.me(), &a).is_ok() {
             Color::srgb(0.35, 1.0, 0.72)
         } else {
             Color::srgb(1.0, 0.35, 0.28)
         };
-        satellite_mark(&mut g, p, ink);
+        objective_edge(&mut g, Pose::new(center.x, center.y, heading), ink);
     }
 }
 
@@ -1639,7 +1773,7 @@ fn draw_measure(
         return;
     };
     // Automat ma pierwszeństwo: ręczne miarki nie rysują się razem z nim.
-    if view.shape.is_some() {
+    if !free_measure(state) || view.shape.is_some() {
         return;
     }
     if let Some((ship, arc)) = m.arc
@@ -1675,18 +1809,23 @@ fn draw_measure(
 }
 
 /// Napisy zasięgu przy liniach (egui, na środku odcinka).
-fn measure_labels(
+#[allow(clippy::too_many_arguments)] // parametry systemu Bevy
+pub(crate) fn measure_labels(
     mut contexts: EguiContexts,
     game: Res<Game>,
     m: Res<Measure>,
     view: Res<AutoOverlayView>,
+    layout: Res<crate::ui2::layout::Layout>,
+    mut bounds: ResMut<crate::hud::ObjectiveBounds>,
     window: Single<&Window>,
     camera: Single<(&Camera, &GlobalTransform), With<crate::camera::OrbitCamera>>,
 ) -> Result {
+    bounds.0.clear();
     let Some(state) = game.state() else {
         return Ok(());
     };
     let mut labels: Vec<(Vec2, String, Color)> = Vec::new();
+    let mut objective_sizes = Vec::new();
     for (index, &p) in state.mission.satellites().iter().enumerate() {
         if !state.mission.on_table(index) {
             continue;
@@ -1697,7 +1836,7 @@ fn measure_labels(
         } else {
             owner.map_or_else(
                 || format!("#{index}"),
-                |o| format!("#{index} · {}", t::player(o)),
+                |o| format!("#{index} · {}", game.names.get(o)),
             )
         };
         let label_color = owner.map_or_else(
@@ -1707,8 +1846,22 @@ fn measure_labels(
                 Color::srgb_u8(c.r(), c.g(), c.b())
             },
         );
+        let edge = icewing_core::geometry::objective_outline(Pose::new(
+            0,
+            0,
+            state.mission.heading(index),
+        ));
+        let radius = edge
+            .iter()
+            .map(|v| {
+                let v = Vec3::new(v.x as f32, 0., -v.y as f32);
+                v.dot(camera.1.right().as_vec3()).abs()
+            })
+            .fold(0.0, f32::max);
+        objective_sizes.push(radius);
         labels.push((mm(p), text, label_color));
     }
+    let objective_count = labels.len();
     if let Some((_, index, from, _)) = state.mission.dropping() {
         // Po zniszczeniu lub ucieczce holownika nadal widać miejsce zrzutu.
         // To faktyczna pozycja bazowa, bez linii zasięgu i bez wyboru miejsca.
@@ -1722,7 +1875,7 @@ fn measure_labels(
         ));
     }
     let (camera, cam_t) = *camera;
-    if view.shape.is_none() {
+    if free_measure(state) && view.shape.is_none() {
         if let Some((ship, arc)) = m.arc
             && let Some(o) = arc_overlay(state, ship, arc)
         {
@@ -1762,22 +1915,58 @@ fn measure_labels(
         egui::Order::Background,
         egui::Id::new("measure_labels"),
     ));
-    for (p, text, color) in labels {
-        let Ok(s) = camera.world_to_viewport(cam_t, at(p)) else {
-            continue;
-        };
-        let s = crate::coords::viewport_to_egui(s, scale, ppp);
+    for (i, (p, text, color)) in labels.into_iter().enumerate() {
         let c = color.to_srgba();
         let col = egui::Color32::from_rgb(
             (c.red * 255.0) as u8,
             (c.green * 255.0) as u8,
             (c.blue * 255.0) as u8,
         );
-        let font = egui::FontId::proportional(15.0);
+        let font = if i < objective_count {
+            theme::get().small_strong()
+        } else {
+            egui::FontId::proportional(15.0)
+        };
         let galley = painter.layout_no_wrap(text, font, col);
-        let rect = egui::Align2::CENTER_CENTER
-            .anchor_size(s, galley.size())
-            .expand(3.0);
+        let screen_at = |point| {
+            let s = camera.world_to_viewport(cam_t, point).ok()?;
+            Some(crate::coords::viewport_to_egui(s, scale, ppp))
+        };
+        let project = |point, align: egui::Align2| {
+            Some(
+                align
+                    .anchor_size(screen_at(point)?, galley.size())
+                    .expand(3.0),
+            )
+        };
+        // Zachowaj czytelność obróconego modelu. Jeżeli po prawej jest
+        // panel lub koniec okna, spróbuj po przeciwnej stronie znacznika.
+        let rect = if i < objective_count {
+            let right = cam_t.right().as_vec3() * (objective_sizes[i] + 3.);
+            if let (Some(c), Some(r)) = (screen_at(at(p)), screen_at(at(p) + right)) {
+                let size = egui::Vec2::splat(2. * c.distance(r));
+                bounds.0.push(egui::Rect::from_center_size(c, size));
+            }
+            [
+                (at(p) + right, egui::Align2::LEFT_CENTER),
+                (at(p) - right, egui::Align2::RIGHT_CENTER),
+            ]
+            .into_iter()
+            .filter_map(|(point, align)| project(point, align))
+            .find(|r| {
+                layout.screen.contains_rect(*r)
+                    && !layout
+                        .blocking()
+                        .iter()
+                        .any(|b| b.is_positive() && b.intersects(*r))
+            })
+        } else {
+            project(at(p), egui::Align2::CENTER_CENTER)
+        };
+        let Some(rect) = rect else { continue };
+        if i < objective_count {
+            bounds.0.push(rect);
+        }
         painter.rect_filled(rect, 3.0, egui::Color32::from_black_alpha(170));
         painter.galley(rect.min + egui::vec2(3.0, 3.0), galley, col);
     }
@@ -1869,7 +2058,11 @@ mod tests {
         let scenario = Scenario::Scramble;
         apply(&mut st, host, &Action::SetScenario { scenario }).unwrap();
         let mut m = Measure {
-            tool: Tool::Satellite { scenario, index: 1 },
+            tool: Tool::Satellite {
+                scenario,
+                index: 1,
+                heading: 0,
+            },
             ..Default::default()
         };
         let first = m.tool;
@@ -1877,16 +2070,34 @@ mod tests {
         st.first_player = Some(host);
         assert!(placing_satellite(first, &st, host));
         assert!(!placing_satellite(first, &st, guest));
+        let mut keys = ButtonInput::default();
+        keys.press(KeyCode::KeyQ);
+        rotate_placement(&mut m.tool, &keys);
+        keys.clear();
+        keys.press(KeyCode::ShiftLeft);
+        keys.press(KeyCode::KeyE);
+        rotate_placement(&mut m.tool, &keys);
         assert!(marker_click(&mut m, &st, host, um(Vec2::ZERO)).is_err());
         assert!(m.captures_clicks());
         let center = um(Vec2::new(0., 280.));
         let action = marker_click(&mut m, &st, host, center).unwrap();
-        assert_eq!(action, Action::PlaceSatellite { center });
+        assert_eq!(
+            action,
+            Action::PlaceSatellite {
+                center,
+                heading: 346_000
+            }
+        );
         assert!(!m.captures_clicks());
         apply(&mut st, host, &action).unwrap();
         assert_eq!(st.mission.satellites()[1], center);
+        assert_eq!(st.mission.heading(1), 346_000);
         assert!(!placing_satellite(first, &st, host));
-        let second = Tool::Satellite { scenario, index: 2 };
+        let second = Tool::Satellite {
+            scenario,
+            index: 2,
+            heading: 0,
+        };
         assert!(placing_satellite(second, &st, guest));
         apply(&mut st, host, &Action::Undo).unwrap();
         assert!(!placing_satellite(second, &st, guest));
@@ -1924,6 +2135,7 @@ mod tests {
                 &mut st,
                 actor,
                 &Action::PlaceSatellite {
+                    heading: 0,
                     center: um(Vec2::new(x, y)),
                 },
             )
@@ -2021,6 +2233,38 @@ mod tests {
     }
 
     #[test]
+    fn phase_change_clears_rulers_but_not_required_placement() {
+        let mut st = two_ships(Pose::new(0, 170_000, 180_000));
+        let p = Point { x: 1, y: 2 };
+        let mut m = Measure {
+            tool: Tool::Ruler { first: Some(p) },
+            edge: Some(p),
+            ruler: Some((p, p)),
+            arc: Some((1, ArcKind::Full)),
+            ..default()
+        };
+        for phase in [
+            icewing_core::state::Phase::Planning,
+            icewing_core::state::Phase::System,
+            icewing_core::state::Phase::Activation,
+            icewing_core::state::Phase::Engagement,
+            icewing_core::state::Phase::End,
+        ] {
+            st.phase = phase;
+            assert!(!free_measure(&st));
+            assert!(show_signals(&st, &m).is_empty());
+        }
+        m.clear_rulers();
+        assert!(m.is_empty() && !m.captures_clicks());
+        m.tool = Tool::Buoy {
+            ship: 1,
+            heading: 0,
+        };
+        m.clear_rulers();
+        assert!(m.captures_clicks());
+    }
+
+    #[test]
     fn rulers_and_signals() {
         let a = Point { x: 0, y: 0 };
         let l = ruler_line(a, Point { x: 0, y: 100_000 });
@@ -2102,6 +2346,36 @@ mod tests {
         let ring = auto_shape(&s, lock).unwrap();
         assert!(!ring.excluded.is_empty());
         assert!(ring.labels.is_empty() && ring.outlines.is_empty());
+    }
+
+    #[test]
+    fn picks_cannot_reopen_measurement_after_a_window_closes() {
+        use icewing_core::state::Phase;
+        let mut st = two_ships(Pose::new(0, 170_000, 180_000));
+        st.ships.get_mut(&1).unwrap().card =
+            Some(crate::testships::test_card("Pilot", 5, &["Front Arc"]));
+        for phase in [
+            Phase::Setup,
+            Phase::Planning,
+            Phase::System,
+            Phase::Activation,
+            Phase::End,
+        ] {
+            st.phase = phase;
+            assert!(!pick_window(&st, PlayerId::Host, Pick::Attack(1)));
+            assert!(!pick_window(
+                &st,
+                PlayerId::Host,
+                lock_pick(ActionKind::Lock).unwrap()
+            ));
+        }
+        st.phase = Phase::Engagement;
+        st.round = 1;
+        st.first_player = Some(PlayerId::Host);
+        assert!(pick_window(&st, PlayerId::Host, Pick::Attack(1)));
+        assert!(!pick_window(&st, PlayerId::Guest, Pick::Attack(1)));
+        st.ships.get_mut(&1).unwrap().engaged = true;
+        assert!(!pick_window(&st, PlayerId::Host, Pick::Attack(1)));
     }
 
     #[test]

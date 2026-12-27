@@ -514,6 +514,11 @@ impl Widget for Button<'_> {
             return resp;
         }
         let [rest, hov, prs] = button_colors(th, self.kind, self.selected);
+        let (ht, pt) = if self.disabled.is_some() {
+            (0., 0.)
+        } else {
+            interaction(ui, &resp, self.demo)
+        };
         let (fill, stroke, text) = if self.disabled.is_some() {
             let c = &th.col;
             let fill = match self.kind {
@@ -522,13 +527,16 @@ impl Widget for Button<'_> {
             };
             (fill, c.border.gamma_multiply(0.7), c.text_faint)
         } else {
-            let (ht, pt) = interaction(ui, &resp, self.demo);
             (
                 mix(mix(rest.0, hov.0, ht), prs.0, pt),
                 mix(mix(rest.1, hov.1, ht), prs.1, pt),
                 mix(mix(rest.2, hov.2, ht), prs.2, pt),
             )
         };
+        // Pozycja hitboxa nie zależy od animacji, także przy krawędzi panelu.
+        let rect = rect
+            .shrink(0.65 * pt)
+            .translate(vec2(0., pt - 0.8 * ht * (1.0 - pt)));
         let painter = ui.painter();
         painter.add(RectShape::new(
             rect,
@@ -537,17 +545,29 @@ impl Widget for Button<'_> {
             Stroke::new(1.0, stroke),
             StrokeKind::Inside,
         ));
-        // Zawartość wyśrodkowana; przy wciśnięciu zjeżdża o 1 px.
+        if self.kind != Kind::Primary && ht > 0. {
+            painter.rect_stroke(
+                rect,
+                th.control_radius(),
+                Stroke::new(1.5, anim::fade(th.col.accent_hover, ht)),
+                StrokeKind::Inside,
+            );
+        }
+        if self.disabled.is_none() && (self.kind == Kind::Primary || ht > 0.) {
+            let alpha = if self.kind == Kind::Primary {
+                0.35
+            } else {
+                ht * 0.2
+            };
+            painter.hline(
+                rect.left() + 6.0..=rect.right() - 6.0,
+                rect.top() + 1.0,
+                Stroke::new(1.0, anim::fade(Color32::WHITE, alpha * (1.0 - pt))),
+            );
+        }
         let content_w = w - pad * 2.0;
-        let press_dy = if self.disabled.is_none()
-            && (self.demo == Some(Demo::Press) || resp.is_pointer_button_down_on())
-        {
-            1.0
-        } else {
-            0.0
-        };
         let mut x = rect.center().x - content_w * 0.5;
-        let cy = rect.center().y + press_dy;
+        let cy = rect.center().y;
         let gap = if self.text.is_empty() { 0.0 } else { 6.0 };
         let paint_icon = |x: f32| {
             let ir = Rect::from_center_size(pos2(x + icon_w * 0.5, cy), Vec2::splat(icon_w));
@@ -608,8 +628,17 @@ pub fn icon_button_demo(ui: &mut Ui, glyph: Glyph, tip: &str, demo: Option<Demo>
     let fg = mix(c.text_muted, c.text, ht);
     let painter = ui.painter();
     painter.rect_filled(rect, th.control_radius(), fill);
-    let inner = Rect::from_center_size(rect.center(), Vec2::splat(th.size.icon));
+    if ht > 0. {
+        painter.rect_stroke(
+            rect,
+            th.control_radius(),
+            Stroke::new(1.2, anim::fade(c.accent_hover, ht)),
+            StrokeKind::Inside,
+        );
+    }
+    let inner = Rect::from_center_size(rect.center(), Vec2::splat(th.size.icon + ht * 2.));
     paint_glyph(painter, inner.shrink(2.0), glyph, fg);
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     if tip.is_empty() {
         resp
     } else {
@@ -624,7 +653,9 @@ pub fn reason_tooltip(resp: Response, reason: &str) -> Response {
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(8.0, 14.0), Sense::hover());
             ui.painter().circle_filled(r.center(), 3.0, th.col.warning);
-            ui.label(RichText::new(reason).font(th.body()).color(th.col.text));
+            ui.add(
+                egui::Label::new(RichText::new(reason).font(th.body()).color(th.col.text)).wrap(),
+            );
         });
     })
 }
@@ -836,43 +867,9 @@ pub fn units_height(th: &Theme, width: f32, groups: &[UnitGroup], max: f32) -> f
     }
 }
 
-/// Jedna jednostka: glif czcionki symboli, bez paczki prosta figura.
+/// Takie same glify jak na kartach, bez paczki literowe oznaczenia z Sym::glyph.
 pub fn paint_unit(p: &egui::Painter, rect: Rect, unit: Unit, color: Color32) {
-    if theme::symbols_ready(p.ctx()) {
-        paint_sym(p, rect, unit.sym(), color);
-        return;
-    }
-    let c = rect.center();
-    let r = rect.width().min(rect.height()) * 0.42;
-    match unit {
-        Unit::Hull => {
-            p.rect_filled(
-                Rect::from_center_size(c, Vec2::splat(r * 1.7)),
-                CornerRadius::same((r * 0.35) as u8),
-                color,
-            );
-        }
-        Unit::Shield => {
-            p.circle_filled(c, r, color);
-        }
-        Unit::Force => {
-            let pts = vec![
-                pos2(c.x, c.y - r),
-                pos2(c.x + r, c.y),
-                pos2(c.x, c.y + r),
-                pos2(c.x - r, c.y),
-            ];
-            p.add(Shape::convex_polygon(pts, color, Stroke::NONE));
-        }
-        Unit::Charge => {
-            let pts = vec![
-                pos2(c.x, c.y - r),
-                pos2(c.x + r * 0.95, c.y + r * 0.8),
-                pos2(c.x - r * 0.95, c.y + r * 0.8),
-            ];
-            p.add(Shape::convex_polygon(pts, color, Stroke::NONE));
-        }
-    }
+    paint_sym(p, rect, unit.sym(), color);
 }
 
 /// Błysk każdej grupy jednostek po zmianie liczby dostępnych (D7: krótki błysk, czerwony przy
@@ -1227,14 +1224,27 @@ pub fn tab_bar(ui: &mut Ui, id: Id, tabs: &[&str], selected: &mut usize) -> Opti
     let mut sel_x = (rect.min.x, widths.first().copied().unwrap_or(0.0));
     for (i, (g, w)) in galleys.into_iter().zip(&widths).enumerate() {
         let r = Rect::from_min_size(pos2(x, rect.min.y), vec2(*w, rect.height()));
-        let resp = ui.interact(r, id.with(i), Sense::click());
+        let resp = ui
+            .interact(r, id.with(i), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
         if resp.clicked() {
             clicked = Some(i);
             *selected = i;
         }
         let (ht, _) = interaction(ui, &resp, None);
         let on = anim::open_for(ui.ctx(), id.with(("on", i)), *selected == i, th.dur.normal);
-        let col = mix(mix(th.col.text_muted, th.col.text, ht), th.col.text, on);
+        let col = mix(
+            mix(th.col.text_muted, th.col.text, ht),
+            th.col.accent_hover,
+            on,
+        );
+        if ht > 0. {
+            ui.painter().rect_filled(
+                r.shrink(1.),
+                th.control_radius(),
+                anim::fade(th.col.hover, ht),
+            );
+        }
         let gs = g.size();
         ui.painter().galley(
             pos2(r.center().x - gs.x * 0.5, r.center().y - gs.y * 0.5 - 1.0),
@@ -1273,13 +1283,17 @@ pub fn section<R>(
     );
     let w = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 22.0), Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     if resp.clicked() {
         state.toggle(ui);
     }
     let openness = state.openness(ui.ctx());
     let (ht, _) = interaction(ui, &resp, None);
-    let col = mix(th.col.text_faint, th.col.text_muted, ht);
+    let col = mix(th.col.text_faint, th.col.text, ht);
     let painter = ui.painter();
+    if ht > 0. {
+        painter.rect_filled(rect, th.control_radius(), anim::fade(th.col.hover, ht));
+    }
     // Strzałka obraca się z prawej (zwinięta) w dół (rozwinięta).
     let c = pos2(rect.min.x + 6.0, rect.center().y);
     let rot = egui::emath::Rot2::from_angle(std::f32::consts::FRAC_PI_2 * openness);
@@ -1287,13 +1301,11 @@ pub fn section<R>(
         .map(|v| c + rot * v)
         .to_vec();
     painter.add(Shape::line(pts, Stroke::new(1.5, col)));
-    let g = ui
-        .painter()
-        .layout_job(egui::text::LayoutJob::simple_singleline(
-            title.to_uppercase(),
-            th.small_strong(),
-            col,
-        ));
+    let label = title.to_uppercase();
+    let g = fit_name(painter, &label, th.small_strong(), col, rect.width() - 20.);
+    if g.text() != label {
+        resp.on_hover_text(title);
+    }
     let gs = g.size();
     ui.painter().galley(
         pos2(rect.min.x + 16.0, rect.center().y - gs.y * 0.5),
@@ -1398,16 +1410,16 @@ pub fn dial_cell_sized(ui: &mut Ui, id: Id, cell: DialCell, size: Vec2) -> Respo
     };
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let resp = ui.interact(rect, id, sense);
-    let (ht, pt) = if cell.enabled {
-        interaction(ui, &resp, cell.demo)
-    } else {
-        (0.0, 0.0)
-    };
+    let (ht, pt) = interaction(ui, &resp, cell.demo);
     let sel = anim::open(ui.ctx(), id.with("sel"), cell.selected);
     let c = &th.col;
     let r = CornerRadius::same(th.r.small);
     let base = if cell.enabled { c.raised } else { c.sunken };
-    let fill = mix(mix(base, c.hover, ht), c.pressed, pt);
+    let fill = mix(
+        mix(base, if cell.enabled { c.hover } else { c.raised }, ht),
+        c.pressed,
+        pt,
+    );
     let p = ui.painter();
     p.rect_filled(rect, r, fill);
     if sel > 0.0 {
@@ -1422,7 +1434,17 @@ pub fn dial_cell_sized(ui: &mut Ui, id: Id, cell: DialCell, size: Vec2) -> Respo
         p.rect_stroke(
             rect,
             r,
-            Stroke::new(1.0, anim::fade(c.border_strong, ht)),
+            Stroke::new(
+                1.5,
+                anim::fade(
+                    if cell.enabled {
+                        c.accent_hover
+                    } else {
+                        c.border_strong
+                    },
+                    ht,
+                ),
+            ),
             StrokeKind::Inside,
         );
     }
@@ -1430,11 +1452,18 @@ pub fn dial_cell_sized(ui: &mut Ui, id: Id, cell: DialCell, size: Vec2) -> Respo
     let fade = if cell.enabled || cell.selected {
         1.0
     } else {
-        0.5
+        0.72 + 0.28 * ht
     };
-    let gr = Rect::from_center_size(rect.center(), Vec2::splat(rect.height() - 6.0));
+    let gr = Rect::from_center_size(
+        rect.center(),
+        Vec2::splat(rect.height() - 6.0 + 2.0 * ht - 1.5 * pt),
+    );
     paint_sym(p, gr, cell.sym, cell.color.gamma_multiply(fade));
-    resp
+    if cell.enabled {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        resp
+    }
 }
 // --- Toasty i napis fazy ------------------------------------------------------------------------
 
@@ -1528,14 +1557,41 @@ pub fn phase_banner(ctx: &egui::Context, text: &str, t: f32) {
 /// Sam napis fazy (galeria pokazuje go w miejscu).
 pub fn banner_label(ui: &mut Ui, text: &str, t: f32) -> Response {
     let th = theme::of(ui);
-    let g = text_galley(ui, &text.to_uppercase(), th.font_strong(28.0), th.col.text);
+    // Galley z gotowym kolorem ignorował zanikanie napisu w Painter::galley.
+    let g = text_galley(
+        ui,
+        &text.to_uppercase(),
+        th.font_strong(26.0),
+        Color32::PLACEHOLDER,
+    );
     let gs = g.size();
-    let size = vec2(gs.x + 80.0, gs.y + 20.0);
+    let size = vec2(gs.x + 104.0, gs.y + 26.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
     let p = ui.painter();
-    let a = t.clamp(0.0, 1.0);
-    p.rect_filled(rect, th.panel_radius(), anim::fade(th.col.panel, a * 0.9));
-    let line_y = rect.max.y - 3.0;
+    let a = egui::emath::easing::quadratic_out(t.clamp(0.0, 1.0));
+    let rect = rect.translate(vec2(0., -9. * (1. - a)));
+    p.rect_filled(rect, th.panel_radius(), anim::fade(th.col.panel, a * 0.97));
+    p.rect_stroke(
+        rect,
+        th.panel_radius(),
+        Stroke::new(1., anim::fade(th.col.border_strong, a)),
+        StrokeKind::Inside,
+    );
+    for sign in [-1., 1.] {
+        let edge = rect.center() + vec2(sign * (gs.x * 0.5 + 16. + 16. * (1. - a)), 0.);
+        for i in [0., 6.] {
+            let point = edge + vec2(sign * i, 0.);
+            p.add(Shape::line(
+                vec![
+                    point + vec2(sign * 4., -5.),
+                    point,
+                    point + vec2(sign * 4., 5.),
+                ],
+                Stroke::new(1.7, anim::fade(th.col.accent, a)),
+            ));
+        }
+    }
+    let line_y = rect.max.y - 1.0;
     let half = (gs.x * 0.5 + 24.0) * a;
     p.line_segment(
         [
@@ -1615,16 +1671,32 @@ pub fn fit_name(
     };
     // Najdłuższy początek nazwy, który z wielokropkiem i numerem mieści się w `max_w`.
     let chars: Vec<char> = base.trim_end().chars().collect();
-    let mut n = chars.len();
-    loop {
+    let ellipsized = |n: usize| {
         let head: String = chars[..n].iter().collect();
         let text = format!("{}\u{2026}{suffix}", head.trim_end());
-        let g = painter.layout_no_wrap(text, font.clone(), color);
-        if g.size().x <= max_w || n <= 1 {
-            return g;
-        }
-        n -= 1;
+        painter.layout_no_wrap(text, font.clone(), color)
+    };
+    let mut best = ellipsized(0);
+    if best.size().x > max_w {
+        let dots = painter.layout_no_wrap("\u{2026}".to_owned(), font.clone(), color);
+        return if dots.size().x <= max_w {
+            dots
+        } else {
+            painter.layout_no_wrap(String::new(), font, color)
+        };
     }
+    let (mut lo, mut hi) = (0, chars.len());
+    while lo < hi {
+        let n = (lo + hi).div_ceil(2);
+        let g = ellipsized(n);
+        if g.size().x <= max_w {
+            lo = n;
+            best = g;
+        } else {
+            hi = n - 1;
+        }
+    }
+    best
 }
 
 /// Inicjatywa w kolorze gracza w kwadracie (wspólny wygląd plakietek statków).
@@ -1680,7 +1752,7 @@ pub fn queue_row(
     let p = ui.painter();
     let r = CornerRadius::same(th.r.control);
     if state == RowState::Current {
-        p.rect_filled(rect, r, c.accent_soft);
+        p.rect_filled(rect, r, mix(c.accent_soft, c.hover, ht));
         p.rect_filled(
             Rect::from_min_size(rect.min + vec2(0.0, 4.0), vec2(3.0, rect.height() - 8.0)),
             1.5,
@@ -1688,6 +1760,14 @@ pub fn queue_row(
         );
     } else if ht > 0.0 {
         p.rect_filled(rect, r, anim::fade(c.hover, ht));
+    }
+    if ht > 0. {
+        p.rect_stroke(
+            rect,
+            r,
+            Stroke::new(1.25, anim::fade(c.accent_hover, ht)),
+            StrokeKind::Inside,
+        );
     }
     let dim = state == RowState::Done;
     let cy = rect.center().y;
@@ -1766,7 +1846,7 @@ pub struct ShipTab<'a> {
 pub const SHIP_TAB_H: f32 = 44.0;
 
 /// Najmniejsza kratka w jednym rzędzie zakładki i plakietki (P-D3); mniejsza = forma liczbowa.
-const UNIT_ROW_MIN: f32 = 6.0;
+const UNIT_ROW_MIN: f32 = 7.5;
 
 /// Kadłub, tarcze (i Moc albo ładunki) w zakładce i plakietce (P-D3): zawsze jeden rząd
 /// kratek, a gdy kratka byłaby mniejsza niż [`UNIT_ROW_MIN`], glif z liczbą na grupę.
@@ -1799,7 +1879,10 @@ pub fn units_row(th: &Theme, width: f32, groups: &[UnitGroup], max: f32) -> Unit
     if fit >= UNIT_ROW_MIN {
         UnitsRow::Units(fit)
     } else {
-        UnitsRow::Numbers(max)
+        // Szerokość grupy obejmuje ikonę, odstęp i dwie cyfry.
+        let slot = (width - th.size.unit_group_gap * non_empty.saturating_sub(1) as f32)
+            / non_empty as f32;
+        UnitsRow::Numbers(max.min(((slot - 2.) * 0.47).max(1.)))
     }
 }
 
@@ -1879,7 +1962,7 @@ fn paint_units_row(
                     pos2(r.max.x + 2.0, rect.center().y),
                     Align2::LEFT_CENTER,
                     avail.max(0).to_string(),
-                    th.font_strong((s * 0.85).max(10.0)),
+                    th.font_strong((s * 0.85).clamp(8.0, 13.0)),
                     num_col.gamma_multiply(fade),
                 );
                 x = tr.max.x;
@@ -1925,12 +2008,12 @@ pub fn ship_tab(ui: &mut Ui, id: Id, tab: ShipTab<'_>, width: f32) -> Response {
         sw: 0,
         se: 0,
     };
-    let idle = mix(c.panel.gamma_multiply(0.82), c.hover, ht * 0.6);
+    let idle = mix(c.panel, c.raised, sel);
     p.add(RectShape::new(
         rect,
         r,
-        mix(idle, c.panel.to_opaque(), sel),
-        Stroke::new(1.0, mix(c.border.gamma_multiply(0.6), c.border, sel)),
+        mix(idle, c.hover, ht),
+        Stroke::new(1.0 + ht, mix(c.border, c.accent_hover, ht.max(0.65 * sel))),
         StrokeKind::Inside,
     ));
     if sel > 0.0 {
@@ -1968,7 +2051,7 @@ pub fn ship_tab(ui: &mut Ui, id: Id, tab: ShipTab<'_>, width: f32) -> Response {
         }
         right -= 12.0;
     }
-    let name_col = mix(c.text_muted, c.text, sel.max(ht));
+    let name_col = mix(mix(c.text_muted, c.text, ht), c.accent_hover, sel);
     let font = if tab.selected {
         th.body_strong()
     } else {
@@ -2035,6 +2118,15 @@ pub fn status_rows(rect: Rect) -> StatusRows {
     }
 }
 
+/// Ostatnie pole jest licznikiem pozostałych rodzajów żetonu przy braku miejsca.
+fn token_slots(width: f32, count: usize, glyphs: bool) -> (usize, f32) {
+    let min = if glyphs { 19. } else { 28. };
+    let max = if glyphs { 28. } else { 36. };
+    let slots = count.min((width / min) as usize);
+    let size = (width / slots.max(1) as f32).min(max);
+    (slots.saturating_sub(usize::from(slots < count)), size)
+}
+
 /// Plakietka stanu statku: inicjatywa, nazwa, kadłub, tarcze i Moc/ładunki ikonami w jednym
 /// rzędzie albo liczbami (P-D3; liczby zawsze w podpowiedzi), żetony i krytyki symbolami.
 /// Cała eskadra przeciwnika widoczna naraz, bez klikania; najechanie pokazuje kartę (robi to
@@ -2049,8 +2141,8 @@ pub fn ship_status(ui: &mut Ui, id: Id, s: ShipStatus<'_>, width: f32) -> Respon
     p.add(RectShape::new(
         rect,
         th.panel_radius(),
-        mix(c.panel, c.hover, ht * 0.7),
-        Stroke::new(1.0, mix(c.border, c.border_strong, ht)),
+        mix(c.panel, c.hover, ht),
+        Stroke::new(1.0 + ht, mix(c.border, c.accent_hover, ht)),
         StrokeKind::Inside,
     ));
     let fade = if s.destroyed { 0.35 } else { 1.0 };
@@ -2086,39 +2178,45 @@ pub fn ship_status(ui: &mut Ui, id: Id, s: ShipStatus<'_>, width: f32) -> Respon
         .on_hover_text(units_tip(&groups));
     // Wiersz 3: żetony i krytyki.
     let y3 = rows.tokens.center().y;
-    let mut x = x0;
     let glyphs = theme::symbols_ready(ui.ctx());
-    let tok = |sym: Sym, n: u8, x: &mut f32| {
-        // Glif zajmuje 22 px; tekst zastępczy (bez paczki) jest szerszy.
-        let (w, h) = if glyphs { (22.0, 22.0) } else { (26.0, 19.0) };
-        let sr = Rect::from_min_size(pos2(*x, y3 - h * 0.5), vec2(w, h));
+    let count = s.tokens.len() + usize::from(s.crits > 0);
+    let (shown, slot) = token_slots(rows.tokens.width(), count, glyphs);
+    let cell = |i: usize| pos2(x0 + (i as f32 + 0.5) * slot, y3);
+    let tokens = (s.crits > 0)
+        .then_some((Sym::TokenCrit, s.crits))
+        .into_iter()
+        .chain(s.tokens.iter().copied());
+    for (i, (sym, n)) in tokens.take(shown).enumerate() {
+        let c0 = cell(i);
+        let h = if glyphs { (slot - 2.).min(22.) } else { 17. };
+        let sr = Rect::from_center_size(c0, vec2(slot, h));
         paint_sym(p, sr, sym, token_color(th, sym).gamma_multiply(fade));
-        *x += w;
         if n > 1 {
-            let r = p.text(
-                pos2(*x - 2.0, y3 + 4.0),
-                Align2::LEFT_CENTER,
-                n.to_string(),
-                th.font_strong(11.0),
-                c.text,
+            let g = text_galley(ui, &n.to_string(), th.font_strong(10.), c.text);
+            let at = pos2(
+                sr.right() - g.size().x - 1.,
+                rows.tokens.bottom() - g.size().y,
             );
-            *x = r.max.x + 2.0;
+            p.rect_filled(Rect::from_min_size(at, g.size()).expand(1.), 3., c.sunken);
+            p.galley(at, g, c.text);
         }
-        *x += 3.0;
-    };
-    for (sym, n) in s.tokens {
-        tok(*sym, *n, &mut x);
     }
-    if s.crits > 0 {
-        tok(Sym::TokenCrit, s.crits, &mut x);
+    if shown < count {
+        p.text(
+            cell(shown),
+            Align2::CENTER_CENTER,
+            format!("+{}", count - shown),
+            th.small_strong(),
+            c.text,
+        );
     }
-    if s.tokens.is_empty() && s.crits == 0 {
+    if count == 0 {
         p.text(
             pos2(x0, y3),
             Align2::LEFT_CENTER,
-            "\u{2013}",
+            "No tokens",
             th.small(),
-            c.text_faint,
+            c.text_faint.gamma_multiply(fade),
         );
     }
     resp
@@ -2270,6 +2368,39 @@ mod tests {
         n as f32 * size
             + (n as f32 - 1.0).max(0.0) * th.size.unit_gap
             + non_empty.saturating_sub(1) as f32 * th.size.unit_group_gap
+    }
+
+    #[test]
+    fn token_row_reserves_room_for_the_overflow_count() {
+        for width in [96., 114., 144., 156.] {
+            for count in 0..=18 {
+                for icons in [true, false] {
+                    let (shown, w) = token_slots(width, count, icons);
+                    assert!(shown <= count);
+                    let slots = shown + usize::from(shown < count);
+                    assert!(w * slots as f32 <= width + 0.01);
+                    assert!(w >= if icons { 19. } else { 28. });
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn even_long_unicode_names_keep_the_key_and_count_visible() {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(theme::fonts(None));
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            let th = &theme::DARK;
+            let name = format!("{} 12", "Łowca 愛 ".repeat(128));
+            for width in [0., 3., 15., 48., 104., 205.] {
+                let g = fit_name(ui.painter(), &name, th.body_strong(), th.col.text, width);
+                assert!(g.size().x <= width + 0.01);
+                if width >= 48. {
+                    assert!(g.text().ends_with("… 12"));
+                }
+            }
+        });
+        output.textures_delta.clear();
     }
 
     #[test]

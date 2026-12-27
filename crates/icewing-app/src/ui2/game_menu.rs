@@ -1,6 +1,6 @@
 //! Menu gry (D10, krok UI.6): przycisk menu w pasku albo `Esc` bez wybranego statku.
 //! `Resume`, `Copy invite code`, `Import squad`, `Settings`, `Controls`, `Go offline`/`Leave
-//! game`; przy `Advanced controls` także statki testowe i diagnostyka (seq, hash, dane, RTT).
+//! game`; przy `Diagnostics and network` także statki testowe i diagnostyka (seq, hash, dane, RTT).
 //!
 //! Tu jest też stan nakładek ([`Overlays`]: menu, ustawienia, ściąga), obsługa `Esc`/`F1`
 //! dla nich i okno decyzji o migawce hosta (przeniesione z `hud.rs`), rysowane na końcu
@@ -42,6 +42,8 @@ pub struct GameMenuPlugin;
 impl Plugin for GameMenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Overlays>()
+            .init_resource::<crate::observer::WindowFeed>()
+            .add_systems(Update, crate::observer::publish.after(GameSet))
             .init_resource::<super::start::StartUi>()
             .add_systems(
                 Update,
@@ -62,6 +64,7 @@ impl Plugin for GameMenuPlugin {
                     super::start::join_card,
                     super::start::empty_state_cards,
                     game_menu,
+                    watch_window,
                     super::import::import_window,
                     super::settings::settings_window,
                     super::help::help_window,
@@ -82,6 +85,7 @@ pub struct Overlays {
     /// "obok").
     pub menu_button: Option<Rect>,
     pub settings: bool,
+    pub watch: bool,
     pub mission: bool,
     pub obstacles: bool,
     /// Rozwiń listę mat w ustawieniach w najbliższej klatce (krok `UiOpen("settings.mat")`).
@@ -101,6 +105,7 @@ impl Overlays {
     pub fn open_named(&mut self, name: &str) -> Result<(), String> {
         match name.trim().to_ascii_lowercase().as_str() {
             "menu" => self.menu = true,
+            "watch" => self.watch = true,
             "mission" => {
                 self.mission = true;
                 self.obstacles = false;
@@ -117,6 +122,7 @@ impl Overlays {
             "controls" | "help" => self.help = true,
             "none" => {
                 self.menu = false;
+                self.watch = false;
                 self.mission = false;
                 self.obstacles = false;
                 self.settings = false;
@@ -125,7 +131,7 @@ impl Overlays {
             }
             other => {
                 return Err(format!(
-                    "unknown window '{other}' (menu|mission|obstacles|settings|settings.mat|controls|none)"
+                    "unknown window '{other}' (menu|watch|mission|obstacles|settings|settings.mat|controls|none)"
                 ));
             }
         }
@@ -136,6 +142,8 @@ impl Overlays {
     fn close_top(&mut self, import: &mut ImportState) -> bool {
         if self.help {
             self.help = false;
+        } else if self.watch {
+            self.watch = false;
         } else if self.settings {
             self.settings = false;
         } else if import.open {
@@ -199,11 +207,35 @@ fn item(ui: &mut Ui, text: &str, key: Option<&str>, danger: bool) -> egui::Respo
     let th = theme::of(ui);
     let width = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(vec2(width, ITEM_H), Sense::click());
-    let hovered = resp.hovered();
+    let hovered = resp.hovered() || resp.has_focus();
     let ht = super::anim::open_for(ui.ctx(), resp.id.with("hover"), hovered, th.dur.fast);
-    let fill = th.col.hover.gamma_multiply(ht);
+    let accent = if danger {
+        th.col.danger_hover
+    } else {
+        th.col.accent
+    };
+    let fill = if danger {
+        th.col.danger_soft
+    } else {
+        th.col.accent_soft
+    }
+    .gamma_multiply(ht);
     let p = ui.painter();
     p.rect_filled(rect, th.control_radius(), fill);
+    if ht > 0. {
+        p.rect_stroke(
+            rect,
+            th.control_radius(),
+            egui::Stroke::new(1., accent.gamma_multiply(ht * 0.62)),
+            egui::StrokeKind::Inside,
+        );
+        p.rect_filled(
+            Rect::from_center_size(pos2(rect.left() + 2., rect.center().y), vec2(3., 16. * ht)),
+            2.,
+            accent.gamma_multiply(ht),
+        );
+    }
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     let color = if danger {
         th.col.danger_hover
     } else if hovered {
@@ -212,7 +244,7 @@ fn item(ui: &mut Ui, text: &str, key: Option<&str>, danger: bool) -> egui::Respo
         th.col.text_muted.lerp_to_gamma(th.col.text, 0.6)
     };
     p.text(
-        pos2(rect.min.x + th.sp.sm, rect.center().y),
+        pos2(rect.min.x + th.sp.sm + 3. * ht, rect.center().y),
         Align2::LEFT_CENTER,
         text,
         th.body_strong(),
@@ -302,96 +334,111 @@ pub fn game_menu(
             w::panel_frame(th)
                 .inner_margin(egui::Margin::same(th.sp.sm as i8))
                 .show(ui, |ui| {
-                    ui.set_width(MENU_W);
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    // Kim jestem i stan połączenia (jedna linia, bez techniki).
-                    ui.horizontal(|ui| {
-                        ui.add_space(th.sp.sm);
-                        let (r, _) = ui.allocate_exact_size(vec2(8.0, 18.0), Sense::hover());
-                        ui.painter()
-                            .circle_filled(r.center(), 3.5, link_color(th, link));
-                        let role = match me {
-                            PlayerId::Host => t::HOST,
-                            PlayerId::Guest => t::GUEST,
-                        };
-                        ui.label(
-                            RichText::new(role)
-                                .font(th.small_strong())
-                                .color(th.player(me.index() + 1)),
-                        );
-                        let peer = game.peer_name.as_deref().unwrap_or(t::link(link));
-                        ui.label(
-                            RichText::new(peer)
-                                .font(th.small())
-                                .color(th.col.text_muted),
-                        );
-                    });
-                    ui.add_space(th.sp.xs);
-                    if item(ui, t::RESUME, Some("Esc"), false).clicked() {
-                        overlays.menu = false;
-                    }
-                    if me == PlayerId::Host
-                        && let Some(tk) = &game.ticket
-                    {
-                        let label = if now < overlays.copied_until {
-                            t::INVITE_COPIED
-                        } else {
-                            t::COPY_INVITE
-                        };
-                        if item(ui, label, None, false).clicked() {
-                            ui.ctx().copy_text(tk.clone());
-                            overlays.copied_until = now + COPIED_SECS;
-                        }
-                    }
-                    if st.player(me).squad.is_none() && pack.data().is_some() {
-                        let r = item(ui, t::IMPORT_SQUAD, None, false);
-                        if r.clicked() {
-                            import.open = true;
-                            overlays.menu = false;
-                        }
-                    }
-                    if item(ui, t::SETTINGS, None, false).clicked() {
-                        overlays.settings = true;
-                        overlays.menu = false;
-                    }
-                    if item(ui, t::CONTROLS, Some("F1"), false).clicked() {
-                        overlays.help = true;
-                        overlays.menu = false;
-                    }
-                    ui.add_space(th.sp.xs);
-                    w::divider_h(ui);
-                    ui.add_space(th.sp.xs);
-                    let online = !game.user_offline;
-                    let label = if online { t::GO_OFFLINE } else { t::GO_ONLINE };
-                    if item(ui, label, None, false).clicked() {
-                        out.push(GameCmd::SetOnline(!online));
-                    }
-                    if overlays.leave_confirm {
-                        ui.add_space(th.sp.xs);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.add_space(th.sp.sm);
-                            ui.label(
-                                RichText::new(t::LEAVE_CONFIRM)
-                                    .font(th.small())
-                                    .color(th.col.text_muted),
-                            );
-                        });
-                        ui.horizontal(|ui| {
-                            ui.add_space(th.sp.sm);
-                            if ui.add(button(Kind::Danger, t::LEAVE).small()).clicked() {
-                                out.push(GameCmd::Leave);
+                    ui.set_width(
+                        MENU_W.min((ctx.content_rect().width() - 4. * th.sp.sm).max(130.)),
+                    );
+                    let height = (ctx.content_rect().bottom() - pos.y - 3. * th.sp.sm).max(58.);
+                    egui::ScrollArea::vertical()
+                        .id_salt("game-menu-items")
+                        .max_height(height)
+                        .min_scrolled_height(height)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            // Kim jestem i stan połączenia (jedna linia, bez techniki).
+                            ui.horizontal(|ui| {
+                                ui.add_space(th.sp.sm);
+                                let (r, _) =
+                                    ui.allocate_exact_size(vec2(8.0, 18.0), Sense::hover());
+                                ui.painter()
+                                    .circle_filled(r.center(), 3.5, link_color(th, link));
+                                let name = game.names.get(me);
+                                let role = if me == PlayerId::Host {
+                                    t::HOST
+                                } else {
+                                    t::GUEST
+                                };
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(format!("{role} · {name}"))
+                                            .font(th.small_strong())
+                                            .color(th.player(me.index() + 1)),
+                                    )
+                                    .truncate(),
+                                )
+                                .on_hover_text(name);
+                            });
+                            ui.add_space(th.sp.xs);
+                            if item(ui, t::RESUME, Some("Esc"), false).clicked() {
                                 overlays.menu = false;
                             }
-                            if ui.add(button(Kind::Ghost, t::CANCEL).small()).clicked() {
-                                overlays.leave_confirm = false;
+                            if me == PlayerId::Host
+                                && let Some(tk) = &game.ticket
+                            {
+                                let label = if now < overlays.copied_until {
+                                    t::INVITE_COPIED
+                                } else {
+                                    t::COPY_INVITE
+                                };
+                                if item(ui, label, None, false).clicked() {
+                                    ui.ctx().copy_text(tk.clone());
+                                    overlays.copied_until = now + COPIED_SECS;
+                                }
+                            }
+                            if item(ui, "Observer  ·  OBS", None, false).clicked() {
+                                overlays.watch = true;
+                                overlays.menu = false;
+                            }
+                            if st.player(me).squad.is_none() && pack.data().is_some() {
+                                let r = item(ui, t::IMPORT_SQUAD, None, false);
+                                if r.clicked() {
+                                    import.open = true;
+                                    overlays.menu = false;
+                                }
+                            }
+                            if item(ui, t::SETTINGS, None, false).clicked() {
+                                overlays.settings = true;
+                                overlays.menu = false;
+                            }
+                            if item(ui, t::CONTROLS, Some("F1"), false).clicked() {
+                                overlays.help = true;
+                                overlays.menu = false;
+                            }
+                            ui.add_space(th.sp.xs);
+                            w::divider_h(ui);
+                            ui.add_space(th.sp.xs);
+                            let online = !game.user_offline;
+                            let label = if online { t::GO_OFFLINE } else { t::GO_ONLINE };
+                            if item(ui, label, None, false).clicked() {
+                                out.push(GameCmd::SetOnline(!online));
+                            }
+                            if overlays.leave_confirm {
+                                ui.add_space(th.sp.xs);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.add_space(th.sp.sm);
+                                    ui.label(
+                                        RichText::new(t::LEAVE_CONFIRM)
+                                            .font(th.small())
+                                            .color(th.col.text_muted),
+                                    );
+                                });
+                                ui.horizontal(|ui| {
+                                    ui.add_space(th.sp.sm);
+                                    if ui.add(button(Kind::Danger, t::LEAVE).small()).clicked() {
+                                        out.push(GameCmd::Leave);
+                                        overlays.menu = false;
+                                    }
+                                    if ui.add(button(Kind::Ghost, t::CANCEL).small()).clicked() {
+                                        overlays.leave_confirm = false;
+                                    }
+                                });
+                            } else if item(ui, t::LEAVE, None, true).clicked() {
+                                overlays.leave_confirm = true;
+                            }
+                            if settings.advanced {
+                                advanced(ui, th, s, &game, &pack, &diagnostics, &cams, &mut out);
                             }
                         });
-                    } else if item(ui, t::LEAVE, None, true).clicked() {
-                        overlays.leave_confirm = true;
-                    }
-                    if settings.advanced {
-                        advanced(ui, th, s, &game, &pack, &diagnostics, &cams, &mut out);
-                    }
                 });
         });
     // Klik obok menu (poza przyciskiem menu) zamyka menu.
@@ -406,7 +453,7 @@ pub fn game_menu(
     Ok(())
 }
 
-/// Część menu przy `Advanced controls`: statki testowe (przed własną eskadrą) i diagnostyka.
+/// Część menu przy `Diagnostics and network`: statki testowe (przed własną eskadrą) i diagnostyka.
 #[allow(clippy::too_many_arguments)]
 fn advanced(
     ui: &mut Ui,
@@ -423,7 +470,7 @@ fn advanced(
     w::divider_h(ui);
     ui.add_space(th.sp.xs);
     ui.spacing_mut().item_spacing.y = th.sp.xs;
-    if st.player(s.me()).squad.is_none() {
+    if pack.data().is_none() && !s.is_live_game() && st.player(s.me()).squad.is_none() {
         w::section(
             ui,
             Id::new("ui2_menu_test"),
@@ -566,6 +613,62 @@ pub fn snapshot_modal(
         });
     });
     raise(&ctx, id);
+    Ok(())
+}
+
+fn watch_window(
+    mut contexts: EguiContexts,
+    game: Res<Game>,
+    pack: Res<Pack>,
+    mut overlays: ResMut<Overlays>,
+    mut feed: ResMut<crate::observer::WindowFeed>,
+) -> Result {
+    let Some(s) = game.session.as_ref() else {
+        overlays.watch = false;
+        return Ok(());
+    };
+    if !overlays.watch {
+        return Ok(());
+    }
+    let ctx = contexts.ctx_mut()?.clone();
+    if !theme::fonts_ready(&ctx) {
+        return Ok(());
+    }
+    let th = theme::get();
+    let bounds = ctx.content_rect().size();
+    let height = (bounds.y - 94.).max(90.);
+    let width = (bounds.x - 56.).clamp(190., 416.);
+    egui::Window::new("Observer  ·  OBS")
+        .id(Id::new("obs_window"))
+        .collapsible(false).resizable(false)
+        .default_pos(ctx.content_rect().center()-vec2(width/2.,height.min(350.)/2.))
+        .order(egui::Order::Foreground)
+        .open(&mut overlays.watch)
+        .show(&ctx, |ui| {
+            ui.set_width(width);
+            egui::ScrollArea::vertical().max_height(height).min_scrolled_height(height).auto_shrink([false,true]).show(ui,|ui|{
+                ui.spacing_mut().item_spacing.y = th.sp.sm;
+                ui.label("A separate, read-only view of the public table.");
+                w::muted(ui, "Hidden dials, private cards, chat and player controls stay out of the broadcast.");
+                w::divider_h(ui);
+                if feed.active() {
+                    ui.colored_label(th.col.success,"Observer window open");
+                    if ui.add(button(Kind::Secondary,"Close observer")).clicked(){feed.stop();}
+                } else {
+                    ui.horizontal_wrapped(|ui|{
+                        ui.selectable_value(&mut feed.full_hd,true,"1920 × 1080");
+                        ui.selectable_value(&mut feed.full_hd,false,"1280 × 720");
+                    });
+                    if ui.add(button(Kind::Primary,"Open observer window")).clicked(){
+                        feed.open(s,&game.names,&pack);
+                    }
+                }
+                if let Some(error)=&feed.error {ui.colored_label(th.col.danger,error);}
+                w::caption(ui,"OBS Studio");
+                ui.label("Add Window Capture and choose ICE-Wing Observer. Match the exact window title. Turn off cursor capture.");
+                w::muted(ui,"In the observer, press Tab for controls. Click a pilot to follow the ship. Space pauses playback and End returns to live.");
+            });
+        });
     Ok(())
 }
 

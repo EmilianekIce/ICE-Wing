@@ -721,7 +721,20 @@ pub(crate) fn active(state: &GameState) -> bool {
     state.abilities != AbilityRuntime::default()
         || state.players.iter().any(|p| !p.extras.is_empty())
         || state.ships.values().any(|s| {
-            iter_slots(s).any(|c| program(state, s, c).is_some_and(|p| !p.abilities.is_empty()))
+            // Także bez programów kart zapamiętujemy chwilę koordynacji i pierwszą
+            // część akcji łączonej. Okno zamyka kolejny krok gry, odtwarza je Undo.
+            super::printed_bar(s).any(|b| b.linked || b.kind == ActionKind::Coordinate.into())
+                || iter_slots(s).any(|c| {
+                    program(state, s, c).is_some_and(|p| {
+                        !p.abilities.is_empty()
+                            || p.passives.iter().any(|b| {
+                                matches!(
+                                    &b.hook, crate::ability::Hook::ActionBarAdd(a)
+                                        if a.linked.is_some() || a.action == ActionKind::Coordinate
+                                )
+                            })
+                    })
+                })
         })
 }
 

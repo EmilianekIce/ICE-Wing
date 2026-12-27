@@ -99,6 +99,7 @@ pub fn opponent_events(
     st: &GameState,
     log: &[(u64, PlayerId, &Action)],
     journal: &[JournalLine],
+    peer_name: &str,
     me: PlayerId,
     from: u64,
     to: u64,
@@ -130,7 +131,7 @@ pub fn opponent_events(
         let lines: Vec<&str> = journal
             .iter()
             .filter(|l| l.seq == Some(seq) && matches!(l.kind, LineKind::Action | LineKind::Alert))
-            .map(|l| t::strip_player_prefix(&l.text, actor))
+            .map(|l| t::strip_player_prefix(&l.text, peer_name))
             .collect();
         if let Some(first) = lines.first() {
             let body = lines.get(1).copied().unwrap_or_default();
@@ -166,7 +167,7 @@ fn collect_opponent(feed: &mut ToastFeed, s: &Session, game: &Game, journal_show
         .peer_name
         .clone()
         .unwrap_or_else(|| t::player(s.me().opponent()));
-    for ev in opponent_events(st, &log, &game.journal, s.me(), from, st.seq) {
+    for ev in opponent_events(st, &log, &game.journal, &who, s.me(), from, st.seq) {
         match ev {
             Opponent::Chat(text) => feed.push(ToastKind::Chat, who.clone(), text, LIFE_SECS),
             Opponent::Event(title, body) => feed.push(ToastKind::Event, title, body, LIFE_SECS),
@@ -320,7 +321,7 @@ mod tests {
             line(6, LineKind::Action, "P2 rolls for the first player..."),
         ];
         let st = GameState::new(GameId([1; 16]));
-        let out = opponent_events(&st, &log, &journal, PlayerId::Host, 1, 6);
+        let out = opponent_events(&st, &log, &journal, "P2", PlayerId::Host, 1, 6);
         assert_eq!(
             out,
             vec![
@@ -332,7 +333,7 @@ mod tests {
             ]
         );
         // Gość widzi akcje hosta, nie swoje.
-        let guest = opponent_events(&st, &log, &journal, PlayerId::Guest, 0, 5);
+        let guest = opponent_events(&st, &log, &journal, "P1", PlayerId::Guest, 0, 5);
         assert_eq!(guest, vec![Opponent::Event("mine".into(), String::new())]);
     }
 
@@ -364,7 +365,7 @@ mod tests {
             line(1, LineKind::Action, "P2 rolled red: HIT, CRIT,  - "),
             line(2, LineKind::Action, "P2 drew 2 of 6"),
         ];
-        let out = opponent_events(&st, &log, &journal, PlayerId::Host, 0, 2);
+        let out = opponent_events(&st, &log, &journal, "P2", PlayerId::Host, 0, 2);
         assert_eq!(
             out,
             vec![

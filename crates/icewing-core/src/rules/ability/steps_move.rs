@@ -153,6 +153,18 @@ pub(crate) fn check_template(
     Ok(())
 }
 
+/// Wybór szablonu przy zwykłej akcji. Przedłużenie za kartę stosuje
+/// reducer po walidacji. Gracz nie może tu wybrać dowolnej długości.
+pub(crate) fn standard_template(state: &GameState, id: ObjectId, mv: ActionMove) -> bool {
+    match mv {
+        ActionMove::BarrelRoll { length: 1, .. } => bank(state, id, true) != Some(Bank::Required),
+        ActionMove::ViperRoll { length: 1, .. } => bank(state, id, true).is_some(),
+        // Dodatkowe wymagania skrętu i kart przyznających boost w check_template.
+        ActionMove::Boost { speed: 1, .. } => true,
+        _ => false,
+    }
+}
+
 pub(crate) fn overdrive(
     state: &GameState,
     id: ObjectId,

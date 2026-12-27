@@ -297,7 +297,10 @@ fn fly_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
                 }
                 return;
             }
-            let interactive = sc.own && st.phase == Phase::Planning;
+            let interactive = sc.own
+                && st.phase == Phase::Planning
+                && st.first_player.is_none()
+                && st.rolls.is_empty();
             let gid = Id::new(("console_dial", id));
             // Klik w manewr już wybrany na zakrytej tarczy nic nie zmienia (bez wpisu w logu);
             // każdy inny klik to nowy zakryty wybór.
@@ -340,12 +343,6 @@ pub fn status_and_primary(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
         };
         if resp.clicked() {
             run_primary(cx, id);
-        }
-        // Rezygnacja z aktywacji (bez ruchu): rzadka, ale w tym samym kroku.
-        if matches!(a, Action::DialReveal { .. })
-            && ui.add(w::button(Kind::Ghost, t::PASS).small()).clicked()
-        {
-            cx.propose(Action::Pass { ship: id });
         }
         return;
     }

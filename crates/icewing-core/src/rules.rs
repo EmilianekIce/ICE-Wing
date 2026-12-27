@@ -56,6 +56,7 @@ mod destruction;
 pub mod devices;
 mod end_phase;
 mod initiative;
+mod live;
 mod maneuver;
 pub mod mission;
 pub mod obstacle;
@@ -102,6 +103,7 @@ pub use damage::{crit_active, pool as damage_pool};
 pub use destruction::{destroyed, removable};
 pub use end_phase::recovered;
 pub use initiative::{QueueItem, first_player_roll, initiative, is_current, queue};
+pub use live::{action_window, setup_window, validate_live};
 pub use maneuver::{
     ManeuverRun, Replaced, STRESS_MANEUVER, dial_difficulty, maneuver_difficulty, off_mat,
     substitute,
@@ -326,11 +328,27 @@ pub enum RuleError {
     ManeuverSkipped {
         ship: ObjectId,
     },
+    ManualEdit,
+    RollResolved,
+    DialRequired,
+    ActionSource {
+        ship: ObjectId,
+    },
+    SquadsRequired,
+    ChooseMission,
 }
 
 impl fmt::Display for RuleError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            RuleError::ManualEdit => write!(f, "w partii zmiany rozlicza akcja lub efekt karty"),
+            RuleError::RollResolved => write!(f, "nie można cofnąć ujawnionego rzutu"),
+            RuleError::DialRequired => write!(f, "wykonaj manewr z odsłoniętej tarczy"),
+            RuleError::ActionSource { ship } => write!(
+                f,
+                "statek {ship} nie ma tej akcji w tym kolorze lub brakuje pierwszej akcji łączonej"
+            ),
+            RuleError::SquadsRequired => write!(f, "wystaw obie eskadry przed rozpoczęciem rundy"),
             RuleError::WrongPhase => write!(f, "niedozwolone w tej fazie"),
             RuleError::NotYourTurn { ship } => write!(f, "statek {ship} nie jest teraz na kolejce"),
             RuleError::DialsMissing { count } => write!(f, "{count} statków bez tarczy"),
@@ -417,6 +435,7 @@ impl fmt::Display for RuleError {
             }
             RuleError::GameOver => write!(f, "gra zakończona"),
             RuleError::HostOnly => write!(f, "scenariusz wybiera gospodarz"),
+            RuleError::ChooseMission => write!(f, "gospodarz musi wybrać jedną z pięciu misji XWA"),
             RuleError::InvalidObjectives => write!(f, "niedozwolony wynik za cele misji"),
             RuleError::InvalidSlam { ship } => write!(
                 f,
@@ -636,7 +655,9 @@ pub fn validate(state: &GameState, actor: PlayerId, action: &Action) -> Result<(
             ship,
             action: crate::action::ShipAction::Reposition(m),
             ..
-        } if ability::grant_for(state, *ship, crate::squad::BarKind::from_move(*m)).is_none() => {
+        } if ability::grant_for(state, *ship, crate::squad::BarKind::from_move(*m)).is_none()
+            && !live::after_action(state, *ship) =>
+        {
             movement(state, *ship, false)
         }
         Action::Engage {

@@ -1,0 +1,7 @@
+(steps: [
+    LiveRules(true),
+    Camera(focus: (0.0, -55.0), heading: 0.0, pitch: 81.0, distance: 1530.0),
+    WaitSeq(2),
+    Squad("training-empire.json"),
+    WaitSeq(5), PrintHash,
+])

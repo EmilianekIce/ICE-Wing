@@ -1,4 +1,4 @@
-//! icewing-net: połączenie P2P przez iroh, ramki protokołu `icewing/26` i sesja gry.
+//! icewing-net: połączenie P2P przez iroh, ramki protokołu `icewing/27` i sesja gry.
 //!
 //! Runtime tokio działa we własnym wątku. Reszta programu (Bevy, CLI) widzi tylko API
 //! synchroniczne: [`Session`] (gra: propozycje, log, resync, zapis) zbudowaną na
@@ -20,12 +20,12 @@ pub use frame::{Frame, Hello, MAX_FRAME_LEN, PROTO_VERSION, read_frame, write_fr
 pub use iroh::RelayUrl;
 pub use session::{
     DataVersion, LinkState, SIGNAL_RECV_PER_SEC, SIGNAL_SEND_PER_SEC, Session, SessionConfig,
-    SessionError, SessionEvent, SyncKind, random_bytes,
+    SessionError, SessionEvent, SquadVerifier, SyncKind, random_bytes,
 };
 pub use ticket::{TICKET_PREFIX, Ticket, TicketParseError};
 
 /// ALPN protokołu. Niezgodna zmiana formatu ramek = nowy ALPN.
-pub const ALPN: &[u8] = b"icewing/26";
+pub const ALPN: &[u8] = b"icewing/27";
 
 /// Wersja aplikacji wysyłana w `Hello`.
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");

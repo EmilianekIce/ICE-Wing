@@ -53,6 +53,40 @@
     ],
     "pilots.lieutenantsai": [
         (
+            name: "Sai and Ciena observe the same coordinated boost",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.lieutenantsai"),
+                 bar: Some([(kind: Standard(Coordinate), color: White)]),
+                 upgrades: [(key: "upgrades.cienaree", slot: "Crew")]),
+                (owner: Host, at: (100, 0)),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, PerformAction(ship: 1, action: Coordinate(target: 2), difficulty: White)),
+                Do(Host, PerformAction(ship: 2, action: Reposition(Boost(bearing: Straight, direction: None, speed: 1)), difficulty: White)),
+                Fail(Host, UseCardAbility(ship: 1, card: Pilot, ability: 1)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 1)),
+                Do(Host, AbilityInput(input: Option(1))),
+            ],
+            expect: [Tokens(2, Stress, 1), Heading(2, 90), Waiting(None)],
+        ),
+        (
+            name: "Declining a coordinated action closes both Sai and Ciena",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.lieutenantsai"),
+                 upgrades: [(key: "upgrades.cienaree", slot: "Crew")]),
+                (owner: Host, at: (100, 0)),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, PerformAction(ship: 1, action: Coordinate(target: 2), difficulty: White)),
+                Do(Host, AbilityInput(input: Done)),
+                Fail(Host, UseCardAbility(ship: 1, card: Pilot, ability: 1)),
+                Fail(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 1)),
+            ],
+            expect: [Waiting(None), Tokens(2, Stress, 0)],
+        ),
+        (
             name: "Sai may copy the action but cannot switch to a different one",
             ships: [
                 (owner: Host, at: (0, 0), pilot: Some("pilots.lieutenantsai"), bar: Some([(kind: Standard(Focus), color: White), (kind: Standard(Coordinate), color: White)])),

@@ -1,7 +1,7 @@
 //! Ustawienia (D9, krok UI.2): [`AppSettings`] jako zasób Bevy, zapis do `<profil>\settings.ron`
 //! przy każdej zmianie, skala interfejsu, wyłącznik animacji i maksymalizacja okna. Okno
 //! ustawień (UI.6, [`settings_window`]): menu gry albo koło zębate na ekranie startowym;
-//! sekcja `Card data` z wersjami tylko przy `Advanced controls`. Przełączniki sekcji
+//! sekcja `Card data` z wersjami tylko przy `Diagnostics and network`. Przełączniki sekcji
 //! `Graphics` tylko się zapisują; scenę z nich ustawia UI.7b.
 //!
 //! W trybie `--script`/`--screenshot` pliku się nie czyta ani nie pisze ([`SettingsFile`] bez
@@ -37,7 +37,7 @@ use crate::text as t;
 /// Kroki skali w oknie ustawień (0 = automatycznie).
 const SCALE_STEPS: [u16; 5] = [0, 100, 125, 150, 200];
 /// Szerokość okna ustawień (dwie kolumny).
-const SETTINGS_W: f32 = 780.0;
+const SETTINGS_W: f32 = 864.0;
 
 /// Folder profilu z `settings.ron`; `None` = tryb skryptu i zrzutów (bez pliku).
 #[derive(Resource, Debug, Clone, Default)]
@@ -83,6 +83,16 @@ pub fn scale_pct(settings: &AppSettings, physical_height: u32) -> u16 {
     }
 }
 
+/// Zostaw miejsce na konsolę, dok i nagłówek także w małym oknie z dużym DPI.
+/// Nie nadpisuj wybranego powiększenia – wróci po powiększeniu okna.
+fn fit_scale(pct: u16, width: u32, height: u32, journal: bool) -> f32 {
+    let min_width = if journal { 1280. } else { 1064. };
+    (f32::from(pct) / 100.)
+        .min(width as f32 / min_width)
+        .min(height as f32 / 640.)
+        .max(0.5)
+}
+
 /// Skala interfejsu: powiększenie egui tak, żeby punkt miał `scale_pct` % piksela fizycznego.
 /// Skróty egui do powiększania (`Ctrl` `+`/`-`/`0`) są wyłączone, żeby ustawienie było jedynym
 /// źródłem skali.
@@ -107,10 +117,16 @@ pub fn apply_scale(
         return Ok(());
     }
     let pct = scale_pct(&settings, window.physical_height());
-    let zoom = f32::from(pct) / 100.0 / native;
+    let zoom = fit_scale(
+        pct,
+        window.physical_width(),
+        window.physical_height(),
+        settings.show_journal,
+    ) / native;
     if (ctx.zoom_factor() - zoom).abs() > 1e-3 {
         info!(
-            "ui scale {pct}% (window {}x{} px, system scale {native})",
+            "ui scale {}% (requested {pct}%, window {}x{} px, system scale {native})",
+            (zoom * native * 100.).round(),
             window.physical_width(),
             window.physical_height()
         );
@@ -384,17 +400,36 @@ fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T, &st
 fn setting_row(ui: &mut Ui, title: &str, hint: Option<&str>, control: impl FnOnce(&mut Ui)) {
     let th = theme::of(ui);
     let w = ui.available_width();
-    ui.allocate_ui_with_layout(
-        vec2(w, th.size.control_h),
-        egui::Layout::left_to_right(egui::Align::Center),
-        |ui| {
-            let r = ui.label(RichText::new(title).font(th.body()).color(th.col.text));
-            if let Some(h) = hint {
-                r.on_hover_text(h);
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), control);
-        },
+    let bg = ui.painter().add(egui::Shape::Noop);
+    let row = ui
+        .allocate_ui_with_layout(
+            vec2(w, th.size.control_h),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                let r = ui.label(RichText::new(title).font(th.body()).color(th.col.text));
+                if let Some(h) = hint {
+                    r.on_hover_text(h);
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), control);
+            },
+        )
+        .response;
+    let h = anim::open_for(
+        ui.ctx(),
+        row.id.with("setting_hover"),
+        ui.rect_contains_pointer(row.rect),
+        th.dur.fast,
     );
+    if h > 0. {
+        ui.painter().set(
+            bg,
+            egui::Shape::rect_filled(
+                row.rect.expand2(vec2(5., 1.)),
+                th.control_radius(),
+                anim::fade(th.col.hover, 0.62 * h),
+            ),
+        );
+    }
 }
 
 fn bool_row(ui: &mut Ui, id: &str, title: &str, hint: &str, value: &mut bool) {
@@ -422,11 +457,26 @@ fn gfx_row(ui: &mut Ui, title: &str, hint: Option<&str>, value: &mut Option<bool
 fn section_caption(ui: &mut Ui, text: &str) {
     let th = theme::of(ui);
     ui.add_space(th.sp.md);
-    w::caption(ui, text);
-    ui.add_space(2.0);
+    ui.horizontal(|ui| {
+        ui.set_height(18.);
+        ui.label(w::caption_text(ui, text).color(th.col.info));
+        w::divider_h(ui);
+    });
+    ui.add_space(4.0);
 }
 
-/// Okno ustawień (D9/D10): interfejs, grafika (pod UI.7b), dane kart, `Advanced controls`.
+/// Stały nagłówek i obie kolumny w przewijanej części. Rezerwa na marginesy
+/// okna, przycisk zamykania i oddech przy dolnej krawędzi.
+fn settings_bounds(screen: egui::Vec2) -> (f32, f32, f32) {
+    let top = (screen.y * 0.075).clamp(12., 56.);
+    (
+        top,
+        (screen.x - 64.).clamp(260., SETTINGS_W),
+        (screen.y - top - 94.).max(120.),
+    )
+}
+
+/// Okno ustawień (D9/D10): interfejs, grafika (pod UI.7b), dane kart, `Diagnostics and network`.
 /// Zmiana działa od razu i zapisuje się (`save_settings`); sprawdzanie danych kart działa od
 /// następnego startu.
 pub fn settings_window(
@@ -447,15 +497,12 @@ pub fn settings_window(
     // Edycja na kopii: zasób zmienia się tylko przy faktycznej zmianie.
     let mut s = settings.clone();
     let mut close = false;
-    // Dwie kolumny zamiast przewijania: całość mieści się w oknie 1280x720 także z sekcją
-    // `Card data` przy `Advanced controls`. Okno od stałej odległości od góry, żeby rozwinięcie
-    // tej sekcji nie przesuwało go w pionie.
-    let top = th.size.top_bar_h + th.sp.md;
+    let (top, width, max_h) = settings_bounds(ctx.content_rect().size());
     let id = Id::new("ui2_settings");
     let mut mat_popup = Id::NULL;
     let mut popups: Vec<Id> = Vec::new();
     let resp = modal(id, Some(top)).show(&ctx, |ui| {
-        ui.set_width(SETTINGS_W);
+        ui.set_width(width);
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(t::SETTINGS)
@@ -466,143 +513,163 @@ pub fn settings_window(
                 close = w::icon_button(ui, Glyph::Close, t::CLOSE).clicked();
             });
         });
-        // Odstęp kolumn = odstęp poziomy; w kolumnach wraca zwykły.
-        ui.spacing_mut().item_spacing.x = th.sp.lg * 2.0;
-        ui.columns(2, |cols| {
-            let (left, right) = cols.split_at_mut(1);
-            let (ui, ui2) = (&mut left[0], &mut right[0]);
-            ui.spacing_mut().item_spacing = vec2(th.sp.sm, 2.0);
-            ui2.spacing_mut().item_spacing = vec2(th.sp.sm, 2.0);
-            section_caption(ui, t::SETTINGS_INTERFACE);
-            // Nazwa: bufor w pamięci egui, do ustawień idzie tylko niepusta (pusta nazwa
-            // wywołałaby okno pierwszego uruchomienia).
-            setting_row(ui, t::SET_NAME, Some(t::SET_NAME_HINT), |ui| {
-                let id = Id::new("ui2_set_name");
-                let mut buf = ui
-                    .data_mut(|d| d.get_temp::<String>(id))
-                    .unwrap_or_else(|| s.player_name.clone());
-                let r = ui.add(
-                    egui::TextEdit::singleline(&mut buf)
-                        .font(th.body())
-                        .desired_width(200.0)
-                        .char_limit(t::NAME_MAX),
-                );
-                if r.changed() && !buf.trim().is_empty() {
-                    s.player_name = t::clip_name(&buf);
-                }
-                if r.has_focus() {
-                    ui.data_mut(|d| d.insert_temp(id, buf));
-                } else {
-                    ui.data_mut(|d| d.remove::<String>(id));
-                }
-            });
-            bool_row(
-                ui,
-                "journal",
-                t::SET_JOURNAL,
-                t::SET_JOURNAL_HINT,
-                &mut s.show_journal,
-            );
-            setting_row(ui, t::SET_CARDS, Some(t::SET_CARDS_HINT), |ui| {
-                let r = egui::ComboBox::from_id_salt("card_view")
-                    .width(200.)
-                    .selected_text(t::card_view_label(s.card_view))
-                    .show_ui(ui, |ui| {
-                        for mode in [CardView::Names, CardView::Descriptions, CardView::Original] {
-                            ui.selectable_value(&mut s.card_view, mode, t::card_view_label(mode));
+        egui::ScrollArea::both()
+            .auto_shrink([false, true])
+            // Wysokość z ekranu, nie z poprzedniej klatki okna modalnego.
+            // auto_shrink nadal dopasowuje obszar do krótszej treści.
+            .min_scrolled_height(max_h)
+            .max_height(max_h)
+            .show(ui, |ui| {
+                ui.set_width((width - 10.).max(812.));
+                // Odstęp kolumn = odstęp poziomy; w kolumnach wraca zwykły.
+                ui.spacing_mut().item_spacing.x = th.sp.lg * 2.0;
+                ui.columns(2, |cols| {
+                    let (left, right) = cols.split_at_mut(1);
+                    let (ui, ui2) = (&mut left[0], &mut right[0]);
+                    ui.spacing_mut().item_spacing = vec2(th.sp.sm, 2.0);
+                    ui2.spacing_mut().item_spacing = vec2(th.sp.sm, 2.0);
+                    section_caption(ui, t::SETTINGS_INTERFACE);
+                    // Nazwa: bufor w pamięci egui, do ustawień idzie tylko niepusta (pusta nazwa
+                    // wywołałaby okno pierwszego uruchomienia).
+                    setting_row(ui, t::SET_NAME, Some(t::SET_NAME_HINT), |ui| {
+                        let id = Id::new("ui2_set_name");
+                        let mut buf = ui
+                            .data_mut(|d| d.get_temp::<String>(id))
+                            .unwrap_or_else(|| s.player_name.clone());
+                        let r = ui.add(
+                            egui::TextEdit::singleline(&mut buf)
+                                .font(th.body())
+                                .desired_width(200.0)
+                                .char_limit(t::NAME_MAX),
+                        );
+                        if r.changed() && !buf.trim().is_empty() {
+                            s.player_name = t::clip_name(&buf);
+                        }
+                        if r.has_focus() {
+                            ui.data_mut(|d| d.insert_temp(id, buf));
+                        } else {
+                            ui.data_mut(|d| d.remove::<String>(id));
                         }
                     });
-                popups.push(r.response.id.with("popup"));
+                    bool_row(
+                        ui,
+                        "journal",
+                        t::SET_JOURNAL,
+                        t::SET_JOURNAL_HINT,
+                        &mut s.show_journal,
+                    );
+                    setting_row(ui, t::SET_CARDS, Some(t::SET_CARDS_HINT), |ui| {
+                        let r = egui::ComboBox::from_id_salt("card_view")
+                            .width(200.)
+                            .selected_text(t::card_view_label(s.card_view))
+                            .show_ui(ui, |ui| {
+                                for mode in
+                                    [CardView::Names, CardView::Descriptions, CardView::Original]
+                                {
+                                    ui.selectable_value(
+                                        &mut s.card_view,
+                                        mode,
+                                        t::card_view_label(mode),
+                                    );
+                                }
+                            });
+                        popups.push(r.response.id.with("popup"));
+                    });
+                    bool_row(
+                        ui,
+                        "hover",
+                        t::SET_HOVER,
+                        t::SET_HOVER_HINT,
+                        &mut s.hover_cards,
+                    );
+                    bool_row(
+                        ui,
+                        "auto_next",
+                        t::SET_AUTO_NEXT,
+                        t::SET_AUTO_NEXT_HINT,
+                        &mut s.auto_next_dial,
+                    );
+                    bool_row(
+                        ui,
+                        "anim",
+                        t::SET_ANIMATIONS,
+                        t::SET_ANIMATIONS_HINT,
+                        &mut s.animations,
+                    );
+                    setting_row(
+                        ui,
+                        t::SET_SCALE,
+                        Some("Scale adapts to smaller windows so the controls stay visible."),
+                        |ui| {
+                            let opts: Vec<(u16, String)> = SCALE_STEPS
+                                .iter()
+                                .map(|&p| match p {
+                                    0 => (p, t::AUTO.to_string()),
+                                    _ => (p, format!("{p}%")),
+                                })
+                                .collect();
+                            let refs: Vec<(u16, &str)> =
+                                opts.iter().map(|(p, l)| (*p, l.as_str())).collect();
+                            segmented(ui, &mut s.ui_scale_pct, &refs);
+                        },
+                    );
+                    section_caption(ui, t::SETTINGS_DICE);
+                    let red_popup = dice_row(ui, t::SET_DICE_ATTACK, &mut s.dice.attack, true);
+                    let green_popup = dice_row(ui, t::SET_DICE_DEFENSE, &mut s.dice.defense, false);
+                    popups.extend([red_popup, green_popup]);
+                    section_caption(ui, t::SETTINGS_ADVANCED);
+                    bool_row(
+                        ui,
+                        "advanced",
+                        t::SET_ADVANCED,
+                        t::SET_ADVANCED_HINT,
+                        &mut s.advanced,
+                    );
+                    let ui = ui2;
+                    section_caption(ui, t::SETTINGS_GRAPHICS);
+                    let g = &mut s.graphics;
+                    setting_row(ui, t::SET_QUALITY, Some(t::SET_QUALITY_HINT), |ui| {
+                        segmented(
+                            ui,
+                            &mut g.preset,
+                            &[
+                                (GraphicsPreset::Auto, t::AUTO),
+                                (GraphicsPreset::Potato, t::QUALITY_POTATO),
+                                (GraphicsPreset::Low, t::QUALITY_LOW),
+                                (GraphicsPreset::Medium, t::QUALITY_MEDIUM),
+                                (GraphicsPreset::High, t::QUALITY_HIGH),
+                            ],
+                        );
+                    });
+                    gfx_row(ui, t::SET_SHADOWS, None, &mut g.shadows);
+                    gfx_row(ui, t::SET_REFLECTIONS, None, &mut g.reflections);
+                    gfx_row(ui, t::SET_BLOOM, None, &mut g.bloom);
+                    gfx_row(ui, t::SET_SSAO, Some(t::SET_SSAO_HINT), &mut g.ssao);
+                    mat_popup = mat_row(ui, &mut s.mat, &pack.mats(), overlays.mat_list);
+                    section_caption(ui, t::SETTINGS_LIGHT);
+                    light_section(ui, &mut s.graphics);
+                    section_caption(ui, t::SETTINGS_DATA);
+                    #[cfg(feature = "self-update")]
+                    bool_row(
+                        ui,
+                        "auto_update_app",
+                        t::AUTO_UPDATE_APP,
+                        t::AUTO_UPDATE_APP_HINT,
+                        &mut s.auto_update_app,
+                    );
+                    bool_row(
+                        ui,
+                        "updates",
+                        t::CHECK_UPDATES,
+                        t::CHECK_UPDATES_HINT,
+                        &mut s.check_updates,
+                    );
+                    if s.advanced {
+                        ui.add_space(th.sp.xs);
+                        card_data(ui, th, &mut card, &mut pack);
+                    }
+                });
             });
-            bool_row(
-                ui,
-                "hover",
-                t::SET_HOVER,
-                t::SET_HOVER_HINT,
-                &mut s.hover_cards,
-            );
-            bool_row(
-                ui,
-                "auto_next",
-                t::SET_AUTO_NEXT,
-                t::SET_AUTO_NEXT_HINT,
-                &mut s.auto_next_dial,
-            );
-            bool_row(
-                ui,
-                "anim",
-                t::SET_ANIMATIONS,
-                t::SET_ANIMATIONS_HINT,
-                &mut s.animations,
-            );
-            setting_row(ui, t::SET_SCALE, None, |ui| {
-                let opts: Vec<(u16, String)> = SCALE_STEPS
-                    .iter()
-                    .map(|&p| match p {
-                        0 => (p, t::AUTO.to_string()),
-                        _ => (p, format!("{p}%")),
-                    })
-                    .collect();
-                let refs: Vec<(u16, &str)> = opts.iter().map(|(p, l)| (*p, l.as_str())).collect();
-                segmented(ui, &mut s.ui_scale_pct, &refs);
-            });
-            section_caption(ui, t::SETTINGS_DICE);
-            let red_popup = dice_row(ui, t::SET_DICE_ATTACK, &mut s.dice.attack, true);
-            let green_popup = dice_row(ui, t::SET_DICE_DEFENSE, &mut s.dice.defense, false);
-            popups.extend([red_popup, green_popup]);
-            section_caption(ui, t::SETTINGS_ADVANCED);
-            bool_row(
-                ui,
-                "advanced",
-                t::SET_ADVANCED,
-                t::SET_ADVANCED_HINT,
-                &mut s.advanced,
-            );
-            section_caption(ui, t::SETTINGS_LIGHT);
-            light_section(ui, &mut s.graphics);
-
-            let ui = ui2;
-            section_caption(ui, t::SETTINGS_GRAPHICS);
-            let g = &mut s.graphics;
-            setting_row(ui, t::SET_QUALITY, Some(t::SET_QUALITY_HINT), |ui| {
-                segmented(
-                    ui,
-                    &mut g.preset,
-                    &[
-                        (GraphicsPreset::Auto, t::AUTO),
-                        (GraphicsPreset::Potato, t::QUALITY_POTATO),
-                        (GraphicsPreset::Low, t::QUALITY_LOW),
-                        (GraphicsPreset::Medium, t::QUALITY_MEDIUM),
-                        (GraphicsPreset::High, t::QUALITY_HIGH),
-                    ],
-                );
-            });
-            gfx_row(ui, t::SET_SHADOWS, None, &mut g.shadows);
-            gfx_row(ui, t::SET_REFLECTIONS, None, &mut g.reflections);
-            gfx_row(ui, t::SET_BLOOM, None, &mut g.bloom);
-            gfx_row(ui, t::SET_SSAO, Some(t::SET_SSAO_HINT), &mut g.ssao);
-            mat_popup = mat_row(ui, &mut s.mat, &pack.mats(), overlays.mat_list);
-            section_caption(ui, t::SETTINGS_DATA);
-            #[cfg(feature = "self-update")]
-            bool_row(
-                ui,
-                "auto_update_app",
-                t::AUTO_UPDATE_APP,
-                t::AUTO_UPDATE_APP_HINT,
-                &mut s.auto_update_app,
-            );
-            bool_row(
-                ui,
-                "updates",
-                t::CHECK_UPDATES,
-                t::CHECK_UPDATES_HINT,
-                &mut s.check_updates,
-            );
-            if s.advanced {
-                ui.add_space(th.sp.xs);
-                card_data(ui, th, &mut card, &mut pack);
-            }
-        });
     });
     raise(&ctx, id);
     // Lista mat (popup `ComboBox`) nad oknem: `raise` przesuwa okno na wierzch w każdej
@@ -843,7 +910,7 @@ fn dice_row(ui: &mut Ui, title: &str, skin: &mut DiceSkin, red: bool) -> Id {
     popup
 }
 
-// Dane kart (tylko przy `Advanced controls`): wersja w użyciu, sprawdzanie, wersje
+// Dane kart (tylko przy `Diagnostics and network`): wersja w użyciu, sprawdzanie, wersje
 /// w magazynie z przypinaniem (z dawnego `data_update::settings_ui`).
 fn card_data(ui: &mut Ui, th: &Theme, card: &mut CardData, pack: &mut Pack) {
     let current = match (&pack.active.info, pack.data()) {
@@ -929,6 +996,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn modal_header_and_scroll_fit_small_windows_at_all_scales() {
+        for (x, y) in [
+            (640, 360),
+            (800, 600),
+            (1024, 576),
+            (1280, 720),
+            (1366, 768),
+            (1920, 1080),
+        ] {
+            for pct in SCALE_STEPS {
+                for journal in [false, true] {
+                    let scale = fit_scale(pct.max(100), x, y, journal);
+                    let logical = vec2(x as f32, y as f32) / scale;
+                    let (top, w, h) = settings_bounds(logical);
+                    assert!(top + h + 94. <= logical.y + 0.01);
+                    assert!(w + 64. <= logical.x + 0.01);
+                    assert!(w >= 822. && h >= 490.);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn card_view_is_independent_of_ship_hover() {
         let mut s = AppSettings::default();
         assert_eq!(s.card_view, CardView::Original);
@@ -972,6 +1062,30 @@ mod tests {
         // Obrona nie ma modelu `Crystal`: wybór daje `Glitter`.
         assert_eq!(DiceSkin::Crystal.for_color(false), DiceSkin::Glitter);
         assert!(set(&mut s, "dice.attack", "pink").is_err());
+    }
+
+    #[test]
+    fn scale_keeps_controls_visible_on_small_windows() {
+        for (w, h) in [(960, 540), (1280, 720), (1366, 768), (1920, 1080)] {
+            for journal in [false, true] {
+                let scale = fit_scale(200, w, h, journal);
+                let layout = super::super::layout::compute(
+                    egui::vec2(w as f32 / scale, h as f32 / scale),
+                    super::super::layout::LayoutFlags {
+                        journal,
+                        dock: true,
+                        console: true,
+                        ..Default::default()
+                    },
+                );
+                assert!(
+                    layout.console.width() >= 680. && layout.console.height() >= 200.,
+                    "{layout:?}"
+                );
+                assert!(layout.queue.height() >= 120.);
+            }
+        }
+        assert_eq!(fit_scale(150, 2560, 1440, true), 1.5);
     }
 
     #[test]

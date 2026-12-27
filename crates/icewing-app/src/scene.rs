@@ -965,12 +965,9 @@ fn apply_light(
     }
 }
 
-/// Filtrowanie mapy otoczenia (UI.7e). `GeneratedEnvironmentMapLight` w Bevy filtruje mapę na
-/// karcie w każdej klatce (zmierzone: ok. 1,3 ms na RTX 5060 Ti przy 1080p, na karcie
-/// zintegrowanej wielokrotnie więcej), a nasza mapa jest stała. Filtr działa więc przez
-/// pierwsze `ENV_WARMUP` klatek (kompilacja potoków w tle) i potem przez 3 klatki co
-/// `ENV_REFRESH`; poza tym kamera ma sam `EnvironmentMapLight` z wyfiltrowanymi już mapami
-/// (obrazy żyją, póki trzyma je składnik).
+/// Bevy filters generated environment maps every frame. The table uses a
+/// static map, so keep the filtered textures after warm-up and refresh them
+/// briefly at intervals to cover pipelines that finished compiling late.
 const ENV_WARMUP: u32 = 300;
 const ENV_REFRESH: u32 = 1800;
 
@@ -994,13 +991,8 @@ fn throttle_env(
     let (Ok((cam, generated, env)), Some(assets)) = (cams.single(), assets) else {
         return;
     };
-    // Inne kamery z tą samą mapą źródłową (tacki kości, `dice3d.rs`) biorą wyfiltrowane mapy
-    // kamery stołu zamiast filtrować własne: Bevy filtruje mapę każdej encji z
-    // `GeneratedEnvironmentMapLight` w każdej klatce, także dla kamer nieaktywnych (zmierzone
-    // na Radeonie zintegrowanym z Ryzenem 9700X: `Medium` 9 FPS, bez odbić 30 FPS). Po tej
-    // zmianie (P.10, `ICEWING_BENCH=1`, 1920x1080, `ui-scene-*.ron`): `Medium` 34-44 FPS,
-    // `Low` 53-70, `Potato` 98-129, `High` 25-31; w `Medium` odbicia kosztują ok. 7,7 ms,
-    // cienie ok. 3,4 ms.
+    // Share the filtered table map with the dice trays. Otherwise Bevy filters
+    // the same source separately for every camera, including inactive cameras.
     if let Some(env) = env {
         for (e, g) in &others {
             if g.environment_map == assets.env {

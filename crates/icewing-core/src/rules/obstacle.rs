@@ -5,9 +5,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{RANGE_BAND_UM, RuleError, mission::SATELLITE_RADIUS_MM};
+use super::{RANGE_BAND_UM, RuleError};
 use crate::geometry::obstacle::{ObstacleKind, lookup};
-use crate::geometry::{ObjectId, Pose, Shape, Vec2, ship_shape};
+use crate::geometry::{ObjectId, Pose, Shape, objective_shape, ship_shape};
 use crate::state::{Phase, RollSpec, Ship, UndoOp, pose_ok};
 use crate::{Action, GameState, PlayerId};
 
@@ -228,19 +228,20 @@ fn site(state: &GameState, token: &Token, pose: Pose, check_ships: bool) -> Resu
     {
         return Err(RuleError::ObstacleRange);
     }
-    if state.mission.original_objectives().iter().any(|p| {
-        let center = Vec2::new(f64::from(p.x) / 1000., f64::from(p.y) / 1000.);
-        shape.point_distance_um(center) < (SATELLITE_RADIUS_MM * 1000.) as i64
-    }) || (check_ships
-        && state
-            .ships
-            .iter()
-            .filter(|&(&id, s)| {
-                !super::deployment::active(state)
-                    || s.card.is_none()
-                    || super::deployment::placed(state, id)
-            })
-            .any(|(_, s)| shape.overlaps(&ship_shape(s.pose, s.size))))
+    if state
+        .mission
+        .original_objectives()
+        .any(|pose| shape.overlaps(&objective_shape(pose)))
+        || (check_ships
+            && state
+                .ships
+                .iter()
+                .filter(|&(&id, s)| {
+                    !super::deployment::active(state)
+                        || s.card.is_none()
+                        || super::deployment::placed(state, id)
+                })
+                .any(|(_, s)| shape.overlaps(&ship_shape(s.pose, s.size))))
     {
         return Err(RuleError::ObstacleOverlap);
     }
@@ -265,6 +266,24 @@ fn permit(state: &GameState, actor: PlayerId) -> Option<usize> {
 
 pub fn can_relocate(state: &GameState, actor: PlayerId) -> bool {
     permit(state, actor).is_some()
+}
+
+/// Zwykła korekta dotyczy tylko ostatniego żetonu do czasu odpowiedzi
+/// przeciwnika lub rozpoczęcia wystawiania boi i statków.
+fn can_adjust(state: &GameState, actor: PlayerId, token: &Token) -> bool {
+    state.phase == Phase::Setup
+        && token.placed_by == Some(actor)
+        && state.obstacles.order.last() == Some(&token.id)
+        && state.deployed.is_empty()
+        && state.devices.tokens.is_empty()
+        && state.obstacles.relocations.is_empty()
+}
+
+/// Uprawnienie z karty jest niezależne od tego, kto i kiedy położył żeton.
+pub fn can_pick_up(state: &GameState, actor: PlayerId, id: ObjectId) -> bool {
+    state.obstacles.token(id).is_some_and(|t| {
+        t.pose.is_some() && (can_adjust(state, actor, t) || can_relocate(state, actor))
+    })
 }
 
 pub(crate) fn place(
@@ -327,10 +346,12 @@ pub fn check(
         }
         return Ok(());
     }
-    if !state.obstacles.relocations.is_empty() {
-        return Err(RuleError::ObstacleTurn);
-    }
-    if t.placed_by.or_else(|| placing(state)) != Some(player) {
+    let allowed = if t.placed_by.is_some() {
+        can_adjust(state, player, t)
+    } else {
+        placing(state) == Some(player)
+    };
+    if !allowed {
         return Err(RuleError::ObstacleTurn);
     }
     site(state, t, pose, true)
@@ -438,6 +459,103 @@ pub(super) fn prevents_attack(state: &GameState, id: ObjectId, ship: &Ship) -> b
     })
 }
 
+/// W sesji graczy tryb Manual jest tylko stanem przed wyborem misji.
+/// Ćwiczenia skryptowe bez przeszkód nadal mają własny przebieg.
+pub(super) fn validate_live(
+    state: &GameState,
+    actor: PlayerId,
+    action: &Action,
+) -> Result<(), RuleError> {
+    use super::mission::Scenario;
+    if matches!(action, Action::Undo)
+        && let Some(entry) = state.player(actor).undo.last()
+    {
+        for op in &entry.ops {
+            match op {
+                UndoOp::Scenario { .. }
+                | UndoOp::ObstacleSelection { .. }
+                | UndoOp::Spawned { squad: true, .. }
+                    if state.phase != Phase::Setup
+                        || state.first_player.is_some()
+                        || state.first_player_roll().is_some() =>
+                {
+                    return Err(RuleError::FirstPlayerDecided);
+                }
+                UndoOp::ObstaclePose {
+                    id,
+                    relocated: false,
+                    ..
+                } if state
+                    .obstacles
+                    .token(*id)
+                    .is_none_or(|t| !can_adjust(state, actor, t)) =>
+                {
+                    return Err(RuleError::ObstacleTurn);
+                }
+                UndoOp::SatellitePlaced { index, .. }
+                    if state.phase != Phase::Setup
+                        || state.obstacles.started()
+                        || usize::from(*index) + 1 != state.mission.satellites().len() =>
+                {
+                    return Err(RuleError::SatelliteTurn);
+                }
+                _ => {}
+            }
+        }
+    }
+    if state.phase != Phase::Setup {
+        return Ok(());
+    }
+    let deploy = matches!(
+        action,
+        Action::SetPose { .. } | Action::PlaceBuoy { .. } | Action::NextPhase
+    );
+    match action {
+        Action::SetScenario {
+            scenario: Scenario::Manual,
+        } => Err(RuleError::ChooseMission),
+        Action::SetScenario { scenario }
+            if *scenario != state.mission.scenario && state.first_player.is_some() =>
+        {
+            Err(RuleError::FirstPlayerDecided)
+        }
+        Action::SelectObstacles { .. } if state.player(actor).squad.is_none() => {
+            Err(RuleError::SquadsRequired)
+        }
+        Action::SelectObstacles { .. } if state.first_player.is_some() => {
+            Err(RuleError::FirstPlayerDecided)
+        }
+        _ if deploy
+            || matches!(
+                action,
+                Action::RollCommit {
+                    spec: RollSpec::FirstPlayer,
+                    ..
+                } | Action::PlaceSatellite { .. }
+                    | Action::PlaceObstacle { .. }
+            ) =>
+        {
+            if state.mission.scenario == Scenario::Manual {
+                return Err(RuleError::ChooseMission);
+            }
+            if state.players.iter().any(|p| p.squad.is_none()) {
+                return Err(RuleError::SquadsRequired);
+            }
+            if state.obstacles.tokens.len() != TOTAL {
+                return Err(RuleError::ObstacleSelection);
+            }
+            if deploy && !state.mission.ready() {
+                return Err(RuleError::PlaceObjectives);
+            }
+            if deploy && !state.obstacles.ready() {
+                return Err(RuleError::PlaceObstacles);
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
 pub(super) fn validate(
     state: &GameState,
     actor: PlayerId,
@@ -525,10 +643,7 @@ pub(crate) fn undo(state: &mut GameState, actor: PlayerId, op: &UndoOp) -> Optio
             relocated,
         } => {
             let t = state.obstacles.token(*id)?;
-            if t.pose != Some(*to)
-                || (!relocated
-                    && (t.placed_by != Some(actor) || !state.obstacles.relocations.is_empty()))
-            {
+            if t.pose != Some(*to) || (!relocated && !can_adjust(state, actor, t)) {
                 return None;
             }
             if let Some(pose) = from {
@@ -542,7 +657,7 @@ pub(crate) fn undo(state: &mut GameState, actor: PlayerId, op: &UndoOp) -> Optio
                     site(state, t, *pose, true).ok()?;
                 }
             } else {
-                if state.obstacles.order.last() != Some(id) {
+                if *relocated {
                     return None;
                 }
                 if state

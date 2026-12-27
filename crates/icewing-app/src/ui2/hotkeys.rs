@@ -240,13 +240,15 @@ pub fn apply_cmds(
                 if let Some(s) = game.session.as_ref()
                     && s.pending_proposals() == 0
                     && rules::can_advance(s.state()).is_ok()
+                    && (!s.is_live_game()
+                        || rules::validate_live(s.state(), s.me(), &Action::NextPhase).is_ok())
                 {
                     inbox.0.push(GameCmd::Propose(Action::NextPhase));
                 }
             }
             UiCmd::Undo => {
                 if let Some(s) = game.session.as_ref()
-                    && undo_state(s).1.is_none()
+                    && undo_state(s, &game.names).1.is_none()
                 {
                     inbox.0.push(GameCmd::Propose(Action::Undo));
                 }

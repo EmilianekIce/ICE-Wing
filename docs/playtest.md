@@ -1,229 +1,192 @@
-# Próba z drugą osobą przez internet (etap 7)
+# Play a match and check synchronization
 
-Cel: sprawdzić na dwóch komputerach, że gra łączy się ticketem, oba okna pokazują ten sam stan
-i że gra przeżywa zerwanie sieci oraz restart programu gościa. Potrzeba ok. 20 minut.
+Use two copies of the same ICE-Wing build with **protocol 27** and **save format 24**. Both players need the same base pack. For a match saved with the previous format, keep the corresponding older executable and start it with `--offline`. See the [network protocol](protocol.md) for version history.
 
-## Przygotowanie (obie osoby)
+[Connect](#connect-two-players) · [Set up the table](#set-up-a-mission-with-obstacles) · [Play a round](#play-a-round) · [Check combat](#resolve-an-attack) · [Reconnect](#reconnect-and-resume) · [Run the scripts](#automated-interface-and-save-checks)
 
-1. Ta sama wersja programu: zbudowana z tego samego commitu (`cargo build --release -p icewing-app`,
-   plik `target\release\icewing.exe`) albo ten sam plik exe przesłany drugiej osobie.
-2. Paczka: **obie osoby mają tę samą paczkę** (ten sam folder `pack\` przesłany drugiej
-   osobie, `manifest.json` z tym samym `base_hash`). Dane kart w grze to zawsze wersja hosta:
-   gość z inną wersją bierze ją z magazynu albo pobiera z YASB (GitHub) po SHA hosta i dopiero
-   potem gra (szczegóły: "Różne wersje danych kart" niżej). Na samą próbę sieci można dalej
-   uruchomić obu z `--no-pack` (statki testowe nie potrzebują paczki).
-3. Windows może zapytać o dostęp do sieci dla `icewing.exe` - zezwolić (sieci prywatne wystarczą).
+## Connect two players
 
-Klucze i autozapisy są w `%APPDATA%\ICE-Wing\` (`host.key`, `guest.key`, `saves\`).
-Nie kasować ich w trakcie próby: stały `guest.key` pozwala gościowi wrócić do gry po restarcie.
+1. Enter a recognizable name on each start screen. The host chooses **Host a game**, then **Copy invite code**. Send the code privately to the other player.
+2. The guest pastes the code under **Join a game** and clicks **Join a game**. Keep the default connection settings for an internet test. Check that the names shown on both sides match the players.
+3. Each player imports a squad in XWS format. For a reproducible test, use [Rebels](scripts/training-rebels.json) and [Empire](scripts/training-empire.json). Copy the JSON from one file into each player's import panel.
+4. To compare the two clients, turn on **Diagnostics and network** in **Settings**. Open the game menu and expand **Diagnostics**. Once both clients have processed the same actions, compare the sequence number (`seq`), state hash and card data hash. Hover over the short hashes to see their full values. This setting leaves the rules unchanged.
 
-## Przebieg
+### One computer with two windows
 
-| Krok | Host (osoba A) | Gość (osoba B) | Co sprawdzić |
-|---|---|---|---|
-| 1 | `icewing --no-pack`, wpisać nazwę, **New game (host)** | `icewing --no-pack`, wpisać nazwę | U A panel "Host (player 1)", czerwona kropka "offline", po kilku s przycisk **Copy ticket** |
-| 2 | **Copy ticket**, wysłać ticket do B (komunikator) | wkleić ticket w pole "Ticket from the host" (Ctrl+V), **Join** | U obu zielona kropka "connected", nazwa przeciwnika, RTT w ms; w dzienniku "Connected to ..." |
-| 3 | **Place test ship: Kestrel** | **Place test ship: Wasp** | U obu dwa statki: 1 czerwony przy dolnej krawędzi A, 2 niebieski naprzeciw; przy statkach numer, nazwa i liczniki kadłub/tarcze 4/2 i 3/1 |
-| 4 | kliknąć statek 1, wybrać manewr na tarczy (np. `s3`), **Set dial** | to samo dla statku 2 | A widzi u statku 2 "dial set (hidden)" (bez manewru); B tak samo u statku 1 |
-| 5 | **Reveal**, potem **Execute** | **Reveal**, **Execute** | Statek przesuwa się płynnie po łuku/prostej u obu; dziennik pokazuje manewr |
-| 6 | ustawić manewry tak, żeby statki się zderzyły (np. kilka razy `s4` na siebie) | | Komunikat "Collision! ..." na górze ekranu u obu, ruch częściowy |
-| 7 | **Barrel roll** (L/R), **Boost**, **Undo move** | to samo dla swojego statku | Ruchy u obu jednakowe; Undo cofa ostatni ruch |
-| 8 | przeciągnąć statek myszą (Q/E obraca w trakcie), puścić | | Statek u B staje w tym samym miejscu |
-| 9 | taca kości: 3 czerwone, **Roll** | 2 zielone, **Roll** | Wynik rzutu (te same ścianki) u obu na tacy i w dzienniku |
-| 10 | zmienić Hull/Shields przyciskami -/+ | czat: wpisać tekst, Enter | Liczniki i czat widoczne u obu |
-| 11 | porównać w panelu **Diagnostics** linię `seq ... hash ...` | to samo | **Ta sama liczba seq i ten sam hash u obu** (najechanie myszą pokazuje pełny hash) |
-
-## Zerwanie sieci i powrót
-
-| Krok | Co zrobić | Oczekiwane |
-|---|---|---|
-| 12 | B wyłącza Wi-Fi (albo wyciąga kabel) | U A po ok. 5 s: kropka "offline", komunikat "Opponent disconnected", w dzienniku "Disconnected: ..." |
-| 13 | A w tym czasie wykonuje 2-3 akcje (ruch, rzut, czat) | U A działają od razu (host nie czeka na gościa) |
-| 14 | B włącza Wi-Fi | B łączy się sam (bez klikania) w ciągu kilku-kilkunastu s; w dzienniku B "Synced: N missed entries"; akcje z kroku 13 widoczne u B; hash znów równy |
-| 15 | B zamyka okno programu (albo zabija proces w Menedżerze zadań) | U A po chwili "offline" |
-| 16 | B uruchamia `icewing --no-pack`, wkleja **ten sam ticket**, **Join** | B wraca do tej samej gry (te same statki, dziennik), hash równy z A |
-| 17 | (opcjonalnie) A zamyka program i uruchamia ponownie, **Load a saved game (host)** -> najnowszy `host-...` | A wznawia grę z zapisu; ticket może się różnić (adresy), więc przesłać B aktualny; B dołącza i ma stan A |
-
-## Różne wersje danych kart (paczka i internet u obu)
-
-Każda kopia programu przy starcie sprawdza YASB w tle i może sama przejść na nowszą wersję,
-więc dwie osoby z tą samą paczką mogą mieć różne `data_hash`. Wersję w użyciu widać na ekranie
-startowym w sekcji **Card data** ("in use: <skrót> YASB <sha> XWA <wersja> <pochodzenie>") i
-w trakcie gry w panelu **Diagnostics** (linia `data <16 znaków>`; pełny skrót po najechaniu).
-
-| Krok | Co zrobić | Oczekiwane |
-|---|---|---|
-| D1 | A i B uruchamiają `icewing --pack <paczka>` (bez `--offline`) | Na ekranie startowym w **Card data** po kilku s wynik sprawdzenia ("up to date" albo "New card data from YASB ...") |
-| D2 | B w **Card data -> Versions in the store** przypina inną wersję niż A (**Pin**), np. "from the pack", jeśli A ma "from YASB" | U B "in use" pokazuje przypiętą wersję |
-| D3 | A hostuje, B dołącza ticketem | U B w dzienniku "The host uses different card data (...)", w panelu kółko i "Downloading the host's card data from YASB (...)..." (gdy wersji hosta nie ma w magazynie B) albo od razu dalej; potem komunikat **"Using host's card data <skrót>"**, zielona kropka, gra idzie. U A w dzienniku "The opponent has different card data ...; waiting for them to switch to yours." |
-| D4 | obaj porównują `data ...` w **Diagnostics** | **Ten sam skrót danych u obu**; hash stanu też równy |
-| D5 | B wychodzi (**Leave game**) | U B "in use" wraca do własnej (przypiętej) wersji; wersja hosta zostaje w "Versions" jako "from a host" |
-| D6 | B odpina wersję (**Unpin**) | B wraca do najnowszej własnej wersji |
-
-Kiedy gra **nie ruszy** (B zobaczy czerwony komunikat "Cannot play: the host's card data ... is
-not available (...)", kropka "offline"):
-- B uruchomił program z `--offline`, a wersji hosta nie ma w jego magazynie;
-- B nie ma internetu (albo GitHub nie odpowiada w 10 s) i nie ma wersji hosta w magazynie;
-- B ma inną paczkę bazową niż A ("the host uses a different pack"): trzeba tę samą paczkę.
-Danych kart host nie przesyła przez połączenie (decyzja projektu). Wyjście: **Leave game**,
-usunąć przyczynę, dołączyć ponownie tym samym ticketem.
-
-Host wczytujący zapis (**Load a saved game**) gra na wersji danych z zapisu, jeśli ją ma
-w magazynie (dziennik: "Using card data ... from the saved game."); jeśli nie ma, gra na
-bieżącej i pokazuje "Saved with card data ..., not available; using current."
-
-Pliki: magazyn `%APPDATA%\ICE-Wing\data\` (z `--data-dir X`: `X\data\`), ustawienie
-sprawdzania w `%APPDATA%\ICE-Wing\settings.ron`. Stan magazynu z wiersza poleceń:
-`icewing-cli data list --pack <paczka> --data-dir %APPDATA%\ICE-Wing\data`.
-
-## Co zgłosić
-
-- Numer kroku, który się nie udał, i co było widać (zrzut ekranu obu okien z panelem Diagnostics).
-- Czas od wyłączenia Wi-Fi do "offline" u hosta (krok 12) i od włączenia do "connected" u gościa (krok 14).
-- RTT z panelu (pokazuje, czy połączenie idzie bezpośrednio, czy przez relay).
-- Plik zapisu: `%APPDATA%\ICE-Wing\saves\` (`host-*.icesave` u A, `guest-*.icesave` u B); można
-  je porównać poleceniem `icewing-cli hash <plik>` (ten sam wynik = ten sam stan).
-
-## Bez internetu, na jednym komputerze
-
-```
-target\debug\icewing --no-pack --host --no-relay --bind 127.0.0.1:0 --ticket-file scratch\ticket.txt --data-dir scratch\p2
-target\debug\icewing --no-pack --join <zawartość scratch\ticket.txt> --no-relay --bind 127.0.0.1:0 --data-dir scratch\p2
-```
-
-Automatycznie (sprawdzone 2026-11-29, skrypty w `docs\scripts\`): `e7.ron` (jedna instancja
-z gościem-botem, zrzut), `e7-host.ron` + `e7-guest.ron` (dwie instancje, po 10 akcji, obie
-kończą `seq=28` z tym samym hashem), `e7-restart-*.ron` (gość zabity przy seq 9, host robi
-3 akcje, gość po restarcie dostaje `LogTail` z 3 wpisami, obie strony `seq=13`, ten sam hash).
-
-# Próba pełnej rozgrywki (etapy 10b i 10c, stan z 2026-12-02)
-
-Cel: sprawdzić z drugą osobą wygodę menu statku, czytelność kart, cofanie, wskazywanie i przebieg
-rundy z automatami. Zrzuty ekranu tego nie rozstrzygną: oceniają to ludzie. Przygotowanie jak wyżej,
-ale **z paczką** (`pack\` ta sama u obu, `icewing --pack <paczka>`), bo ikony manewrów, karty
-i dane kart są z paczki. Obie strony muszą mieć ALPN `icewing/26` i format zapisu 23.
-
-## Sterowanie
-
-| Co | Jak |
-|---|---|
-| Menu statku | klik lewym w statek (własny: tarcza, ruchy, zdolności; cudzy: stan tarczy bez treści, jego tarcza tylko do odczytu); `Esc` zamyka menu albo anuluje `Attack` |
-| Tarcza | klik w manewr w siatce (ikony manewrów z paczki, bez paczki kody `s2`, `bl3`) = zakryty wybór; zmiana wyboru = kolejny klik; **Reveal** odsłania, **Execute** wykonuje |
-| Ruchy | sekcja **Moves** (beczka, dopalacz...), **All moves**, **Other maneuver**; podgląd pozycji przed ruchem celowo nie istnieje (decyzja użytkownika), pokazuje się tylko wyrównanie beczki |
-| Akcje statku (krok 12a) | sekcja **Actions** w menu własnego statku: pasek akcji z kart w kolorach (skupienie, unik, kalkulacja, namierzenie, zagłuszenie, wzmocnienie, peleryna, przeładowanie, koordynacja), cel z listy **Target**; **Other actions** = akcje z kart spoza paska. Program pilnuje: stres blokuje akcje, ta sama akcja raz na rundę, czerwona daje stres, fioletowa zabiera Moc, zjonizowany tylko skupienie, zasięg celu (za daleko = odrzucenie po kliknięciu). Po zagłuszeniu statku z żetonami zagłuszający dostaje okno **Jam: choose a token** |
-| Żetony (krok 12a) | sekcja **Tokens** w menu każdego statku: `-` zdejmuje, `+FOC`, `+ION`... dokłada (także na statek przeciwnika, np. jony z broni); żetony widać jako krążki przy bazie i ikony pod kartą pilota w panelu |
-| Paski kart | W **Settings → Interface → Cards** wybierz **Names only**, **Names and descriptions** lub **Original cards**. W każdym widoku najedź na kartę, żeby zobaczyć pełny podgląd. Klawisz `C` przełącza panel. Ustawienie **Show cards on ship hover** (`H`) dotyczy tylko najechania na statek. |
-| Klawisze (UI.2) | `1`-`8` wybór własnego statku w kolejności inicjatywy (jak klik: menu przy statku), `Tab` / `Shift+Tab` następny / poprzedni własny statek na kolejce (w Planning: bez tarczy), `Enter` = **Next phase** (tylko gdy zasady pozwalają), `J` dziennik, `H` karty po najechaniu, `C` panel kart; nie działają, gdy kursor tekstowy jest w polu (czat, import) |
-| Dziennik i czat | domyślnie schowane (ustawienie `show_journal` w `settings.ron`), `J` pokazuje i chowa |
-| Planning | po ustawieniu tarczy w menu wybór sam przechodzi na następny własny statek bez tarczy (ustawienie `auto_next_dial`, domyślnie włączone) |
-| Cofanie | `Ctrl+Z` albo przycisk **Undo ...** nad dolnym paskiem: cofa ostatnią własną akcję razem z jej automatami (stres, Moc, odnawianie) |
-| Wskazywanie | `Alt` + klik w stół = pierścień, `Alt` + klik w statek = obrys, `Alt` + przeciągnięcie ze statku na statek = strzałka, `Alt` + klik w kartę = ramka karty; w menu statku **Point at this ship**. Znaczniki widzi tylko przeciwnik (i nadawca), znikają po 4-5 s i nie ma ich w dzienniku |
-| Kamera | prawy przycisk obraca, środkowy przesuwa, kółko przybliża, `T` widok z góry |
-| Ustawienie statków | przeciąganie lewym tylko w fazie `Setup` (`Q`/`E` obracają) |
-
-## Przebieg rundy
-
-1. **Setup**: obie strony importują eskadry (**Import squad (XWS)...** albo **Squads**), rozstawiają statki, **Next phase** (dowolna strona) = faza **Planning**, runda 1.
-2. **Planning**: każdy wybiera manewry na swoich statkach (kolejka: "needs a dial" / "dial set"). Gdy wszystkie tarcze są zakryte, jedna strona klika **Roll first player** (rzut uczciwy, wynik widzą obie strony), potem **Next phase**. Przy braku tarcz albo pierwszego gracza przycisk pokazuje, czego brakuje ("2 ships without a dial"); to stan, nie podpowiedź.
-3. **System**: bez listy statków (program nie podpowiada zdolności), **Next phase**.
-4. **Activation**: inicjatywa rosnąco; w kolejce świecą się statki, które są teraz na ruchu ("up now"). **Reveal**, potem **Execute** (albo ruch z sekcji Moves). Czerwony manewr daje stres, niebieski zdejmuje stres, fioletowy zabiera Moc (automaty w tym samym wpisie dziennika, jedno `Undo` cofa całość). Statek bez ruchu: **Pass**. Gdy wszystkie statki są aktywowane, **Next phase**.
-5. **Engagement**: inicjatywa malejąco. **Attack**, potem klik w statek przeciwnika (anuluje `Esc`) = deklaracja ataku; albo **Pass**. Od etapu 11 rdzeń sprawdza łuk i zasięg broni (wybór broni w menu, gdy statek ma kilka) i wpisuje do dziennika zasięg oraz liczbę kości ataku i obrony; łuki, pasma zasięgu i miarki są w sekcji **Measure** menu statku. Rzuty kośćmi ręcznie na tacy kości. Po ataku albo pasie wszystkich statków **Next phase**.
-6. **End**: program sam odnawia ładunki i Moc oraz czyści znaczniki rundy; **Next phase** = Planning, runda + 1 (tarcze usunięte, pierwszy gracz do ponownego rzutu).
-7. **Zdolności kart** (pod kartą własnego statku w panelu): **Spend charge**, **Spend Force**, **Use** i przyciski z `abilities.json` (np. zdolności klikalne i manewry zamienne: po odsłonięciu manewru menu pokazuje listę zamienników z kart, wybór zastępuje manewr). Przycisk tylko ogłasza użycie w dzienniku i zdejmuje ładunek; skutki (żetony, kości) gracz stosuje ręcznie.
-
-Czego program **celowo nie robi** (decyzje użytkownika): nie podpowiada ruchów ani zdolności "możliwych teraz", nie otwiera sam okien po zdarzeniach, nie pyta o użycie zdolności, nie pokazuje podglądu pozycji statku przed manewrem, nie rozstrzyga kości ani obrażeń (etapy 12-14), nie pilnuje kart łamiących kolejność faz (blokady dotyczą tylko przebiegu podstawowego; `Undo` nigdy nie jest blokowane).
-
-## Punkty do sprawdzenia z drugą osobą
-
-| Nr | Co zrobić | Oczekiwane |
-|---|---|---|
-| P1 | A wybiera manewr na swoim statku, B patrzy na ten statek | B widzi tylko "dial set", nigdzie (menu, dziennik, znacznik) treści manewru, aż A kliknie **Reveal** |
-| P2 | A zmienia wybór, **Reveal**, **Execute** | statek jedzie u obu tak samo, dziennik ma zakrycia (bez treści), odsłonięcie i ruch |
-| P3 | A `Ctrl+Z` po ruchu, potem jeszcze raz po zakryciu tarczy | statek wraca, menu znów pokazuje **Execute**; potem tarcza wraca do stanu sprzed wyboru; hash (Diagnostics) równy u obu |
-| P4 | A po manewrze czerwonym klika `Ctrl+Z` | stres znika razem z ruchem (jedno cofnięcie) |
-| P5 | `Alt` + klik w stół, w statek, przeciągnięcie ze statku na statek, `Alt` + klik w kartę | druga strona widzi pierścień, obrys, strzałkę, ramkę karty w kolorze wskazującego; po kilku s znikają; `seq` i hash bez zmian |
-| P6 | pełna runda: Planning, rzut o pierwszego gracza, System, Activation, Engagement, End | kolejka podświetla właściwe statki; `Next phase` przy niespełnionym warunku mówi, czego brakuje; po End kolejna runda zaczyna się od Planning |
-| P7 | zdolności: **Spend charge**, **Use**, manewr zamienny | wpis w dzienniku z nazwą karty; ładunek spada; `Ctrl+Z` cofa |
-| P8 | karty: najechanie na kartę w każdym z trzech trybów, `C`, strona B (**Flip**) | czytelność obrazów i tekstu, paski nie zasłaniają statków stojących blisko siebie; to ocenia człowiek |
-| P9 | menu przy 6-8 statkach blisko siebie | czy klik wybiera właściwy statek, czy menu nie zasłania stołu (ocena człowieka) |
-| P10 | porównanie `seq` i hash w **Diagnostics** na końcu | równe u obu |
-
-## Skrypty (bez człowieka)
-
-Sprawdzone 2026-12-02, skrypty w `docs\scripts\`:
-- `e10b-final.ron`: jedna instancja z botem (eskadry, menu z ikonami, karty, wskazanie) -> `scratch\e10b\final.png`.
-- `e10b6-host.ron` + `e10b6-guest.ron`: dwa procesy `icewing --host` / `icewing --join` na jednej maszynie (po ok. 10 akcji, jedno `Undo` po każdej stronie, pełna runda z `NextPhase` po obu stronach), obie strony kończą z tym samym `seq=... hash=...`.
-- Uruchomienie (świeże `--data-dir` dla każdej strony, bo gość z zapisem wznawia starą partię):
-```
-icewing --pack pack --data-dir scratch\e10b\h --offline --host --no-relay --bind 127.0.0.1:0 --ticket-file scratch\e10b\ticket.txt --script docs\scripts\e10b6-host.ron --exit-after 60
-icewing --pack pack --data-dir scratch\e10b\g --offline --join <zawartość ticketu> --no-relay --bind 127.0.0.1:0 --script docs\scripts\e10b6-guest.ron --exit-after 60
-```
-
-## Misja z przeszkodami
-
-Użyjcie tego samego programu z protokołem `icewing/26` i oddzielnych profili. Na jednym komputerze możecie wcześniej sprawdzić rozstawienie poleceniem `./docs/scripts/local-match.ps1 -Obstacles -Capture`. Udana próba kończy się dwoma identycznymi wierszami stanu po 24 akcjach, z osobnymi zrzutami i zapisami.
-
-1. Na dwóch komputerach wczytajcie listy z `docs/scripts/training-rebels.json` i `training-empire.json`. Wybierzcie misję, zatwierdźcie zestawy w `Obstacles`, rzućcie o kolejność i rozstawcie cele. Spróbujcie położyć przeszkodę za blisko krawędzi i na celu. Obie odmowy mają zostawić stan bez zmian.
-2. Wyłóżcie sześć przeszkód, w tym po jednej z zestawu drugiej osoby. Sprawdźcie obrót i przeciąganie. Rozstawcie statki w kolejności inicjatywy. Spróbujcie cofnąć ostatnie rozstawienie najpierw u drugiej osoby, potem u autora.
-3. Namierzcie przeszkodę i przelećcie przez gaz. Przerwijcie połączenie przed obowiązkowym rzutem. Po powrocie sprawdźcie utratę namierzeń, znacznik osłabienia i właściwego gracza przy rzucie. W walce sprawdźcie zasłonięcie i oba warianty kliknięcia celu przy równych liniach strzału.
-4. Rozegrajcie partię do końca. W Salvage dodatkowo wznówcie grę po restarcie gościa podczas wskazywania miejsca zrzutu. Porównajcie wynik i hash zapisów.
-
-## Zdolności kart w grze
-
-Do próby wybierz paczkę z programami kart. W obu oknach sprawdź ten sam hash danych. Kliknij kartę pilota lub ulepszenia w doku. Przy kilku zdolnościach wybierz nazwę. Moc i żetony statku pozostają w nagłówku. Pod nazwą pilota lub ulepszenia każdy ładunek ma własną ikonę. Przy długiej nazwie sprawdź, czy ikony zaczynają się pod ostatnim wierszem tytułu. Dostępne ładunki są żółte, a wydane czerwone. Po wydaniu ostatniego wszystkie ikony pozostają widoczne. W trybie graficznym ikony są w podpisie pod obrazem. Kliknięcie w rząd ikon na własnej karcie wydaje jeden ładunek. Koszt programu silnik pobiera sam.
-
-1. Wskaż cel na stole. Przy kilku celach panel zachowuje kolejność wskazania. Możesz usunąć statek krzyżykiem przy nazwie lub ponownym kliknięciem na stole. Zakończ przez **Confirm**. Przy pojedynczym celu klik wystarcza. **Cancel** lub **Esc** cofa rozpoczęcie własnej zdolności, jeśli to nadal ostatnia cofana akcja i czeka pierwszy wybór.
-2. Przy wyborze wariantu, żetonu lub karty odpowiada gracz, do którego należy decyzja. Jeżeli kilka ulepszeń może pokryć koszt, pod ich nazwami widać aktualne ładunki. Kliknij nazwę wybranej karty. Przy Vaderze z załogi daj celowi skupienie. Po wybraniu celu przeciwnik powinien zobaczyć wybór między usunięciem zielonego żetonu a obrażeniem.
-3. W walce kliknij kartę w odpowiednim oknie. Jeśli karta daje przerzut, zaznacz kości w panelu walki i wybierz **Reroll selected dice**. **Done** pozwala pominąć przerzut. Atak dodatkowy rozpocznij w zakładce **Attack**. Po zakończeniu zdolności nadal ręcznie kończysz każde okno modyfikacji.
-4. Przy tajnej karcie Zam zachowaj własny plik `*.icesecret` obok zapisu. Nie wysyłaj go przeciwnikowi. Bez niego nie można udowodnić wcześniejszego wyboru.
-
-Skrypty `uip-ability-target-open` i `uip-ability-roll-open` zatrzymują się przed wskazaniem celu lub rzutem. Warianty bez `-open` wykonują również ten krok. `uip-ability-bonus` używa wbudowanej karty testowej z trzema zdolnościami. W `uip-ability-multi` sprawdź, czy po anulowaniu i ponownym wyborze oba statki dostają skupienie, a zapłata pochodzi z Squadron relay. Do próby sieciowej użyj pary `uip-ability-host` i `uip-ability-guest` z oddzielnymi profilami.
-
-## Automatyczna próba interfejsu i zapisów
-
-Z katalogu repozytorium w PowerShell 7 uruchom poniższe polecenia dla paczki 26.
+From the repository root in PowerShell, point the script at the executable and pack you want to test. Its defaults use `target/debug/icewing.exe` and `pack`.
 
 ```powershell
-$bin = 'scratch/icewing-play-26'
-./docs/scripts/test-devices.ps1 -Bin $bin -Pack "$bin/pack" -AllBot
+cargo build --locked -p icewing-app -p icewing-cli
+./docs/scripts/local-match.ps1 -FromSetup
 ```
 
-Opcja `-AllBot` wybiera skrypty `uip-*.ron` z botem i krokiem `PrintHash`. Każdy dostaje osobny profil. Skrypt sprawdza kod wyjścia, zrzut ekranu i zgodność skrótu stanu z odtworzeniem zapisu przez CLI. Obejrzyj zrzuty, żeby ocenić układ okien i czytelność. Próba zatrzymuje się na pierwszym błędzie.
+This creates two separate profiles under `scratch/training`, connects the windows over loopback, imports both squads and selects **Scramble the Transmissions**. Take over at the setup roll. Use `-Exe` and `-Pack` to choose other paths. With `-Capture` the windows stay hidden and the script exits at the handoff point.
 
-Do szybkiego powtórzenia obu prób R2-D2 użyj `-Only uip-click-flow,uip-click-r2 -Frames 200` zamiast `-AllBot`. Pierwsza sprawdza odmowę w fazie System i ręczne wydawanie ładunków. Druga sprawdza zdolność po odsłonięciu tarczy i cofnięcie jej skutków. Parametr `-Frames` domyślnie wynosi 1200. Pary skryptów hosta i gościa uruchamia się oddzielnie.
+<a name="misja-z-przeszkodami"></a>
 
-## Próba urządzeń w dwóch procesach
+## Set up a mission with obstacles
 
-Trening `./docs/scripts/local-match.ps1 -Pack scratch/icewing-play-26/pack -RazorCrest` zaczyna się po siedmiu akcjach. Pod tytułem gospodarza znajduje się zakryta Contraband Cybernetics. Do odsłonięcia kliknij Razor Crest, potem **Reveal and equip**. Sprawdź obecność ulepszenia i jednego ładunku po obu stronach. Cofnij odsłonięcie, zamknij obie aplikacje i wznów z tych samych profili. Gospodarz powinien móc odsłonić tę samą kartę. W próbie automatycznej opcja `-Only 'uip-razor','uip-razor-choice'` skryptu `test-devices.ps1` obejmuje wybór podczas rozstawienia i osobną partię do chwili wyposażenia.
+Use **Scramble the Transmissions** for the first run. The host selects the mission. Keep both windows visible when checking setup order.
 
-Trening `./docs/scripts/local-match.ps1 -Pack scratch/icewing-play-26/pack -Docking` rozpoczyna się po sześciu akcjach. AP-5 jest na pokładzie Ghosta. Przed wypuszczeniem sprawdź, czy Ghost ma dodatkową broń tylną. W oknie Rebelii otwórz `Reserve`. Próba wypuszczenia przodem powinna zakończyć się odmową. Wybierz `Rear guides` i prostą 1. Sprawdź zniknięcie dodatkowej broni, pozwolenie na jedną akcję AP-5 i cofanie. W osobnej partii zniszcz nosiciela. Rozłącz gościa przed decyzją i ponownie po zadeklarowaniu manewru, przed rzutem obrażeń. Po powrocie sprawdź kolejność rozliczeń, brak zwykłej akcji oraz zgodność zapisu obu stron. Skrypty `uip-docking.ron` i `uip-emergency.ron` zatrzymują się na otwartym menu AP-5 i na wyborze awaryjnego wypuszczenia.
+1. **Check the obstacle lists.** ICE-Wing takes a valid set of three obstacles from each XWS list. If a list is missing its set, choose three different tokens in the gallery and click **Confirm selection**. Reopen **Obstacles** on the top bar to revise your set before the roll.
+2. **Roll first player.** Check that both players see the same result. Try placing an obstacle before completing the objectives. The game should reject it and leave the table unchanged.
+3. **Place the objectives.** In Scramble, the central satellite is already on the mat. Take turns placing the other two. Use `Q` and `E` to rotate by 15° or hold `Shift` for 1° steps. Click to place. Check the orientation from both windows.
+4. **Place all six obstacles.** The player whose turn it is can pick any remaining token, including one from the other player's set. Try a position too close to an edge and another overlapping an objective. Check the reason for each refusal, then pick a legal position. You can adjust the most recent obstacle you placed until the next placement. Once your opponent places a token, try dragging or undoing your earlier placement. It should stay put.
+5. **Deploy ships.** Follow the initiative order shown by the game. Drag a ship with the left mouse button and use `Q` or `E` to turn it. If it has a turret, set its initial facing under **Attack**. Check that deploying the next ship locks the previous ship's position and turret. Resolve any required card or device placements at their own steps.
+6. **Start round 1.** Choose **Next phase**. An incomplete setup should tell you what is missing. Both clients should enter Planning together.
 
-Trening `./docs/scripts/local-match.ps1 -Pack scratch/icewing-play-26/pack -Commandos` zaczyna się po siedmiu akcjach. Oddział Clan Wren jest już na stole. Wybierz `Remotes` i `Straight 2` w oknie Rebelii. Sprawdź cofnięcie i ponów ruch. Pomiń ruchy oraz ataki obu statków. Przy inicjatywie 2 wybierz w tym samym menu `Attack` i wskaż myśliwiec. Sprawdź zasięg 1, trzy czerwone kości i jeden pozostały ładunek. Przerwij połączenie przed rzutem. Po wznowieniu dokończ atak z ręcznym `Done` w każdym oknie. Gdy wypadnie skupienie, gracz oddziału może wskazać jedną kość i użyć `Commando team`. Drugie użycie w tym samym ataku powinno zostać odrzucone. Wersja `-Capture` sprawdza samo dojście do początku aktywacji i odtworzenie obu zapisów.
+## Player controls
 
-Trening `./docs/scripts/local-match.ps1 -Pack scratch/icewing-play-26/pack -Remotes` zaczyna się w fazie System drugiej rundy. Przy `-Capture` po 21 akcjach sprawdź obie kopie gry i odtworzenia. W próbie ręcznej wybierz w menu `Remotes` prowadnicę DRK-1 i szablon prędkości 2. Próba ponownego ruchu w tej fazie powinna zostać odrzucona. Przejdź do Activation. Pomiń oba bombowce i wykonaj manewr Major Vonrega. Po nałożeniu na rój jego właściciel wybiera prowadnice. Cofnij wybór, sprawdź drugą stronę, pomiń ataki i rozlicz trafienie krytyczne przy inicjatywie 0 w oknie myśliwca. W osobnej próbie zaatakuj obiekt zdalny i przejdź wszystkie okna modyfikacji, w tym ręczne `Done`.
+These shortcuts apply to the player window. Click outside chat and other text fields before testing them. Press `F1` for the in-game reference.
 
-Wariant `./docs/scripts/local-match.ps1 -Pack scratch/icewing-play-26/pack -Buoys` oddaje sterowanie po 14 akcjach. Dla Sensor Buoy Suite wybierz w menu `Remotes` swój statek po ustawieniu przeszkód. Obróć boję klawiszem Q lub E. Kliknięcie tuż przy krawędzi ma pozostawić narzędzie z wybranym obrotem i pokazać powód odmowy. Powtórz próbę bliżej środka. Po pierwszej boi sprawdź odmowę rozstawienia statku, a po drugiej poprawne rozstawienie. Przed zaangażowaniem statku z Sensor Buoy Suite kliknij kartę i wskaż cel w R0–1 swojej boi.
+| Task | Control |
+| --- | --- |
+| Select a ship | Left click, or `1`–`8` for your own ships in initiative order |
+| Cycle through ships | `Tab` or `Shift+Tab` |
+| Reveal and execute a dial | `Space` once per step |
+| Start an attack | `A`, then click a target |
+| Cancel a selection, deselect or open the game menu | `Esc` |
+| Advance the phase | `Enter` |
+| Request an undo | `Ctrl+Z` |
+| Toggle cards, card previews on hover, or journal and chat | `C`, `H` or `J` respectively |
+| Orbit, pan or zoom | Right drag, middle drag or mouse wheel |
+| Top view or focus on the selected ship | `T` or `F` |
+| Point something out | Hold `Alt` and click the table, a ship or a card. Drag from ship to ship for an arrow. |
 
-Wariant `./docs/scripts/local-match.ps1 -Pack scratch/icewing-play-26/pack -Detonations` otwiera koniec aktywacji po 18 akcjach. Gospodarz wybiera kolejność wybuchu Blazer Bomb i dwóch Thermal Detonators w panelu `Resolve next device`. Wybierz najpierw Blazer Bomb. W oknie gościa wykonaj rzut dla myśliwca. Sprawdź, czy po rozliczeniu pojawia się Blaze z bezpiecznikiem, oba detonatory nadal czekają, a chmura Electro-Chaff pozostaje na stole. Zakończ każdą detonację i przejdź do walki. W trybie `-Capture` sprawdzany jest stan sprzed wyboru oraz odtworzenie obu zapisów.
+A shared pointer should disappear after a few seconds without changing `seq` or the state hash. Check this while both players are idle.
 
-Automatyczne sprawdzenie urządzeń i akcji przyznawanych przez karty uruchamia `./docs/scripts/test-devices.ps1 -Pack scratch/icewing-play-26/pack`. Wskaż `-Bin scratch/icewing-play-26`, aby użyć wersji treningowej. Opcja `-RemotesOnly` ogranicza próbę do boi, sondy, roju i komandosów. Każda próba ma osobny profil, zrzut ekranu i odtworzenie zapisu przez CLI. Wyniki trafiają do nowego podkatalogu w `scratch/device-check`.
+## Play a round
 
-Do ćwiczeń z interfejsem użyj `./docs/scripts/local-match.ps1 -Pack scratch/icewing-play-26/pack -Devices`. Na środku maty zobaczysz minę zbliżeniową, a po bokach dwie bomby. Po aktywacji czterech statków wybierz kolejność w `Resolve next device`. Sprawdź bezpiecznik i żetony jonów. Skrót z `-Capture` tworzy zrzuty bez pokazywania okien. Jeżeli w katalogu programu jest `icewing-cli.exe`, odtwarza też oba zapisy i porównuje ich hash z wynikami obu procesów.
+Players decide when to use optional effects. Click a pilot or upgrade card to try its ability. The game checks the attempt, resolves mandatory effects and pauses for required decisions or rolls. An icon on an action bar does not guarantee that the action is legal.
 
-Po przyznaniu dodatkowej akcji przez Ahsokę kliknij kartę Hondo, anuluj pierwszy wybór celu, użyj jej ponownie i sprawdź koordynację oraz zagłuszenie. Ścieżkę odtwarza `uip-ability-ahsoka-hondo.ron`. Dla Vulta Skerrisa próbę powtórzenia tej samej akcji, odmowy i cofania opisuje `uip-ability-granted-card.ron`.
+| Phase | What to do | What to verify |
+| --- | --- | --- |
+| Planning | Select a maneuver for each ship that needs a dial. Change one choice, then click **Roll first player** once all dials are set. | The opponent sees that a dial is set, without seeing the maneuver. A normal dial change after the roll is refused. |
+| System | Use any chosen card effects and resolve required device or remote steps. Click **Next phase** when finished. | Required choices go to the right player. Optional abilities do not appear as recommendations. |
+| Activation | Work from low to high initiative. Select **Reveal**, then **Execute**. Use the ship's action bar or a card at the appropriate step. | Check stress, Force, linked action costs and partial movement after a collision. A maneuver cannot be skipped by passing. Test an action outside its window and a repeat of an action already performed. |
+| Engagement | Work from high to low initiative. Choose a weapon and **Attack**, or **Pass**. | Check the target, range, obstruction and dice on both clients. Follow the [attack sequence](#resolve-an-attack). |
+| End | Resolve outstanding effects and compare mission scores. Advance to the next round if the game continues. | Check token cleanup, recurring charges and Force recovery. The next Planning phase calls for new dials and a new first-player roll. |
 
-1. Po zbudowaniu CLI uruchom `./docs/scripts/test-session.ps1 -Scenario devices`. Host zrzuca bombę, cofa wpis i ponawia zrzut. Każdy gracz rozlicza obrażenie własnego statku. Po przejściu do walki oba procesy i odczyty obu zapisów powinny mieć taki sam hash.
-2. W interfejsie przetestuj zrzut przy krawędzi. Po odmowie sprawdź liczbę ładunków i spróbuj ponownie w prawidłowej pozycji. Sprawdź zmianę bezpiecznika i cofnięcie przejścia fazy.
-3. Dla próby wznowienia wystaw minę pod dwoma statkami. Przed wskazaniem statku przerwij połączenie. Po powrocie gracza sprawdź, kto dokonuje wyboru, kto rzuca kośćmi, czy mina znika tylko raz i czy obaj gracze zachowują zgodny stan.
+The free **Measure** tab is available during setup. In a round, check that the relevant range or arc overlay closes when the targeting step ends. A barrel roll offers alignment choices without a preview of the ship's final position.
 
-Próby CLI ze wznowieniem po restarcie i ze starszym zapisem gościa uruchamia `cargo test -p icewing-cli --test device_resume`. Obejmują drugi szablon, wybór ofiary miny, kolejność wybuchów i rzuty gościa.
+### Resolve an attack
 
-## Próba wydajności na zintegrowanej grafice
+1. Try an out-of-arc or out-of-range target first. The game should explain the refusal. Choose a legal target and compare the weapon, range and dice counts. When equally short lines differ in obstruction, use `Shift` while clicking to choose the obstructed line.
+2. The attacker clicks **Roll** for the red dice. The defender modifies attack dice first, then the attacker.
+3. The defender rolls the green dice. The attacker modifies defense dice first, then the defender.
+4. In each modification window, the player shown chooses any effects and clicks **Done**, even when making no changes. For a card that grants a reroll, select the dice and use **Reroll selected dice**.
+5. Follow the windows before and after neutralization, with the attacker first in each pair. The defender handles neutralization. Follow **Done** or **Apply damage** as displayed. Compare hits, critical hits, shields lost and damage dealt. The dice trays and journal should agree on both clients.
 
-Po zakończeniu pozostałych prób uruchom w PowerShell 7 z katalogu projektu
+Check that a player cannot skip the other player's window, edit a die face, hand out arbitrary tokens or freely adjust hull and shields. During the round, turning a turret requires a rotate action or a card effect. An invalid attempt should leave the confirmed state unchanged.
+
+### Check card decisions and undo
+
+- For multiple targets, select ships in the intended order. Remove one with the cross or by clicking it again, then choose **Confirm**. A single target needs only one click. Test **Cancel** or `Esc` while your own ability is waiting for its first choice and its activation is still undoable.
+- For a choice made by the opposing player, check both screens. When using Darth Vader as crew, choose a target that already has a focus token. Check which player chooses between losing a green token and taking damage.
+- Compare available and spent charges before and after use. The game pays the ability cost. Confirm that the last spent charge remains visible and the row fits below a wrapped title.
+- Try `Ctrl+Z` on a reversible move. Check that its automatic effects also revert. Compare the resulting state on both clients. A resolved roll cannot be undone. An earlier move cannot be undone to bypass an attack already in progress.
+
+## Reconnect and resume
+
+Use separate computers and networks for this check. Keep each player's original profile throughout the test. The guest's saved identity lets the host recognize a returning player.
+
+1. Disconnect the guest during a required choice, such as a device roll or dice modification. Record how long it takes the host to notice. Check that the host cannot answer a question assigned to the guest.
+2. Restore the guest's connection and wait for synchronization. Compare `seq` and both hashes. Confirm that the same player still owns the choice and that resolving it applies the effect exactly once.
+3. Repeat with a guest restart. Join from the same profile using the current invitation. If the host also restarted, select the save under **Continue** to resume hosting and send the new invite code privately.
+4. Repeat while a private choice is pending, such as a hidden Zam card. Keep the matching `.icesecret` file alongside the save. Confirm that the owner can reveal the original choice after reconnecting.
+5. With a matching CLI build, run `icewing-cli hash <save.icesave>` on each machine for saves taken at the same sequence number. Compare the results with each other and the in-game state hash.
+
+If card versions differ, the guest should switch to the host's data using the local store or an available YASB download. A different base pack, or a missing version while offline, can prevent joining. After leaving the game, check that the guest's own card data selection returns.
+
+## Check the observer and replay
+
+Either player can open **Observer · OBS** from the game menu. Choose a resolution and click **Open observer window**. A separate local window should show the mat, deployed ships, objectives, obstacles and devices. Check that player chat, unrevealed dials, private choices and placement previews stay off the broadcast.
+
+In the observer, click a ship to follow it, use `F` to reverse the table and `Esc` to restore the full view. Pause with `Space`, step through a move with the arrow keys and press `End` to return to live play. Check that seeking clears any previous movement or attack animation. Use `Tab` to hide the director controls before recording.
+
+After the game, find the host's save under **Continue** and click **Replay**. Compare the final score and public events with the live view. See [ICE-Wing Observer for OBS](watch.md) for capture settings and replay controls.
+
+When reporting a problem, include the build, phase, action, expected result and the last matching sequence number. Crop screenshots to remove invitation codes, chat and hidden information. Keep saves, private choice files, player name files and profile keys on the players' machines.
+
+<a name="automatyczna-próba-interfejsu-i-zapisów"></a>
+
+## Automated interface and save checks
+
+Run these commands from the repository root in PowerShell 7 on Windows. The examples assume the debug binaries built above and a local `pack` directory. Each test uses fresh profiles. Keep the output directory printed by each script for troubleshooting.
 
 ```powershell
-./docs/scripts/test-performance.ps1 -Bin scratch/icewing-play-26 -Pack scratch/icewing-play-26/pack -Adapter 'AMD Radeon(TM) Graphics'
+./docs/scripts/local-match.ps1 -FromSetup -Capture
+./docs/scripts/local-match.ps1 -Obstacles -Capture
+./docs/scripts/test-devices.ps1 -Only uip-live-setup,uip-live-round,uip-live-attack,uip-live-wings
 ```
 
-Dla innego układu podaj jego nazwę z dziennika Bevy. Skrypt sprawdza wybór adaptera i presetu w logu, tworzy oddzielne profile oraz zachowuje zrzuty, skrypty i `samples.csv` w nowym katalogu pod `scratch/performance`. W dwóch ujęciach tej samej sceny z dziewięcioma statkami mierzy Low i Medium w 1920×1080. Po 300 klatkach rozgrzewki zapisuje trzy próby po 300 klatek. Opcje `-View close`, `-Preset medium`, `-Size 1280x720` i `-Samples 1` pozwalają zawęzić próbę. Zapisuj również najdłuższe czasy klatek. Wynik dotyczy ustalonego ujęcia po animacji ruchu.
+The first two runs compare the host and guest at `seq=5` and `seq=24` respectively. If `icewing-cli.exe` is next to the game, they also replay both saves and check the hashes. The four single-window tests use a second player in the same process.
+
+| Scenario | Check |
+| --- | --- |
+| [uip-live-setup](scripts/uip-live-setup.ron) | XWS obstacles, two rotated satellites, rejected early placements, six obstacles and ten deployed ships |
+| [uip-live-round](scripts/uip-live-round.ron) | Two rounds, rejected actions, a full attack and entry into round 3 |
+| [uip-live-attack](scripts/uip-live-attack.ron) | A prepared engagement with normal rules enabled for combat. Test illegal edits, timing and the attack overlay. |
+| [uip-live-wings](scripts/uip-live-wings.ron) | A configuration card used at the correct time, its effect on the attack and rejected attempts at other times |
+
+To check the observer, use the path to one of the resulting saves with several public events. For example, replace the sample path below with the save from `uip-live-round`.
+
+```powershell
+./docs/scripts/test-observer.ps1 -Save 'scratch/match/host.icesave' -Pack pack
+```
+
+The script checks multiple replay frames for a visible mat. Inspect the screenshots for correct ship positions and legible labels. A texture check alone cannot verify either.
+
+For broader coverage, run `./docs/scripts/test-devices.ps1 -AllBot`. This selects `uip-*.ron` scripts with a bot and a `PrintHash` step. Each run checks the exit code, screenshot and CLI replay hash. It stops on the first failure. Use `-Only uip-click-flow,uip-click-r2 -Frames 200` for the two R2-D2 cases or `-RemotesOnly` for buoys, probes, swarms and commandos.
+
+### Prepared scenarios for two windows
+
+Run `./docs/scripts/local-match.ps1` with one option from the table. These fixtures can prearrange positions and bypass steps to reach a specific test. For a normal match starting at setup, use `-FromSetup`. Adding `-Capture` checks the state at handoff, before the manual steps below.
+
+| Option | What to check after handoff |
+| --- | --- |
+| `-RazorCrest` | Choose **Reveal and equip** and check Contraband Cybernetics and its charge. Undo the reveal, restart both clients and reveal the same choice again. |
+| `-Docking` | Check the Ghost's rear weapon with AP-5 docked. Try the front guides, then **Rear guides** and a speed-1 straight. Verify the extra weapon disappears and AP-5 has one action. Repeat with an emergency deployment and disconnect before the damage roll. |
+| `-Commandos` | Move Clan Wren with **Remotes** and **Straight 2**. Undo and repeat. At initiative 2, test the range-1 attack with three red dice and one remaining charge. Check that the team cannot use its dice effect twice in one attack. |
+| `-Remotes` | Move the DRK-1 with a speed-2 template. Try to move it twice in System. On a swarm overlap, check the guide choice, undo and the effect at initiative 0. In another run, attack a remote and check the modification windows. |
+| `-Buoys` | Select the carrier under **Remotes**. Rotate a buoy, try the edge, then retry closer to the center. Check that the angle survives rejection and both buoys are placed before deployment. Test the card against a target at range 0–1 of a buoy. |
+| `-Devices` | Check the proximity mine and two bombs. After activation, choose the order in **Resolve next device** and verify fuse and ion effects. Reconnect while choosing between two ships overlapping a mine. |
+| `-Detonations` | Resolve the Blazer Bomb first. Check the guest's roll, the new Blaze with its fuse, both pending Thermal Detonators and the Electro-Chaff Cloud. Finish each detonation before engagement. |
+
+For a headless pair of CLI clients, use `./docs/scripts/test-session.ps1 -Scenario devices`. Check the drop, undo, second drop and damage resolution for each ship. Run `cargo test -p icewing-cli --test device_resume` for restart cases involving templates, mine victims, detonation order and guest rolls.
+
+Other useful fixtures include [multiple targets](scripts/uip-ability-multi.ron), [a granted action with a target choice](scripts/uip-ability-ahsoka-hondo.ron), [a repeated action](scripts/uip-ability-granted-card.ron) and [emergency deployment](scripts/uip-emergency.ron). The two-client `uip-ability-host` and `uip-ability-guest` scripts need separate profiles.
+
+### Integrated graphics performance
+
+Close other test clients and wait for compilation to finish. Use the adapter name from Bevy's log.
+
+```powershell
+./docs/scripts/test-performance.ps1 -Bin target/debug -Pack pack -Adapter 'AMD Radeon(TM) Graphics'
+```
+
+The script verifies the adapter and graphics preset in the log. It measures two views of a nine-ship scene at 1920×1080 with Low and Medium graphics. Each view warms up for 300 frames before three samples of 300 frames each. Check both the average and the longest frame in `samples.csv` under `scratch/performance`. The measurements cover a stationary camera after movement ends. For a shorter test, add `-View close -Preset medium -Size 1280x720 -Samples 1`.
+
+## Historical test cases
+
+The following cases preserve the earlier test plans for comparison. Their old menu labels, manual editing controls and unrestricted undo behavior belong to previous builds. Use the current steps above when testing protocol 27.
+
+### Stage 7 — connection and data versions
+
+- **Steps 1–11.** On a test table without a pack, the host and guest placed Kestrel and Wasp, committed hidden dials, revealed them, executed moves and tried a collision. They compared the journal, dice, counters and final state hash.
+- **Steps 12–17.** The guest disconnected and later rejoined with the original profile. The host continued for several entries. The test compared the log tail and hashes after reconnection, a guest restart and a host restart.
+- **D1–D6.** The guest pinned a different card data version, joined the host, compared the active data hash, left, checked that the pinned version returned and unpinned it. The failure cases covered an incompatible base pack and an unavailable host version.
+- [Single-process test](scripts/e7.ron), [host](scripts/e7-host.ron) and [guest](scripts/e7-guest.ron) covered the original connection flow. The [restart host](scripts/e7-restart-host.ron) and guest [before](scripts/e7-restart-guest1.ron) and [after](scripts/e7-restart-guest2.ron) restart exercised recovery of three missed entries. The historical two-client and restart runs ended at `seq=28` and `seq=13` respectively.
+
+### Stages 10b and 10c — controls and a complete round
+
+| Case | Original check |
+| --- | --- |
+| P1–P2 | Change a hidden dial, verify secrecy on the other client and compare both views after revealing and executing it. |
+| P3–P4 | Undo a move and its stress cost. The original cases also used unrestricted dial undo. |
+| P5 | Compare shared pointers and confirm that they leave the log unchanged. |
+| P6–P7 | Advance through a full round and compare card costs, replacement maneuvers and journal entries. |
+| P8–P9 | Inspect hover previews, both sides of cards, text wrapping and selection in a cluster of six to eight ships. |
+| P10 | Compare the final sequence number and state hash. |
+
+The [single-window fixture](scripts/e10b-final.ron) used a bot. Its [host](scripts/e10b6-host.ron) and [guest](scripts/e10b6-guest.ron) counterparts ran in separate processes, each with a fresh profile and one undo per side.

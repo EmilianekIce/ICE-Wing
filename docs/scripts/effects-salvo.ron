@@ -1,0 +1,22 @@
+// ICEWING_TABLE_FRAME=shot:0.30 pokazuje lot wiązek, shot:0.54 trafienie.
+// Ustalony wynik dla powtarzalnego zrzutu osłony. Tryb skryptowy.
+(host: true, bot: true, steps: [
+    Setting("graphics.preset","high"),
+    Camera(focus: (0.0, 0.0), heading: 280.0, pitch: 51.0, distance: 340.0),
+    Squad("uip-ability-crack-shot.json"),
+    Guest(Squad("uip-ability-guest.json")),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: -100000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 0, y: 110000, heading: 180000)))),
+    Act(SetPhase(phase: Engagement, round: 1)),
+    OpenMenu(1), Engage(ship: 1, target: 2),
+    CombatNext, Guest(CombatNext),
+    SetFace(die: 0, face: Hit), SetFace(die: 1, face: Hit),
+    CombatNext, Guest(CombatNext),
+    Guest(SetFace(die: 0, face: Blank)), Guest(SetFace(die: 1, face: Blank)),
+    CombatNext, Guest(CombatNext), CombatNext,
+    Guest(CombatNext), CombatNext, Guest(CombatNext),
+    WaitSeq(26), CloseMenu,
+    ExpectCounter(ship: 2, counter: Shields, value: 0),
+    PrintHash,
+])

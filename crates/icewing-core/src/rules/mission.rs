@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Effects, Point, RuleError, destroyed, point_range, range_band};
-use crate::geometry::{BaseSize, ObjectId, Vec2};
+use super::{Effects, Point, RuleError, destroyed, range_band};
+use crate::geometry::{BaseSize, ObjectId, Pose, objective_shape};
 use crate::state::{ActionKind, Counter, Phase, Ship, UndoOp};
 use crate::{Action, Event, GameState, PlayerId};
 
@@ -19,8 +19,6 @@ pub(crate) use caches::{
 
 pub const LAST_ROUND: u16 = 12;
 pub const TARGET: u16 = 50;
-/// Średnica 36 mm (Dim.mm_baseSize.objective w module stołu).
-pub const SATELLITE_RADIUS_MM: f64 = 18.0;
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Scenario {
@@ -52,19 +50,36 @@ const CENTER: Point = Point { x: 0, y: 0 };
 pub struct Markers {
     positions: Vec<Point>,
     first: Option<PlayerId>,
-    placed: Vec<u64>,
+    /// Numer wpisu i orientacja każdego celu poza centralnym.
+    placed: Vec<(u64, i32)>,
     claims: [Option<(PlayerId, u64)>; 3],
 }
 
 impl Markers {
+    fn heading(&self, index: usize) -> i32 {
+        index
+            .checked_sub(1)
+            .and_then(|i| self.placed.get(i))
+            .map_or(0, |&(_, heading)| heading)
+    }
+
+    fn poses(&self) -> impl Iterator<Item = Pose> + '_ {
+        self.positions
+            .iter()
+            .enumerate()
+            .map(|(i, p)| Pose::new(p.x, p.y, self.heading(i)))
+    }
+
     pub(crate) fn valid(&self, scenario: Scenario, seq: u64) -> bool {
         let n = self.positions.len();
         if n > scenario.count()
             || (scenario != Scenario::Manual && self.positions.first() != Some(&CENTER))
             || self.placed.len() != n.saturating_sub(1)
             || (n > 1) != self.first.is_some()
-            || self.placed.iter().any(|&s| s == 0 || s > seq)
-            || !self.placed.windows(2).all(|s| s[0] < s[1])
+            || self.placed.iter().any(|&(s, heading)| {
+                s == 0 || s > seq || !(0..crate::geometry::FULL_TURN).contains(&heading)
+            })
+            || !self.placed.windows(2).all(|s| s[0].0 < s[1].0)
             || self
                 .claims
                 .iter()
@@ -74,15 +89,10 @@ impl Markers {
             return false;
         }
         let Some(first) = self.first else { return true };
-        (1..n).all(|i| {
-            placement(
-                scenario,
-                &self.positions[..i],
-                self.positions[i],
-                placer(first, i),
-            )
-            .is_ok()
-        })
+        self.poses()
+            .enumerate()
+            .skip(1)
+            .all(|(i, pose)| placement(scenario, self, i, pose, placer(first, i)).is_ok())
     }
 }
 
@@ -104,37 +114,30 @@ pub fn placing(state: &GameState) -> Option<PlayerId> {
 
 fn placement(
     scenario: Scenario,
-    positions: &[Point],
-    center: Point,
+    markers: &Markers,
+    index: usize,
+    pose: Pose,
     player: PlayerId,
 ) -> Result<(), RuleError> {
-    // Odległość mierzymy od krawędzi żetonów, nie od ich środków.
-    let radius = (SATELLITE_RADIUS_MM * 1000.) as i64;
-    let edge = |coord: i32| 457_200 - i64::from(coord).abs() - radius;
-    let own = matches!(scenario, Scenario::Assault | Scenario::Salvage) && positions.len() <= 2;
-    let side = if (player == PlayerId::Host) == own {
-        -1
+    let shape = objective_shape(pose);
+    let (min, max) = shape.bounds();
+    let own = matches!(scenario, Scenario::Assault | Scenario::Salvage) && index <= 2;
+    let extent = if (player == PlayerId::Host) == own {
+        -min.y
     } else {
-        1
+        max.y
     };
-    let distance = 457_200 - radius - side * i64::from(center.y);
-    if edge(center.x) < 0 || edge(center.y) < 0 || !matches!(range_band(distance), Some(2..=4)) {
+    let distance = 457_200 - libm::round(extent * 1000.) as i64;
+    if !shape.on_mat() || !matches!(range_band(distance), Some(2..=4)) {
         return Err(RuleError::SatelliteEdge);
     }
-    let gap = |p| point_range(p, center).0 - 2 * radius;
-    if range_band(gap(CENTER)) != Some(3)
-        || positions
-            .iter()
-            .skip(1)
-            .any(|&p| gap(p) <= 2 * super::RANGE_BAND_UM)
-    {
-        return Err(RuleError::SatelliteRange);
+    for (i, previous) in markers.poses().take(index).enumerate() {
+        let gap = shape.distance_um(&objective_shape(previous));
+        if gap <= 2 * super::RANGE_BAND_UM || (i == 0 && range_band(gap) != Some(3)) {
+            return Err(RuleError::SatelliteRange);
+        }
     }
     Ok(())
-}
-
-fn mm(point: Point) -> Vec2 {
-    Vec2::new(f64::from(point.x) / 1000., f64::from(point.y) / 1000.)
 }
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -192,12 +195,52 @@ impl Score {
 }
 
 impl Mission {
-    pub(super) fn original_objectives(&self) -> &[Point] {
-        &self.markers.positions
+    /// Stan znaczników do renderowania. Bez wpisów logu przypisanych do
+    /// punktów, roszczeń, ustawień i końca gry. Nie jest migawką do wznowienia.
+    pub fn public_board(&self) -> Self {
+        Self {
+            scenario: self.scenario,
+            markers: Markers {
+                positions: self
+                    .satellites()
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &p)| if self.on_table(i) { p } else { CENTER })
+                    .collect(),
+                placed: self.markers.placed.iter().map(|&(_, a)| (0, a)).collect(),
+                claims: self.markers.claims.map(|v| v.map(|(p, _)| (p, 0))),
+                ..Default::default()
+            },
+            caches: self.caches.public_board(),
+            ended: self.ended.map(|_| 0),
+            ..Default::default()
+        }
+    }
+
+    pub(super) fn original_objectives(&self) -> impl Iterator<Item = Pose> + '_ {
+        self.markers.poses()
     }
 
     pub fn satellites(&self) -> &[Point] {
         self.caches.locations(&self.markers.positions)
+    }
+
+    /// Cel środkowy jest ustawiany automatycznie pod kątem 0.
+    pub fn heading(&self, index: usize) -> i32 {
+        self.markers.heading(index)
+    }
+
+    /// Położenie celu na macie. Holowanie i oczekiwanie na zrzut zdejmują żeton.
+    pub fn objective_pose(&self, index: usize) -> Option<Pose> {
+        self.on_table(index).then(|| {
+            let p = self.satellites()[index];
+            Pose::new(p.x, p.y, self.heading(index))
+        })
+    }
+
+    fn within_one(&self, ship: &Ship, index: usize) -> bool {
+        self.objective_pose(index)
+            .is_some_and(|pose| satellite_distance(ship, pose) <= super::RANGE_BAND_UM)
     }
 
     pub fn control(&self, index: usize) -> Option<PlayerId> {
@@ -446,7 +489,7 @@ pub(super) fn validate(
         } if state.phase == Phase::Setup && state.mission.markers.first.is_some() => {
             Err(RuleError::FirstPlayerDecided)
         }
-        Action::PlaceSatellite { center } => {
+        Action::PlaceSatellite { center, heading } => {
             if state.phase != Phase::Setup || state.mission.ready() {
                 return Err(RuleError::WrongPhase);
             }
@@ -458,8 +501,9 @@ pub(super) fn validate(
             }
             placement(
                 state.mission.scenario,
-                state.mission.satellites(),
-                *center,
+                &state.mission.markers,
+                state.mission.markers.positions.len(),
+                Pose::new(center.x, center.y, *heading),
                 actor,
             )
         }
@@ -480,9 +524,10 @@ pub(super) fn validate(
             }
             // Jeżeli w zasięgu jest inny cel, wybór nielegalnego celu wymaga poprawy.
             // Brak jakiegokolwiek celu oznacza nieudaną próbę, która zużyje akcję.
-            let positions = state.mission.satellites();
-            let in_range = |&pos: &Point| satellite_distance(s, mm(pos)) <= super::RANGE_BAND_UM;
-            if !in_range(&positions[usize::from(*satellite)]) && positions.iter().any(in_range) {
+            let in_range = |index| state.mission.within_one(s, index);
+            if !in_range(usize::from(*satellite))
+                && (0..state.mission.satellites().len()).any(in_range)
+            {
                 return Err(err);
             }
             validate_white(state, *ship, s, ActionKind::Scramble)
@@ -524,12 +569,17 @@ fn validate_white(
     Ok(())
 }
 
-pub(crate) fn place(state: &mut GameState, center: Point, actor: PlayerId) -> (Event, UndoOp) {
+pub(crate) fn place(
+    state: &mut GameState,
+    center: Point,
+    heading: i32,
+    actor: PlayerId,
+) -> (Event, UndoOp) {
     let m = &mut state.mission.markers;
     let index = m.positions.len() as u8;
     m.first.get_or_insert(actor);
     m.positions.push(center);
-    m.placed.push(state.seq);
+    m.placed.push((state.seq, heading));
     (
         Event::SatellitePlaced { index, center },
         UndoOp::SatellitePlaced {
@@ -546,8 +596,9 @@ pub(crate) fn scramble(
     actor: PlayerId,
 ) -> Effects {
     let kind = ActionKind::Scramble;
-    let target = mm(state.mission.satellites()[usize::from(satellite)]);
-    let failed = satellite_distance(&state.ships[&ship], target) > super::RANGE_BAND_UM;
+    let failed = !state
+        .mission
+        .within_one(&state.ships[&ship], usize::from(satellite));
     state
         .ships
         .get_mut(&ship)
@@ -575,16 +626,8 @@ pub(crate) fn scramble(
 }
 
 /// Odległość od obróconej podstawki do obwodu znacznika, w mikrometrach.
-pub fn satellite_distance(ship: &Ship, center: Vec2) -> i64 {
-    base_distance(ship.pose, ship.size, center)
-}
-
-fn base_distance(pose: crate::geometry::Pose, size: BaseSize, center: Vec2) -> i64 {
-    let local = pose.frame().to_local(center);
-    let half = size.mm() / 2.0;
-    let dx = (local.x.abs() - half).max(0.0);
-    let dy = (local.y.abs() - half).max(0.0);
-    libm::round((libm::sqrt(dx * dx + dy * dy) - SATELLITE_RADIUS_MM).max(0.0) * 1000.0) as i64
+pub fn satellite_distance(ship: &Ship, pose: Pose) -> i64 {
+    objective_shape(pose).ship_distance_um(ship.pose, ship.size)
 }
 
 pub(crate) fn start_end(state: &mut GameState, fx: &mut Effects) {
@@ -592,21 +635,23 @@ pub(crate) fn start_end(state: &mut GameState, fx: &mut Effects) {
         return;
     }
     let mut count = state.mission.cache_counts(state);
-    for (i, &pos) in state.mission.satellites().iter().enumerate() {
+    for (i, pose) in state.mission.original_objectives().enumerate() {
         match state.mission.scenario {
             Scenario::Manual => unreachable!(),
             Scenario::Salvage | Scenario::AncientKnowledge => break,
             Scenario::ChanceEngagement => {
+                let target = objective_shape(pose);
                 for s in state.ships.values().filter(|s| !destroyed(s)) {
-                    if satellite_distance(s, mm(pos)) <= 2 * super::RANGE_BAND_UM {
+                    if target.ship_distance_um(s.pose, s.size) <= 2 * super::RANGE_BAND_UM {
                         count[usize::from(s.owner.index())] = 1;
                     }
                 }
             }
             Scenario::Assault => {
+                let target = objective_shape(pose);
                 let mut weights = [0usize; 2];
                 for s in state.ships.values().filter(|s| !destroyed(s)) {
-                    if satellite_distance(s, mm(pos)) <= super::RANGE_BAND_UM {
+                    if target.ship_distance_um(s.pose, s.size) <= super::RANGE_BAND_UM {
                         weights[usize::from(s.owner.index())] +=
                             if s.size == BaseSize::Small { 1 } else { 2 };
                     }
@@ -715,7 +760,7 @@ pub(crate) fn undo(state: &mut GameState, op: &UndoOp) -> Option<()> {
         }
         UndoOp::SatellitePlaced { index, seq } if state.phase == Phase::Setup => {
             let m = &mut state.mission.markers;
-            if m.placed.last() != Some(seq) || usize::from(*index) != m.placed.len() {
+            if m.placed.last()?.0 != *seq || usize::from(*index) != m.placed.len() {
                 return None;
             }
             m.positions.pop();

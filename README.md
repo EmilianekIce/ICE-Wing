@@ -1,112 +1,132 @@
 # ICE-Wing
 
-Aplikacja open source do gry w X-Wing 2.5 online, peer-to-peer (host i gość, bez serwera gry). Napisana w Rust (Bevy, egui, iroh).
+Play X-Wing 2.5 online with a friend. ICE-Wing connects two players over a peer-to-peer session, imports XWS squads, and tracks maneuvers, dice, damage and XWA 50-point missions. You make the tactical decisions and trigger optional abilities. The game checks your actions and resolves mandatory effects.
 
-Aplikacja obsługuje połączenie dwóch graczy, import eskadr XWS, tarcze, manewry, akcje i odtwarzanie partii. Panel walki obsługuje rzuty, modyfikacje kości i obrażenia. Gracze sami inicjują zdolności opcjonalne. Silnik rozlicza obowiązkowe skutki i sprawdza wybory.
+[Download for Windows x64](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-windows-x86_64.exe) · [Download for Linux x86-64](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-linux-x86_64) · [All releases](https://github.com/EmilianekIce/ICE-Wing/releases)
 
-Ta wersja używa protokołu `icewing/26` i formatu zapisu 23. Starsze zapisy wymagają wcześniejszej wersji programu. Obaj gracze powinni mieć to samo wydanie gry i zgodne dane kart.
+> **Choose the same build and card data as your opponent.** The current downloads and the development branch use different network protocols and save formats.
 
-## Pobierz i zagraj
+| Build | Network protocol | Save format | Observer window |
+| --- | --- | --- | --- |
+| [Portable release 0.1.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.1.0) | `icewing/26` | 23 | No |
+| [Build from source](#build-from-source) on `main` | `icewing/27` | 24 | Yes |
 
-[**Windows x64**](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-windows-x86_64.exe) · [**Linux x86-64**](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-linux-x86_64) · [Wszystkie wydania](https://github.com/EmilianekIce/ICE-Wing/releases)
+Keep your old executable to finish matches saved with an earlier version. ICE-Wing is a fan-made project in testing. Some card combinations, remotes and reserve interactions still need playtesting.
 
-Pobierz jeden plik do folderu, w którym możesz zapisywać pliki. Gra ma w środku dane, grafiki i modele. Nie wymaga instalacji ani konta GitHub. To wersja testowa. Numer wydania programu jest niezależny od numeru protokołu.
+## Start a match
 
-W Windows otwórz `ICE-Wing-windows-x86_64.exe`. W Linuksie potrzebujesz pulpitu, sterownika Vulkan oraz bibliotek okien, ALSA i udev. W folderze pobierania wykonaj
+1. **Download one file** for your system and put it in a writable folder. The portable builds include the cards, models and other game assets. Allow about 550 MB of extra space for the first launch.
+2. **Launch the game.** On Windows, open `ICE-Wing-windows-x86_64.exe`. On Linux, use the commands below from the download directory. You need a graphical desktop with Vulkan, windowing libraries, ALSA and udev.
+3. **Connect.** One player chooses **Host a game** and privately shares the invitation code. The other chooses **Join a game** and pastes it. Keep the default connection settings so the game can use a relay if direct UDP traffic is blocked.
+4. **Import both squads** from XWS. Pick a mission, roll for first player and set up the table. You can play a practice match with squad warnings. A successful import does not certify a tournament list.
 
 ```sh
 chmod +x ICE-Wing-linux-x86_64
 ./ICE-Wing-linux-x86_64
 ```
 
-Każdemu graczowi wystarcza plik dla własnego systemu. Jedna osoba wybiera **Host a game** i przekazuje kod zaproszenia drugiej. Druga wkleja go w **Join a game**. Zachowaj domyślne ustawienia połączenia, zwłaszcza gdy sieć blokuje bezpośredni ruch UDP.
+## Stream or record with OBS
 
-Pierwsze uruchomienie tworzy lokalną kopię zasobów w `bundles` w profilu gracza. Zostaw około 550 MB wolnego miejsca poza samym programem. Profil znajduje się domyślnie w `%APPDATA%\ICE-Wing` lub `~/.icewing`. Opcja `--data-dir` pozwala go zmienić. Przeniesienie samego programu nie przenosi ustawień, kluczy ani zapisów. Budowanie plików opisano w [instrukcji portable](docs/portable.md).
+In a match on `main`, open **Esc → Observer · OBS → Open observer window**. Either player can do this. In OBS, add **Window Capture**, choose **ICE-Wing Observer** and require an exact window title match. Disable cursor capture. This keeps the player's private controls out of the recording.
 
-## Aktualizacje
+The observer shows both squads, the score, recent maneuvers, actions, attack targets, weapon, range, dice and damage. Click a ship to follow it. Press **Tab** for controls, **R** to replay recent plays and **End** to return to live play. Use **Replay** next to a saved match to watch it offline.
 
-Przy zwykłym uruchomieniu wersja portable sprawdza w tle najnowsze wydanie na GitHubie. Jeśli jest nowsze, pobiera cały plik dla Twojego systemu i sprawdza podpis Ed25519 oraz rozmiar i sumę SHA-256. Po komunikacie **Restart to use** zamknij grę i uruchom ją ponownie. Bieżąca partia pozostaje na poprzedniej wersji. Obok programu zostaje kopia w folderze z końcówką `.previous-<wersja>`. Przyda się do starych zapisów.
+[Observer and OBS guide](docs/watch.md) · [Two-player playtest guide](docs/playtest.md)
 
-W **Settings → Updates and card data** wyłącz **Automatically update ICE-Wing at startup**, aby zrezygnować z kolejnych aktualizacji programu. Karty YASB mają osobną opcję. Uruchomienie z `--offline` wyłącza obie aktualizacje. Samo `--check-update` sprawdza wersję bez instalowania. Starsze pliki testowe, w tym 26, wymagają jednorazowego pobrania nowego wydania.
+## Play a round on the development build
 
-**Prywatność.** Sprawdzanie aktualizacji łączy się z GitHubem bez przesyłania profilu gracza, kluczy i zapisów. Kod zaproszenia może zawierać adresy sieciowe. Przekaż go prywatnie tylko przeciwnikowi. Nie udostępniaj folderu profilu ani plików `.key` i `.icesecret`. Połączenie gry jest niezależne od aktualizacji.
+- **Planning** — Set a hidden dial for each ship that needs one. Once both sides are ready, roll for first player.
+- **System** — Resolve effects and use any optional abilities you want to trigger. Click the relevant card to start its ability.
+- **Activation** — Reveal and execute a maneuver, then choose an action. An illegal attempt leaves the game state unchanged and explains why it was rejected.
+- **Engagement** — Select a weapon and a defender. Use **Roll** on your turn. Select dice before a reroll and spend tokens or Force when appropriate. Click **Done** in each modification window, even if you pass. The defender applies damage at the end of the sequence.
+- **End** — Resolve end-of-round effects and check the score. In the 50-point missions, the game checks for elimination, the score threshold and the 12-round limit.
 
-## Trening z Razor Crest
+<details>
+<summary>Mission objectives and scoring</summary>
 
-Po kompilacji ze źródeł użyj `./docs/scripts/local-match.ps1 -RazorCrest -Pack pack`. W oknie gospodarza w fazie System kliknij tytuł Razor Crest na karcie statku i wybierz **Reveal and equip**. Obok tytułu pojawi się Contraband Cybernetics z jednym ładunkiem. Użyj Ctrl+Z, aby przećwiczyć cofanie. Oba okna korzystają z tej samej partii na jednym komputerze.
+The host chooses **Mission** during setup. In manual mode each player enters their own objective points in the End phase. The five scenarios below score objectives from round two. For multiple objectives, alternate placement starting with the first player. Marker 0 is the center.
 
-## Trening z Ghostem i AP-5
+| Scenario | Objective |
+| --- | --- |
+| Chance Engagement | Stay within range 0–2 of the central satellite. |
+| Assault at the Satellite Array | Place four more satellites. Medium and large ships count twice for control at range 0–1. |
+| Scramble the Transmissions | Use **Scramble** to take control of a satellite until another ship captures it. |
+| Salvage Mission | Use **Tow** to carry a crate. Your opponent places it when you drop it. |
+| Ancient Knowledge | Spend a charge to **Transmit**. Knowledge can be spent in combat. When you score four objective points, choose a ship to lose knowledge. |
 
-Po zbudowaniu aplikacji i danych uruchom `./docs/scripts/local-match.ps1 -Docking -Pack pack`. Otworzą się dwa okna. W oknie Rebelii w fazie System wybierz `Reserve`, potem `Rear guides` i prostą 1. AP-5 opuszcza nosiciela, może wykonać jedną akcję i pomija aktywację w tej rundzie. Cofnij ruch przez Ctrl+Z, aby sprawdzić inne ustawienie. Trening z opcją `-Capture` sprawdza stan początkowy bez pokazywania okien.
+The score panel separates ship points, half points, deficit and objective points. See the [rules notes](docs/rules-notes.md) for implementation details.
 
-## Misje XWA 50P
+</details>
 
-Zaimportuj obie eskadry XWS. Ostrzeżenia dotyczące formatu Standard pozwalają nadal rozegrać partię treningową. W `Setup` host otwiera `Mission` i wybiera tryb. Wariant ręczny pozwala każdemu wpisać własne punkty za cele w fazie `End`. Pozostałe tryby naliczają je od drugiej rundy.
+<details>
+<summary>Obstacles, deployment and firing lines</summary>
 
-| Misja | Co zrobić przy stole |
-|---|---|
-| Chance Engagement | Podejdź do środkowego satelity na zasięg 0–2. |
-| Assault at the Satellite Array | Rozstawcie cztery dodatkowe satelity. Przy kontroli w zasięgu 0–1 średni i duży statek liczą się podwójnie. |
-| Scramble the Transmissions | Użyj akcji `Scramble`, by przejąć satelitę aż do kolejnej zmiany właściciela. |
-| Salvage Mission | Wybierz `Tow`, żeby holować skrzynię. Po zrzucie jej miejsce wskazuje przeciwnik. |
-| Ancient Knowledge | Akcja `Transmit` zużywa ładunek. Wiedzę można wydać podczas walki. Zdobywca czterech punktów za cele wskazuje statek, który traci wiedzę. |
+Each player brings three different obstacles. ICE-Wing uses the selection from the imported squad when available. Resolve mission objectives, then take turns placing tokens from the shared pool, starting with the first player. Rotate with **Q** and **E**, hold **Shift** for one-degree steps, and click the mat to place. Press **Esc** to cancel a selection. You can adjust your latest placement until the opponent places the next obstacle.
 
-W misjach z kilkoma celami rzućcie o kolejność w `Setup` i rozstawiajcie znaczniki na zmianę. Numer 0 oznacza środek. Panel wyniku rozdziela punkty za statki, połowy, deficyt i cele. Zakończenie fazy `End` sprawdza eliminację, próg 50 punktów i limit 12 rund. [Szczegóły zasad XWA](docs/rules-notes.md).
+The entire [obstacle outline](docs/obstacle-geometry.md) must be more than 200 mm from the edges and more than 100 mm from other obstacles. Keep mission objectives clear. Deploy ships within range 1 of your edge in ascending initiative order, with the first player breaking ties. Choose the initial turret direction in **Attack**.
 
-## Rozstawienie z przeszkodami
+If equally short firing lines differ in obstruction, click the target for a clear line or **Shift**-click for an obstructed line. Multiple obstacles on the same line do not multiply the defense bonus. Faceup damage appears above the pilot card. Use **Repair** when the card permits it.
 
-1. Po imporcie każdy gracz otwiera `Obstacles`, wybiera trzy różne żetony i klika `Confirm selection`. Jeśli XWS zawiera poprawny zestaw, wystarczy go zatwierdzić. Do treningu na pustej macie obaj gracze pomijają ten krok.
-2. Wykonajcie rzut o pierwszego gracza na górnym pasku. Rozstawcie cele misji. Zaczynając od pierwszego gracza, na zmianę wybierajcie po jednym z sześciu żetonów ze wspólnej puli. Obracaj żeton przez `Q` i `E` co 15° lub z `Shift` co 1°. Kliknij matę, żeby go położyć. Własne położone żetony możesz przeciągać w `Setup`. `Esc` anuluje wybór.
-3. Cały [obrys przeszkody](docs/obstacle-geometry.md) musi leżeć dalej niż 200 mm od krawędzi i dalej niż 100 mm od innych przeszkód. Omiń cele misji. W misji z przeszkodami rozstawcie statki w zasięgu 1 własnej krawędzi od najniższej inicjatywy. Przy remisie zaczyna pierwszy gracz. W `Manual` pozycje statków można ustawić swobodnie.
+</details>
 
-Na Windows po `cargo build -p icewing-app` można otworzyć dwa lokalne okna z gotowymi eskadrami przez `./docs/scripts/local-match.ps1 -Obstacles`. Wariant `-Devices` otwiera aktywację z trzema bombowcami i myśliwcem, bombą protonową z bezpiecznikiem, miną zbliżeniową i bombą jonową. Potrzebuje paczki z programami urządzeń. Bez tych flag trening startuje z pustą przestrzenią między eskadrami.
+<details>
+<summary>Devices, remotes and local practice scenarios</summary>
 
-## Bomby, miny i przeszkody z kart
+Click a device card in the System phase. If an ability changes the template, activate it first. Choose the card that supplies a charge when carrying more than one bomb. For two Thermal Detonators, choose templates separately and use **Place second Thermal Detonator** for the second drop. You can use Delayed Fuses after each drop.
 
-Trening wyboru wybuchów uruchomisz przez `./docs/scripts/local-match.ps1 -Detonations` z aktualną paczką. Po aktywacji czterech statków na stole są dwa Thermal Detonators, Blazer Bomb i chmura Electro-Chaff. Każdy z graczy rozlicza rzuty swoich statków w swoim oknie.
+Choose **Next phase** at the end of activation. For simultaneous detonations, each player chooses the order of their devices, starting with the first player. Use **Resolve next device** and finish the effects of one explosion before choosing the next. Mines can trigger on overlap or when a ship moves through them. See [device geometry](docs/device-geometry.md).
 
-W fazie `System` kliknij kartę urządzenia. Jeśli zmieniasz szablon, najpierw kliknij odpowiednią zdolność lub ulepszenie, np. `Nimble Bomber` na karcie pilota. Powtórzenie tego samego wyboru go anuluje. Do wystrzelenia bomby prostą 5 służy `Trajectory Simulator`. Przy kilku bombach wskaż kartę, z której wydajesz ładunek. Po wystawieniu urządzenia statek nie może już wyjść z maskowania w tej samej fazie. [Wymiary i pomiar od krawędzi żetonów](docs/device-geometry.md).
+For a local two-window game on Windows, build the app and CLI, then run one of these scenarios in PowerShell. Use one scenario flag at a time.
 
-Dla dwóch Thermal Detonators ustawiasz szablony osobno. Po pierwszym zrzucie możesz użyć `Delayed Fuses`. Następnie wybierz `Place second Thermal Detonator`. Po drugim zrzucie masz kolejną okazję do użycia karty.
+```powershell
+cargo build --locked -p icewing-app -p icewing-cli
+./docs/scripts/local-match.ps1 -FromSetup -Pack pack
+```
 
-Na końcu aktywacji kliknij `Next phase`. Przy równoczesnych detonacjach każdy gracz wybiera kolejność własnych urządzeń, zaczynając od pierwszego gracza. Kliknij numer w panelu `Resolve next device`. Przed kolejnym wyborem rozlicz karty związane z poprzednim wybuchem. Mina reaguje na przelot lub nałożenie. Przy zrzucie Cluster Mines pod kilka statków najpierw wskaż ofiary poszczególnych min. Przy ładunku sejsmicznym wskaż przeszkodę. Po wykonaniu rzutów i decyzji ponownie wybierz `Next phase`, jeśli gra nadal jest w aktywacji.
+| Flag | What to try |
+| --- | --- |
+| `-FromSetup` | Start before the first roll with two imported lists. |
+| `-Obstacles` | Start with six obstacles on the table. |
+| `-RazorCrest` | In System, click the title and choose **Reveal and equip**. Use **Ctrl+Z** to practice undo. |
+| `-Docking` | Deploy AP-5 from the Ghost using **Reserve → Rear guides** and a speed-1 straight. |
+| `-Devices` | Practice with a fused Proton Bomb, a Proximity Mine and an Ion Bomb. |
+| `-Detonations` | Resolve two Thermal Detonators, a Blazer Bomb and an Electro-Chaff Cloud. |
+| `-Remotes` | Use **Remotes** to move a probe droid or attach a buzz droid swarm. |
+| `-Commandos` | Move the commandos and attack a fighter in Engagement. |
+| `-Buoys` | Deploy both sensor buoys before placing ships. |
 
-Blazer Bomb pozostawia Blaze po rozliczeniu wybuchu. Electro-Chaff Missiles wystrzeliwuje chmurę. Obie przeszkody zaczynają z jednym bezpiecznikiem. Akcje na kartach Rigged Cargo Chute i Spare Parts Canisters wystawiają pozostałe dwa rodzaje przeszkód.
+Add `-Capture` to verify the starting state and both replays without opening interactive windows. Each run uses its own directory under `scratch/training`.
 
-## Obiekty zdalne
+</details>
 
-Trening komandosów uruchamia `./docs/scripts/local-match.ps1 -Commandos -Pack pack`. W oknie Rebelii wybierz `Remotes` i prostą 2. Pomiń ruch obu statków. W fazie walki po pominięciu obu ataków statków otwórz `Remotes`, wybierz `Attack` i kliknij myśliwiec. Każde okno modyfikacji zamknij przez `Done` po stronie gracza wykonującego dany krok.
+## Updates and privacy
 
-Trening w dwóch oknach uruchamia `./docs/scripts/local-match.ps1 -Remotes -Pack pack`. W fazie System po stronie Separatystów otwórz `Remotes` i wybierz kierunek prowadnicy sondy oraz szablon. Kąty są liczone od osi +Y maty zgodnie z ruchem wskazówek zegara. Możesz też pozostawić sondę na miejscu. Przy namierzaniu i zagłuszaniu silnik uwzględnia zasięg od własnej sondy. Po przelocie przeciwnika przez rój właściciel roju wskazuje przednie lub tylne prowadnice statku.
+Portable builds check for signed application updates at startup. The updater verifies the signature, size and SHA-256 digest before offering **Restart to use**. The previous executable stays in a folder ending in `.previous-<version>`. In **Settings → Updates and card data**, you can change application updates and YASB card updates independently. Use `--check-update` to check without installing or `--offline` to disable both update checks. Multiplayer connectivity is separate.
 
-W zwykłej partii kliknij Discord Missiles na początku walki lub DRK-1 Probe Droids w End i wybierz szablon. Osobny trening rozstawienia uruchamia `./docs/scripts/local-match.ps1 -Buoys -Pack pack`. Z Sensor Buoy Suite przed wystawieniem statków wybierz w `Remotes` swój statek i kliknij matę osobno dla każdej boi. Obracaj przez Q i E, z Shift po 1°. Cały żeton musi być dalej niż 200 mm od każdej krawędzi. Przed walką tego statku kliknij kartę, aby namierzyć statek przy boi.
+The default profile is `%APPDATA%\ICE-Wing` on Windows or `~/.icewing` on Linux. Use `--data-dir` to select another directory. Moving the executable leaves your settings, keys and saves in the original profile.
 
-To wersja testowa. Część zdolności, pozostałe obiekty zdalne, rezerwa i dokowanie nadal wymagają pracy. Przed partią użyj tej samej wersji programu i danych po obu stronach.
+**Keep invitations and profiles private.** Invitation codes can include network addresses. Share only the observer window on stream. Avoid sharing raw saves, player metadata, key files, or secret files when reporting an issue.
 
-## Walka
+## Build from source
 
-Gdy kilka równie krótkich linii strzału daje różne wyniki zasłonięcia, zwykłe kliknięcie celu wybiera czystą linię. Kliknięcie z `Shift` wybiera linię przez przeszkodę. Liczba przeszkód na tej linii nie mnoży premii do obrony.
+Use the Rust toolchain pinned in [rust-toolchain.toml](rust-toolchain.toml) and the system dependencies required by Bevy. From the repository root, launch a minimal build without a media pack.
 
-Po deklaracji ataku oba ekrany pokazują zasięg i tacki. Kliknij `Roll` w swojej kolejce. W oknie modyfikacji kliknij żeton lub Moc, a do przerzutu możesz najpierw zaznaczyć kości. Przycisk `Done` kończy bieżące okno. Przed neutralizacją i po niej najpierw kończy swój krok atakujący, potem obrońca. Obrońca w ostatnim oknie wybiera `Apply damage`. Po ataku wraca konsola statku.
+```sh
+cargo run --locked -p icewing-app -- --offline --no-pack
+```
 
-Odkryte uszkodzenia znajdziesz nad kartą pilota. Własną odkrytą kartę z akcją naprawy można zakryć przez `Repair`. Gdy zdolność pozwala naprawić jedną z kilku odkrytych kart, wskaż ją w oknie wyboru. Przy kilku zakrytych uszkodzeniach gracz uruchamia losowanie. Obrażenia spoza walki wprowadzisz w `More → Manual tools`. W trybie zaawansowanym prawy klik na własnej kości otwiera wybór ścianki.
+For normal play, supply a compatible local pack with cards and media. The source repository excludes the game media. See [data sources](docs/sources.md), [pack format](docs/pack-format.md), [model coverage](docs/tts-audit.md) and [portable builds](docs/portable.md). Some technical references are in Polish.
 
-## Start
+```sh
+cargo run --locked -p icewing-pack -- check-pack pack
+cargo run --locked -p icewing-app -- --pack pack
+cargo test --locked --workspace
+```
 
-Użyj wersji Rust z [rust-toolchain.toml](rust-toolchain.toml). W katalogu projektu uruchom `cargo run -p icewing-app -- --offline`. Z lokalną paczką `pack/` gra wczyta karty i grafikę. Do próby bez paczki dodaj `--no-pack`. Opcja `--offline` wyłącza aktualizacje programu i kart. Połączenie gry P2P działa osobno.
+For a local network and replay check on Windows, build `icewing-cli` and run `./docs/scripts/test-session.ps1` in PowerShell. It compares both players' state hashes with the replay of each save.
 
-- [Próba z drugim graczem](docs/playtest.md) opisuje łączenie i wznawianie gry.
-- [Źródła danych](docs/sources.md) i [format paczki](docs/pack-format.md) opisują przygotowanie kart i zasobów.
-- [Przygotowanie wydań](docs/portable.md) opisuje budowanie, pakowanie i podpisywanie programu.
+## License and credits
 
-## Sprawdzenie projektu
+ICE-Wing source code is licensed under [GPL-3.0-only](LICENSE). This unofficial fan project is unaffiliated with Lucasfilm, Disney, Fantasy Flight Games and Atomic Mass Games.
 
-Po zbudowaniu aplikacji możesz rozegrać partię w dwóch oknach na jednym komputerze. W PowerShell uruchom `./docs/scripts/local-match.ps1 -Pack pack` z lokalną paczką testową albo wskaż własny katalog paczki XWA 50P 2.2 z nowymi programami kart. Każda próba tworzy osobny katalog w `scratch/training`. Oba okna są sterowane ręcznie. Opcja `-Capture` uruchamia próbę automatyczną i porównuje stan obu stron po rozstawieniu.
-
-Uruchom `cargo test --workspace`. Na Windows po `cargo build -p icewing-cli` uruchom w PowerShell `./docs/scripts/test-session.ps1`. Skrypt rozgrywa rundę na dwóch lokalnych procesach i porównuje wynik obu graczy z odtworzeniem obu zapisów. Każda próba ma osobny katalog w `scratch/`.
-
-## Licencja i materiały innych twórców
-
-Kod ICE-Wing udostępniamy na licencji [GPL-3.0-only](LICENSE). Projekt ma charakter fanowski. Nie jest powiązany z Lucasfilm, Disney, Fantasy Flight Games ani Atomic Mass Games.
-
-W wydaniach portable wykorzystaliśmy m.in. grafiki kart z Project Goldenrod oraz modele, maty i żetony z modu X-Wing do Tabletop Simulator. Prawa do materiałów innych twórców pozostają przy ich właścicielach. Ich źródła i ograniczenia licencyjne opisują [wykaz materiałów](docs/third-party-assets.md), [NOTICE](NOTICE) oraz [teksty licencji](LICENSES/).
+Portable releases include card art from Project Goldenrod and models, mats and tokens from the X-Wing Tabletop Simulator mod. Third-party materials remain the property of their respective owners. See [third-party materials](docs/third-party-assets.md), [NOTICE](NOTICE) and [license texts](LICENSES/).

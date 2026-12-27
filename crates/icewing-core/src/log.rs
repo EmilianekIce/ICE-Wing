@@ -73,8 +73,24 @@ pub fn apply_entry(state: &mut GameState, entry: &LogEntry) -> Result<Vec<Event>
 
 /// Odtwarza wpisy od stanu `initial` (np. migawki z zapisu albo `GameState::new`).
 pub fn replay(initial: GameState, entries: &[LogEntry]) -> Result<GameState, ReplayError> {
+    replay_with_rules(initial, entries, false)
+}
+
+pub(crate) fn replay_with_rules(
+    initial: GameState,
+    entries: &[LogEntry],
+    live: bool,
+) -> Result<GameState, ReplayError> {
     let mut state = initial;
     for entry in entries {
+        if live {
+            crate::rules::validate_live(&state, entry.actor, &entry.action).map_err(|error| {
+                ReplayError::Rejected {
+                    seq: entry.seq,
+                    error,
+                }
+            })?;
+        }
         apply_entry_in_place(&mut state, entry)?;
     }
     Ok(state)

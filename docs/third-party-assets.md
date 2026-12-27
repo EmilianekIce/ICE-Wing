@@ -1,38 +1,38 @@
-# Materiały innych twórców w ICE-Wing
+# Third-party assets in ICE-Wing
 
-ICE-Wing jest nieoficjalnym projektem fanowskim. W paczce dla wersji testowej 26 wykorzystaliśmy grafiki kart, modele statków, maty, żetony i inne materiały z projektów wymienionych poniżej. Wariant portable zawiera paczkę wewnątrz pliku gry. Po uruchomieniu gracz znajdzie jej wykaz w `pack/media/index.json`, a wersje źródeł danych w `pack/manifest.json`.
+ICE-Wing is an unofficial fan project. The pack for test version 26 includes card images, ship models, playmats, tokens and other materials from the projects listed below. The portable edition embeds the pack in the game executable. After launching the game, players can find the asset index in `pack/media/index.json` and the data source versions in `pack/manifest.json`.
 
-**Zakres licencji.** [GPL-3.0-only](../LICENSE) obejmuje kod ICE-Wing. Prawa do marki Star Wars, gry X-Wing, ilustracji, tekstów kart, symboli, projektów statków i modeli pozostają przy ich właścicielach, w tym Lucasfilm Ltd., Disney, Fantasy Flight Games, Atomic Mass Games i poszczególnych twórcach. Projekt działa niezależnie od tych podmiotów.
+**License scope.** [GPL-3.0-only](../LICENSE) covers the ICE-Wing code. The rights to the Star Wars brand, the X-Wing game, illustrations, card text, symbols, ship designs and models remain with their respective owners, including Lucasfilm Ltd., Disney, Fantasy Flight Games, Atomic Mass Games and the individual creators. This project operates independently of those parties.
 
-**W dostępnych materiałach nie znaleźliśmy wyraźnej zgody na dalsze rozpowszechnianie wszystkich grafik, tekstów kart i modeli.** Nie znaleźliśmy też licencji dla użytej wersji tabel punktowych. Wykaz źródeł dokumentuje pochodzenie plików. Samo podanie autorów nie daje zgody na rozpowszechnianie ich prac.
+**We found no explicit permission in the available materials to redistribute all of the artwork, card text and models.** We also found no license for the version of the points tables used here. This list of sources documents where the files came from. Crediting the creators alone does not grant permission to redistribute their work.
 
-## Grafiki i modele
+## Artwork and models
 
-W paczce znajduje się 2626 plików zasobów i jeden indeks. Poniższe liczby dotyczą plików, także wariantów grafik, drugich stron kart i tekstur. Jedna karta lub jeden statek mogą mieć kilka plików.
+The pack contains 2626 asset files and one index. The counts below refer to files, including alternate artwork, card backs and textures. A single card or ship may have several files.
 
-| Źródło | Wykorzystane materiały | Pliki |
+| Source | Materials used | Files |
 |---|---|---:|
-| [Project Goldenrod, eirikmun, gałąź 2.5](https://github.com/eirikmun/x-wing2.0-project-goldenrod/tree/2.5/src/images/En) | 735 obrazów pilotów i 523 obrazy ulepszeń | 1258 |
-| [Project Goldenrod, SogeMoge, gałąź 2.0-legacy](https://github.com/SogeMoge/x-wing2.0-project-goldenrod/tree/2.0-legacy/src/images/En) | 89 obrazów pilotów i 11 obrazów ulepszeń | 100 |
-| [Mod X-Wing do Tabletop Simulator, JohnnyCheese i współtwórcy](https://github.com/JohnnyCheese/TTS_X-Wing2.0/tree/8a0fccbc6a804ae700951b9fcce958cf5926e290/assets) | Statki i ich tekstury (492), tarcze i manewry (311), przeszkody (167), żetony (140), podstawki (84), kości (31), maty i kafle (29), bomby (12) | 1266 |
-| [X-Wing Miniatures Font](https://github.com/geordanr/xwing-miniatures-font) za pośrednictwem modu | Czcionki symboli i sylwetek statków | 2 |
+| [Project Goldenrod, eirikmun, branch 2.5](https://github.com/eirikmun/x-wing2.0-project-goldenrod/tree/2.5/src/images/En) | 735 pilot images and 523 upgrade images | 1258 |
+| [Project Goldenrod, SogeMoge, branch 2.0-legacy](https://github.com/SogeMoge/x-wing2.0-project-goldenrod/tree/2.0-legacy/src/images/En) | 89 pilot images and 11 upgrade images | 100 |
+| [X-Wing mod for Tabletop Simulator, JohnnyCheese and contributors](https://github.com/JohnnyCheese/TTS_X-Wing2.0/tree/8a0fccbc6a804ae700951b9fcce958cf5926e290/assets) | Ships and their textures (492), dials and maneuvers (311), obstacles (167), tokens (140), bases (84), dice (31), playmats and tiles (29), bombs (12) | 1266 |
+| [X-Wing Miniatures Font](https://github.com/geordanr/xwing-miniatures-font) via the mod | Fonts for symbols and ship silhouettes | 2 |
 
-Przypisanie obrazów Goldenrod opiera się na porównaniu nazw plików w obu źródłach z indeksem tej paczki. Manifest podaje gałęzie Goldenrod bez numerów rewizji. Zapisaliśmy 760 obrazów kart jako PNG i 598 jako JPEG. Część obrazów została pomniejszona. Przy konwersji do JPEG przezroczyste narożniki otrzymały ciemne tło. Obrazy Legacy uzupełniają zasoby wizualne, a aktywnym zestawem punktów pozostaje XWA.
+We attributed the Goldenrod images by comparing the filenames in both sources with this pack's index. The manifest lists the Goldenrod branches without revision numbers. We saved 760 card images as PNG and 598 as JPEG. We reduced the size of some images. Conversion to JPEG gave transparent corners a dark background. Legacy images supplement the artwork. XWA remains the active points set.
 
-Z modu pobraliśmy również dane statków i wyposażenia oraz geometrię ruchu. Narzędzie `icewing-pack` przekształca modele OBJ do GLB, skaluje część tekstur i zapisuje obrazy w PNG lub JPEG. Tablice ruchu pochodzą z `MoveLUT.lua` i zostały pierwotnie wygenerowane za pomocą [xwing_traj](https://github.com/tjakubo2/xwing_traj). [Licencja w katalogu kodu TTS_xwing](https://github.com/JohnnyCheese/TTS_X-Wing2.0/blob/8a0fccbc6a804ae700951b9fcce958cf5926e290/TTS_xwing/LICENSE) zawiera ten sam tekst GPL v3 co [LICENSE](../LICENSE). Nie znaleźliśmy potwierdzenia, że obejmuje wszystkie pliki z odrębnego katalogu `assets`.
+We also obtained ship and equipment data and movement geometry from the mod. The `icewing-pack` tool converts OBJ models to GLB, resizes some textures and saves images as PNG or JPEG. The movement tables come from `MoveLUT.lua` and were originally generated using [xwing_traj](https://github.com/tjakubo2/xwing_traj). The [license in the TTS_xwing code directory](https://github.com/JohnnyCheese/TTS_X-Wing2.0/blob/8a0fccbc6a804ae700951b9fcce958cf5926e290/TTS_xwing/LICENSE) contains the same GPL v3 text as [LICENSE](../LICENSE). We found no confirmation that it covers all files in the separate `assets` directory.
 
-## Dane kart i reguły
+## Card data and rules
 
-| Źródło | Wykorzystanie w paczce 26 | Informacje licencyjne |
+| Source | Use in pack 26 | Licensing information |
 |---|---|---|
-| [xwing-data2 3.9.1](https://github.com/xwingtmg/xwing-data2/tree/0dc446f936e8a3f586195e372e5c31d6a62b78d4) | Dane bazowe statków, pilotów, ulepszeń, stanów, frakcji i talii uszkodzeń | © 2018 Guido Kessels, [MIT](../LICENSES/xwing-data2-MIT.txt). README źródła osobno wskazuje właścicieli praw do tekstów i obrazów gry. |
-| [YASB 2.5](https://github.com/raithos/xwing/tree/59e296d4ebb67c1b3cd5425c896dbac9e23f0f7b) | Migawka `cards-common.coffee` i `cards-en.coffee`, aktualizująca dane bazowe | © 2012 Geordan Rosario, [MIT](../LICENSES/YASB-MIT.txt). Oryginalny plik `LICENSE` jest także obok migawki. |
-| [The X-Wing Alliance, xwing-points](https://github.com/eirikmun/xwing-points/tree/ba827ad02242a4c74f2b4d9405e2467b76ab9373/XWA/50P22) | Punkty i ograniczenia 50P 2.2 z 20 grudnia 2026 r. | W tej rewizji nie znaleźliśmy licencji na redystrybucję. |
-| [FlyCasual](https://github.com/Sandrem/FlyCasual/tree/c5ed93ae) | Logika części reguł przepisana w Rust. [Zakres i różnice](flycasual-port.md) | © 2018 Sandrem, [MIT](../LICENSES/FlyCasual-MIT.txt). |
+| [xwing-data2 3.9.1](https://github.com/xwingtmg/xwing-data2/tree/0dc446f936e8a3f586195e372e5c31d6a62b78d4) | Base data for ships, pilots, upgrades, conditions, factions and the damage deck | © 2018 Guido Kessels, [MIT](../LICENSES/xwing-data2-MIT.txt). The project's README separately identifies the rights holders for the game's text and images. |
+| [YASB 2.5](https://github.com/raithos/xwing/tree/59e296d4ebb67c1b3cd5425c896dbac9e23f0f7b) | A snapshot of `cards-common.coffee` and `cards-en.coffee` that updates the base data | © 2012 Geordan Rosario, [MIT](../LICENSES/YASB-MIT.txt). The original `LICENSE` file is also included alongside the snapshot. |
+| [The X-Wing Alliance, xwing-points](https://github.com/eirikmun/xwing-points/tree/ba827ad02242a4c74f2b4d9405e2467b76ab9373/XWA/50P22) | 50P 2.2 points and restrictions dated 20 December 2026 | We found no redistribution license in this revision. |
+| [FlyCasual](https://github.com/Sandrem/FlyCasual/tree/c5ed93ae) | Logic for some rules rewritten in Rust. [Scope and differences](flycasual-port.md) | © 2018 Sandrem, [MIT](../LICENSES/FlyCasual-MIT.txt). |
 
-Opis dotyczy danych dostarczonych w paczce. Po aktualizacji kart gracz może korzystać z nowszej migawki YASB. Szczegóły opisują [źródła danych](sources.md) i [format paczki](pack-format.md).
+This description covers the data supplied in the pack. After a card data update, players may be using a newer YASB snapshot. See [data sources](sources.md) and [pack format](pack-format.md) for details.
 
-## Czcionki
+## Fonts
 
-- **[Inter 4.1](https://github.com/rsms/inter)**, © 2016 The Inter Project Authors. Program zawiera niezmienione pliki Regular i SemiBold na [SIL Open Font License 1.1](../LICENSES/Inter-OFL.txt).
-- **[X-Wing Miniatures Font](https://github.com/geordanr/xwing-miniatures-font)**, © 2014–2017 Geordan Rosario, Josh Derksen i Hinny. Przy glifach pracowali m.in. Hinny, armoredgear7, ScottKarch, FedoraMark i lyerelian. Pliki `xwing-miniatures.ttf` i `xwing-miniatures-ships.ttf` skopiowaliśmy bez zmian z modu. Dokumentacja wskazuje MIT dla repozytorium, a metadane obu plików podają SIL Open Font License. Dołączamy [standardowe teksty obu licencji](../LICENSES/X-Wing-Miniatures-Font.txt). Pozostaje odrębna kwestia praw do przedstawionych symboli i sylwetek.
+- **[Inter 4.1](https://github.com/rsms/inter)**, © 2016 The Inter Project Authors. The application includes the unmodified Regular and SemiBold files under the [SIL Open Font License 1.1](../LICENSES/Inter-OFL.txt).
+- **[X-Wing Miniatures Font](https://github.com/geordanr/xwing-miniatures-font)**, © 2014–2017 Geordan Rosario, Josh Derksen and Hinny. Glyph contributors include Hinny, armoredgear7, ScottKarch, FedoraMark and lyerelian. We copied `xwing-miniatures.ttf` and `xwing-miniatures-ships.ttf` unchanged from the mod. The documentation lists MIT as the repository license, while the metadata in both files specifies the SIL Open Font License. We include the [standard texts of both licenses](../LICENSES/X-Wing-Miniatures-Font.txt). The rights to the symbols and silhouettes depicted remain a separate issue.

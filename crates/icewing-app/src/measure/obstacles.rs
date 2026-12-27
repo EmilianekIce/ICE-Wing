@@ -39,7 +39,7 @@ impl Grab {
                     && t.pose == self.from
                     && lookup(&t.xws).is_some_and(|d| d.xws == self.xws)
                     && if self.from.is_some() {
-                        t.placed_by == Some(me) || obstacle::can_relocate(st, me)
+                        obstacle::can_pick_up(st, me, t.id)
                     } else {
                         obstacle::placing(st) == Some(me)
                     }
@@ -93,8 +93,7 @@ pub fn pickup(st: &GameState, me: PlayerId, cursor: Point) -> Option<Grab> {
         return None;
     }
     let p = PointMm::new(f64::from(cursor.x) / 1000., f64::from(cursor.y) / 1000.);
-    let t =
-        at_point(st, p).filter(|t| t.placed_by == Some(me) || obstacle::can_relocate(st, me))?;
+    let t = at_point(st, p).filter(|t| obstacle::can_pick_up(st, me, t.id))?;
     let pose = t.pose?;
     let mut grab = Grab::new(st, t)?;
     grab.offset = Some(Point {
@@ -307,6 +306,12 @@ fn closed(poly: &[PointMm]) -> impl Iterator<Item = Vec3> + '_ {
         .map(|p| core_mm_to_bevy(p.x as f32, p.y as f32, MAT_TOP_MM + 0.46))
 }
 
+pub(super) fn outlines(tokens: Query<&Placed>, mut g: Gizmos<AutoGizmos>) {
+    for token in &tokens {
+        g.linestrip(closed(&token.outline), ink(token.kind).with_alpha(0.77));
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw(
     game: Res<Game>,
@@ -319,9 +324,6 @@ pub(super) fn draw(
     mut cursor_g: Gizmos<MeasureGizmos>,
 ) {
     let Some(s) = &game.session else { return };
-    for token in &tokens {
-        g.linestrip(closed(&token.outline), ink(token.kind).with_alpha(0.77));
-    }
     let Tool::Obstacle(grab) = m.tool else { return };
     let guide = Color::srgba(0.60, 0.88, 1., 0.78);
     let edge = MAT_SIZE_MM * 0.5 - band_mm(2) as f32;
@@ -420,6 +422,20 @@ mod tests {
             ),
             Err(rules::RuleError::ObstacleEdge)
         );
+        // Rywal potwierdził ruch w trakcie przeciągania.
+        let reply = Action::PlaceObstacle {
+            id: st.obstacles.tokens[0].id,
+            pose: Pose::new(-180_000, 140_000, 0),
+        };
+        apply(&mut st, guest, &reply).unwrap();
+        assert!(pickup(&st, host, cursor).is_none());
+        assert!(!drag.active(&st, host));
+        assert_eq!(
+            drag.finish(&st, host, pos),
+            Err(rules::RuleError::ObstacleTurn)
+        );
+        apply(&mut st, guest, &Action::Undo).unwrap();
+        assert!(drag.active(&st, host));
         apply(&mut st, host, &Action::Undo).unwrap();
         assert!(!drag.active(&st, host));
     }

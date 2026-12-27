@@ -98,8 +98,23 @@ pub fn crop_of(c: Option<CardCrop>) -> Crop {
     }
 }
 
-/// Obraz karty w paczce: ścieżka (pilot po kluczu bazowym, ulepszenie po kluczu bazowym,
-/// obrócone na stronę B jako `<klucz>-sideb`) i strona szarego panelu tej strony karty.
+// Źródłowe skany tych czterech ulepszeń mają Open w pliku podstawowym
+// i Closed w -sideb. W danych kart i programach efektów kolejność jest odwrotna.
+// Dotyczy tylko klucza obrazu i odpowiadającego mu kadrowania.
+fn upgrade_image_key(xws: &str, flipped: bool) -> String {
+    let open_first = matches!(
+        xws,
+        "servomotorsfoils" | "integratedsfoils" | "stabilizedsfoils" | "pivotwing"
+    );
+    if flipped != open_first {
+        format!("{xws}-sideb")
+    } else {
+        xws.to_string()
+    }
+}
+
+/// Ścieżka obrazu i strona szarego panelu wybranej grafiki. Dla ulepszeń
+/// mapowanie stron w plikach paczki określa `upgrade_image_key`.
 /// Ścieżka `None`: brak obrazu (wtedy widok tekstowy; strona B bez obrazu nie pokazuje
 /// strony A, żeby nie mylić).
 pub fn card_image(
@@ -123,11 +138,7 @@ pub fn card_image(
                 .data()
                 .and_then(|d| d.upgrade(&u.card.xws))
                 .map_or(u.card.xws.as_str(), |x| x.xws.as_str());
-            let key = if flipped.contains(&i) {
-                format!("{base}-sideb")
-            } else {
-                base.to_string()
-            };
+            let key = upgrade_image_key(base, flipped.contains(&i));
             (
                 pack.card_image("upgrades", &key),
                 crop_of(pack.card_crop("upgrades", &key)),
@@ -150,6 +161,7 @@ pub fn card_image_path(
 /// Wszystko, czego potrzebuje [`card_view`].
 #[derive(Clone, Copy)]
 pub struct CardCx<'a> {
+    pub names: &'a crate::text::PlayerNames,
     pub state: &'a GameState,
     pub pack: &'a Pack,
     pub images: &'a UiImages,
@@ -315,6 +327,21 @@ pub(super) fn draw_card(
             ui.id().with(("card_caption", key)),
             Sense::click(),
         ));
+    }
+    let hover = super::anim::open_for(
+        ui.ctx(),
+        resp.id.with("outline"),
+        resp.hovered(),
+        theme::of(ui).dur.fast,
+    );
+    if hover > 0. {
+        let color = super::anim::fade(theme::of(ui).col.accent_hover, hover);
+        ui.painter().rect_stroke(
+            resp.rect,
+            6,
+            egui::Stroke::new(2., color),
+            egui::StrokeKind::Inside,
+        );
     }
     if let Some(color) = pulse_color(cx.pulse, |k| k == key) {
         pulse_frame(ui.painter(), resp.rect, color);
@@ -673,6 +700,29 @@ mod tests {
             ship_program: Default::default(),
             ship_ability_name: None,
             droid: false,
+        }
+    }
+
+    #[test]
+    fn printed_sides_follow_ability_programs_including_closed_wings() {
+        for key in [
+            "servomotorsfoils",
+            "integratedsfoils",
+            "stabilizedsfoils",
+            "pivotwing",
+        ] {
+            assert_eq!(upgrade_image_key(key, false), format!("{key}-sideb"));
+            assert_eq!(upgrade_image_key(key, true), key);
+        }
+        for key in [
+            "landingstruts",
+            "grapplingstruts",
+            "repulsorliftstabilizers",
+            "swivelwing",
+            "proudtradition",
+        ] {
+            assert_eq!(upgrade_image_key(key, false), key);
+            assert_eq!(upgrade_image_key(key, true), format!("{key}-sideb"));
         }
     }
 

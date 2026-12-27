@@ -1,12 +1,12 @@
 //! Konsola obowiązkowego ataku. Źródłem kroku i wyników jest stan po zatwierdzeniu akcji.
 use super::{
+    anim,
     console::Takeover,
     icons::Sym,
     theme,
     widgets::{self as w, Kind, button},
 };
 use crate::{
-    data_update::AppSettings,
     dice3d::{DiceTable, TrayId, TrayViews, VIEW_H, VIEW_W},
     game::{Game, GameCmd, GameInbox, Toast},
     text as t,
@@ -108,14 +108,37 @@ pub fn advance(st: &GameState) -> Option<GameCmd> {
 
 struct Panel<'a> {
     st: &'a GameState,
+    names: &'a t::PlayerNames,
     me: PlayerId,
     table: &'a DiceTable,
     views: Option<&'a TrayViews>,
-    advanced: bool,
     ready: bool,
     selection: &'a mut Selection,
     cmd: Option<GameCmd>,
     error: Option<&'static str>,
+}
+
+const COLUMN_GAP: f32 = 8.;
+
+fn combat_columns(available: f32) -> (f32, f32, f32) {
+    let mid = 146.;
+    let width = available.max(488.);
+    (width, mid, (width - mid - COLUMN_GAP * 2.) / 2.)
+}
+
+/// Wskaźnik przedstawia bieżący etap ataku, także gdy pominięto rzut zerem kości.
+fn phase_index(step: AttackStep) -> usize {
+    use AttackStep::*;
+    match step {
+        RollAttack | DefenderModifiesAttack | AttackerModifiesAttack => 0,
+        RollDefense | AttackerModifiesDefense | DefenderModifiesDefense => 1,
+        AttackerBeforeNeutralize
+        | DefenderBeforeNeutralize
+        | DefenderNeutralizing
+        | AttackerAfterNeutralize
+        | DefenderAfterNeutralize
+        | Damage => 2,
+    }
 }
 
 fn panel(world: &mut World, ui: &mut Ui) {
@@ -139,22 +162,20 @@ fn panel(world: &mut World, ui: &mut Ui) {
                 .all(|id| table.settled(id));
         let mut p = Panel {
             st,
+            names: &g.names,
             me: s.me(),
             table,
             views: world.get_resource::<TrayViews>(),
-            advanced: world.resource::<AppSettings>().advanced,
             ready,
             selection: &mut selection,
             cmd: None,
             error: None,
         };
-        let width = ui.available_width().max(540.0);
-        let mid = 146.0;
-        let side = (width - mid - 24.0) * 0.5;
+        let (width, mid, side) = combat_columns(ui.available_width());
         egui::ScrollArea::both()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
+                ui.spacing_mut().item_spacing = vec2(COLUMN_GAP, 4.0);
                 ui.set_width(width);
                 ui.horizontal_top(|ui| {
                     ui.allocate_ui_with_layout(
@@ -200,9 +221,22 @@ impl Panel<'_> {
     fn center(&mut self, ui: &mut Ui) {
         let a = self.st.attack.as_ref().unwrap();
         let th = theme::get();
-        ui.add_space(4.0);
+        ui.add_space(5.0);
+        let (rail, _) = ui.allocate_exact_size(vec2(122., 3.), egui::Sense::hover());
+        let at = anim::tween(
+            ui.ctx(),
+            ui.id().with("combat_phase"),
+            phase_index(a.step) as f32,
+            th.dur.normal,
+        );
+        let segment = |i| egui::Rect::from_min_size(rail.min + vec2(42. * i, 0.), vec2(38., 3.));
+        for i in 0..3 {
+            ui.painter()
+                .rect_filled(segment(i as f32), 2., th.col.border);
+        }
+        ui.painter().rect_filled(segment(at), 2., th.col.accent);
         w::caption(ui, &t::combat_range(a.range));
-        ui.label(RichText::new(t::combat_step(a.step)).font(th.body_strong()));
+        ui.label(RichText::new(t::combat_step(a.step)).font(th.font_strong(14.)));
         if rules::ability::blocks_attack(self.st).is_some() {
             return;
         }
@@ -227,9 +261,32 @@ impl Panel<'_> {
         if super::dice::required_roll(self.st).is_some() {
             return;
         }
-        if rules::step_player(self.st) != Some(self.me) {
+        let Some(player) = rules::step_player(self.st) else {
             w::muted(ui, t::WAITING_OPPONENT);
+            return;
+        };
+        if player != self.me {
+            let waiting = format!("Waiting for {}", self.names.get(player));
+            ui.add(
+                egui::Label::new(
+                    RichText::new(&waiting)
+                        .font(th.body_strong())
+                        .color(th.col.text_muted),
+                )
+                .truncate(),
+            )
+            .on_hover_text(waiting);
         } else if let Some(cmd) = advance(self.st) {
+            let nick = self.names.get(player);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(nick)
+                        .font(th.body_strong())
+                        .color(th.player(player.index() + 1)),
+                )
+                .truncate(),
+            )
+            .on_hover_text(nick);
             let label = match a.step {
                 _ if matches!(cmd, GameCmd::Propose(_)) => t::COMBAT_DONE,
                 AttackStep::RollAttack | AttackStep::RollDefense => t::ROLL,
@@ -271,6 +328,29 @@ impl Panel<'_> {
     }
 
     fn side(&mut self, ui: &mut Ui, id: ObjectId, roll: Option<RollId>, tray: TrayId) {
+        let th = theme::get();
+        let tone = if tray == TrayId::Attack {
+            th.col.danger
+        } else {
+            th.col.success
+        };
+        let frame = egui::Frame::new()
+            .fill(th.col.sunken)
+            .corner_radius(th.panel_radius())
+            .stroke(egui::Stroke::new(
+                1.,
+                th.col.border.lerp_to_gamma(tone, 0.44),
+            ))
+            .inner_margin(egui::Margin::same(7));
+        let inner = ui.available_width() - frame.total_margin().sum().x;
+        frame.show(ui, |ui| {
+            ui.set_width(inner);
+            ui.set_min_height(146.);
+            self.tray(ui, id, roll, tray);
+        });
+    }
+
+    fn tray(&mut self, ui: &mut Ui, id: ObjectId, roll: Option<RollId>, tray: TrayId) {
         let Some(owner) = self.st.unit_owner(id) else {
             return;
         };
@@ -298,7 +378,7 @@ impl Panel<'_> {
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(format!("{name}  {count}"))
-                    .font(th.small_strong())
+                    .font(th.body_strong())
                     .color(color),
             );
             ui.add(
@@ -319,13 +399,15 @@ impl Panel<'_> {
         let mine = owner == self.me;
         let modify = mine && self.ready && active == id && a.step.is_modify();
         ui.horizontal_top(|ui| {
-            let tray_width = (ui.available_width() * 0.55).clamp(90.0, 144.0);
+            let tray_width = (ui.available_width() * 0.50).clamp(66.0, 138.0);
             let size = vec2(tray_width, tray_width * VIEW_H / VIEW_W);
             if let Some(v) = self.views
                 && roll.is_some()
                 && self.table.has_dice(tray)
             {
-                ui.image((v.texture(tray), size));
+                ui.add(
+                    egui::Image::new((v.texture(tray), size)).corner_radius(th.control_radius()),
+                );
             } else {
                 let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
                 ui.painter()
@@ -353,15 +435,43 @@ impl Panel<'_> {
                         for (i, &face) in faces.iter().enumerate() {
                             let die = i as u8;
                             let selected = can_pick && self.selection.dice.contains(&die);
-                            let (rect, r) =
-                                ui.allocate_exact_size(vec2(26., 26.), egui::Sense::click());
-                            ui.painter()
-                                .rect_filled(rect, 5, color.gamma_multiply(0.22));
-                            if selected || (can_pick && r.hovered()) {
+                            let sense = if can_pick {
+                                egui::Sense::click()
+                            } else {
+                                egui::Sense::hover()
+                            };
+                            let (rect, r) = ui.allocate_exact_size(vec2(26., 26.), sense);
+                            let r = if can_pick {
+                                r.on_hover_cursor(egui::CursorIcon::PointingHand)
+                            } else {
+                                r
+                            };
+                            let ht = anim::open_for(
+                                ui.ctx(),
+                                r.id.with("focus"),
+                                can_pick && r.hovered(),
+                                th.dur.fast,
+                            );
+                            let chosen = anim::open_for(
+                                ui.ctx(),
+                                r.id.with("chosen"),
+                                selected,
+                                th.dur.normal,
+                            );
+                            let rect = rect.translate(vec2(0., -ht.max(chosen)));
+                            ui.painter().rect_filled(
+                                rect,
+                                5,
+                                color.gamma_multiply(0.2 + ht * 0.15 + chosen * 0.15),
+                            );
+                            if ht.max(chosen) > 0. {
                                 ui.painter().rect_stroke(
                                     rect,
                                     5,
-                                    egui::Stroke::new(2., th.col.accent),
+                                    egui::Stroke::new(
+                                        1. + chosen,
+                                        anim::fade(th.col.accent_hover, ht.max(chosen)),
+                                    ),
                                     egui::StrokeKind::Inside,
                                 );
                             }
@@ -383,30 +493,6 @@ impl Panel<'_> {
                                 } else {
                                     self.selection.dice.push(die);
                                 }
-                            }
-                            if self.advanced && mine && self.ready && a.result.is_none() {
-                                r.context_menu(|ui| {
-                                    let choices: &[_] = if red {
-                                        &[
-                                            DieFace::Hit,
-                                            DieFace::Crit,
-                                            DieFace::Focus,
-                                            DieFace::Blank,
-                                        ]
-                                    } else {
-                                        &[DieFace::Evade, DieFace::Focus, DieFace::Blank]
-                                    };
-                                    for &face in choices {
-                                        if ui.button(t::face_short(face)).clicked() {
-                                            self.cmd = Some(GameCmd::Propose(Action::SetDieFace {
-                                                roll,
-                                                die,
-                                                face,
-                                            }));
-                                            ui.close();
-                                        }
-                                    }
-                                });
                             }
                             r.on_hover_text(t::face_short(face));
                         }
@@ -460,7 +546,7 @@ impl Panel<'_> {
                     Sym::token(tok),
                     n,
                     match tok {
-                        Token::Lock { target } => t::lock_on(self.st, *target),
+                        Token::Lock { target } => t::lock_on(self.names, self.st, *target),
                         _ => t::token_name(tok),
                     },
                 );
@@ -556,6 +642,22 @@ mod tests {
         st.attack.as_mut().unwrap().step = Damage;
         assert!(advance(&st).is_none());
     }
+    #[test]
+    fn combat_trays_share_the_available_width_even_on_small_screens() {
+        for available in [488., 502., 554., 616., 711., 731.] {
+            let (w, mid, side) = combat_columns(available);
+            assert_eq!(w, available);
+            assert_eq!(side * 2. + mid + 2. * COLUMN_GAP, w);
+            assert!(mid >= 124.);
+            let inner = side - 16.;
+            let preview = (inner * 0.50).clamp(66., 138.);
+            assert!(inner - preview - COLUMN_GAP >= 58.);
+        }
+        assert_eq!(phase_index(AttackerModifiesAttack), 0);
+        assert_eq!(phase_index(DefenderModifiesDefense), 1);
+        assert_eq!(phase_index(DefenderNeutralizing), 2);
+    }
+
     #[test]
     fn selection_is_local_to_one_modification() {
         let mut st = attack();

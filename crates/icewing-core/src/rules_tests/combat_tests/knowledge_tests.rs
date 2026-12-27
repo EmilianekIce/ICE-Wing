@@ -19,6 +19,7 @@ fn duel_with_knowledge(host_start: i32, guest_start: i32) -> G {
         g.ok(
             player,
             Action::PlaceSatellite {
+                heading: 0,
                 center: rules::Point { x: 0, y },
             },
         );

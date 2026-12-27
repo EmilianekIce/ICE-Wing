@@ -165,6 +165,7 @@ fn opponent_satellite_uses_setup_order_until_placement_is_undone() {
         g.ok(
             first,
             Action::PlaceSatellite {
+                heading: 0,
                 center: rules::Point { x: 0, y },
             },
         );

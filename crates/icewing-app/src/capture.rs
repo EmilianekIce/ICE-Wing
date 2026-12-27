@@ -64,7 +64,7 @@ fn drive_capture(
     mut exit: MessageWriter<AppExit>,
     ready: Res<MediaReady>,
     runner: Option<Res<ScriptRunner>>,
-    anims: Query<(), With<ShipAnim>>,
+    anims: Query<(), (With<ShipAnim>, Without<crate::table::FrozenFlight>)>,
     dice: Option<Res<DiceTable>>,
 ) {
     let frame = frames.0;

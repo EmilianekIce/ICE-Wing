@@ -3,7 +3,7 @@
 //! stałych. Kolory graczy pochodzą z `table::player_color` (te same co na stole), kolory
 //! trudności manewrów z `squad_ui::difficulty_color`.
 //!
-//! Motyw: ciemny grafit, jeden akcent (bursztyn: wybór, przycisk główny, bieżąca pozycja).
+//! Ciemny granat, bursztynowy wybór, przycisk główny i bieżąca pozycja.
 //! Czerwień i błękit zostają dla graczy, kolory statystyk jak na kartach.
 
 use std::sync::Arc;
@@ -153,31 +153,31 @@ const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color32 {
 /// Jedyny motyw (ciemny).
 pub static DARK: Theme = Theme {
     col: Colors {
-        app_bg: rgb(13, 15, 19),
-        panel: rgb(19, 22, 28),
-        raised: rgb(29, 33, 41),
-        sunken: rgb(12, 14, 18),
-        hover: rgb(38, 43, 54),
-        pressed: rgb(47, 53, 66),
-        border: rgb(45, 51, 63),
-        border_strong: rgb(66, 74, 90),
-        text: rgb(233, 236, 242),
-        text_muted: rgb(158, 166, 180),
-        text_faint: rgb(104, 112, 128),
+        app_bg: rgb(8, 13, 22),
+        panel: rgb(15, 23, 36),
+        raised: rgb(28, 40, 58),
+        sunken: rgb(8, 15, 26),
+        hover: rgb(43, 66, 94),
+        pressed: rgb(48, 76, 107),
+        border: rgb(54, 72, 94),
+        border_strong: rgb(109, 143, 180),
+        text: rgb(240, 245, 252),
+        text_muted: rgb(187, 201, 219),
+        text_faint: rgb(154, 174, 197),
         accent: rgb(255, 184, 64),
         accent_hover: rgb(255, 200, 110),
         accent_pressed: rgb(228, 158, 42),
         accent_soft: rgba(255, 184, 64, 38),
         on_accent: rgb(30, 21, 6),
-        danger: rgb(239, 88, 76),
-        danger_hover: rgb(246, 112, 101),
+        danger: rgb(255, 112, 100),
+        danger_hover: rgb(255, 148, 135),
         danger_soft: rgba(239, 88, 76, 40),
-        success: rgb(78, 196, 140),
-        info: rgb(96, 170, 240),
+        success: rgb(84, 218, 162),
+        info: rgb(114, 191, 255),
         warning: rgb(255, 184, 64),
-        hull: rgb(242, 209, 75),
-        shield: rgb(86, 182, 240),
-        spent: rgb(206, 58, 50),
+        hull: rgb(255, 208, 87),
+        shield: rgb(88, 198, 251),
+        spent: rgb(246, 91, 83),
         charge: rgb(255, 213, 54),
         orange_token: rgb(245, 150, 60),
         force: rgb(186, 142, 255),
@@ -190,14 +190,14 @@ pub static DARK: Theme = Theme {
         lg: 16.0,
     },
     r: Radii {
-        panel: 6,
-        control: 4,
-        small: 3,
+        panel: 8,
+        control: 6,
+        small: 4,
     },
     text: TextSizes {
         body: 13.0,
-        small: 11.0,
-        heading: 16.0,
+        small: 11.5,
+        heading: 17.0,
         number: 20.0,
     },
     size: Sizes {
@@ -273,7 +273,7 @@ impl Theme {
     /// Kolor gracza (1 albo 2) na ciemnym tle: baza ze stołu, rozjaśniona dla czytelności.
     pub fn player(&self, player: u8) -> Color32 {
         let c = bevy::color::Color::to_srgba(&crate::table::player_color(player));
-        let lift = |v: f32| ((v + (1.0 - v) * 0.18) * 255.0).round() as u8;
+        let lift = |v: f32| ((v + (1.0 - v) * 0.39) * 255.0).round() as u8;
         Color32::from_rgb(lift(c.red), lift(c.green), lift(c.blue))
     }
 
@@ -330,7 +330,7 @@ impl Theme {
         ]
         .into();
         s.animation_time = if instant { 0.0 } else { self.dur.normal };
-        s.interaction.tooltip_delay = 0.25;
+        s.interaction.tooltip_delay = 0.16;
         s.interaction.selectable_labels = false;
 
         let sp = &mut s.spacing;
@@ -345,6 +345,10 @@ impl Theme {
         sp.tooltip_width = 300.0;
         sp.indent = self.sp.lg;
         sp.scroll = egui::style::ScrollStyle::thin();
+        sp.scroll.floating_width = 4.0;
+        sp.scroll.foreground_color = true;
+        sp.scroll.dormant_handle_opacity = 0.44;
+        sp.scroll.active_handle_opacity = 0.88;
 
         let v = &mut s.visuals;
         v.dark_mode = true;
@@ -393,7 +397,7 @@ impl Theme {
         w.inactive.expansion = 0.0;
         w.hovered.bg_fill = c.hover;
         w.hovered.weak_bg_fill = c.hover;
-        w.hovered.bg_stroke = Stroke::new(1.0, c.border_strong);
+        w.hovered.bg_stroke = Stroke::new(1.4, c.accent_hover);
         w.hovered.fg_stroke = Stroke::new(1.5, c.text);
         w.hovered.corner_radius = ctl;
         w.hovered.expansion = 0.0;
@@ -481,6 +485,40 @@ pub fn apply(ctx: &egui::Context, instant: bool, symbols: Option<&[u8]>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn readable_small_text_on_dark_surfaces() {
+        let luminance = |c: Color32| {
+            let [r, g, b, _] = c.to_array().map(|byte| {
+                let channel = f32::from(byte) / 255.;
+                if channel <= 0.04045 {
+                    channel / 12.92
+                } else {
+                    ((channel + 0.055) / 1.055).powf(2.4)
+                }
+            });
+            0.2126 * r + 0.7152 * g + 0.0722 * b
+        };
+        let c = DARK.col;
+        for ink in [
+            c.text,
+            c.text_muted,
+            c.text_faint,
+            c.success,
+            c.danger,
+            c.info,
+            c.accent,
+            DARK.player(1),
+            DARK.player(2),
+        ] {
+            for bg in [c.raised, c.panel, c.sunken] {
+                assert!(
+                    (luminance(ink) + 0.05) / (luminance(bg) + 0.05) >= 4.5,
+                    "{ink:?} / {bg:?}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn fonts_register_inter_first() {

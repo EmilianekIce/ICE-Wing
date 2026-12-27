@@ -30,9 +30,11 @@ use std::time::{Duration, Instant};
 use icewing_core::action::{Action, ActionError, Event};
 use icewing_core::fair::{Secrets, contribute};
 use icewing_core::geometry::{Maneuver, ObjectId};
-use icewing_core::log::{LogEntry, apply_entry, execute};
+use icewing_core::log::{LogEntry, ReplayError, apply_entry, execute};
+use icewing_core::rules::validate_live;
 use icewing_core::save::SaveFile;
 use icewing_core::signal::Signal;
+use icewing_core::squad::Squad;
 use icewing_core::state::{Digest, GameId, GameState, PlayerId, RollId, RollSpec, state_hash};
 use tracing::debug;
 
@@ -101,6 +103,40 @@ pub struct DataVersion {
     pub yasb_sha: [u8; 20],
 }
 
+/// Lokalna kontrola kart. Transport nie wczytuje paczki ani nie ufa
+/// statystykom i programom dostarczonym przez drugi komputer.
+#[derive(Clone)]
+pub struct SquadVerifier(std::sync::Arc<dyn Fn(&Squad) -> bool + Send + Sync>);
+
+impl fmt::Debug for SquadVerifier {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SquadVerifier")
+    }
+}
+
+impl SquadVerifier {
+    pub fn new(check: impl Fn(&Squad) -> bool + Send + Sync + 'static) -> Self {
+        Self(std::sync::Arc::new(check))
+    }
+
+    fn check(&self, action: &Action) -> Result<(), ActionError> {
+        if let Action::SpawnSquad { squad, .. } = action
+            && !(self.0)(squad)
+        {
+            return Err(ActionError::InvalidSquad);
+        }
+        Ok(())
+    }
+
+    fn history(&self, entries: &[LogEntry]) -> Result<(), String> {
+        for entry in entries {
+            self.check(&entry.action)
+                .map_err(|e| format!("wpis {}: {e}", entry.seq))?;
+        }
+        Ok(())
+    }
+}
+
 /// Konfiguracja sesji. [`SessionConfig::new`] daje wartości domyślne.
 #[derive(Debug, Clone)]
 pub struct SessionConfig {
@@ -132,6 +168,9 @@ pub struct SessionConfig {
     pub auto_accept_snapshot: bool,
     /// Automatyczne `RollContribute` dla rzutów przeciwnika i `RollReveal` dla własnych.
     pub auto_rolls: bool,
+    /// Tylko jawnie uruchomione pozycje testowe. Peer nie może włączyć tego trybu.
+    pub scripted: bool,
+    pub squad_verifier: Option<SquadVerifier>,
 }
 
 impl SessionConfig {
@@ -150,6 +189,8 @@ impl SessionConfig {
             secrets_path: None,
             auto_accept_snapshot: false,
             auto_rolls: true,
+            scripted: false,
+            squad_verifier: None,
         }
     }
 }
@@ -310,6 +351,8 @@ pub struct Session {
     secrets_path: Option<PathBuf>,
     auto_accept_snapshot: bool,
     auto_rolls: bool,
+    scripted: bool,
+    squad_verifier: Option<SquadVerifier>,
 
     /// Migawka, od której zaczyna się `log` (początek partii albo wczytana migawka).
     base: GameState,
@@ -352,9 +395,28 @@ impl Session {
             Role::Host => PlayerId::Host,
             Role::Join(_) => PlayerId::Guest,
         };
+        // Zachowujemy lokalną historię i sekrety gościa także wtedy, gdy musi
+        // dopiero uzgodnić wersję danych z hostem. Weryfikacja kart przed
+        // LogTail lub Snapshot nastąpi już na właściwym katalogu.
+        let defer_cards = me == PlayerId::Guest
+            && !config.scripted
+            && config
+                .load
+                .as_ref()
+                .is_some_and(|s| s.data_hash != config.data_hash);
         let (base, log, state) = match config.load {
             Some(save) => {
-                let state = save.checked_restore().map_err(SessionError)?;
+                let state = if config.scripted {
+                    save.checked_restore()
+                } else {
+                    if !defer_cards && let Some(check) = &config.squad_verifier {
+                        check
+                            .history(&save.log_since_snapshot)
+                            .map_err(SessionError)?;
+                    }
+                    save.checked_live_restore()
+                }
+                .map_err(SessionError)?;
                 (save.snapshot, save.log_since_snapshot, state)
             }
             None => {
@@ -412,6 +474,8 @@ impl Session {
             secrets_path: config.secrets_path,
             auto_accept_snapshot: config.auto_accept_snapshot,
             auto_rolls: config.auto_rolls,
+            scripted: config.scripted,
+            squad_verifier: config.squad_verifier,
             base_hash: state_hash(&base),
             base,
             log,
@@ -431,7 +495,7 @@ impl Session {
             signal_out: RateLimit::new(SIGNAL_SEND_PER_SEC),
             signal_in: RateLimit::new(SIGNAL_RECV_PER_SEC),
         };
-        if !fresh_guest {
+        if !fresh_guest && !defer_cards {
             s.autosave();
         }
         Ok(s)
@@ -511,6 +575,45 @@ impl Session {
     }
 
     // --- Akcje ----------------------------------------------------------------------------
+
+    /// W trybie skryptu wolno przygotować sztuczną pozycję do testu.
+    /// Wyłączenie tej flagi przywraca pełną kontrolę bez restartu sesji.
+    pub fn set_scripted(&mut self, scripted: bool) {
+        self.scripted = scripted;
+    }
+
+    /// Czy obowiązują reguły partii (również podczas chwilowej utraty połączenia).
+    pub fn is_live_game(&self) -> bool {
+        !self.scripted
+    }
+
+    fn validate_intent(&self, actor: PlayerId, action: &Action) -> Result<(), ActionError> {
+        if self.is_live_game() {
+            validate_live(&self.state, actor, action)?;
+            if let Some(check) = &self.squad_verifier {
+                check.check(action)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn sequence(
+        &mut self,
+        actor: PlayerId,
+        action: Action,
+    ) -> Result<(LogEntry, Vec<Event>), ActionError> {
+        self.validate_intent(actor, &action)?;
+        execute(&mut self.state, actor, action)
+    }
+
+    fn receive_entry(&mut self, entry: &LogEntry) -> Result<Vec<Event>, ReplayError> {
+        self.validate_intent(entry.actor, &entry.action)
+            .map_err(|error| ReplayError::Rejected {
+                seq: entry.seq,
+                error,
+            })?;
+        apply_entry(&mut self.state, entry)
+    }
 
     /// Proponuje akcję. Host stosuje ją od razu, gość wysyła do hosta (albo kolejkuje do
     /// połączenia). Wynik przychodzi jako `Applied` albo `Rejected` z [`Session::poll`].
@@ -676,15 +779,24 @@ impl Session {
     /// `DataNeeded`). Sesja łączy się od nowa z nowym `Hello`; zgodny `data_hash` daje
     /// zwykły resync. Host ustala wersję przy starcie i jej nie zmienia (tu: bez skutku).
     pub fn set_data(&mut self, data_hash: Digest, base_hash: Digest, yasb_sha: [u8; 20]) {
+        self.set_verified_data(
+            DataVersion {
+                data_hash,
+                base_hash,
+                yasb_sha,
+            },
+            None,
+        );
+    }
+
+    /// Nowa wersja danych i jej kontrola zaczynają obowiązywać jednocześnie.
+    pub fn set_verified_data(&mut self, version: DataVersion, verifier: Option<SquadVerifier>) {
         if self.me != PlayerId::Guest || self.link == Link::Stopped {
             return;
         }
-        let same = data_hash == self.data.data_hash;
-        self.data = DataVersion {
-            data_hash,
-            base_hash,
-            yasb_sha,
-        };
+        let same = version.data_hash == self.data.data_hash;
+        self.data = version;
+        self.squad_verifier = verifier;
         self.needed = None;
         self.need_notified = false;
         let hello = make_hello(&self.name, &self.data, &self.state, self.instance);
@@ -922,7 +1034,7 @@ impl Session {
             return;
         }
         self.last_pid = pid;
-        match execute(&mut self.state, PlayerId::Guest, action) {
+        match self.sequence(PlayerId::Guest, action) {
             Ok((entry, events)) => self.host_commit(entry, events, Some(pid)),
             Err(error) => {
                 if let Link::Live { conn } = self.link {
@@ -959,7 +1071,7 @@ impl Session {
             }
             return;
         }
-        match apply_entry(&mut self.state, &entry) {
+        match self.receive_entry(&entry) {
             Ok(events) => {
                 self.log.push(entry.clone());
                 if let Some(pid) = ack {
@@ -983,6 +1095,15 @@ impl Session {
             );
             return;
         }
+        if self.is_live_game()
+            && let Some(check) = &self.squad_verifier
+            && let Err(e) = check.history(&self.log)
+        {
+            self.reject_history(format!(
+                "lokalna historia nie pasuje do wersji danych hosta: {e}"
+            ));
+            return;
+        }
         let mut applied = 0u32;
         for entry in entries {
             if entry.seq <= self.state.seq {
@@ -996,7 +1117,7 @@ impl Session {
                 }
                 continue;
             }
-            match apply_entry(&mut self.state, &entry) {
+            match self.receive_entry(&entry) {
                 Ok(events) => {
                     self.log.push(entry.clone());
                     applied += 1;
@@ -1004,7 +1125,13 @@ impl Session {
                 }
                 Err(e) => {
                     self.after_change();
-                    self.desync(conn, e.to_string());
+                    // Już poprosiliśmy o synchronizację ze zgodnego początku
+                    // logu. Ponowienie dla zabronionej akcji zapętliłoby resync.
+                    if self.is_live_game() && matches!(e, ReplayError::Rejected { .. }) {
+                        self.reject_history(format!("historia od hosta odrzucona: {e}"));
+                    } else {
+                        self.desync(conn, e.to_string());
+                    }
                     return;
                 }
             }
@@ -1016,22 +1143,34 @@ impl Session {
         self.go_live(conn, last_pid, how);
     }
 
+    fn reject_history(&mut self, reason: String) {
+        self.emit(SessionEvent::Error(format!("{reason}; rozłączam")));
+        self.link = Link::Offline;
+        self.net.send(NetCommand::SetOnline(false));
+    }
+
     fn guest_snapshot(&mut self, bytes: &[u8], last_pid: u64) {
         let Link::Syncing { conn } = self.link else {
             return;
         };
         let checked = SaveFile::from_bytes(bytes)
             .map_err(|e| e.to_string())
-            .and_then(|save| save.checked_restore().map(|state| (save, state)));
+            .and_then(|save| {
+                let state = if self.is_live_game() {
+                    if let Some(check) = &self.squad_verifier {
+                        check.history(&save.log_since_snapshot)?;
+                    }
+                    save.checked_live_restore()?
+                } else {
+                    save.checked_restore()?
+                };
+                Ok((save, state))
+            });
         let (save, state) = match checked {
             Ok(v) => v,
             Err(e) => {
                 // Host przysłał coś, czego nie da się przyjąć; ponawianie dałoby to samo.
-                self.emit(SessionEvent::Error(format!(
-                    "migawka od hosta odrzucona: {e}; rozłączam"
-                )));
-                self.link = Link::Offline;
-                self.net.send(NetCommand::SetOnline(false));
+                self.reject_history(format!("migawka od hosta odrzucona: {e}"));
                 return;
             }
         };
@@ -1128,7 +1267,7 @@ impl Session {
 
     fn submit(&mut self, action: Action) {
         match self.me {
-            PlayerId::Host => match execute(&mut self.state, PlayerId::Host, action.clone()) {
+            PlayerId::Host => match self.sequence(PlayerId::Host, action.clone()) {
                 Ok((entry, events)) => self.host_commit(entry, events, None),
                 Err(error) => self.emit(SessionEvent::Rejected { action, error }),
             },

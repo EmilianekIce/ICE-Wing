@@ -58,23 +58,6 @@ pub const ALL_KINDS: [ActionKind; 10] = [
     ActionKind::RotateArc,
 ];
 
-/// Żetony do dodania z menu (bez namierzenia: namierzenie daje akcja `Lock`).
-pub const ADDABLE: [Token; 13] = [
-    Token::Focus,
-    Token::Evade,
-    Token::Calculate,
-    Token::ReinforceFore,
-    Token::ReinforceAft,
-    Token::Stress,
-    Token::Strain,
-    Token::Deplete,
-    Token::Ion,
-    Token::Jam,
-    Token::Tractor,
-    Token::Disarm,
-    Token::Cloak,
-];
-
 /// Sloty kart, które przeładowanie odnawia (jak w rdzeniu, RR RELOAD).
 const RELOAD_SLOTS: [&str; 3] = ["Torpedo", "Missile", "Device"];
 
@@ -230,9 +213,7 @@ fn egui_token(c: TokenColor) -> egui::Color32 {
 
 // --- Konsola statku: zakładka Tokens (krok UI.4) ------------------------------------------
 
-/// Zakładka `Tokens` konsoli: żetony statku symbolami (klik = zdejmij jeden), namierzenia
-/// innych statków na niego (do odczytu) i rząd żetonów do dodania (klik = dodaj). Żetony
-/// zmienia każdy gracz (np. jon z broni przeciwnika), zasady decydują po kliknięciu.
+/// Wszystkie żetony i namierzenia są do odczytu. Wydanie należy do akcji lub okna efektu.
 fn console_section(world: &mut World, ui: &mut egui::Ui, sc: &SectionCx) {
     console::with_ctx(world, |cx| console_tokens(ui, cx, sc));
 }
@@ -247,28 +228,15 @@ fn console_tokens(ui: &mut egui::Ui, cx: &mut Ctx, sc: &SectionCx) {
     };
     ui.spacing_mut().item_spacing.y = th.sp.xs;
     ui.label(w::caption_text(ui, t::TOKENS_ON_SHIP));
-    let mut remove = None;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(th.sp.sm, th.sp.xs);
         for (tok, n) in &ship.tokens {
             let sym = Sym::token(tok);
             let name = match tok {
-                Token::Lock { target } => t::lock_on(st, *target),
+                Token::Lock { target } => t::lock_on(cx.names, st, *target),
                 other => t::token_name(other),
             };
-            let tip = t::remove_token_tip(&name);
-            let r = w::token_button(
-                egui::Id::new(("ui2_tok", id, format!("{tok:?}"))),
-                sym,
-                w::token_color(th, sym),
-                &tip,
-            )
-            .count(u8::try_from(*n).unwrap_or(u8::MAX))
-            .side(30.0)
-            .show(ui);
-            if r.clicked() {
-                remove = Some(*tok);
-            }
+            console::token_glyph(ui, sym, *n, &name, 30.0);
         }
         for (&other, x) in &st.ships {
             let n = x.token_count(Token::Lock { target: id });
@@ -285,34 +253,6 @@ fn console_tokens(ui: &mut egui::Ui, cx: &mut Ctx, sc: &SectionCx) {
             w::muted(ui, t::NO_TOKENS);
         }
     });
-    if let Some(token) = remove {
-        cx.propose(Action::RemoveToken { ship: id, token });
-    }
-    ui.add_space(th.sp.xs);
-    ui.label(w::caption_text(ui, t::ADD_TOKEN));
-    let mut add = None;
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(th.sp.xs, th.sp.xs);
-        for token in ADDABLE {
-            let sym = Sym::token(&token);
-            let name = t::token_name(&token);
-            if w::token_button(
-                egui::Id::new(("ui2_add_tok", id, format!("{token:?}"))),
-                sym,
-                w::token_color(th, sym),
-                &name,
-            )
-            .side(26.0)
-            .show(ui)
-            .clicked()
-            {
-                add = Some(token);
-            }
-        }
-    });
-    if let Some(token) = add {
-        cx.propose(Action::AddToken { ship: id, token });
-    }
 }
 
 /// Namierzenie innego statku na ten (czerwona połówka, do odczytu).
@@ -359,7 +299,7 @@ fn jam_window(mut contexts: EguiContexts, game: Res<Game>, mut inbox: ResMut<Gam
                     return;
                 }
                 for token in options {
-                    let text = egui::RichText::new(t::token_label(st, &token))
+                    let text = egui::RichText::new(t::token_label(&game.names, st, &token))
                         .color(egui_token(rules::token_color(token)));
                     if ui.button(text).clicked() {
                         out.push(GameCmd::Propose(Action::ResolveJam {
@@ -703,7 +643,10 @@ mod tests {
         let mut s = ship(PlayerId::Host);
         s.tokens.insert(Token::Lock { target }, 1);
         st.ships.insert(1, s);
-        assert_eq!(t::lock_on(&st, target), "Lock on P2 · Gas 5");
+        assert_eq!(
+            t::lock_on(&t::PlayerNames::default(), &st, target),
+            "Lock on Guest · Gas 5"
+        );
         assert_eq!(chips(&st, target)[0].label, "LK<#1");
     }
 

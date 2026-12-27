@@ -54,7 +54,8 @@ use crate::state::GameState;
 /// 21: oddziały z ładunkami i własnym atakiem, wybory i zdarzenia kart.
 /// 22: rezerwa, dokowanie i rozszerzony stan zdolności kart.
 /// 23: dodatkowe decyzje na tarczach, programy i akcje kart.
-pub const SAVE_FORMAT: u16 = 23;
+/// 24: orientacja modeli celów przy rozstawianiu.
+pub const SAVE_FORMAT: u16 = 24;
 
 /// Zawartość pliku zapisu. `format` jest pierwszym polem, a `data_hash` drugim, więc oba da
 /// się odczytać przed dekodowaniem reszty ([`SaveFile::peek_data_hash`]).
@@ -146,10 +147,25 @@ impl SaveFile {
     /// Odczyt zapisu z dysku lub sesji, także przy budowaniu listy zapisów.
     /// Samo odtworzenie pustego logu nie sprawdziłoby migawki.
     pub fn checked_restore(&self) -> Result<GameState, String> {
+        self.checked(false)
+    }
+
+    /// Migawka przesyłana w zwykłej sesji pochodzi z początku partii.
+    /// Każdy wpis przechodzi te same blokady, co bezpośrednia propozycja.
+    pub fn checked_live_restore(&self) -> Result<GameState, String> {
+        if self.snapshot != GameState::new(self.snapshot.game_id) {
+            return Err("partia wymaga pełnej historii od rozstawienia".into());
+        }
+        self.checked(true)
+    }
+
+    fn checked(&self, live: bool) -> Result<GameState, String> {
         self.snapshot
             .validate()
             .map_err(|e| format!("migawka: {e}"))?;
-        let state = self.restore().map_err(|e| e.to_string())?;
+        let state =
+            crate::log::replay_with_rules(self.snapshot.clone(), &self.log_since_snapshot, live)
+                .map_err(|e| e.to_string())?;
         state.validate().map_err(|e| format!("stan po logu: {e}"))?;
         Ok(state)
     }

@@ -16,12 +16,13 @@ use std::collections::BTreeMap;
 
 use ability_src::{Section, Specs};
 use icewing_core::ability::{CardProgram, ExtraCard, ExtraKind, SpecEntry};
-use icewing_core::action::{AbilityDeny, Action, ActionError};
+use icewing_core::action::{AbilityDeny, AbilityInput, Action, ActionError};
 use icewing_core::fair::{Secrets, contribute};
 use icewing_core::geometry::device::DeviceKind;
 use icewing_core::geometry::{BaseSize, Maneuver, ObjectId, Pose};
 use icewing_core::log::{LogEntry, execute, replay};
 use icewing_core::rules;
+use icewing_core::save::SaveFile;
 use icewing_core::signal::CardSlot;
 use icewing_core::squad::{
     ArcAttack, CardAttack, CardRef, DialManeuver, Difficulty, ShipCard, Squad, UpgradeCard,
@@ -400,6 +401,24 @@ struct Run {
     sec: [Secrets; 2],
     n: u8,
     undos: u32,
+    probes: u32,
+    denied: u32,
+    checkpoint: Option<GameState>,
+}
+
+/// Każda odmowa ma być identyczna przy sprawdzaniu i wykonaniu.
+/// Próbujemy na żywym stanie, zanim gracz wykona poprawną akcję.
+fn rejected(s: &mut GameState, name: &str, who: PlayerId, a: &Action) -> ActionError {
+    let before = s.clone();
+    let hash = state_hash(s);
+    let preflight = rules::check(s, who, a)
+        .err()
+        .unwrap_or_else(|| panic!("{name}: oczekiwana odmowa dla {who:?} {a:?}"));
+    let err = execute(s, who, a.clone()).unwrap_err();
+    assert_eq!(err, preflight, "{name}: {a:?}");
+    assert_eq!(s, &before, "{name}: odmowa zmieniła stan");
+    assert_eq!(state_hash(s), hash, "{name}: odmowa zmieniła hash");
+    err
 }
 
 impl Run {
@@ -407,11 +426,31 @@ impl Run {
         let (entry, events) = execute(&mut self.s, who, a)?;
         self.s.validate().expect("stan spójny");
         self.log.push(entry);
+        if self.checkpoint.is_none() && self.s.abilities.waiting().is_some() {
+            self.checkpoint = Some(self.s.clone());
+        }
         Ok(events)
     }
 
     /// Akcja z kontrolą cofania: `Undo` wraca do stanu sprzed akcji (na kopii stanu).
     fn act(&mut self, name: &str, who: PlayerId, a: Action) {
+        let invalid = match a {
+            Action::UseCardAbility { ship, card, .. } => Some(Action::UseCardAbility {
+                ship,
+                card,
+                ability: u8::MAX,
+            }),
+            Action::AbilityInput { .. } => Some(Action::AbilityInput {
+                input: AbilityInput::Option(u8::MAX),
+            }),
+            _ => None,
+        };
+        if let Some(bad) = invalid {
+            rejected(&mut self.s, name, who.opponent(), &a);
+            rejected(&mut self.s, name, who, &bad);
+            self.probes += 2;
+            assert_eq!(rules::check(&self.s, who, &a), Ok(()), "{name}: {a:?}");
+        }
         let before = self.s.clone();
         let events = self
             .exec(who, a.clone())
@@ -471,13 +510,25 @@ impl Run {
     }
 }
 
-fn run_case(specs: &Specs, c: &Case) -> u32 {
+#[derive(Default)]
+struct Summary {
+    cases: u32,
+    probes: u32,
+    denied: u32,
+    checkpoints: u32,
+    undos: u32,
+}
+
+fn run_case(specs: &Specs, c: &Case, sum: &mut Summary) {
     let mut r = Run {
         s: GameState::new(GAME),
         log: Vec::new(),
         sec: [Secrets::new(GAME), Secrets::new(GAME)],
         n: c.seed_counter,
         undos: 0,
+        probes: 0,
+        denied: 0,
+        checkpoint: None,
     };
     let mut ids = Vec::new();
     for p in PlayerId::ALL {
@@ -624,11 +675,8 @@ fn run_case(specs: &Specs, c: &Case) -> u32 {
             }
             Step::Do(p, a) => r.act(&name, *p, a.clone()),
             Step::Deny(p, a, reason) => {
-                let before = r.s.clone();
-                let e = execute(&mut r.s, *p, a.clone())
-                    .err()
-                    .unwrap_or_else(|| panic!("{name}: oczekiwana odmowa {reason:?} dla {a:?}"));
-                assert_eq!(r.s, before, "{name}: odmowa zmieniła stan");
+                let e = rejected(&mut r.s, &name, *p, a);
+                r.denied += 1;
                 assert_eq!(
                     e,
                     ActionError::AbilityDenied { reason: *reason },
@@ -636,9 +684,8 @@ fn run_case(specs: &Specs, c: &Case) -> u32 {
                 );
             }
             Step::Fail(p, a) => {
-                let before = r.s.clone();
-                assert!(execute(&mut r.s, *p, a.clone()).is_err(), "{name}: {a:?}");
-                assert_eq!(r.s, before, "{name}: błąd zmienił stan");
+                rejected(&mut r.s, &name, *p, a);
+                r.denied += 1;
             }
             Step::Roll(p, spec) => r.roll(&name, *p, spec.clone()),
             Step::Reveal(ship, m) => r.reveal(&name, *ship, *m),
@@ -960,6 +1007,18 @@ fn run_case(specs: &Specs, c: &Case) -> u32 {
     }
     // Odtworzenie logu od pustego stanu daje ten sam stan i hash.
     let replayed = replay(GameState::new(GAME), &r.log).expect("replay");
+    assert_eq!(replayed, r.s, "{}: pełen stan po odtworzeniu", c.name);
+    if let Some(snapshot) = r.checkpoint {
+        let tail = r.log[snapshot.seq as usize..].to_vec();
+        let bytes = SaveFile::new(snapshot, tail).to_bytes();
+        let restored = SaveFile::from_bytes(&bytes)
+            .unwrap()
+            .checked_restore()
+            .unwrap();
+        assert_eq!(restored, r.s, "{}: wznowienie w trakcie decyzji", c.name);
+        assert_eq!(state_hash(&restored), state_hash(&r.s), "{}", c.name);
+        sum.checkpoints += 1;
+    }
     assert_eq!(
         state_hash(&replayed),
         state_hash(&r.s),
@@ -971,14 +1030,17 @@ fn run_case(specs: &Specs, c: &Case) -> u32 {
         "{}: przypadek bez kroków",
         c.name
     );
-    r.undos
+    sum.cases += 1;
+    sum.undos += r.undos;
+    sum.probes += r.probes;
+    sum.denied += r.denied;
 }
 
 #[test]
 fn ability_cases() {
     let specs = ability_src::builtin().unwrap_or_else(|e| panic!("{e}"));
     let mut done = BTreeMap::new();
-    let mut undos = 0;
+    let mut sum = Summary::default();
     for (file, text) in ability_src::CASES {
         let cases: BTreeMap<String, Vec<Case>> =
             ron::from_str(text).unwrap_or_else(|e| panic!("{file}: {e}"));
@@ -986,7 +1048,7 @@ fn ability_cases() {
             assert!(specs_has(&specs, key), "{file}: {key} bez wpisu programu");
             assert!(!list.is_empty(), "{file}: {key} bez przypadków");
             for c in list {
-                undos += run_case(&specs, c);
+                run_case(&specs, c, &mut sum);
             }
             done.insert(key.clone(), list.len());
         }
@@ -1052,5 +1114,14 @@ fn ability_cases() {
     ] {
         assert!(done.contains_key(key), "brak przypadku {key}");
     }
-    assert!(undos > 10, "cofnięć {undos}");
+    assert!(sum.undos > 10 && sum.checkpoints > 0 && sum.probes > 0);
+    eprintln!(
+        "Klucze {}, scenariusze {}, odmowy z plików {}, dodatkowe odmowy {}, wznowienia w trakcie decyzji {}, cofnięcia {}",
+        done.len(),
+        sum.cases,
+        sum.denied,
+        sum.probes,
+        sum.checkpoints,
+        sum.undos
+    );
 }

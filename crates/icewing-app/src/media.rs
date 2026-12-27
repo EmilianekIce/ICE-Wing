@@ -30,6 +30,8 @@ pub struct TrackedTexture {
 #[derive(Resource, Default)]
 pub struct MediaLoads {
     pub textures: Vec<TrackedTexture>,
+    /// Siatki konfiguracji wczytywane obok domyślnego modelu statku.
+    pub variants: Vec<Handle<Mesh>>,
     /// Inne obrazy (karty w panelu): wystarczy, że się wczytają albo zawiodą.
     pub images: Vec<Handle<Image>>,
     /// Scena w trakcie podmiany grafiki maty (UI.7c).
@@ -102,15 +104,23 @@ fn finish_models(
 
 fn update_ready(
     server: Res<AssetServer>,
-    loads: Res<MediaLoads>,
+    mut loads: ResMut<MediaLoads>,
     models: Query<(), With<PendingModel>>,
+    stands: Query<(), With<crate::bases::PendingStand>>,
     mut ready: ResMut<MediaReady>,
 ) {
+    if !loads.variants.is_empty() {
+        loads
+            .variants
+            .retain(|h| !server.is_loaded(h) && !is_failed(&server, h));
+    }
     let images_done = loads
         .images
         .iter()
         .all(|h| server.is_loaded(h) || is_failed(&server, h));
     ready.0 = models.is_empty()
+        && stands.is_empty()
+        && loads.variants.is_empty()
         && loads.textures.iter().all(|t| t.done)
         && images_done
         && !loads.scene_pending;

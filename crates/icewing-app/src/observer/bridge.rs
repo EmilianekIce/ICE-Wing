@@ -1,0 +1,569 @@
+//! The only route from either player to the observer is a write-only anonymous pipe.
+//! Session events and the replay state stay on the player side of that boundary.
+use std::collections::VecDeque;
+use std::io::{self, Read, Write};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, SyncSender};
+use std::thread;
+
+use bevy::prelude::*;
+use icewing_core::{
+    action::Event,
+    log::{LogEntry, apply_entry},
+    state::{GameId, GameState},
+};
+use icewing_net::Session;
+
+use super::{
+    Packet,
+    public::{self, Frame},
+};
+use crate::{
+    game::{self, AnimRequest, Game, Shot},
+    pack::Pack,
+    text::PlayerNames,
+};
+
+pub(super) struct Projection {
+    state: GameState,
+    last: Frame,
+}
+
+impl Projection {
+    pub fn new(state: GameState, names: &PlayerNames) -> Self {
+        let last = public::project(&state, names);
+        Self { state, last }
+    }
+    /// Replay inside the player's process before opening the pipe. Keep only the
+    /// most recent public changes in live mode, even when joining mid-match.
+    pub fn history(
+        save: icewing_core::save::SaveFile,
+        names: &PlayerNames,
+        limit: usize,
+    ) -> io::Result<(Self, VecDeque<Packet>)> {
+        let mut view = Self::new(save.snapshot, names);
+        let mut frames = VecDeque::from([view.current()]);
+        for entry in &save.log_since_snapshot {
+            if let Some(update) = view.step(entry, names)? {
+                if frames.len() == limit {
+                    frames.pop_front();
+                }
+                frames.push_back(update);
+            }
+        }
+        Ok((view, frames))
+    }
+    pub fn current(&self) -> Packet {
+        Packet {
+            frame: self.last.clone(),
+            anims: vec![],
+            shots: vec![],
+        }
+    }
+    pub fn step(&mut self, entry: &LogEntry, names: &PlayerNames) -> io::Result<Option<Packet>> {
+        let before = self.state.clone();
+        let events = apply_entry(&mut self.state, entry)
+            .map_err(|_| io::Error::other("Cannot reconstruct match"))?;
+        let mut frame = public::project(&self.state, names);
+        let cue = public::cue(&before, &self.state, entry, &events);
+        if frame == self.last && cue.is_none() {
+            return Ok(None);
+        }
+        let mut anims = Vec::new();
+        let mut shots = Vec::new();
+        for event in &events {
+            match event {
+                Event::Moved {
+                    ship,
+                    from,
+                    to,
+                    kind,
+                    maneuver,
+                    ..
+                } if self
+                    .last
+                    .state
+                    .ships
+                    .get(ship)
+                    .is_some_and(|s| s.pose == *from)
+                    && frame.state.ships.get(ship).is_some_and(|s| s.pose == *to)
+                    && from != to =>
+                {
+                    let samples = game::move_samples(
+                        &self.state,
+                        &entry.action,
+                        maneuver.map(|r| r.maneuver),
+                        *from,
+                        *to,
+                        *kind,
+                    );
+                    if samples.len() >= 2 {
+                        anims.push(AnimRequest {
+                            ship: *ship,
+                            seconds: game::flight_seconds(&samples),
+                            samples,
+                            undo: false,
+                        });
+                    }
+                }
+                Event::Undone {
+                    moved: Some((id, _, _)),
+                    ..
+                } => {
+                    if let (Some(a), Some(b)) = (self.last.state.ship(*id), frame.state.ship(*id)) {
+                        anims.push(AnimRequest {
+                            ship: *id,
+                            samples: vec![a.pose, b.pose],
+                            seconds: 0.35,
+                            undo: true,
+                        });
+                    }
+                }
+                Event::AttackFinished {
+                    attacker,
+                    defender,
+                    result,
+                } if self.last.attack.is_some() => {
+                    let damage = events.iter().find_map(|e| match e {
+                        Event::DamageSuffered {
+                            ship,
+                            shields_lost,
+                            cards,
+                            ..
+                        } if ship == defender => Some((
+                            *shields_lost > 0,
+                            !cards.is_empty(),
+                            cards.iter().any(|c| c.faceup),
+                        )),
+                        _ => None,
+                    });
+                    let (shield, hull, critical) = damage.unwrap_or_default();
+                    shots.push(Shot {
+                        attacker: *attacker,
+                        defender: *defender,
+                        hit: result.hit,
+                        shield,
+                        hull,
+                        critical,
+                    });
+                }
+                _ => {}
+            }
+        }
+        self.last = frame.clone();
+        frame.cue = cue;
+        Ok(Some(Packet {
+            frame,
+            anims,
+            shots,
+        }))
+    }
+}
+
+const MAX_PACKET: usize = 8 * 1024 * 1024;
+fn write_packet(to: &mut impl Write, packet: &Packet) -> io::Result<()> {
+    let data = postcard::to_allocvec(packet).map_err(io::Error::other)?;
+    if data.len() > MAX_PACKET {
+        return Err(io::Error::other("Oversized public frame"));
+    }
+    to.write_all(&(data.len() as u32).to_le_bytes())?;
+    to.write_all(&data)?;
+    to.flush()
+}
+pub(super) fn read_packet(from: &mut impl Read) -> io::Result<Packet> {
+    let mut bytes = [0u8; 4];
+    from.read_exact(&mut bytes)?;
+    let len = u32::from_le_bytes(bytes) as usize;
+    if !(1..=MAX_PACKET).contains(&len) {
+        return Err(io::Error::other("Invalid public frame size"));
+    }
+    let mut data = vec![0; len];
+    from.read_exact(&mut data)?;
+    let (packet, tail) = postcard::take_from_bytes(&data).map_err(io::Error::other)?;
+    if !tail.is_empty() {
+        return Err(io::Error::other("Trailing frame bytes"));
+    }
+    Ok(packet)
+}
+
+// The length counts only the public frames, never raw log entries. Read this
+// batch as one camera cut, so opening the window starts at the current position.
+fn write_initial(to: &mut impl Write, frames: &VecDeque<Packet>) -> io::Result<()> {
+    to.write_all(&(frames.len() as u32).to_le_bytes())?;
+    for p in frames {
+        write_packet(to, p)?;
+    }
+    Ok(())
+}
+pub(super) fn read_initial(from: &mut impl Read) -> io::Result<Vec<Packet>> {
+    let mut bytes = [0; 4];
+    from.read_exact(&mut bytes)?;
+    let len = u32::from_le_bytes(bytes) as usize;
+    if !(1..=super::MAX_HISTORY).contains(&len) {
+        return Err(io::Error::other("Invalid public history length"));
+    }
+    (0..len).map(|_| read_packet(from)).collect()
+}
+
+struct Batch {
+    entries: Vec<LogEntry>,
+    names: PlayerNames,
+}
+
+struct Running {
+    child: Child,
+    id: GameId,
+    count: usize,
+    last_hash: Option<icewing_core::state::Digest>,
+    names: PlayerNames,
+    tx: SyncSender<Batch>,
+}
+impl Drop for Running {
+    fn drop(&mut self) {
+        // This is only the private child started by open(). No other processes.
+        if !matches!(self.child.try_wait(), Ok(Some(_))) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+}
+
+#[derive(Resource, Default)]
+pub struct WindowFeed {
+    auto: bool,
+    pub full_hd: bool,
+    pub error: Option<String>,
+    active: Option<Running>,
+    playback: Option<Child>,
+}
+impl Drop for WindowFeed {
+    fn drop(&mut self) {
+        if let Some(mut c) = self.playback.take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+impl WindowFeed {
+    pub fn new(auto: bool) -> Self {
+        Self {
+            auto,
+            full_hd: true,
+            active: None,
+            playback: None,
+            error: None,
+        }
+    }
+    pub fn active(&self) -> bool {
+        self.active.is_some()
+    }
+    pub fn playing_save(&self) -> bool {
+        self.playback.is_some()
+    }
+
+    pub fn open_save(&mut self, path: &std::path::Path, pack: &Pack) {
+        self.stop();
+        let launch = || -> io::Result<Child> {
+            let mut cmd = window_command(pack)?;
+            cmd.arg("--observe-save").arg(path).spawn()
+        };
+        match launch() {
+            Ok(child) => self.playback = Some(child),
+            Err(_) => self.error = Some("Could not start replay.".into()),
+        }
+    }
+
+    pub fn stop(&mut self) {
+        if let Some(mut c) = self.playback.take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        self.active = None;
+        self.error = None;
+        self.auto = false;
+    }
+    pub fn open(&mut self, s: &Session, names: &PlayerNames, pack: &Pack) {
+        self.stop();
+        match self.start(s, names, pack) {
+            Ok(active) => self.active = Some(active),
+            Err(_) => self.error = Some("Could not open the observer window.".into()),
+        }
+    }
+
+    fn start(&self, s: &Session, names: &PlayerNames, pack: &Pack) -> io::Result<Running> {
+        let mut cmd = window_command(pack)?;
+        cmd.args([
+            "--observer-pipe",
+            "--size",
+            if self.full_hd {
+                "1920x1080"
+            } else {
+                "1280x720"
+            },
+        ]);
+        let mut child = cmd.stdin(Stdio::piped()).spawn()?;
+        let mut pipe = child
+            .stdin
+            .take()
+            .ok_or_else(|| io::Error::other("Pipe unavailable"))?;
+        let (tx, rx) = mpsc::sync_channel::<Batch>(128);
+        let running = Running {
+            child,
+            id: s.state().game_id,
+            count: s.log().len(),
+            last_hash: s.log().last().map(|e| e.hash_after),
+            names: names.clone(),
+            tx,
+        };
+        let initial = s.save_file();
+        let initial_names = names.clone();
+        thread::Builder::new()
+            .name("observer-publisher".into())
+            .spawn(move || -> io::Result<()> {
+                let (mut view, frames) =
+                    Projection::history(initial, &initial_names, super::MAX_HISTORY)?;
+                write_initial(&mut pipe, &frames)?;
+                drop(frames);
+                for batch in rx {
+                    for entry in batch.entries {
+                        if let Some(update) = view.step(&entry, &batch.names)? {
+                            write_packet(&mut pipe, &update)?;
+                        }
+                    }
+                    let names =
+                        icewing_core::PlayerId::ALL.map(|id| batch.names.get(id).to_owned());
+                    if names != view.last.names {
+                        view.last.names = names;
+                        write_packet(&mut pipe, &view.current())?;
+                    }
+                }
+                Ok(())
+            })?;
+        Ok(running)
+    }
+}
+
+fn window_command(pack: &Pack) -> io::Result<Command> {
+    let mut cmd = Command::new(std::env::current_exe()?);
+    cmd.arg("--offline")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    if let Some(dir) = &pack.dir {
+        cmd.arg("--pack").arg(dir);
+    } else {
+        cmd.arg("--no-pack");
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // No second console in development builds.
+    }
+    Ok(cmd)
+}
+
+/// No P2P role is assigned to the observer. Either participant can broadcast locally.
+pub fn publish(game: Res<Game>, pack: Res<Pack>, mut feed: ResMut<WindowFeed>) {
+    if let Some(child) = feed.playback.as_mut() {
+        if game.session.is_some() {
+            feed.stop();
+        } else if let Ok(Some(exit)) = child.try_wait() {
+            feed.playback = None;
+            if !exit.success() {
+                feed.error = Some("The replay could not be opened.".into());
+            }
+        }
+    }
+    let Some(s) = game.session.as_ref() else {
+        if feed.active() {
+            feed.stop();
+        }
+        return;
+    };
+    if feed.auto {
+        feed.open(s, &game.names, &pack);
+    }
+    let Some(active) = feed.active.as_mut() else {
+        return;
+    };
+    // A guest may receive a replacement snapshot after starting the viewer.
+    if active.id != s.state().game_id
+        || active.count > s.log().len()
+        || active
+            .count
+            .checked_sub(1)
+            .and_then(|i| s.log().get(i))
+            .map(|e| e.hash_after)
+            != active.last_hash
+    {
+        feed.open(s, &game.names, &pack);
+        return;
+    }
+    match active.child.try_wait() {
+        Ok(Some(exit)) => {
+            feed.stop();
+            if !exit.success() {
+                feed.error = Some("Observer stopped unexpectedly.".into());
+            }
+            return;
+        }
+        Err(_) => {
+            feed.stop();
+            return;
+        }
+        Ok(None) => {}
+    }
+    let entries = &s.log()[active.count..];
+    if entries.is_empty() && active.names == game.names {
+        return;
+    }
+    let batch = Batch {
+        entries: entries.to_vec(),
+        names: game.names.clone(),
+    };
+    if active.tx.try_send(batch).is_err() {
+        feed.stop();
+        feed.error =
+            Some("Observer disconnected. Reopen to resume at the current position.".into());
+    } else {
+        active.count = s.log().len();
+        active.last_hash = s.log().last().map(|e| e.hash_after);
+        active.names = game.names.clone();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use icewing_core::{action::Action, log::execute, state::PlayerId};
+    #[test]
+    fn pipe_contains_only_the_public_projection() {
+        let mut st = GameState::new(Default::default());
+        let names = PlayerNames::default();
+        let mut view = Projection::new(st.clone(), &names);
+        let (entry, _) = execute(
+            &mut st,
+            PlayerId::Host,
+            Action::Chat {
+                text: "PRIVATE-TEXT".into(),
+            },
+        )
+        .unwrap();
+        assert!(view.step(&entry, &names).unwrap().is_none());
+        let mut buf = vec![];
+        write_packet(&mut buf, &view.current()).unwrap();
+        assert!(!buf.windows(12).any(|s| s == b"PRIVATE-TEXT"));
+        assert_eq!(
+            read_packet(&mut &buf[..]).unwrap().frame,
+            view.current().frame
+        );
+        assert!(read_packet(&mut &buf[..buf.len() - 1]).is_err());
+        assert!(read_packet(&mut &[255u8; 4][..]).is_err());
+    }
+
+    #[test]
+    fn opening_midgame_counts_only_public_frames_and_keeps_the_latest() {
+        let initial = GameState::new(Default::default());
+        let mut st = initial.clone();
+        let log = [1, 2, 3]
+            .into_iter()
+            .flat_map(|index| {
+                let change = Action::SpawnTestShip {
+                    owner: PlayerId::Host,
+                    name: format!("Alpha {index}"),
+                    size: icewing_core::geometry::BaseSize::Small,
+                    pose: icewing_core::geometry::Pose::new(index * 70_000, 0, 0),
+                };
+                let chat = Action::Chat {
+                    text: "PRIVATE-TEXT".into(),
+                };
+                [change, chat].map(|a| execute(&mut st, PlayerId::Host, a).unwrap().0)
+            })
+            .collect();
+        let save = icewing_core::save::SaveFile::new(initial, log);
+        let (projection, frames) = Projection::history(save, &PlayerNames::default(), 2).unwrap();
+        let mut buf = vec![];
+        write_initial(&mut buf, &frames).unwrap();
+        assert!(!buf.windows(12).any(|s| s == b"PRIVATE-TEXT"));
+        let frames = read_initial(&mut &buf[..]).unwrap();
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0].frame.roster.len(), 2);
+        assert_eq!(frames[1].frame.roster.len(), 3);
+        assert_eq!(projection.current().frame.roster.len(), 3);
+        assert!(read_initial(&mut &[255; 4][..]).is_err());
+    }
+
+    /// Optional real child process probe, using an existing game fixture.
+    /// No peer, port or observer credential is required.
+    #[test]
+    fn native_capture_reads_the_same_pipe_as_the_live_window() {
+        let Some(dir) = std::env::var_os("ICEWING_TEST_OBSERVER_DIR") else {
+            return;
+        };
+        let out = std::path::PathBuf::from(dir);
+        let exe = std::env::var_os("ICEWING_TEST_OBSERVER_EXE").unwrap();
+        let save = std::env::var_os("ICEWING_TEST_OBSERVER_SAVE").unwrap();
+        let pack = std::env::var_os("ICEWING_TEST_PACK").unwrap();
+        let data = icewing_core::save::SaveFile::from_bytes(&std::fs::read(save).unwrap()).unwrap();
+        let mut names = PlayerNames::default();
+        names.set(PlayerId::Host, "Aurora");
+        names.set(PlayerId::Guest, "Zenith");
+        let mut replay = Projection::new(data.snapshot, &names);
+        let mut packets = vec![replay.current()];
+        for e in data.log_since_snapshot {
+            if let Some(p) = replay.step(&e, &names).unwrap() {
+                let mut buf = vec![];
+                write_packet(&mut buf, &p).unwrap();
+                assert_eq!(read_packet(&mut &buf[..]).unwrap().frame, p.frame);
+                packets.push(p);
+            }
+        }
+        assert!(packets.len() > 2);
+        let screenshot = out.join("live-pipe.png");
+        let mut command = Command::new(exe);
+        command
+            .args([
+                "--observer-pipe",
+                "--size",
+                "1280x720",
+                "--offline",
+                "--exit-after",
+                "90",
+                "--pack",
+            ])
+            .arg(pack)
+            .arg("--screenshot")
+            .arg(&screenshot)
+            .arg("--data-dir")
+            .arg(out.join("test-profile"));
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000);
+        }
+        let mut child = command.stdin(Stdio::piped()).spawn().unwrap();
+        let mut to = child.stdin.take().unwrap();
+        let count = packets.len();
+        let writer = thread::spawn(move || {
+            let initial = packets[..count - 1].iter().cloned().collect();
+            write_initial(&mut to, &initial).unwrap();
+            write_packet(&mut to, &packets[count - 1]).unwrap();
+            to
+        });
+        let start = std::time::Instant::now();
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                assert!(status.success());
+                break;
+            }
+            if start.elapsed().as_secs() > 90 {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("Observer timed out");
+            }
+            thread::sleep(std::time::Duration::from_millis(100));
+        }
+        drop(writer.join().unwrap());
+        assert!(screenshot.metadata().unwrap().len() > 1024);
+    }
+}

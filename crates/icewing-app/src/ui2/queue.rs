@@ -31,6 +31,77 @@ const ROW_GAP: f32 = 2.0;
 /// Wysokość nagłówka panelu z przyciskiem zwijania (px).
 const HEADER_H: f32 = 28.0;
 
+fn setup_progress(ui: &mut Ui, th: &Theme, st: &GameState, note: &str) {
+    let squads = st.players.iter().filter(|p| p.squad.is_some()).count();
+    let placed = st
+        .obstacles
+        .tokens
+        .iter()
+        .filter(|o| o.pose.is_some())
+        .count();
+    let deployed = st
+        .ships
+        .keys()
+        .filter(|&&id| rules::deployment::placed(st, id))
+        .count();
+    for (name, count, total) in [
+        ("Squads", squads, 2),
+        ("Obstacles on table", placed, 6),
+        ("Ships deployed", deployed, st.ships.len()),
+    ] {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(name)
+                    .font(th.small())
+                    .color(th.col.text_muted),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let color = if total > 0 && count == total {
+                    th.col.success
+                } else {
+                    th.col.text
+                };
+                let text = if total == 0 {
+                    "–".to_owned()
+                } else {
+                    format!("{count} / {total}")
+                };
+                ui.label(RichText::new(text).font(th.small()).color(color));
+            });
+        });
+        let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 3.), egui::Sense::hover());
+        ui.painter().rect_filled(bar, 2., th.col.border);
+        let progress = super::anim::tween(
+            ui.ctx(),
+            ui.id().with(("setup-progress", name)),
+            count.min(total) as f32 / total.max(1) as f32,
+            th.dur.normal,
+        );
+        if progress > 0. {
+            let width = bar.width() * progress;
+            let color = if count == total {
+                th.col.success
+            } else {
+                th.col.accent
+            };
+            ui.painter().rect_filled(
+                Rect::from_min_size(bar.min, vec2(width, bar.height())),
+                2.,
+                color,
+            );
+        }
+        ui.add_space(th.sp.xs);
+    }
+    ui.add(
+        egui::Label::new(
+            RichText::new(note)
+                .font(th.small())
+                .color(th.col.text_muted),
+        )
+        .wrap(),
+    );
+}
+
 pub struct QueuePanelPlugin;
 
 impl Plugin for QueuePanelPlugin {
@@ -117,14 +188,19 @@ fn queue_panel(
     let collapsed = layout.queue_collapsed;
     let pad = th.sp.sm;
     let step = th.size.row_h + ROW_GAP;
-    let body_h = if items.is_empty() {
+    let setup = st.phase == Phase::Setup && s.is_live_game() && items.is_empty();
+    let body_h = if setup && !collapsed {
+        140.
+    } else if items.is_empty() {
         if collapsed { 0.0 } else { 36.0 }
     } else {
         items.len() as f32 * step - ROW_GAP
     };
-    let want = HEADER_H + th.sp.xs + body_h + 2.0 * pad;
+    // Grubość obu obramowań i odstęp pod nagłówkiem zajmują część panelu.
+    let chrome = HEADER_H + th.sp.xs + ROW_GAP + 2.0 * (pad + th.size.border);
+    let want = chrome + body_h;
     let rect = Rect::from_min_size(region.min, vec2(region.width(), want.min(region.height())));
-    let list_max = (rect.height() - HEADER_H - th.sp.xs - 2.0 * pad).max(0.0);
+    let list_max = (rect.height() - chrome).max(0.0);
     let sel = selected.ship();
     let mut pick = None;
     let mut toggle = false;
@@ -143,7 +219,10 @@ fn queue_panel(
                     toggle |= r.clicked();
                 } else {
                     ui.add_space(th.sp.xs);
-                    ui.label(w::caption_text(ui, t::QUEUE_TITLE));
+                    ui.label(w::caption_text(
+                        ui,
+                        if setup { "Setup" } else { t::QUEUE_TITLE },
+                    ));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let r = w::icon_button(ui, Glyph::ChevronLeft, t::COLLAPSE);
                         toggle |= r.clicked();
@@ -152,7 +231,20 @@ fn queue_panel(
             });
             ui.add_space(th.sp.xs);
             if items.is_empty() {
-                if !collapsed {
+                if setup && !collapsed {
+                    let step = super::obstacles::Setup::step(st, s.me(), true);
+                    let note = step.status(s.me(), &game.names);
+                    egui::ScrollArea::vertical()
+                        .max_height(list_max)
+                        .show(ui, |ui| {
+                            setup_progress(
+                                ui,
+                                th,
+                                st,
+                                note.as_deref().unwrap_or(t::QUEUE_EMPTY_SETUP),
+                            );
+                        });
+                } else if !collapsed {
                     let note = match st.phase {
                         Phase::Setup => t::QUEUE_EMPTY_SETUP,
                         Phase::System => t::QUEUE_EMPTY_SYSTEM,
@@ -172,6 +264,7 @@ fn queue_panel(
             }
             let mut area = egui::ScrollArea::vertical()
                 .id_salt("ui2_queue_list")
+                .min_scrolled_height(list_max)
                 .max_height(list_max)
                 .auto_shrink([false, true]);
             if let Some(i) = scroll_row {
@@ -211,7 +304,9 @@ fn queue_panel(
                             StrokeKind::Inside,
                         );
                     }
-                    let resp = resp.on_hover_text(row_tip(st, q));
+                    let resp = resp
+                        .on_hover_text(row_tip(st, q, game.names.get(q.owner)))
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
                     if resp.clicked() && st.ship(q.ship).is_some() {
                         pick = Some(q.ship);
                     }
@@ -243,8 +338,8 @@ fn revealed(th: &Theme, st: &GameState, ship: ObjectId) -> Option<w::RowManeuver
     })
 }
 
-fn row_tip(st: &GameState, q: &QueueItem) -> String {
-    t::queue_row_tip(st, q.ship, q.owner, q.initiative, item_hint(st.phase, q))
+fn row_tip(st: &GameState, q: &QueueItem, name: &str) -> String {
+    t::queue_row_tip(st, q.ship, name, q.initiative, item_hint(st.phase, q))
 }
 
 /// Wiersz zwiniętej kolejki: sama plakietka inicjatywy, bieżący z paskiem akcentu.

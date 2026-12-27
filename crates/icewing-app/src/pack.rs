@@ -174,6 +174,15 @@ impl Pack {
         self.active.data.as_ref()
     }
 
+    /// Niezmienna kopia katalogu na czas sesji. Tworzymy ją tylko przy wejściu
+    /// do gry i zmianie wersji hosta. Sprawdzenie dotyczy tylko SpawnSquad.
+    pub fn squad_verifier(&self) -> Option<icewing_net::SquadVerifier> {
+        let data = self.data()?.clone();
+        Some(icewing_net::SquadVerifier::new(move |squad| {
+            icewing_data::squad::matches_pack(squad, &data)
+        }))
+    }
+
     /// Wersja danych do `Hello` sesji.
     pub fn data_version(&self) -> DataVersion {
         DataVersion {

@@ -65,7 +65,7 @@ pub struct Args {
     pub mod_root: PathBuf,
     pub cache: PathBuf,
     pub threads: usize,
-    /// Pominięte części: `ships`, `cards`, `files`, `fonts`, `bases`.
+    /// Pominięte części: `ships`, `cards`, `files`, `fonts`, `bases`, `objectives`.
     pub skip: Vec<String>,
 }
 
@@ -104,9 +104,26 @@ const FONT_FILES: &[(&str, &str)] = &[
     ),
 ];
 
-/// Nadruki podstawek (część `bases`, UI.7c): tekstury `bases\<rozmiar>\<łuki>\<frakcja>.png`
-/// z modu (`Spawner.lua`: `bases/<size>/<arcs.fixed.type[1]>/<frakcja>.png` na `base.obj`).
-/// Tylko bazy, które zna rdzeń (bez `huge`), bez siatek i bez obrazków inicjatywy.
+const OBJECTIVE_OBJ: &str = "assets/models/epic/objective_new.obj";
+
+// CompositeBase.lua korzysta z obrazka w katalogu statku. W dodatku
+// występują icon.png i Icon.png, w paczce ścieżka jest zawsze małymi literami.
+fn icon_path(key: &str) -> Option<String> {
+    let (size, rest) = key.strip_prefix("assets/ships-v2/")?.split_once('/')?;
+    let (ship, file) = rest.split_once('/')?;
+    (BASE_SIZES.contains(&size)
+        && file.eq_ignore_ascii_case("icon.png")
+        && !ship.is_empty()
+        && ship.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+    .then(|| format!("media/ships/{}/icon.png", ship.to_ascii_lowercase()))
+}
+
+/// Nadruki i modele podstawek oraz trzpienie wykorzystywane przez Spawner.lua.
+const BASE_IDS: [(&str, &str); 3] = [
+    ("assets/models/Base_ID_Marker.obj", "small"),
+    ("assets/models/Base ID MED.obj", "medium"),
+    ("assets/models/Base ID LAR.obj", "large"),
+];
 const BASES_DIR: &str = "assets/ships-v2/bases";
 const BASE_SIZES: [&str; 3] = ["small", "medium", "large"];
 
@@ -116,15 +133,22 @@ fn is_base_key(key: &str) -> bool {
         .and_then(|r| r.strip_prefix('/'))
         .and_then(|r| r.split('/').next())
         .is_some_and(|size| BASE_SIZES.contains(&size))
+        || BASE_IDS.iter().any(|(file, _)| key == *file)
+        || key
+            .strip_prefix("assets/ships-v2/bases/pegs/")
+            .is_some_and(|f| matches!(f, "small.obj" | "medium.obj" | "large.obj" | "bwing.obj"))
 }
 
-/// Zadania części `bases`: obrazy nadruków z `ref\`.
+/// Część bases używa tylko plików z lokalnego modu.
 fn base_jobs(mod_root: &Path) -> Vec<FileJob> {
     let mut files = Vec::new();
     list_files(&mod_root.join(BASES_DIR), BASES_DIR, &mut files);
     files
         .into_iter()
-        .filter(|f| is_base_key(f) && file_kind(f) == Some("img"))
+        .filter(|f| {
+            is_base_key(f)
+                && (file_kind(f) == Some("img") || f.ends_with("/base.obj") || f.contains("/pegs/"))
+        })
         .map(|f| {
             let sub = &f[BASES_DIR.len() + 1..];
             let stem = sub.rsplit_once('.').map(|(s, _)| s).unwrap_or(sub);
@@ -133,6 +157,15 @@ fn base_jobs(mod_root: &Path) -> Vec<FileJob> {
                 src: f,
             }
         })
+        .chain(
+            BASE_IDS
+                .iter()
+                .filter(|(file, _)| mod_root.join(file).is_file())
+                .map(|(file, size)| FileJob {
+                    src: file.to_string(),
+                    dest_stem: format!("media/bases/{size}/id"),
+                }),
+        )
         .collect()
 }
 
@@ -971,7 +1004,9 @@ pub fn run(a: &Args) -> Result<(), String> {
             build_file(j, &src, &a.pack)
         });
         // Czcionki i nadruki podstawek należą do części `fonts` i `bases`: zostają.
-        index.files.retain(|k, _| is_font_key(k) || is_base_key(k));
+        index.files.retain(|k, _| {
+            is_font_key(k) || is_base_key(k) || icon_path(k).is_some() || k == OBJECTIVE_OBJ
+        });
         // Wymiary są dziś tylko dla mat (część `files`).
         index.image_sizes.retain(|k, _| !is_mat_path(k));
         let mut failed = Vec::new();
@@ -1060,14 +1095,50 @@ pub fn run(a: &Args) -> Result<(), String> {
             }
         }
         let done = jobs.len() - failed.len();
-        r.header("Nadruki podstawek");
-        r.line(format!("nadruki: {done} z {}", jobs.len()));
+        r.header("Podstawki i trzpienie");
+        r.line(format!("pliki: {done} z {}", jobs.len()));
         r.list("Błędy (nadruki podstawek)", &failed);
         println!(
-            "build-media: nadruki podstawek {done}/{} (błędy {})",
+            "build-media: podstawki i trzpienie {done}/{} (błędy {})",
             jobs.len(),
             failed.len()
         );
+    }
+
+    if !skip("icons") {
+        let mut files = Vec::new();
+        for size in BASE_SIZES {
+            let folder = format!("assets/ships-v2/{size}");
+            list_files(&a.mod_root.join(&folder), &folder, &mut files);
+        }
+        let mut count = 0;
+        for key in files {
+            if let Some(rel) = icon_path(&key) {
+                let bytes =
+                    std::fs::read(a.mod_root.join(&key)).map_err(|e| format!("{key}: {e}"))?;
+                write_file(&a.pack.join(&rel), &bytes)?;
+                index.files.insert(key, rel);
+                count += 1;
+            }
+        }
+        r.line(format!("Sylwetki statków na podstawkach: {count}"));
+    }
+
+    // Jeden dwustronny model w folderze Epic, używany również w scenariuszach Standard.
+    // Beta.json, Objective Tokens. Tylko lokalne materiały z podanego dodatku.
+    if !skip("objectives") {
+        let key = OBJECTIVE_OBJ;
+        let path = a.mod_root.join(key);
+        if path.is_file() {
+            let source = std::fs::read_to_string(&path).map_err(|e| format!("{key}: {e}"))?;
+            let model = obj::parse(&source)?;
+            let rel = "media/tokens/objective_new.glb";
+            write_file(&a.pack.join(rel), &model.to_glb("objective_new"))?;
+            index.files.insert(key.into(), rel.into());
+            r.line(format!("Cel misji {key} -> {rel}"));
+        } else {
+            r.line(format!("Brak lokalnego modelu celu {key}"));
+        }
     }
 
     // Przycięcie szarego panelu kart ulepszeń (stała + wyjątki, także przy `--skip cards`).
@@ -1179,5 +1250,13 @@ mod tests {
         assert!(!is_base_key("assets/ships-v2/bases/huge/front/rebel.png"));
         assert!(!is_base_key("assets/ships-v2/bases/init/3.png"));
         assert!(!is_base_key("assets/ships-v2/basesx/small/a.png"));
+        assert!(is_base_key("assets/ships-v2/bases/pegs/bwing.obj"));
+        assert!(!is_base_key("assets/ships-v2/bases/pegs/huge.obj"));
+        assert_eq!(
+            icon_path("assets/ships-v2/small/btanr2ywing/Icon.png").as_deref(),
+            Some("media/ships/btanr2ywing/icon.png")
+        );
+        assert!(icon_path("assets/ships-v2/huge/tridentclassassaultship/icon.png").is_none());
+        assert!(icon_path("assets/ships-v2/small/../icon.png").is_none());
     }
 }

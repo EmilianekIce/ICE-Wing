@@ -23,6 +23,7 @@ use super::UiPanels;
 use super::anim;
 use super::game_menu::Overlays;
 use super::layout::Layout;
+use super::obstacles::Setup;
 use super::theme::{self, Theme};
 use super::widgets::{self as w, Glyph, Kind, button};
 use crate::data_update::CardData;
@@ -81,7 +82,7 @@ impl PhaseBanner {
 }
 
 /// Rzut o pierwszego gracza trwa (czyjkolwiek).
-fn first_player_rolling(state: &GameState) -> bool {
+pub(super) fn first_player_rolling(state: &GameState) -> bool {
     state
         .rolls
         .values()
@@ -130,6 +131,7 @@ pub enum StatusKind {
 
 /// Linia stanu: błąd, uwaga o danych gościa, powód blokady fazy albo pierwszy gracz.
 pub fn status_line(
+    names: &t::PlayerNames,
     state: &GameState,
     error: Option<&str>,
     note: Option<&str>,
@@ -145,7 +147,7 @@ pub fn status_line(
         && state.pending.is_empty()
     {
         use icewing_core::rules::devices::DevicePrompt;
-        let player = t::player(choice.owner);
+        let player = names.get(choice.owner);
         let message = match choice.prompt {
             DevicePrompt::Order => {
                 let count = choice.targets.len();
@@ -156,7 +158,7 @@ pub fn status_line(
             DevicePrompt::Mine(id) | DevicePrompt::Seismic(id) => state
                 .devices
                 .token(id)
-                .map(t::device_label)
+                .map(|d| t::device_label(names, d))
                 .unwrap_or_else(|| format!("{player} · #{id}")),
         };
         return (StatusKind::Blocked, message);
@@ -164,7 +166,7 @@ pub fn status_line(
     match rules::can_advance(state) {
         Err(e) => (StatusKind::Blocked, t::rule_reason(state, &e)),
         Ok(()) if state.phase == Phase::Setup => (StatusKind::Info, String::new()),
-        Ok(()) => (StatusKind::Info, t::first_player_line(state.first_player)),
+        Ok(()) => (StatusKind::Info, names.first(state.first_player)),
     }
 }
 
@@ -214,6 +216,7 @@ fn top_bar(
         overlays.menu_button = None;
         overlays.mission = false;
         overlays.obstacles = false;
+        *choices = Default::default();
         *was_over = false;
         *was_forgetting = false;
         *banner = PhaseBanner::default();
@@ -243,6 +246,15 @@ fn top_bar(
         ctx.request_repaint();
     }
     let mut out = Vec::new();
+    let setup = Setup::step(st, s.me(), s.is_live_game());
+    if st.phase == Phase::Setup {
+        if let Some(action) = choices.sync(st, s.me(), &import, s.is_live_game()) {
+            out.push(GameCmd::Propose(action));
+        }
+        if !import.open && measure.tool == Tool::None {
+            choices.follow(setup, s.me(), &mut overlays);
+        }
+    }
     let frame = egui::Frame::new()
         .fill(th.col.panel)
         .inner_margin(egui::Margin::symmetric(th.sp.sm as i8, 0));
@@ -253,7 +265,7 @@ fn top_bar(
             ui.spacing_mut().item_spacing.x = th.sp.sm;
             // Prawa strona najpierw: lewa dostaje to, co zostanie (linia stanu się skraca).
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if right_group(ui, s, &game, &mut measure, &mut out) {
+                if right_group(ui, s, &game, &mut measure, &mut out, setup, &mut overlays) {
                     overlays.mission = false;
                     overlays.obstacles = false;
                 }
@@ -286,7 +298,7 @@ fn top_bar(
                                 }
                             }
                             for d in st.devices.tokens.iter().filter(|d| d.kind.is_remote()) {
-                                ui.label(t::device_label(d));
+                                ui.label(t::device_label(&game.names, d));
                                 if d.owner == s.me() && d.kind.is_team() {
                                     use icewing_core::geometry::{Maneuver, Direction::{Left, Right}};
                                     ui.horizontal(|ui| {
@@ -352,7 +364,7 @@ fn top_bar(
                         "Mission".to_string()
                     } else {
                         format!(
-                            "P1  {}  –  {}  P2",
+                            "{}  –  {}",
                             st.players[0].score, st.players[1].score
                         )
                     };
@@ -362,7 +374,7 @@ fn top_bar(
                                 .small()
                                 .selected(overlays.mission),
                         )
-                        .on_hover_text("Mission and scoring")
+                        .on_hover_text(format!("Mission and scoring\n{}  {}  –  {}  {}", game.names.get(PlayerId::Host), st.players[0].score, st.players[1].score, game.names.get(PlayerId::Guest)))
                         .clicked()
                     {
                         overlays.mission = !overlays.mission;
@@ -395,7 +407,12 @@ fn top_bar(
                                     .color(th.col.text),
                             );
                             ui.add_space(th.sp.sm);
-                            w::phase_track(ui, Id::new("ui2_phase"), &t::PHASES, i);
+                            // Cały pasek faz zostawia także miejsce na powód blokady.
+                            if ui.available_width() >= 640. {
+                                w::phase_track(ui, Id::new("ui2_phase"), &t::PHASES, i);
+                            } else {
+                                ui.label(RichText::new(t::phase_name(st.phase)).font(th.body_strong()).color(th.col.accent));
+                            }
                         }
                         None => {
                             w::phase_track(
@@ -411,10 +428,18 @@ fn top_bar(
                         Tool::Obstacle(_) if game.error.is_none() => {
                             (StatusKind::Info, t::OBSTACLE_SETUP.to_owned())
                         }
+                        Tool::Satellite { heading, .. } if game.error.is_none() => {
+                            (StatusKind::Info, format!("{}° · {}", heading / 1000, t::OBSTACLE_SETUP))
+                        }
                         Tool::Buoy { heading, .. } if game.error.is_none() => {
                             (StatusKind::Info, format!("{}° · {}", heading / 1000, t::BUOY_SETUP))
                         }
-                        _ => status_line(st, game.error.as_deref(), card.guest_note.as_deref()),
+                        _ if game.error.is_none() && card.guest_note.is_none()
+                            && let Some(message) = setup.status(s.me(), &game.names) =>
+                        {
+                            (StatusKind::Info, message)
+                        }
+                        _ => status_line(&game.names, st, game.error.as_deref(), card.guest_note.as_deref()),
                     };
                     if !text.is_empty() {
                         if kind == StatusKind::Note && card.is_fetching() {
@@ -436,26 +461,15 @@ fn top_bar(
             });
         });
     });
-    if overlays.obstacles {
-        choices.sync(st, s.me(), &import);
-        egui::Window::new(t::OBSTACLES)
-            .id(Id::new("setup_obstacles"))
-            .order(egui::Order::Foreground)
-            .default_pos(ctx.content_rect().center() - vec2(240., 266.))
-            .open(&mut overlays.obstacles)
-            .collapsible(false)
-            .auto_sized()
-            .show(&ctx, |ui| {
-                let result = egui::ScrollArea::vertical()
-                    .max_height((ctx.content_rect().height() - 130.).max(160.))
-                    .show(ui, |ui| choices.panel(ui, st, s.me(), &mut out));
-                if let Some(tool) = result.inner {
-                    measure.tool = tool;
-                    ui.close();
-                }
-            });
-        super::game_menu::raise(&ctx, Id::new("setup_obstacles"));
-    } else if overlays.mission {
+    let covered = import.open || super::obstacles::covered(&overlays);
+    if overlays.obstacles && !covered {
+        super::obstacles::window(&ctx, &mut overlays.obstacles, choices.editing(), |ui| {
+            if let Some(tool) = choices.panel(ui, st, s.me(), &game.names, &mut out) {
+                measure.tool = tool;
+                ui.close();
+            }
+        });
+    } else if overlays.mission && !covered {
         egui::Window::new("Mission · XWA 50P")
             .id(Id::new("mission_score"))
             .order(egui::Order::Foreground)
@@ -467,14 +481,16 @@ fn top_bar(
             .default_height(490.)
             .max_height((ctx.content_rect().height() - 100.).max(200.))
             .show(&ctx, |ui| {
-                mission_panel(ui, st, s.me(), &mut out);
-                if (st.phase == Phase::Setup && !st.mission.ready())
+                mission_panel(ui, st, s.me(), &game.names, s.is_live_game(), &mut out);
+                if (st.phase == Phase::Setup
+                    && !st.mission.ready()
+                    && setup.label(s.me()).is_none())
                     || st.mission.dropping().is_some()
                 {
                     ui.separator();
                     if let Some(state) = roll_button(st, s.me()) {
                         roll_ui(ui, state, s, &game, &mut out);
-                    } else if placement_ui(ui, st, s.me(), &mut measure) {
+                    } else if placement_ui(ui, st, s.me(), &game.names, &mut measure) {
                         ui.close();
                     }
                 }
@@ -650,11 +666,24 @@ fn reserve_menu(
         });
 }
 
-fn mission_panel(ui: &mut Ui, st: &GameState, me: PlayerId, out: &mut Vec<GameCmd>) {
+fn mission_panel(
+    ui: &mut Ui,
+    st: &GameState,
+    me: PlayerId,
+    names: &t::PlayerNames,
+    live: bool,
+    out: &mut Vec<GameCmd>,
+) {
     let th = theme::of(ui);
     let scenario = st.mission.scenario;
     ui.set_width(338.0);
-    if st.phase == Phase::Setup && me == PlayerId::Host {
+    if st.phase == Phase::Setup
+        && me == PlayerId::Host
+        && (!live || st.first_player.is_none() && !first_player_rolling(st))
+    {
+        if live && scenario == Scenario::Manual {
+            ui.label("Choose a mission to start setup.");
+        }
         ui.horizontal_wrapped(|ui| {
             for mode in [
                 Scenario::Manual,
@@ -664,6 +693,9 @@ fn mission_panel(ui: &mut Ui, st: &GameState, me: PlayerId, out: &mut Vec<GameCm
                 Scenario::AncientKnowledge,
                 Scenario::Salvage,
             ] {
+                if live && mode == Scenario::Manual {
+                    continue;
+                }
                 if ui
                     .add(button(Kind::Secondary, t::scenario_name(mode)).selected(mode == scenario))
                     .clicked()
@@ -673,8 +705,16 @@ fn mission_panel(ui: &mut Ui, st: &GameState, me: PlayerId, out: &mut Vec<GameCm
                 }
             }
         });
+    } else if live && scenario == Scenario::Manual {
+        ui.label(format!(
+            "{} chooses the mission.",
+            names.get(PlayerId::Host)
+        ));
     } else {
         ui.label(w::caption_text(ui, t::scenario_name(scenario)));
+    }
+    if live && scenario == Scenario::Manual {
+        return;
     }
     let scoring = match scenario {
         Scenario::Manual => {
@@ -707,7 +747,7 @@ fn mission_panel(ui: &mut Ui, st: &GameState, me: PlayerId, out: &mut Vec<GameCm
         && let Some(result) = mission::result(st)
     {
         ui.label(
-            RichText::new(t::game_result(result.winner()))
+            RichText::new(names.result(result.winner()))
                 .font(th.heading())
                 .color(th.col.accent),
         );
@@ -724,15 +764,20 @@ fn mission_panel(ui: &mut Ui, st: &GameState, me: PlayerId, out: &mut Vec<GameCm
             ));
             for p in PlayerId::ALL {
                 let name = if p == me {
-                    format!("{} · You", t::player(p))
+                    format!("{} · You", names.get(p))
                 } else {
-                    t::player(p)
+                    names.get(p).to_owned()
                 };
-                ui.label(
-                    RichText::new(name)
-                        .color(th.player(p.index() + 1))
-                        .font(th.body_strong()),
-                );
+                ui.add_sized(
+                    [98., 20.],
+                    egui::Label::new(
+                        RichText::new(&name)
+                            .color(th.player(p.index() + 1))
+                            .font(th.body_strong()),
+                    )
+                    .truncate(),
+                )
+                .on_hover_text(&name);
             }
             ui.end_row();
             for (name, values) in [
@@ -813,17 +858,36 @@ fn mission_panel(ui: &mut Ui, st: &GameState, me: PlayerId, out: &mut Vec<GameCm
 /// Plakietka połączenia: kropka stanu sieci i nazwa przeciwnika; RTT po najechaniu.
 fn link_chip(ui: &mut Ui, th: &Theme, s: &Session, game: &Game) {
     let link = s.link_state();
-    let name = match (&game.peer_name, s.me()) {
-        (Some(n), _) => n.as_str(),
-        (None, PlayerId::Host) => t::WAITING_OPPONENT,
-        (None, PlayerId::Guest) => t::OPPONENT,
-    };
     let note = game.net_note.as_deref().filter(|_| link != LinkState::Live);
-    w::chip(ui, name, Some(link_color(th, link))).on_hover_text(t::link_tip(
-        link,
-        s.rtt().map(|d| d.as_millis()),
-        note,
-    ));
+    let names = PlayerId::ALL.map(|p| game.names.get(p));
+    let tight = ui.available_width() < 720.;
+    let tip = format!(
+        "{} · {}\n{} · {}\n{}",
+        names[0],
+        t::HOST,
+        names[1],
+        t::GUEST,
+        t::link_tip(link, s.rtt().map(|d| d.as_millis()), note)
+    );
+    let w = if tight { 58. } else { 100. };
+    let (dot_rect, response) = ui.allocate_exact_size(vec2(8., 18.), egui::Sense::hover());
+    ui.painter()
+        .circle_filled(dot_rect.center(), 3.5, link_color(th, link));
+    response.on_hover_text(&tip);
+    for (i, &name) in names.iter().enumerate() {
+        if i > 0 {
+            ui.label(
+                RichText::new("vs")
+                    .font(th.small())
+                    .color(th.col.text_faint),
+            );
+        }
+        let label = RichText::new(name)
+            .font(th.small_strong())
+            .color(th.player(i as u8 + 1));
+        ui.add_sized([w, 22.], egui::Label::new(label).truncate())
+            .on_hover_text(&tip);
+    }
 }
 
 fn roll_ui(
@@ -847,7 +911,13 @@ fn roll_ui(
 
 /// Wspólny przycisk okna misji i górnego paska. Narzędzie przejmuje stół
 /// dopiero po kliknięciu przez właściwego gracza.
-fn placement_ui(ui: &mut Ui, st: &GameState, me: PlayerId, measure: &mut Measure) -> bool {
+fn placement_ui(
+    ui: &mut Ui,
+    st: &GameState,
+    me: PlayerId,
+    names: &t::PlayerNames,
+    measure: &mut Measure,
+) -> bool {
     let scenario = st.mission.scenario;
     let (player, index, tool, hint) = if let Some((player, index, from, _)) = st.mission.dropping()
     {
@@ -865,19 +935,25 @@ fn placement_ui(ui: &mut Ui, st: &GameState, me: PlayerId, measure: &mut Measure
         (
             player,
             index,
-            Tool::Satellite { scenario, index },
+            Tool::Satellite {
+                scenario,
+                index,
+                heading: 0,
+            },
             t::SATELLITE_SETUP,
         )
     };
     let cache = matches!(scenario, Scenario::AncientKnowledge | Scenario::Salvage);
     if player != me {
         ui.label(
-            RichText::new(t::placing_satellite(player, index, cache))
+            RichText::new(t::placing_satellite(names.get(player), index, cache))
                 .color(theme::of(ui).player(player.index() + 1)),
         );
         return false;
     }
-    let active = measure.tool == tool;
+    let active = measure.tool == tool
+        || matches!(measure.tool, Tool::Satellite { scenario: s, index: i, .. }
+        if matches!(tool, Tool::Satellite { .. }) && scenario == s && index == i);
     let text = t::place_satellite(index, active, cache);
     if ui
         .add(button(Kind::Primary, &text).selected(active))
@@ -897,6 +973,8 @@ fn right_group(
     game: &Game,
     measure: &mut Measure,
     out: &mut Vec<GameCmd>,
+    setup: Setup,
+    overlays: &mut Overlays,
 ) -> bool {
     let st = s.state();
     let me = s.me();
@@ -909,6 +987,17 @@ fn right_group(
                 .clicked()
             {
                 measure.tool = Tool::None;
+            }
+        }
+        _ if let Some(label) = setup.label(me) => {
+            let active = matches!(setup, Setup::Select | Setup::Place)
+                || setup == Setup::Mission && me == PlayerId::Host;
+            if active {
+                if ui.add(button(Kind::Primary, label)).clicked() {
+                    setup.open(me, overlays);
+                }
+            } else {
+                ui.label(label);
             }
         }
         Some(state) => roll_ui(ui, state, s, game, out),
@@ -924,7 +1013,7 @@ fn right_group(
             ui.label(RichText::new(label).color(theme::of(ui).player(choice.owner.index() + 1)));
         }
         None if mission::placing(st).is_some() || st.mission.dropping().is_some() => {
-            placing = placement_ui(ui, st, me, measure)
+            placing = placement_ui(ui, st, me, &game.names, measure)
         }
         None => {
             let reason = match rules::can_advance(st) {
@@ -962,12 +1051,12 @@ fn right_group(
             }
         }
     }
-    let (last, block) = undo_state(s);
+    let (last, block) = undo_state(s, &game.names);
     let resp = ui.add(
         button(Kind::Ghost, t::UNDO)
             .glyph(Glyph::Undo)
             .key("Ctrl+Z")
-            .disabled(block),
+            .disabled(block.as_deref()),
     );
     if block.is_none()
         && let Some(l) = &last
@@ -1034,7 +1123,7 @@ mod tests {
                 },
                 |ui| {
                     pos = ui.cursor().min + vec2(16.0, 12.0);
-                    close = placement_ui(ui, &st, player, m);
+                    close = placement_ui(ui, &st, player, &Default::default(), m);
                 },
             );
             output.textures_delta.clear();
@@ -1086,31 +1175,45 @@ mod tests {
             prompt: DevicePrompt::Order,
             targets: vec![3, 4],
         });
-        assert_eq!(status_line(&st, None, None).1, "P2 · 2 devices remaining");
+        assert_eq!(
+            status_line(&t::PlayerNames::default(), &st, None, None).1,
+            "Guest · 2 devices remaining"
+        );
         st.devices.choice.as_mut().unwrap().targets.pop();
-        assert_eq!(status_line(&st, None, None).1, "P2 · 1 device remaining");
+        assert_eq!(
+            status_line(&t::PlayerNames::default(), &st, None, None).1,
+            "Guest · 1 device remaining"
+        );
     }
 
     #[test]
     fn status_line_prefers_error_then_note_then_block() {
         let st = two_ships(Phase::Planning);
         assert_eq!(
-            status_line(&st, None, None),
+            status_line(&t::PlayerNames::default(), &st, None, None),
             (StatusKind::Blocked, "2 ships without a dial".into())
         );
         assert_eq!(
-            status_line(&st, Some("boom"), Some("note")),
+            status_line(&t::PlayerNames::default(), &st, Some("boom"), Some("note")),
             (StatusKind::Error, "boom".into())
         );
-        assert_eq!(status_line(&st, None, Some("note")).0, StatusKind::Note);
+        assert_eq!(
+            status_line(&t::PlayerNames::default(), &st, None, Some("note")).0,
+            StatusKind::Note
+        );
         let mut free = two_ships(Phase::System);
         free.first_player = Some(PlayerId::Guest);
         assert_eq!(
-            status_line(&free, None, None),
-            (StatusKind::Info, "First player: P2".into())
+            status_line(&t::PlayerNames::default(), &free, None, None),
+            (StatusKind::Info, "First player: Guest".into())
         );
         assert_eq!(
-            status_line(&two_ships(Phase::Setup), None, None),
+            status_line(
+                &t::PlayerNames::default(),
+                &two_ships(Phase::Setup),
+                None,
+                None
+            ),
             (StatusKind::Info, String::new())
         );
     }

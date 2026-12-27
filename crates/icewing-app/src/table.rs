@@ -5,8 +5,9 @@
 //! ze stanu sesji, z animacji ruchu albo (chwilowo) z przeciągania. Statki ze skryptu
 //! (kroki `Ship`) są lokalne i nie trafiają do rdzenia.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 
+use bevy::picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings};
 use bevy::prelude::*;
 use bevy_egui::input::EguiWantsInput;
 use icewing_core::action::{Action, POSE_LIMIT};
@@ -18,7 +19,7 @@ use crate::coords::{
     MAT_SIZE_MM, SMALL_BASE_MM, bevy_to_core_mm, heading_deg_to_rotation, point_in_base,
     pose_to_transform,
 };
-use crate::game::{Game, GameCmd, GameInbox, GameSet};
+use crate::game::{AnimRequest, Game, GameCmd, GameInbox, GameSet};
 use crate::media::{MediaLoads, PendingModel, TrackedTexture};
 use crate::pack::Pack;
 use crate::pointer::{Gesture, PointerGesture, gesture_signal};
@@ -28,6 +29,12 @@ use crate::ui2::anim::UiClock;
 use crate::ui2::console::ConsoleState;
 use crate::ui2::theme;
 
+mod broadcast;
+mod configuration;
+mod effects;
+pub(crate) mod models;
+pub(crate) mod turrets;
+
 /// Ruch kursora (px), po którym wciśnięty przycisk zaczyna przeciąganie.
 const DRAG_THRESHOLD_PX: f32 = 5.0;
 /// Obrót statku klawiszem Q/E w czasie przeciągania (stopnie).
@@ -35,7 +42,7 @@ const DRAG_ROTATE_DEG: f32 = 15.0;
 /// Po tylu sekundach poza z przeciągania ustępuje stanowi, jeśli nic już nie czeka na `Commit`.
 const HELD_TIMEOUT_S: f32 = 0.5;
 
-/// Grubość bazy w mm.
+/// Grubość zastępczej bazy i płaszczyzna obrysów w mm.
 const BASE_HEIGHT: f32 = 3.0;
 /// Statek na bazie (model z paczki albo zastępcza bryła).
 #[derive(Component, Debug)]
@@ -53,9 +60,114 @@ pub struct Ship {
 /// Animacja ruchu statku gry (czysto wizualna: stan zmienił się od razu).
 #[derive(Component, Debug)]
 pub struct ShipAnim {
-    samples: Vec<Pose>,
+    current: AnimRequest,
+    queue: VecDeque<AnimRequest>,
     elapsed: f32,
-    seconds: f32,
+}
+
+impl ShipAnim {
+    fn new(current: AnimRequest) -> Self {
+        Self {
+            current,
+            queue: VecDeque::new(),
+            elapsed: 0.,
+        }
+    }
+
+    fn progress(&self) -> f32 {
+        (self.elapsed / self.current.seconds.max(0.01)).clamp(0., 1.)
+    }
+
+    fn pose(&self) -> Pose {
+        sample_pose(&self.current.samples, move_ease(self.progress()))
+    }
+
+    /// Akcja wykonana od razu po ruchu zachowuje końcówkę poprzedniej
+    /// trajektorii. Cofnięcie w locie wraca z rzeczywiście widocznej pozy.
+    fn append(&mut self, mut next: AnimRequest) {
+        let last = self.queue.back().unwrap_or(&self.current);
+        if next.undo
+            && self.queue.back().is_some_and(|tail| {
+                tail.samples.first() == next.samples.last()
+                    && tail.samples.last() == next.samples.first()
+            })
+        {
+            self.queue.pop_back();
+        } else if next.undo || last.samples.last() != next.samples.first() {
+            if let Some(first) = next.samples.first_mut() {
+                *first = self.pose();
+            }
+            *self = Self::new(next);
+        } else {
+            self.queue.push_back(next);
+        }
+    }
+
+    fn advance(&mut self, dt: f32) {
+        // Po serii szybkich potwierdzeń nadrabiamy kolejkę bez gubienia
+        // ułamka klatki między odcinkami.
+        let mut left = dt;
+        loop {
+            let speed = 1. + 0.55 * self.queue.len().min(3) as f32;
+            let end = self.current.seconds.max(0.01);
+            let remaining = (end - self.elapsed).max(0.) / speed;
+            if left < remaining || self.queue.is_empty() {
+                self.elapsed = (self.elapsed + left * speed).min(end);
+                break;
+            }
+            left -= remaining;
+            self.current = self.queue.pop_front().unwrap();
+            self.elapsed = 0.;
+        }
+    }
+}
+
+/// Klatka diagnostyczna tylko dla skryptowego zrzutu. Domyślne skrypty
+/// i wyłączone animacje nadal przechodzą prosto do pozy końcowej.
+#[derive(Resource, Clone, Copy, PartialEq, Debug, Default)]
+enum Still {
+    #[default]
+    None,
+    Move(f32),
+    Shot(f32),
+}
+
+impl Still {
+    fn parse(value: &str) -> Option<Self> {
+        let (kind, fraction) = value.split_once(':')?;
+        let t: f32 = fraction.parse().ok()?;
+        if !(0. ..=1.).contains(&t) {
+            return None;
+        }
+        match kind {
+            "move" => Some(Self::Move(t)),
+            "shot" => Some(Self::Shot(t)),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Component)]
+pub(crate) struct FrozenFlight;
+
+fn setup_still(
+    mut commands: Commands,
+    clock: Res<UiClock>,
+    capture: Option<Res<crate::capture::CaptureConfig>>,
+) {
+    let mut still = Still::None;
+    if clock.frozen
+        && capture.is_some()
+        && let Ok(value) = std::env::var("ICEWING_TABLE_FRAME")
+    {
+        if let Some(frame) = Still::parse(&value) {
+            still = frame;
+            info!("ICEWING_TABLE_FRAME: {frame:?}");
+        } else {
+            warn!("ICEWING_TABLE_FRAME: oczekiwano move:0..1 lub shot:0..1");
+        }
+    }
+    commands.insert_resource(still);
 }
 
 /// Poza z przeciągania wysłana jako `SetPose`, trzymana do potwierdzenia.
@@ -98,13 +210,23 @@ pub struct SelectGameShip(pub Option<ObjectId>);
 #[derive(Resource, Default)]
 struct SpawnedGameShips(BTreeSet<ObjectId>);
 
-/// Baza statku (dziecko encji `Ship`), podświetlana po wyborze.
+/// Listwy ColorId lub zastępcza baza statku, podświetlane po wyborze.
 #[derive(Component)]
 struct BaseMesh;
 
 /// Aktualnie wybrany obiekt.
 #[derive(Resource, Default, Debug)]
 pub struct Selection(pub Option<Entity>);
+
+/// Wspólny wynik dla kliknięcia, podglądu karty i obrysu pod kursorem.
+#[derive(Resource, Default)]
+pub(crate) struct ShipHit {
+    pub(crate) entity: Option<Entity>,
+    point: Option<(Vec2, Vec3)>,
+}
+
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct HitTest;
 
 #[derive(Resource)]
 struct SelectionMaterials {
@@ -114,33 +236,122 @@ struct SelectionMaterials {
 
 pub struct TablePlugin;
 
-impl Plugin for TablePlugin {
+/// Tylko wizualizacja publicznego stanu gry w procesie widza. Nie instaluje
+/// obsługi myszy, klawiatury, miarki, narzędzi rozstawienia ani sesji.
+pub struct ObserverTablePlugin;
+
+/// Odtworzenie stanu widza musi zakończyć się przed tą grupą.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ObserverTableSet;
+
+/// Jednorazowe przejście do innej klatki powtórki. Kasuje również trwające
+/// efekty, których nie ma już w kolejkach Game.anims i Game.shots.
+#[derive(Resource, Default)]
+pub struct ObserverCut(pub bool);
+
+#[derive(bevy::ecs::system::SystemParam)]
+struct TableClock<'w> {
+    ui: Res<'w, UiClock>,
+    cut: Option<Res<'w, ObserverCut>>,
+}
+
+impl TableClock<'_> {
+    fn instant(&self) -> bool {
+        self.ui.instant() || self.cut.as_ref().is_some_and(|c| c.0)
+    }
+}
+
+impl Plugin for ObserverTablePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Selection>()
-            .init_resource::<PendingSpawns>()
-            .init_resource::<Drag>()
-            .init_resource::<SelectGameShip>()
-            .init_resource::<SpawnedGameShips>()
-            .insert_resource(ClearColor(Color::srgb(0.08, 0.08, 0.1)))
-            .insert_resource(GlobalAmbientLight {
-                brightness: 300.0,
-                ..default()
-            })
-            .init_gizmo_group::<SelectRing>()
-            .add_systems(Startup, (setup_table, configure_select_ring))
+        app.add_plugins(scene::ScenePlugin { headless: false });
+        init_visuals(app);
+        crate::measure::observer_pieces(app);
+        app.init_resource::<Still>()
+            .init_resource::<ObserverCut>()
+            .insert_resource(ClearColor(Color::srgb_u8(9, 15, 25)))
+            .add_systems(Startup, broadcast::setup)
             .add_systems(
                 Update,
                 (
+                    effects::salvos,
                     sync_game_ships,
                     spawn_pending,
+                    bases::finish_stands,
+                    configuration::sync,
+                    effects::measure_hulls,
                     start_anims,
                     drive_game_poses,
+                    effects::bank_hulls,
+                    turrets::sync,
+                    models::objectives,
+                    broadcast::frame,
+                    broadcast::end_frame,
+                )
+                    .chain()
+                    .in_set(ObserverTableSet),
+            )
+            // Etykieta i model muszą mieć tę samą klatkę lotu i zbliżenia.
+            .configure_sets(
+                PostUpdate,
+                bevy_egui::EguiPostUpdateSet::EndPass
+                    .after(bevy::camera::CameraUpdateSystems)
+                    .after(TransformSystems::Propagate),
+            );
+    }
+}
+
+fn init_visuals(app: &mut App) {
+    app.init_resource::<PendingSpawns>()
+        .init_resource::<SpawnedGameShips>()
+        .insert_resource(GlobalAmbientLight {
+            brightness: 300.0,
+            ..default()
+        })
+        .init_gizmo_group::<SelectRing>()
+        .init_gizmo_group::<effects::Glow>()
+        .add_systems(
+            Startup,
+            (
+                setup_contact_shadow,
+                configure_select_ring,
+                models::setup,
+                turrets::setup,
+            ),
+        );
+}
+
+impl Plugin for TablePlugin {
+    fn build(&self, app: &mut App) {
+        init_visuals(app);
+        app.init_resource::<ShipHit>()
+            .init_resource::<Selection>()
+            .init_resource::<models::ObjectiveGhost>()
+            .init_resource::<Drag>()
+            .init_resource::<SelectGameShip>()
+            .insert_resource(ClearColor(Color::srgb(0.08, 0.08, 0.1)))
+            .add_systems(Startup, (setup_table, setup_still))
+            .add_systems(
+                Update,
+                (
+                    effects::salvos,
+                    sync_game_ships,
+                    spawn_pending,
+                    bases::finish_stands,
+                    configuration::sync,
+                    effects::measure_hulls,
+                    start_anims,
+                    drive_game_poses,
+                    effects::bank_hulls,
                     select_requested,
-                    pick_and_drag.after(crate::measure::ToolInput),
+                    find_ship.in_set(HitTest).after(crate::measure::ToolInput),
+                    pick_and_drag,
+                    turrets::sync,
+                    models::objectives.after(crate::measure::draw_satellites),
                     deployment_guide,
                     highlight_selection,
                     highlight_glow,
                     selection_ping,
+                    effects::hover,
                 )
                     .chain()
                     .after(GameSet),
@@ -164,6 +375,7 @@ fn configure_select_ring(mut store: ResMut<GizmoConfigStore>) {
     let cfg = store.config_mut::<SelectRing>().0;
     cfg.line.width = PING_PX;
     cfg.line.joints = GizmoLineJoint::Round(4);
+    store.config_mut::<effects::Glow>().0.line.width = 7.;
 }
 
 /// Kolor podświetlenia bazy wybranego statku (pierścień wyboru: akcent motywu).
@@ -222,11 +434,7 @@ fn move_ease(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-fn setup_table(
-    mut commands: Commands,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut images: ResMut<Assets<Image>>,
-) {
+fn setup_table(mut commands: Commands, mut materials: ResMut<Assets<StandardMaterial>>) {
     // Mata, blat, światła i tło: `scene.rs` (UI.7b).
     // Kamera orbitalna.
     let cam = OrbitCamera::default();
@@ -241,7 +449,6 @@ fn setup_table(
         cam.transform(),
         cam,
     ));
-
     let highlight = materials.add(StandardMaterial {
         base_color: SELECT_COLOR,
         emissive: HIGHLIGHT_EMISSIVE,
@@ -251,6 +458,13 @@ fn setup_table(
         normal: Vec::new(),
         highlight,
     });
+}
+
+fn setup_contact_shadow(
+    mut commands: Commands,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+) {
     let contact = images.add(scene::contact_image());
     commands.insert_resource(ContactShadow(
         materials.add(scene::contact_material(contact)),
@@ -313,14 +527,44 @@ pub fn player_color(player: u8) -> Color {
     }
 }
 
+/// Te cztery identyfikatory YASB nie mają wpisów w lokalnym ShipDb.
+/// Dodatkowy model jest opcjonalny. Nie zastępuje modelu z indeksu ani
+/// nie dziedziczy modelu czy malowania innego statku o podobnej nazwie.
+const SUPPLEMENTAL_SHIPS: &[&str] = &[
+    "firstordertierbheavy",
+    "sheathipedeiclassshuttle",
+    "omicronclassattackshuttle",
+    "resistanceracer",
+];
+
+fn supplemental_model(
+    ship: &str,
+    exists: impl Fn(&str) -> bool,
+) -> (Option<String>, Option<String>) {
+    if !SUPPLEMENTAL_SHIPS.contains(&ship) {
+        return (None, None);
+    }
+    let dir = format!("media/ships/{ship}");
+    let model = format!("{dir}/model.glb");
+    if !exists(&model) {
+        return (None, None);
+    }
+    let texture = ["png", "jpg"]
+        .map(|ext| format!("{dir}/texture.{ext}"))
+        .into_iter()
+        .find(|path| exists(path));
+    (Some(model), texture)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn spawn_pending(
     mut commands: Commands,
+    game: Res<Game>,
     mut spawns: ResMut<PendingSpawns>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut sel_mats: ResMut<SelectionMaterials>,
-    mut selection: ResMut<Selection>,
+    mut sel_mats: Option<ResMut<SelectionMaterials>>,
+    selection: Option<ResMut<Selection>>,
     mut loads: ResMut<MediaLoads>,
     server: Res<AssetServer>,
     pack: Res<Pack>,
@@ -348,7 +592,12 @@ fn spawn_pending(
         // grafik po samym kluczu, jeśli jest.
         let (model, texture) = match ship_xws {
             Some(s) if known.is_some() || spec.game.is_some() => {
-                pack.ship_visual(s, spec.pilot.as_deref())
+                let indexed = pack.ship_visual(s, spec.pilot.as_deref());
+                if indexed.0.is_some() {
+                    indexed
+                } else {
+                    supplemental_model(pack.ship_key(s), |path| pack.file_exists(path))
+                }
             }
             _ => (None, None),
         };
@@ -363,12 +612,15 @@ fn spawn_pending(
         let base = commands
             .spawn((
                 BaseMesh,
+                bases::StandPart,
                 Mesh3d(meshes.add(Cuboid::new(base_mm, BASE_HEIGHT, base_mm))),
                 MeshMaterial3d(base_mat.clone()),
                 Transform::from_xyz(0.0, BASE_HEIGHT / 2.0, 0.0),
             ))
             .id();
-        sel_mats.normal.push((base, base_mat));
+        if let Some(materials) = &mut sel_mats {
+            materials.normal.push((base, base_mat));
+        }
         let model_y = pack.ship_height_mm;
         let peg_h = model_y - BASE_HEIGHT;
         // Zastępcza bryła: stożek z czubkiem w stronę kursu (lokalne -Z).
@@ -379,8 +631,8 @@ fn spawn_pending(
             // Lakier (clearcoat) ustawia `scene::apply_gloss` wg przełącznika odbić.
             ..default()
         });
-        let cone_transform = Transform::from_xyz(0.0, model_y, 0.0)
-            .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2));
+        let cone_transform =
+            Transform::IDENTITY.with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2));
         let body = match model {
             Some(path) => {
                 // Osie OBJ modu odpowiadają lokalnym osiom Bevy (Y w górę, przód -Z,
@@ -416,21 +668,26 @@ fn spawn_pending(
                     }
                     None => body_mat.clone(),
                 };
-                commands
-                    .spawn((
-                        Mesh3d(mesh.clone()),
-                        MeshMaterial3d(material),
-                        scene::HullGloss,
-                        Transform::from_xyz(0.0, model_y, 0.0)
-                            .with_scale(Vec3::splat(pack.model_scale)),
-                        PendingModel {
-                            mesh,
-                            fallback_mesh: cone,
-                            fallback_material: body_mat,
-                            fallback_transform: cone_transform,
-                        },
-                    ))
-                    .id()
+                let variant = spec.game.and_then(|id| {
+                    configuration::load(id, game.state()?.ship(id)?, &pack, &server, &mesh)
+                });
+                let mut entity = commands.spawn((
+                    Mesh3d(mesh.clone()),
+                    MeshMaterial3d(material),
+                    scene::HullGloss,
+                    Transform::from_scale(Vec3::splat(pack.model_scale)),
+                    PendingModel {
+                        mesh,
+                        fallback_mesh: cone,
+                        fallback_material: body_mat,
+                        fallback_transform: cone_transform,
+                    },
+                ));
+                if let Some(variant) = variant {
+                    loads.variants.push(variant.alternate.clone());
+                    entity.insert(variant);
+                }
+                entity.id()
             }
             None => commands
                 .spawn((
@@ -441,7 +698,26 @@ fn spawn_pending(
                 ))
                 .id(),
         };
+        // Przechył działa wokół środka modelu. Kolizje, trzpień, nadruk
+        // i wieżyczka zostają we wspólnej płaszczyźnie podstawki.
+        let pivot = commands
+            .spawn((
+                effects::HullPivot,
+                Transform::from_xyz(0., model_y, 0.),
+                Visibility::default(),
+            ))
+            .add_child(body)
+            .id();
         let (x, y, h) = spec.pose;
+        let peg = commands
+            .spawn((
+                Name::new("Trzpień"),
+                bases::StandPart,
+                Mesh3d(meshes.add(Cylinder::new(1.5, peg_h))),
+                MeshMaterial3d(white),
+                Transform::from_xyz(0.0, BASE_HEIGHT + peg_h / 2.0, 0.0),
+            ))
+            .id();
         let ship = commands
             .spawn((
                 Name::new(spec.name.clone()),
@@ -455,15 +731,8 @@ fn spawn_pending(
                 pose_to_transform(x, y, h),
                 Visibility::default(),
             ))
-            .add_children(&[base, body])
+            .add_children(&[base, pivot, peg])
             .with_children(|p| {
-                // Przód bazy pokazuje nadruk łuków (UI.7c; dawny biały znacznik przodu
-                // zasłaniał nadruk). Trzpień do wysokości modelu.
-                p.spawn((
-                    Mesh3d(meshes.add(Cylinder::new(1.5, peg_h))),
-                    MeshMaterial3d(white.clone()),
-                    Transform::from_xyz(0.0, BASE_HEIGHT + peg_h / 2.0, 0.0),
-                ));
                 // Miękki cień styku podstawki z matą (UI.7b).
                 let side = base_mm * scene::CONTACT_SCALE;
                 p.spawn((
@@ -489,11 +758,15 @@ fn spawn_pending(
             server: &server,
             pack: &pack,
         };
-        let parts = bases::spawn_plate(&mut commands, &mut ctx, &plate, base_mm, BASE_HEIGHT);
-        commands.entity(ship).add_children(&parts);
+        let stand = bases::Stand {
+            ship,
+            marker: base,
+            peg,
+        };
+        bases::spawn_plate(&mut commands, &mut ctx, stand, &plate, base_mm, BASE_HEIGHT);
         spawned.push(ship);
     }
-    if let Some(i) = spawns.select.take() {
+    if let (Some(i), Some(mut selection)) = (spawns.select.take(), selection) {
         selection.0 = spawned.get(i).copied();
     }
 }
@@ -505,7 +778,7 @@ fn sync_game_ships(
     game: Res<Game>,
     mut spawned: ResMut<SpawnedGameShips>,
     mut spawns: ResMut<PendingSpawns>,
-    mut selection: ResMut<Selection>,
+    mut selection: Option<ResMut<Selection>>,
     ships: Query<(Entity, &Ship)>,
 ) {
     let state = game.state();
@@ -514,7 +787,9 @@ fn sync_game_ships(
         if state.is_none_or(|st| !st.ships.contains_key(&id)) {
             commands.entity(e).despawn();
             spawned.0.remove(&id);
-            if selection.0 == Some(e) {
+            if let Some(selection) = &mut selection
+                && selection.0 == Some(e)
+            {
                 selection.0 = None;
             }
         }
@@ -566,17 +841,40 @@ fn select_requested(
     }
 }
 
-fn start_anims(mut commands: Commands, mut game: ResMut<Game>, ships: Query<(Entity, &Ship)>) {
+fn start_anims(
+    mut commands: Commands,
+    mut game: ResMut<Game>,
+    still: Res<Still>,
+    mut ships: Query<(Entity, &Ship, Option<&mut ShipAnim>)>,
+) {
     if game.anims.is_empty() {
         return;
     }
+    let mut batches = std::collections::BTreeMap::<ObjectId, Vec<AnimRequest>>::new();
     for req in std::mem::take(&mut game.anims) {
-        if let Some((e, _)) = ships.iter().find(|(_, s)| s.game == Some(req.ship)) {
-            commands.entity(e).remove::<HeldPose>().insert(ShipAnim {
-                samples: req.samples,
-                elapsed: 0.0,
-                seconds: req.seconds.max(0.01),
-            });
+        batches.entry(req.ship).or_default().push(req);
+    }
+    for (e, ship, current) in &mut ships {
+        let Some(mut batch) = ship.game.and_then(|id| batches.remove(&id)) else {
+            continue;
+        };
+        let mut entity = commands.entity(e);
+        entity.remove::<HeldPose>();
+        if let Still::Move(t) = *still {
+            let mut last = ShipAnim::new(batch.pop().unwrap());
+            last.elapsed = t * last.current.seconds;
+            entity.insert((last, FrozenFlight));
+        } else if let Some(mut anim) = current {
+            for req in batch {
+                anim.append(req);
+            }
+        } else {
+            let mut requests = batch.into_iter();
+            let mut anim = ShipAnim::new(requests.next().unwrap());
+            for req in requests {
+                anim.append(req);
+            }
+            entity.insert(anim);
         }
     }
 }
@@ -614,8 +912,10 @@ fn sample_pose(samples: &[Pose], t: f32) -> Pose {
 fn drive_game_poses(
     mut commands: Commands,
     time: Res<Time>,
+    clock: TableClock,
+    still: Res<Still>,
     mut game: ResMut<Game>,
-    drag: Res<Drag>,
+    drag: Option<Res<Drag>>,
     mut ships: Query<(
         Entity,
         &Ship,
@@ -630,7 +930,11 @@ fn drive_game_poses(
     let Some(state) = game.state() else {
         return;
     };
-    let dragged = drag.0.as_ref().filter(|d| d.active).and_then(|d| d.entity);
+    let dragged = drag
+        .as_ref()
+        .and_then(|d| d.0.as_ref())
+        .filter(|d| d.active)
+        .and_then(|d| d.entity);
     for (e, ship, mut transform, anim, held) in &mut ships {
         let Some(id) = ship.game else { continue };
         let Some(current) = state.ship(id).map(|s| s.pose) else {
@@ -640,10 +944,18 @@ fn drive_game_poses(
             continue;
         }
         if let Some(mut a) = anim {
-            a.elapsed += dt;
-            let t = a.elapsed / a.seconds;
-            *transform = pose_transform(sample_pose(&a.samples, move_ease(t)));
-            if t >= 1.0 {
+            if matches!(*still, Still::Move(_)) {
+                *transform = pose_transform(a.pose());
+                continue;
+            }
+            if clock.instant() {
+                commands.entity(e).remove::<ShipAnim>();
+                *transform = pose_transform(current);
+                continue;
+            }
+            a.advance(dt);
+            *transform = pose_transform(a.pose());
+            if a.progress() >= 1.0 {
                 commands.entity(e).remove::<ShipAnim>();
             }
             continue;
@@ -690,7 +1002,47 @@ fn heading_of(t: &Transform) -> f32 {
     f.x.atan2(-f.z).to_degrees().rem_euclid(360.0)
 }
 
-/// Lewy przycisk: wybór statku, którego baza zawiera punkt trafienia (konsola statku pokazuje
+/// Pod kątem model na słupku może znaleźć się w całości poza obrysem płytki.
+/// Podstawka ma pierwszeństwo, poza nią sprawdzamy powierzchnię widocznego
+/// kadłuba. Punkt maty jest nadal jedynym punktem pomiarów i przeciągania.
+#[allow(clippy::too_many_arguments)]
+fn find_ship(
+    window: Single<&Window>,
+    camera: Single<(&Camera, &GlobalTransform), With<OrbitCamera>>,
+    input: Res<EguiWantsInput>,
+    ships: Query<(Entity, &Transform, &Ship)>,
+    hulls: Query<&ChildOf, With<scene::HullGloss>>,
+    stands: Query<&ChildOf, With<bases::StandPart>>,
+    pivots: Query<&ChildOf, With<effects::HullPivot>>,
+    mut rays: MeshRayCast,
+    mut hit: ResMut<ShipHit>,
+) {
+    hit.point = cursor_on_table(&window, camera.0, camera.1);
+    hit.entity = hit.point.and_then(|(cursor, point)| {
+        if !window.focused || input.wants_pointer_input() {
+            return None;
+        }
+        if let Some((entity, ..)) = ships
+            .iter()
+            .find(|(_, t, s)| point_in_base(t, s.base_mm, point))
+        {
+            return Some(entity);
+        }
+        let ray = camera.0.viewport_to_world(camera.1, cursor).ok()?;
+        let filter = |entity| hulls.contains(entity) || stands.contains(entity);
+        let (body, _) = rays
+            .cast_ray(ray, &MeshRayCastSettings::default().with_filter(&filter))
+            .first()?;
+        if let Ok(stand) = stands.get(*body) {
+            return Some(stand.parent());
+        }
+        let pivot = hulls.get(*body).ok()?.parent();
+        let root = pivots.get(pivot).ok()?.parent();
+        ships.contains(root).then_some(root)
+    });
+}
+
+/// Lewy przycisk: wybór statku przez podstawę albo kadłub (konsola statku pokazuje
 /// wybrany statek; klik w pusty stół bez przeciągania i `Esc` zdejmują wybór, P.2/UI.7e).
 /// W trybie wyboru celu (atak, akcja z celem) puszczenie bez przekroczenia progu na statku
 /// trafia do konsoli ([`ConsoleState::target_clicks`]), a wybór się nie zmienia. Przytrzymanie
@@ -709,7 +1061,7 @@ fn pick_and_drag(
     keys: Res<ButtonInput<KeyCode>>,
     egui_input: Res<EguiWantsInput>,
     window: Single<&Window>,
-    camera: Single<(&Camera, &GlobalTransform), With<OrbitCamera>>,
+    hover: Res<ShipHit>,
     mut ships: Query<(Entity, &mut Transform, &Ship)>,
     mut selection: ResMut<Selection>,
     mut drag: ResMut<Drag>,
@@ -720,20 +1072,19 @@ fn pick_and_drag(
     mut was_focused: Local<bool>,
     measure: Res<crate::measure::Measure>,
 ) {
-    let (camera, cam_transform) = *camera;
     if *was_focused && !window.focused {
         drag.0 = None;
         gesture.0 = None;
     }
     *was_focused = window.focused;
-    let hit = cursor_on_table(&window, camera, cam_transform);
+    let hit = hover.point;
     let alt = keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
     let pressed = mouse.just_pressed(MouseButton::Left) && !egui_input.wants_pointer_input();
     if gesture.0.is_some() || (pressed && alt && drag.0.is_none()) {
-        let ship_at = |point: Vec3| {
-            ships
-                .iter()
-                .find(|(_, t, s)| s.game.is_some() && point_in_base(t, s.base_mm, point))
+        let ship_at = |_: Vec3| {
+            hover
+                .entity
+                .and_then(|e| ships.get(e).ok())
                 .and_then(|(_, _, s)| s.game)
         };
         alt_gesture(
@@ -759,9 +1110,9 @@ fn pick_and_drag(
         let Some((cursor, point)) = hit else {
             return;
         };
-        let found = ships
-            .iter()
-            .find(|(_, t, ship)| point_in_base(t, ship.base_mm, point))
+        let found = hover
+            .entity
+            .and_then(|e| ships.get(e).ok())
             .map(|(e, t, s)| (e, t.translation - point, heading_of(t), s.game));
         let targeting = console.picking();
         if !targeting && let Some(f) = found {
@@ -782,7 +1133,19 @@ fn pick_and_drag(
             shift: keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]),
             offset: found.map_or(Vec3::ZERO, |f| f.1),
             heading_deg: found.map_or(0.0, |f| f.2),
-            draggable: found.is_some_and(|f| !(locked && f.3.is_some())) && !targeting,
+            draggable: !targeting
+                && found.is_some_and(|f| {
+                    f.3.is_none_or(|id| {
+                        !locked
+                            && game
+                                .as_ref()
+                                .and_then(|g| g.session.as_ref())
+                                .is_none_or(|s| {
+                                    !s.is_live_game()
+                                        || icewing_core::rules::setup_window(s.state(), s.me(), id)
+                                })
+                    })
+                }),
             active: false,
             moved: false,
         });
@@ -887,7 +1250,7 @@ fn dragged_pose(translation: Vec3, heading: f32) -> Pose {
 fn deployment_guide(
     game: Res<Game>,
     drag: Res<Drag>,
-    ships: Query<&Transform, With<Ship>>,
+    ships: Query<(&Transform, Option<&bases::MountedBase>), With<Ship>>,
     mut gizmos: Gizmos<crate::measure::MeasureGizmos>,
 ) {
     use icewing_core::rules::{RANGE_BAND_UM, deployment};
@@ -904,7 +1267,9 @@ fn deployment_guide(
     if ship.card.is_none() || !deployment::active(st) {
         return;
     }
-    let Ok(tr) = ships.get(entity) else { return };
+    let Ok((tr, base)) = ships.get(entity) else {
+        return;
+    };
     let pose = dragged_pose(tr.translation, d.heading_deg);
     let color = if deployment::check(st, s.me(), id, pose).is_ok() {
         Color::srgb(0.35, 1., 0.72)
@@ -918,9 +1283,10 @@ fn deployment_guide(
         gizmos.line(Vec3::new(-half, 0.5, z), Vec3::new(half, 0.5, z), color);
     }
     let h = ship.size.mm() as f32 * 0.5;
+    let y = base.map_or(BASE_HEIGHT, bases::MountedBase::outline_y);
     gizmos.linestrip(
         [(-h, -h), (h, -h), (h, h), (-h, h), (-h, -h)]
-            .map(|(x, z)| tr.transform_point(Vec3::new(x, BASE_HEIGHT, z))),
+            .map(|(x, z)| tr.transform_point(Vec3::new(x, y, z))),
         color,
     );
 }
@@ -1001,6 +1367,77 @@ fn highlight_selection(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn optional_models_require_the_exact_chassis_and_a_mesh() {
+        for &ship in SUPPLEMENTAL_SHIPS {
+            let (model, texture) = supplemental_model(ship, |p| !p.ends_with(".png"));
+            assert_eq!(model.unwrap(), format!("media/ships/{ship}/model.glb"));
+            assert_eq!(texture.unwrap(), format!("media/ships/{ship}/texture.jpg"));
+            assert_eq!(
+                supplemental_model(ship, |p| p.ends_with(".png")),
+                (None, None)
+            );
+        }
+        for key in [
+            "tierbheavy",
+            "sheathipedeclassshuttle",
+            "../resistanceracer",
+        ] {
+            assert_eq!(supplemental_model(key, |_| true), (None, None));
+        }
+    }
+
+    fn flight(start: i32, end: i32, undo: bool) -> AnimRequest {
+        AnimRequest {
+            ship: 1,
+            samples: vec![Pose::new(0, start, 0), Pose::new(0, end, 0)],
+            seconds: 1.,
+            undo,
+        }
+    }
+
+    #[test]
+    fn queued_movement_keeps_subframe_time_at_different_refresh_rates() {
+        let run = |hz: u32| {
+            let mut anim = ShipAnim::new(flight(0, 100_000, false));
+            anim.append(flight(100_000, 180_000, false));
+            for _ in 0..hz {
+                anim.advance(1. / hz as f32);
+            }
+            assert!(anim.queue.is_empty());
+            assert!(anim.pose().y > 100_000 && anim.pose().y < 180_000);
+            anim.pose().y
+        };
+        let once = run(1);
+        for hz in [24, 30, 60, 120, 144] {
+            assert!((once - run(hz)).abs() <= 2);
+        }
+    }
+
+    #[test]
+    fn undo_cancels_the_queued_action_then_reverses_the_current_position() {
+        let mut anim = ShipAnim::new(flight(0, 100_000, false));
+        anim.advance(0.35);
+        let visible = anim.pose();
+        anim.append(flight(100_000, 180_000, false));
+        anim.append(flight(180_000, 100_000, true));
+        assert!(anim.queue.is_empty());
+        assert_eq!(anim.pose(), visible);
+        anim.append(flight(100_000, 0, true));
+        assert_eq!(anim.pose(), visible);
+        anim.advance(1.);
+        assert_eq!(anim.pose(), Pose::default());
+    }
+
+    #[test]
+    fn screenshot_frame_is_a_bounded_fraction() {
+        assert_eq!(Still::parse("move:0.5"), Some(Still::Move(0.5)));
+        assert_eq!(Still::parse("shot:1"), Some(Still::Shot(1.)));
+        for invalid in ["move:1.1", "shot:-1", "move:NaN", "shot:inf", "other:0.3"] {
+            assert_eq!(Still::parse(invalid), None);
+        }
+    }
 
     #[test]
     fn animation_interpolates_and_wraps_heading() {

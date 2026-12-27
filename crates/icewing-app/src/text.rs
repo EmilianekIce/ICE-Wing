@@ -19,8 +19,8 @@ use icewing_net::LinkState;
 // --- Ekran startowy, dołączanie, stany puste (krok UI.6) --------------------------------------
 
 pub const APP_TITLE: &str = "ICE-Wing";
-pub const START_SUBTITLE: &str = "X-Wing online with a friend. Free, no account, no servers.";
-/// Nazwa, gdy pole jest puste (tak też widzi nas przeciwnik).
+pub const START_SUBTITLE: &str = "Play X-Wing online with a friend. No game account required.";
+/// Wartość domyślna przed wyborem nicku.
 pub const NAME_HINT: &str = "Player";
 /// Najwięcej znaków nazwy gracza (własnej i cudzej przy wyświetlaniu).
 pub const NAME_MAX: usize = 24;
@@ -33,7 +33,18 @@ pub const NAME_PLAYING_AS: &str = "Playing as";
 /// Nazwa do wyświetlenia: bez białych znaków na brzegach, do [`NAME_MAX`] znaków (nazwa
 /// przeciwnika jest tekstem obcym).
 pub fn clip_name(name: &str) -> String {
-    name.trim().chars().take(NAME_MAX).collect()
+    name.trim()
+        .chars()
+        .filter(|c| {
+            !c.is_control()
+                && !matches!(*c,
+                '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' |
+                '\u{200b}'..='\u{200f}' | '\u{2028}' | '\u{2029}' | '\u{feff}')
+        })
+        .take(NAME_MAX)
+        .collect::<String>()
+        .trim()
+        .to_owned()
 }
 pub const HOST_GAME: &str = "Host a game";
 pub const HOST_GAME_HINT: &str = "Set up the table and send your opponent an invite code.";
@@ -59,7 +70,8 @@ pub const NO_PACK_TITLE: &str = "Card pack not found";
 pub const NO_PACK_BODY: &str = "ICE-Wing needs its card and model pack to play with your squads. \
                                 Put the pack folder next to the program or start it with \
                                 --pack <folder>.";
-pub const NO_PACK_ADVANCED: &str = "Turn on Advanced controls in Settings to play with test ships.";
+pub const NO_PACK_ADVANCED: &str =
+    "Enable Diagnostics in Settings for a test table without card data.";
 pub const INVITE_TITLE: &str = "Invite your opponent";
 pub const INVITE_BODY: &str =
     "Send them the invite code. They choose Join a game and paste it there.";
@@ -96,8 +108,8 @@ pub fn ago(secs: u64) -> String {
 
 // --- Menu gry, ustawienia, ściąga sterowania (krok UI.6) -------------------------------------
 
-pub const HOST: &str = "Host (player 1)";
-pub const GUEST: &str = "Guest (player 2)";
+pub const HOST: &str = "Host";
+pub const GUEST: &str = "Guest";
 pub const RESUME: &str = "Resume";
 pub const CONTROLS: &str = "Controls";
 pub const GO_OFFLINE: &str = "Go offline";
@@ -126,7 +138,7 @@ pub fn app_update_status(update: &crate::app_update::AppUpdate) -> String {
         AppUpdate::Failed(_) => format!("{version} · Update unavailable"),
     }
 }
-pub const SETTINGS_ADVANCED: &str = "Advanced";
+pub const SETTINGS_ADVANCED: &str = "Technical settings";
 pub const SET_NAME: &str = "Your name";
 pub const SET_NAME_HINT: &str = "Shown to your opponent; applies from the next game.";
 pub const SET_JOURNAL: &str = "Show journal";
@@ -134,7 +146,7 @@ pub const SET_JOURNAL_HINT: &str = "Full game log and chat on the left (J).";
 pub const SET_HOVER: &str = "Show cards on ship hover";
 pub const SET_HOVER_HINT: &str = "Hovering a ship on the table shows its cards (H).";
 pub const SET_ANIMATIONS: &str = "Animations";
-pub const SET_ANIMATIONS_HINT: &str = "Panel and button animations. Ships always move smoothly.";
+pub const SET_ANIMATIONS_HINT: &str = "Animate ships, attacks, camera zoom, panels and buttons.";
 pub const SET_AUTO_NEXT: &str = "Next ship after setting a dial";
 pub const SET_AUTO_NEXT_HINT: &str =
     "In the Planning phase the selection moves to your next ship without a dial.";
@@ -196,9 +208,8 @@ pub const MAT_GROUP_STANDARD: &str = "Standard";
 pub const FROM_QUALITY: &str = "Preset";
 pub const ON: &str = "On";
 pub const OFF: &str = "Off";
-pub const SET_ADVANCED: &str = "Advanced controls";
-pub const SET_ADVANCED_HINT: &str =
-    "Diagnostics, test ships, card data versions, network options and manual tools.";
+pub const SET_ADVANCED: &str = "Diagnostics and network";
+pub const SET_ADVANCED_HINT: &str = "Show FPS, connection details, local network options and card data versions. Game rules stay the same.";
 pub const CLOSE: &str = "Close";
 pub const HELP_KEYS: &str = "Keys";
 pub const HELP_MOUSE: &str = "Mouse";
@@ -211,7 +222,7 @@ pub const MOUSE_HELP: [(&str, &str); 8] = [
     ),
     (
         "Left drag",
-        "Move a ship or obstacle during setup (Q / E rotate)",
+        "Move a ship or adjust the most recent obstacle during setup",
     ),
     ("Right drag", "Orbit the camera"),
     ("Middle drag", "Pan the camera"),
@@ -277,7 +288,8 @@ pub fn import_warnings(count: usize, placed: bool) -> String {
 }
 pub const PLACE_SQUAD: &str = "Place squad";
 pub const SLAM_DIAL: &str = "Choose a maneuver on the dial.";
-pub const SATELLITE_SETUP: &str = "Click the mat to place the objective. Press Esc to cancel.";
+pub const SATELLITE_SETUP: &str =
+    "Click to place. Q / E rotate by 15°, Shift + Q / E by 1°. Esc cancels.";
 pub const OBJECTIVE_DISTANCE: &str =
     "Take turns placing objectives at range 3 from #0 and beyond range 2 from all others.";
 pub const OWN_EDGE_FIRST: &str = "Place your first at range 2–4 from your edge, then your second at range 2–4 from your opponent’s edge.";
@@ -302,9 +314,9 @@ pub fn place_satellite(index: usize, active: bool, cache: bool) -> String {
     }
 }
 
-pub fn placing_satellite(who: PlayerId, index: usize, cache: bool) -> String {
+pub fn placing_satellite(who: &str, index: usize, cache: bool) -> String {
     let marker = if cache { "cache" } else { "satellite" };
-    format!("{} places {marker} #{index}", player(who))
+    format!("{who} places {marker} #{index}")
 }
 
 pub fn cache_label(index: usize, charged: bool) -> String {
@@ -334,9 +346,6 @@ pub const CARD_LOADING: &str = "Loading...";
 pub const TEST_SHIP: &str = "Test ship";
 pub const HIDE_CARD: &str = "Hide card (C)";
 pub const SHOW_CARD: &str = "Show card (C)";
-/// Moc i ładunki przy `Advanced controls` (P-D7: zwykły klik wydaje 1).
-pub const ADJUST_BY_HAND: &str = "Right-click: set by hand";
-
 /// Podpis pod nazwą w doku: czyj statek, statek, punkty, wyposażenie.
 pub fn dock_subtitle(mine: bool, card: Option<&ShipCard>) -> String {
     let who = if mine { "Your ship" } else { "Opponent" };
@@ -615,9 +624,60 @@ pub fn link(l: LinkState) -> &'static str {
     }
 }
 
-/// "P1" / "P2".
+/// Nazwy z ustawień w momencie rozpoczęcia gry i z Hello. Nie wpływają na hash.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlayerNames {
+    raw: [String; 2],
+    visible: [String; 2],
+}
+
+impl Default for PlayerNames {
+    fn default() -> Self {
+        Self {
+            raw: Default::default(),
+            visible: [HOST.to_owned(), GUEST.to_owned()],
+        }
+    }
+}
+
+impl PlayerNames {
+    pub fn set(&mut self, p: PlayerId, name: &str) {
+        self.raw[usize::from(p.index())] = clip_name(name);
+        self.visible = PlayerId::ALL.map(|id| {
+            let nick = &self.raw[usize::from(id.index())];
+            if nick.is_empty() || nick == NAME_HINT {
+                player(id)
+            } else {
+                nick.clone()
+            }
+        });
+        if self.visible[0] == self.visible[1] {
+            self.visible[0].push_str(" · Host");
+            self.visible[1].push_str(" · Guest");
+        }
+    }
+
+    pub fn get(&self, p: PlayerId) -> &str {
+        &self.visible[usize::from(p.index())]
+    }
+
+    pub fn result(&self, winner: Option<PlayerId>) -> String {
+        winner.map_or_else(|| "Draw".into(), |p| format!("{} wins", self.get(p)))
+    }
+
+    pub fn first(&self, p: Option<PlayerId>) -> String {
+        let name = p.map_or("not rolled yet", |p| self.get(p));
+        format!("First player: {name}")
+    }
+}
+
+/// Krótkie oznaczenie strony do opisów obiektów bez sesji.
 pub fn player(p: PlayerId) -> String {
-    format!("P{}", p.index() + 1)
+    match p {
+        PlayerId::Host => HOST,
+        PlayerId::Guest => GUEST,
+    }
+    .into()
 }
 
 pub const BUOY_SETUP: &str =
@@ -930,12 +990,13 @@ pub enum LineKind {
 /// Opis wpisu logu w dzienniku: wiersze z rodzajem. `state` to stan po wpisie (nazwy statków).
 /// Pusty wynik = wpis pomijany (kroki techniczne rzutu).
 pub fn describe(
+    names: &PlayerNames,
     state: &GameState,
     actor: PlayerId,
     action: &Action,
     events: &[Event],
 ) -> Vec<(LineKind, String)> {
-    let who = player(actor);
+    let who = names.get(actor);
     let mut out = Vec::new();
     if let Action::Chat { text } = action {
         out.push((LineKind::Chat, format!("{who}: {text}")));
@@ -965,21 +1026,25 @@ pub fn describe(
                 Some(format!("{who} chose {names}"))
             }
             Event::ObstaclePlaced { id, .. } => {
-                Some(format!("{who} placed {}", obstacle_name(state, *id)))
+                Some(format!("{who} placed {}", obstacle_name(names, state, *id)))
             }
-            Event::ObstacleRemoved { obstacle } => {
-                Some(format!("{} removed", obstacle_name(state, *obstacle)))
-            }
+            Event::ObstacleRemoved { obstacle } => Some(format!(
+                "{} removed",
+                obstacle_name(names, state, *obstacle)
+            )),
             Event::PlacedObstacleRemoved { device } | Event::DeviceRemoved { device } => {
-                Some(format!("{} removed", device_label(device)))
+                Some(format!("{} removed", device_label(names, device)))
             }
             Event::DevicePlaced { device, .. } if device.kind.is_buoy() => {
-                Some(format!("{} placed", device_label(device)))
+                Some(format!("{} placed", device_label(names, device)))
             }
             Event::DevicePlaced { device, .. }
                 if device.kind == icewing_core::geometry::device::DeviceKind::Blaze =>
             {
-                Some(format!("{} placed after detonation", device_label(device)))
+                Some(format!(
+                    "{} placed after detonation",
+                    device_label(names, device)
+                ))
             }
             Event::DevicePlaced {
                 ship,
@@ -989,7 +1054,7 @@ pub fn describe(
                 "{} {} {}",
                 ship_label(state, *ship),
                 if *launch { "launched" } else { "dropped" },
-                device_label(device)
+                device_label(names, device)
             )),
             Event::ShieldsShared { carrier, count } => Some(format!(
                 "{} · {count} shared shields",
@@ -1029,20 +1094,20 @@ pub fn describe(
             Event::RemoteDestroyed { device } => Some(format!("Remote #{device} removed")),
             Event::RemoteRelocated { device, .. } => Some(format!("Remote #{device} relocated")),
             Event::DeviceDetonated { device } => {
-                Some(format!("{} detonated", device_label(device)))
+                Some(format!("{} detonated", device_label(names, device)))
             }
             Event::FuseChanged {
                 device,
                 fuses: count,
             } => Some(format!(
                 "{} · {}",
-                target_label(state, *device),
+                target_label(names, state, *device),
                 fuses(*count)
             )),
             Event::BombEffect { ship, owner } => Some(format!(
                 "{} affected by {}’s bomb",
                 ship_label(state, *ship),
-                player(*owner)
+                names.get(*owner)
             )),
             Event::PilotDamageSelected { ship, kind } => Some(format!(
                 "{} · {} on condition",
@@ -1088,13 +1153,15 @@ pub fn describe(
                 points,
             } => Some(format!(
                 "Round {round} · {} scores {points} objective points",
-                player(*p)
+                names.get(*p)
             )),
             Event::GameEnded { winner, scores } => Some(format!(
-                "{} · P1 {} – {} P2",
-                game_result(*winner),
+                "{} · {} {} – {} {}",
+                names.result(*winner),
+                names.get(PlayerId::Host),
                 scores[0],
-                scores[1]
+                scores[1],
+                names.get(PlayerId::Guest)
             )),
             Event::TokensCleared { ship, tokens } => {
                 let list: Vec<String> = tokens
@@ -1168,7 +1235,7 @@ pub fn describe(
             Event::ShipSpawned { ship, owner } => Some(format!(
                 "{who} placed {} for {}",
                 ship_label(state, *ship),
-                player(*owner)
+                names.get(*owner)
             )),
             Event::PoseSet { object, .. } => Some(format!(
                 "{who} moved {} by hand",
@@ -1243,7 +1310,7 @@ pub fn describe(
                             "{name} touched {}",
                             touched
                                 .iter()
-                                .map(|id| obstacle_name(state, *id))
+                                .map(|id| obstacle_name(names, state, *id))
                                 .collect::<Vec<_>>()
                                 .join(", ")
                         ),
@@ -1257,7 +1324,7 @@ pub fn describe(
                 applied,
                 ..
             } => {
-                let label = undo_ops(state, *of_seq, ops);
+                let label = undo_ops(names, state, *of_seq, ops);
                 // Cofnięcie odsłonięcia tarczy albo rzutu: jawny alarm u obu graczy (PLAN.md
                 // 10b.1, "druga osoba kontroluje").
                 let alert = ops
@@ -1289,12 +1356,12 @@ pub fn describe(
             Event::TokenAdded { ship, token, count } => Some(format!(
                 "{} +{} ({count})",
                 ship_label(state, *ship),
-                token_label(state, token)
+                token_label(names, state, token)
             )),
             Event::TokenRemoved { ship, token, count } => Some(format!(
                 "{} -{} ({count})",
                 ship_label(state, *ship),
-                token_label(state, token)
+                token_label(names, state, token)
             )),
             Event::PhaseChanged { .. } => Some(phase_round(state)),
             Event::DialCommitted {
@@ -1317,9 +1384,11 @@ pub fn describe(
                 ship_label(state, *ship),
                 maneuver(m)
             )),
-            Event::RollCommitted { owner, spec, .. } => {
-                Some(format!("{} rolls {}...", player(*owner), roll_spec(spec)))
-            }
+            Event::RollCommitted { owner, spec, .. } => Some(format!(
+                "{} rolls {}...",
+                names.get(*owner),
+                roll_spec(spec)
+            )),
             Event::RollContributed { .. } => None,
             Event::DiceRolled {
                 owner,
@@ -1328,7 +1397,7 @@ pub fn describe(
                 ..
             } => Some(format!(
                 "{} rolled {}: {}",
-                player(*owner),
+                names.get(*owner),
                 color(*c),
                 faces(fs)
             )),
@@ -1337,7 +1406,7 @@ pub fn describe(
             }
             Event::IndexDrawn {
                 owner, n, value, ..
-            } => Some(format!("{} drew {} of {n}", player(*owner), value + 1)),
+            } => Some(format!("{} drew {} of {n}", names.get(*owner), value + 1)),
             Event::DieFaceSet { roll, die, to, .. } => Some(format!(
                 "{who} set die {} of roll {roll} to {}",
                 die + 1,
@@ -1357,9 +1426,9 @@ pub fn describe(
                     .map(|(h, g)| format!("{} vs {}", faces(h), faces(g)))
                     .collect();
                 Some(format!(
-                    "First player roll: {} - {}",
+                    "First player roll: {} - first player: {}",
                     tries.join("; "),
-                    first_player_won(*winner)
+                    names.get(*winner)
                 ))
             }
             Event::Engaged { ship, target, dice } => {
@@ -1386,7 +1455,7 @@ pub fn describe(
             Event::ActionFailed { ship, action, .. } => Some(format!(
                 "{} failed {}",
                 ship_label(state, *ship),
-                ship_action(state, *ship, action)
+                ship_action(names, state, *ship, action)
             )),
             Event::ActionPerformed {
                 ship,
@@ -1400,7 +1469,7 @@ pub fn describe(
                 Some(format!(
                     "{who}: {} performs {}{color}",
                     ship_label(state, *ship),
-                    ship_action(state, *ship, a)
+                    ship_action(names, state, *ship, a)
                 ))
             }
             Event::Jammed { ship, by } => {
@@ -1409,7 +1478,7 @@ pub fn describe(
                     format!(
                         "{} is jammed: {} chooses a green token or lock to remove",
                         ship_label(state, *ship),
-                        player(*by)
+                        names.get(*by)
                     ),
                 ));
                 None
@@ -1418,7 +1487,7 @@ pub fn describe(
                 Some(t) => format!(
                     "{who}: jam on {} removed {}",
                     ship_label(state, *ship),
-                    token_label(state, t)
+                    token_label(names, state, t)
                 ),
                 None => format!(
                     "{who}: jam on {}: nothing to remove",
@@ -1531,11 +1600,16 @@ pub fn describe(
 }
 
 /// Nazwa akcji statku do dziennika (`lock on #5`, `reload (Proton Torpedoes)`).
-pub fn ship_action(state: &GameState, ship: ObjectId, a: &ShipAction) -> String {
+pub fn ship_action(
+    names: &PlayerNames,
+    state: &GameState,
+    ship: ObjectId,
+    a: &ShipAction,
+) -> String {
     match *a {
         ShipAction::Slam(m) => format!("SLAM ({})", maneuver(&m)),
         ShipAction::RotateArc(facing) => format!("rotate arc ({})", turret_name(facing)),
-        ShipAction::Lock { target } => token_label(state, &Token::Lock { target }),
+        ShipAction::Lock { target } => token_label(names, state, &Token::Lock { target }),
         ShipAction::Jam { target } => format!("jam on #{target}"),
         ShipAction::Coordinate { target } => format!("coordinate #{target}"),
         ShipAction::Reinforce { aft } => {
@@ -1582,31 +1656,31 @@ pub fn token_name(t: &Token) -> String {
     }
 }
 
-pub fn token_label(state: &GameState, token: &Token) -> String {
+pub fn token_label(names: &PlayerNames, state: &GameState, token: &Token) -> String {
     match token {
         Token::Lock { target }
             if state.obstacles.on_table(*target) || state.devices.on_table(*target) =>
         {
-            format!("lock on {}", target_label(state, *target))
+            format!("lock on {}", target_label(names, state, *target))
         }
         other => token_name(other),
     }
 }
 
 /// Co cofnie wpis stosu cofania (przycisk `Undo`), np. `#57: shields 3 -> 2 on #4 Luke`.
-pub fn undo_label(state: &GameState, entry: &UndoEntry) -> String {
-    undo_ops(state, entry.seq, &entry.ops)
+pub fn undo_label(names: &PlayerNames, state: &GameState, entry: &UndoEntry) -> String {
+    undo_ops(names, state, entry.seq, &entry.ops)
 }
 
 /// Opis wpisu cofania: skutek główny (`ops[0]`), skutki uboczne pominięte.
-fn undo_ops(state: &GameState, seq: u64, ops: &[UndoOp]) -> String {
+fn undo_ops(names: &PlayerNames, state: &GameState, seq: u64, ops: &[UndoOp]) -> String {
     match ops.first() {
-        Some(op) => undo_op(state, seq, op),
+        Some(op) => undo_op(names, state, seq, op),
         None => format!("#{seq}"),
     }
 }
 
-fn undo_op(state: &GameState, seq: u64, op: &UndoOp) -> String {
+fn undo_op(names: &PlayerNames, state: &GameState, seq: u64, op: &UndoOp) -> String {
     let what = match op {
         UndoOp::Reserve { .. } => "reserve".into(),
         UndoOp::BoardChange { ship, .. } => format!("docking of {}", ship_label(state, *ship)),
@@ -1636,14 +1710,14 @@ fn undo_op(state: &GameState, seq: u64, op: &UndoOp) -> String {
         UndoOp::TokenAdded { ship, token } => {
             format!(
                 "+{} on {}",
-                token_label(state, token),
+                token_label(names, state, token),
                 ship_label(state, *ship)
             )
         }
         UndoOp::TokenRemoved { ship, token } => {
             format!(
                 "-{} on {}",
-                token_label(state, token),
+                token_label(names, state, token),
                 ship_label(state, *ship)
             )
         }
@@ -1685,7 +1759,7 @@ fn undo_op(state: &GameState, seq: u64, op: &UndoOp) -> String {
         },
         UndoOp::ShipRound { ship, .. } => format!("turn of {}", ship_label(state, *ship)),
         UndoOp::FirstPlayer { to, .. } => match to {
-            Some(p) => format!("first player {}", player(*p)),
+            Some(p) => format!("first player {}", names.get(*p)),
             None => "first player".into(),
         },
         UndoOp::DialRemoved { ship, .. } => format!("dial of {}", ship_label(state, *ship)),
@@ -1733,9 +1807,13 @@ fn undo_op(state: &GameState, seq: u64, op: &UndoOp) -> String {
         UndoOp::Activation { .. } => "activation step".into(),
         UndoOp::SatellitePlaced { index, .. } => format!("placement of objective #{index}"),
         UndoOp::ObstacleSelection { .. } => "obstacle selection".into(),
-        UndoOp::ObstaclePose { id, .. } => format!("placement of {}", obstacle_name(state, *id)),
+        UndoOp::ObstaclePose { id, .. } => {
+            format!("placement of {}", obstacle_name(names, state, *id))
+        }
         UndoOp::Devices { .. } => "device effect".into(),
-        UndoOp::ObstacleRemoved { id, .. } => format!("removal of {}", obstacle_name(state, *id)),
+        UndoOp::ObstacleRemoved { id, .. } => {
+            format!("removal of {}", obstacle_name(names, state, *id))
+        }
         UndoOp::Caches { .. } => "cache or condition".into(),
         UndoOp::Scrambled { satellite, .. } => format!("control of satellite #{satellite}"),
         UndoOp::AttackHistory { ship, .. } => {
@@ -1745,19 +1823,16 @@ fn undo_op(state: &GameState, seq: u64, op: &UndoOp) -> String {
     format!("#{seq}: {what}")
 }
 
-pub fn first_player_won(p: PlayerId) -> String {
-    format!("first player: {}", player(p))
-}
-
 pub fn rejected(state: &GameState, error: &ActionError) -> String {
     match error {
         ActionError::Rule(r) => format!("Rules: {}", rule_reason(state, r)),
+        ActionError::InvalidSquad => "Squad cards do not match the game’s card data".into(),
         ActionError::AbilityDenied { reason } => {
             use icewing_core::action::AbilityDeny::*;
             match reason {
                 NoAbility => "This card has no such ability",
                 Mandatory => "This ability resolves automatically",
-                NotImplemented => "Resolve this ability manually",
+                NotImplemented => "This card ability is not implemented",
                 Busy => "Finish the current ability first",
                 NotNow => "This ability cannot be used at this time",
                 Limit => "Ability limit reached",
@@ -1818,7 +1893,6 @@ pub const MOVE_BOOST_TURN: &str = "Boost turn";
 pub const MOVE_ADJUST: &str = "Adjust";
 pub const MOVE_BOOST_STRAIGHT: &str = "Boost (straight)";
 pub const MOVE_BOOST_TURN_2: &str = "Boost turn 2";
-pub const DIAL_SET_MARK: &str = "dial set";
 pub const UNDO_NOTHING: &str = "Nothing to undo";
 pub const UNDO_WAIT: &str = "Waiting for the host to confirm the last action.";
 
@@ -1966,7 +2040,7 @@ pub fn undo_button(label: &str) -> String {
 pub const ROLL_FIRST_PLAYER: &str = "Roll first player";
 pub const NEXT_PHASE: &str = "Next phase";
 pub const OBSTACLES: &str = "Obstacles";
-pub const OBSTACLE_IMPORT: &str = "After import, confirm your selection in Obstacles.";
+pub const OBSTACLE_IMPORT: &str = "A valid set of three obstacles is added with your squad. You can change it before the setup roll.";
 pub const OBSTACLE_CHOOSE: &str = "Choose three different obstacles";
 pub const OBSTACLE_XWS: &str = "These three are from your XWS list.";
 pub const OBSTACLE_TRAINING: &str =
@@ -1982,7 +2056,7 @@ pub const OBSTACLE_YOUR_TURN: &str = "Pick any remaining obstacle";
 pub const OBSTACLE_THEIR_TURN: &str = "Your opponent is placing an obstacle";
 pub const OBSTACLE_DONE: &str = "All obstacles placed";
 pub const OBSTACLE_DISTANCE: &str = "Stay beyond range 2 of the edges and beyond range 1 of other obstacles. Keep clear of objectives and ships.";
-pub const OBSTACLE_DRAG: &str = "Click the mat to place. Drag a token you placed to move it. Q / E rotate by 15°, Shift + Q / E by 1°.";
+pub const OBSTACLE_DRAG: &str = "Click the mat to place. Q / E rotate by 15°, Shift + Q / E by 1°. You can adjust your last token until the next placement.";
 pub const OBSTACLE_SETUP: &str = "Q / E rotate · Shift for 1° · Esc cancels";
 
 pub fn obstacle_kind(kind: ObstacleKind) -> &'static str {
@@ -2014,17 +2088,17 @@ pub fn obstacle_key(xws: &str) -> String {
     xws.to_owned()
 }
 
-fn obstacle_name(st: &GameState, id: ObjectId) -> String {
+fn obstacle_name(names: &PlayerNames, st: &GameState, id: ObjectId) -> String {
     if let Some(d) = st.devices.token(id) {
-        return device_label(d);
+        return device_label(names, d);
     }
     st.obstacles.tokens.iter().find(|t| t.id == id).map_or_else(
         || format!("obstacle #{id}"),
-        |t| format!("{} · {}", player(t.owner), obstacle_key(&t.xws)),
+        |t| format!("{} · {}", names.get(t.owner), obstacle_key(&t.xws)),
     )
 }
 
-pub fn device_label(d: &icewing_core::rules::devices::Device) -> String {
+pub fn device_label(names: &PlayerNames, d: &icewing_core::rules::devices::Device) -> String {
     let hull = if d.kind.is_team() {
         format!(
             " · Hull {}/2 · Charges {}/2",
@@ -2036,7 +2110,7 @@ pub fn device_label(d: &icewing_core::rules::devices::Device) -> String {
     } else {
         String::new()
     };
-    format!("{} · {} #{}{hull}", player(d.owner), d.kind.name(), d.id)
+    format!("{} · {} #{}{hull}", names.get(d.owner), d.kind.name(), d.id)
 }
 
 pub fn fuses(n: u8) -> String {
@@ -2072,9 +2146,6 @@ pub fn scenario_name(scenario: icewing_core::rules::mission::Scenario) -> &'stat
     }
 }
 
-pub fn game_result(winner: Option<PlayerId>) -> String {
-    winner.map_or_else(|| "Draw".into(), |p| format!("{} wins", player(p)))
-}
 pub const ROLLING_FIRST_PLAYER: &str = "Rolling for the first player...";
 pub const QUEUE_EMPTY_SETUP: &str = "Place squads, then start round 1.";
 pub const QUEUE_EMPTY_SYSTEM: &str = "No initiative order in the System phase.";
@@ -2100,13 +2171,6 @@ pub fn phase_banner(p: Phase, round: u16, new_round: bool) -> String {
     }
 }
 
-pub fn first_player_line(p: Option<PlayerId>) -> String {
-    match p {
-        Some(p) => format!("First player: {}", player(p)),
-        None => "First player: not rolled yet".into(),
-    }
-}
-
 /// Podpowiedź przy aktywnym `Next phase`: dokąd prowadzi.
 pub fn next_phase_hint(from: Phase, round: u16) -> String {
     let (to, r) = icewing_core::rules::advance(from, round);
@@ -2125,7 +2189,6 @@ pub const ROUND: &str = "Round";
 /// Fazy rundy na pasku górnym (kolejność jak w grze).
 pub const PHASES: [&str; 5] = ["Planning", "System", "Activation", "Engagement", "End"];
 pub const WAITING_OPPONENT: &str = "Waiting for opponent";
-pub const OPPONENT: &str = "Opponent";
 pub const COPY_INVITE: &str = "Copy invite code";
 pub const INVITE_COPIED: &str = "Copied";
 pub const QUEUE_TITLE: &str = "Initiative";
@@ -2150,15 +2213,11 @@ pub fn link_tip(l: LinkState, rtt_ms: Option<u128>, note: Option<&str>) -> Strin
 pub fn queue_row_tip(
     state: &GameState,
     ship: ObjectId,
-    owner: PlayerId,
+    owner: &str,
     init: u8,
     hint: &str,
 ) -> String {
-    let base = format!(
-        "{} ({}), initiative {init}",
-        ship_label(state, ship),
-        player(owner)
-    );
+    let base = format!("{} ({}), initiative {init}", ship_label(state, ship), owner);
     if hint.is_empty() {
         base
     } else {
@@ -2167,8 +2226,8 @@ pub fn queue_row_tip(
 }
 
 /// Wiersz dziennika z akcji przeciwnika bez przedrostka gracza ("P2: ...") do toastu.
-pub fn strip_player_prefix(line: &str, p: PlayerId) -> &str {
-    let prefix = format!("{}: ", player(p));
+pub fn strip_player_prefix<'a>(line: &'a str, name: &str) -> &'a str {
+    let prefix = format!("{name}: ");
     line.strip_prefix(prefix.as_str()).unwrap_or(line)
 }
 
@@ -2272,8 +2331,10 @@ pub fn rule_reason(state: &GameState, e: &RuleError) -> String {
         }
         RuleError::Ionized { ship } => format!("{} is ionized: focus only", n(ship)),
         RuleError::ActionOutOfRange { target, .. } => {
-            let name = if state.obstacles.on_table(target) || state.devices.on_table(target) {
-                target_label(state, target)
+            let name = if let Some(d) = state.devices.token(target) {
+                format!("{} #{}", d.kind.name(), d.id)
+            } else if let Some(o) = state.obstacles.tokens.iter().find(|o| o.id == target) {
+                obstacle_key(&o.xws)
             } else {
                 n(target)
             };
@@ -2314,6 +2375,7 @@ pub fn rule_reason(state: &GameState, e: &RuleError) -> String {
         RuleError::CloserTargetRequired { .. } => "Closest valid attack range required".into(),
         RuleError::GameOver => "Game over".into(),
         RuleError::HostOnly => "The host chooses the mission".into(),
+        RuleError::ChooseMission => "The host must choose an XWA mission first".into(),
         RuleError::InvalidObjectives => "Invalid objective score for this mission or round".into(),
         RuleError::InvalidSlam { .. } => "SLAM needs an action and the same dial speed".into(),
         RuleError::OverlapAction { ship } => format!(
@@ -2366,7 +2428,15 @@ pub fn rule_reason(state: &GameState, e: &RuleError) -> String {
         RuleError::NotGranted { ship } => {
             format!("this ability does not grant {} that action", n(ship))
         }
-        RuleError::ActionStepClosed { ship } => format!("{} has used its action step", n(ship)),
+        RuleError::ActionStepClosed { ship } => format!("{} has no action at this step", n(ship)),
+        RuleError::ManualEdit => "Only an action or a card effect can make that change".into(),
+        RuleError::RollResolved => "A revealed roll cannot be undone".into(),
+        RuleError::DialRequired => "Use the maneuver on the revealed dial".into(),
+        RuleError::ActionSource { ship } => format!(
+            "{} needs a matching action, color and linked sequence",
+            n(ship)
+        ),
+        RuleError::SquadsRequired => "Deploy both squads before starting the round".into(),
         RuleError::CacheDenied => {
             "this cache action requires your action step from round 2 and a valid target".into()
         }
@@ -2552,7 +2622,6 @@ pub const USE_ABILITY_HINT: &str = "Announce this ability in the log. Apply its 
 pub const ACTIONS: &str = "Actions";
 pub const NO_RELOAD_CARD: &str = "No torpedo, missile or device card to reload.";
 pub const NO_TOKENS: &str = "No tokens.";
-pub const ADD_TOKEN: &str = "Add a token";
 pub const JAM_TITLE: &str = "Jam: choose a token";
 pub const JAM_NOTHING: &str = "Nothing to remove";
 
@@ -2652,18 +2721,18 @@ pub fn capitalize(s: &str) -> String {
 }
 
 /// Żeton namierzenia na statku: na kogo.
-pub fn target_label(state: &GameState, target: ObjectId) -> String {
+pub fn target_label(names: &PlayerNames, state: &GameState, target: ObjectId) -> String {
     if let Some(d) = state.devices.token(target) {
-        device_label(d)
+        device_label(names, d)
     } else if state.obstacles.on_table(target) {
-        obstacle_name(state, target)
+        obstacle_name(names, state, target)
     } else {
         ship_label(state, target)
     }
 }
 
-pub fn lock_on(state: &GameState, target: ObjectId) -> String {
-    format!("Lock on {}", target_label(state, target))
+pub fn lock_on(names: &PlayerNames, state: &GameState, target: ObjectId) -> String {
+    format!("Lock on {}", target_label(names, state, target))
 }
 
 /// Namierzenie innego statku na ten statek.
@@ -2671,12 +2740,6 @@ pub fn locked_by(state: &GameState, by: ObjectId) -> String {
     format!("Locked by {}", ship_label(state, by))
 }
 
-/// Podpowiedź żetonu w zakładce `Tokens` (klik zdejmuje jeden).
-pub fn remove_token_tip(name: &str) -> String {
-    format!("{name} (click: remove one)")
-}
-
-/// Nazwa licznika w okienku `-`/`+`.
 pub fn counter_name(c: Counter) -> &'static str {
     match c {
         Counter::Hull => HULL,
@@ -2820,7 +2883,13 @@ mod tests {
             ship: 1,
             maneuver: Maneuver::straight(3),
         };
-        let lines = describe(&state, PlayerId::Host, &action, &[moved]);
+        let lines = describe(
+            &PlayerNames::default(),
+            &state,
+            PlayerId::Host,
+            &action,
+            &[moved],
+        );
         assert_eq!(lines.len(), 2, "{lines:?}");
         assert_eq!(lines[0].0, LineKind::Alert);
         assert!(
@@ -2847,7 +2916,13 @@ mod tests {
                 to: 2,
             },
         ];
-        let lines = describe(&state, PlayerId::Guest, &Action::NextPhase, &end);
+        let lines = describe(
+            &PlayerNames::default(),
+            &state,
+            PlayerId::Guest,
+            &Action::NextPhase,
+            &end,
+        );
         let texts: Vec<&str> = lines.iter().map(|(_, t)| t.as_str()).collect();
         assert_eq!(
             texts,
@@ -2861,8 +2936,14 @@ mod tests {
             card: CardSlot::Pilot,
             ops: vec![AbilityOp::CardCharge(-1)],
         };
-        let lines = describe(&state, PlayerId::Host, &Action::NextPhase, &[used]);
-        assert_eq!(lines[0].1, "P1: #1 uses pilot card: -1 charge");
+        let lines = describe(
+            &PlayerNames::default(),
+            &state,
+            PlayerId::Host,
+            &Action::NextPhase,
+            &[used],
+        );
+        assert_eq!(lines[0].1, "Host: #1 uses pilot card: -1 charge");
     }
 
     /// Wszystkie warianty `RuleError`. Dopasowanie bez `_`: nowy wariant w rdzeniu nie
@@ -2918,6 +2999,7 @@ mod tests {
             RuleError::CloserTargetRequired { ship: 1 },
             RuleError::GameOver,
             RuleError::HostOnly,
+            RuleError::ChooseMission,
             RuleError::InvalidObjectives,
             RuleError::InvalidSlam { ship: 1 },
             RuleError::OverlapAction { ship: 1 },
@@ -2958,6 +3040,11 @@ mod tests {
             RuleError::ScrambleDenied,
             RuleError::NotGranted { ship: 1 },
             RuleError::ActionStepClosed { ship: 1 },
+            RuleError::ManualEdit,
+            RuleError::RollResolved,
+            RuleError::DialRequired,
+            RuleError::ActionSource { ship: 1 },
+            RuleError::SquadsRequired,
             RuleError::CacheDenied,
             RuleError::ChooseKnowledge,
             RuleError::PlaceCache,
@@ -3005,6 +3092,7 @@ mod tests {
                 | RuleError::CloserTargetRequired { .. }
                 | RuleError::GameOver
                 | RuleError::HostOnly
+                | RuleError::ChooseMission
                 | RuleError::InvalidObjectives
                 | RuleError::InvalidSlam { .. }
                 | RuleError::OverlapAction { .. }
@@ -3045,6 +3133,11 @@ mod tests {
                 | RuleError::ScrambleDenied
                 | RuleError::NotGranted { .. }
                 | RuleError::ActionStepClosed { .. }
+                | RuleError::ManualEdit
+                | RuleError::RollResolved
+                | RuleError::DialRequired
+                | RuleError::ActionSource { .. }
+                | RuleError::SquadsRequired
                 | RuleError::CacheDenied
                 | RuleError::ChooseKnowledge
                 | RuleError::PlaceCache
@@ -3097,6 +3190,7 @@ mod tests {
             "Closest valid attack range required",
             "Game over",
             "The host chooses the mission",
+            "The host must choose an XWA mission first",
             "Invalid objective score for this mission or round",
             "SLAM needs an action and the same dial speed",
             "ship #1 cannot perform this action after overlapping a ship",
@@ -3136,7 +3230,12 @@ mod tests {
             "place on the mat at range 2–4 of the required edge",
             "Scramble needs an action at range 0–1 from round 2",
             "this ability does not grant ship #1 that action",
-            "ship #1 has used its action step",
+            "ship #1 has no action at this step",
+            "Only an action or a card effect can make that change",
+            "A revealed roll cannot be undone",
+            "Use the maneuver on the revealed dial",
+            "ship #1 needs a matching action, color and linked sequence",
+            "Deploy both squads before starting the round",
             "this cache action requires your action step from round 2 and a valid target",
             "the scorer must choose a ship to lose Ancient Knowledge",
             "the opponent must place the supply cache at range 1",
@@ -3234,8 +3333,14 @@ mod tests {
 
     #[test]
     fn queue_panel_texts() {
-        assert_eq!(first_player_line(None), "First player: not rolled yet");
-        assert_eq!(first_player_line(Some(PlayerId::Guest)), "First player: P2");
+        assert_eq!(
+            PlayerNames::default().first(None),
+            "First player: not rolled yet"
+        );
+        assert_eq!(
+            PlayerNames::default().first(Some(PlayerId::Guest)),
+            "First player: Guest"
+        );
         assert_eq!(
             next_phase_hint(Phase::Setup, 0),
             "Go to the Planning phase of round 1"
@@ -3248,5 +3353,31 @@ mod tests {
             next_phase_hint(Phase::End, 2),
             "Go to the Planning phase of round 3"
         );
+    }
+}
+
+#[cfg(test)]
+mod nickname_tests {
+    use super::*;
+    #[test]
+    fn nicknames_cannot_break_layout_or_rewrite_chat() {
+        let mut names = PlayerNames::default();
+        names.set(PlayerId::Host, "  Łu\nka\u{202e}sz  ");
+        names.set(PlayerId::Guest, "Nowa");
+        assert_eq!(names.get(PlayerId::Host), "Łukasz");
+        assert_eq!(names.result(Some(PlayerId::Guest)), "Nowa wins");
+        let st = GameState::new(Default::default());
+        let chat = Action::Chat {
+            text: "P1, P2".into(),
+        };
+        assert_eq!(
+            describe(&names, &st, PlayerId::Host, &chat, &[])[0].1,
+            "Łukasz: P1, P2"
+        );
+        names.set(PlayerId::Guest, "Łukasz");
+        assert_eq!(names.get(PlayerId::Host), "Łukasz · Host");
+        assert_eq!(names.get(PlayerId::Guest), "Łukasz · Guest");
+        names.set(PlayerId::Guest, "Nowa");
+        assert_eq!(names.get(PlayerId::Host), "Łukasz");
     }
 }

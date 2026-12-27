@@ -74,13 +74,14 @@ pub fn squad_ui(
         let rect = layout.squad_tabs;
         let gap = 4.0;
         let n = own.len() as f32;
-        let tab_w = ((rect.width() - gap * (n - 1.0)) / n).min(TAB_MAX_W);
+        let tab_w = ((rect.width() - gap * (n - 1.0)) / n).clamp(98., TAB_MAX_W);
         area(&ctx, "ui2_squad_tabs", rect, |ui| {
             // Nieprzezroczyste tło pod pasem: napisy stołu (`dial set`) nie prześwitują przez
             // szczeliny między zakładkami ani przez półprzezroczyste zakładki.
             let th = theme::of(ui);
             let band =
-                Rect::from_min_size(rect.min, vec2(n * tab_w + gap * (n - 1.0), rect.height()));
+                Rect::from_min_size(rect.min, vec2(n * tab_w + gap * (n - 1.0), rect.height()))
+                    .intersect(rect);
             let top = th.r.panel;
             ui.painter().rect_filled(
                 band,
@@ -92,35 +93,48 @@ pub fn squad_ui(
                 },
                 th.col.app_bg,
             );
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                for (pos, &id) in own.iter().enumerate() {
-                    let Some(ship) = st.ship(id) else {
-                        continue;
-                    };
-                    let sx = stats(ship);
-                    let tab = ShipTab {
-                        init: icewing_core::rules::initiative(st, id),
-                        player: me.index() + 1,
-                        name: &t::damaged_name(&ship.name, ship),
-                        hull: sx.hull,
-                        shield: sx.shields,
-                        key: (pos < 8).then(|| pos as u8 + 1),
-                        dial_set: (st.phase == Phase::Planning).then(|| st.dials.contains_key(&id)),
-                        selected: current == Some(id),
-                    };
-                    let r = w::ship_tab(ui, Id::new(("ui2_tab", id)), tab, tab_w);
-                    if let Some(c) = pulse(id) {
-                        outline(ui, r.rect, c);
-                    }
-                    if r.clicked() {
-                        pick = Some(id);
-                    }
-                    if r.hovered() {
-                        hover = Some(id);
-                    }
-                }
-            });
+            ui.spacing_mut().scroll.floating_allocated_width = 0.;
+            egui::ScrollArea::horizontal()
+                .id_salt("squad_strip_scroll")
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = gap;
+                        for (pos, &id) in own.iter().enumerate() {
+                            let Some(ship) = st.ship(id) else {
+                                continue;
+                            };
+                            let sx = stats(ship);
+                            let tab = ShipTab {
+                                init: icewing_core::rules::initiative(st, id),
+                                player: me.index() + 1,
+                                name: &t::damaged_name(&ship.name, ship),
+                                hull: sx.hull,
+                                shield: sx.shields,
+                                key: (pos < 8).then(|| pos as u8 + 1),
+                                dial_set: (st.phase == Phase::Planning)
+                                    .then(|| st.dials.contains_key(&id)),
+                                selected: current == Some(id),
+                            };
+                            let r = w::ship_tab(ui, Id::new(("ui2_tab", id)), tab, tab_w);
+                            let r = r
+                                .on_hover_text(format!(
+                                    "{} · {}",
+                                    game.names.get(ship.owner),
+                                    t::ship_label(st, id)
+                                ))
+                                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                            if let Some(c) = pulse(id) {
+                                outline(ui, r.rect, c);
+                            }
+                            if r.clicked() {
+                                pick = Some(id);
+                            }
+                            if r.hovered() {
+                                hover = Some(id);
+                            }
+                        }
+                    })
+                });
         });
     }
     // Plakietki przeciwnika u góry.
@@ -138,8 +152,8 @@ pub fn squad_ui(
             btn
         };
         let r = Rect::from_min_size(
-            pos2(rect.center().x - total * 0.5, rect.min.y),
-            vec2(total, rect.height()),
+            pos2(rect.center().x - total.min(rect.width()) * 0.5, rect.min.y),
+            vec2(total.min(rect.width()), rect.height()),
         );
         let mut toggle = false;
         area(&ctx, "ui2_opp_strip", r, |ui| {
@@ -157,44 +171,69 @@ pub fn squad_ui(
                 if !cards.opp_open {
                     return;
                 }
-                for &id in &opp {
-                    let Some(ship) = st.ship(id) else {
-                        continue;
-                    };
-                    let sx = stats(ship);
-                    let extra = if sx.force.1 > 0 {
-                        Some((Stat::Force, sx.force.0, sx.force.1))
-                    } else if sx.charges.1 > 0 {
-                        Some((Stat::Charge, sx.charges.0, sx.charges.1))
-                    } else {
-                        None
-                    };
-                    let toks: Vec<(Sym, u8)> = token_syms(ship, st)
-                        .into_iter()
-                        .map(|(sym, n, _)| (sym, u8::try_from(n).unwrap_or(u8::MAX)))
-                        .collect();
-                    let status = ShipStatus {
-                        init: icewing_core::rules::initiative(st, id),
-                        player: ship.owner.index() + 1,
-                        name: &t::damaged_name(&ship.name, ship),
-                        hull: sx.hull,
-                        shield: sx.shields,
-                        extra,
-                        tokens: &toks,
-                        crits: ship.damage.iter().filter(|c| c.faceup).count() as u8,
-                        destroyed: icewing_core::rules::destroyed(ship),
-                    };
-                    let r = w::ship_status(ui, Id::new(("ui2_plate", id)), status, plate_w);
-                    if let Some(c) = pulse(id) {
-                        outline(ui, r.rect, c);
-                    }
-                    if r.clicked() {
-                        pick = Some(id);
-                    }
-                    if r.hovered() {
-                        hover = Some(id);
-                    }
-                }
+                ui.spacing_mut().scroll.floating_allocated_width = 0.;
+                egui::ScrollArea::horizontal()
+                    .id_salt("opponent_strip_scroll")
+                    .show(ui, |ui| {
+                        ui.horizontal_top(|ui| {
+                            for &id in &opp {
+                                let Some(ship) = st.ship(id) else {
+                                    continue;
+                                };
+                                let sx = stats(ship);
+                                let extra = if sx.force.1 > 0 {
+                                    Some((Stat::Force, sx.force.0, sx.force.1))
+                                } else if sx.charges.1 > 0 {
+                                    Some((Stat::Charge, sx.charges.0, sx.charges.1))
+                                } else {
+                                    None
+                                };
+                                let tokens = token_syms(ship, st, &game.names);
+                                let toks: Vec<(Sym, u8)> = tokens
+                                    .iter()
+                                    .map(|(sym, n, _)| (*sym, u8::try_from(*n).unwrap_or(u8::MAX)))
+                                    .collect();
+                                let status = ShipStatus {
+                                    init: icewing_core::rules::initiative(st, id),
+                                    player: ship.owner.index() + 1,
+                                    name: &t::damaged_name(&ship.name, ship),
+                                    hull: sx.hull,
+                                    shield: sx.shields,
+                                    extra,
+                                    tokens: &toks,
+                                    crits: ship.damage.iter().filter(|c| c.faceup).count() as u8,
+                                    destroyed: icewing_core::rules::destroyed(ship),
+                                };
+                                let crits = status.crits;
+                                let r =
+                                    w::ship_status(ui, Id::new(("ui2_plate", id)), status, plate_w);
+                                let r = r
+                                    .on_hover_ui(|ui| {
+                                        ui.label(format!(
+                                            "{} · {}",
+                                            game.names.get(ship.owner),
+                                            t::ship_label(st, id)
+                                        ));
+                                        if crits > 0 {
+                                            ui.label(format!("{crits} × critical damage"));
+                                        }
+                                        for (_, n, label) in &tokens {
+                                            ui.label(format!("{n} × {label}"));
+                                        }
+                                    })
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                                if let Some(c) = pulse(id) {
+                                    outline(ui, r.rect, c);
+                                }
+                                if r.clicked() {
+                                    pick = Some(id);
+                                }
+                                if r.hovered() {
+                                    hover = Some(id);
+                                }
+                            }
+                        })
+                    });
             });
         });
         if toggle {
@@ -218,6 +257,7 @@ fn area(ctx: &egui::Context, id: &str, rect: Rect, add: impl FnOnce(&mut egui::U
         .constrain(false)
         .order(egui::Order::Middle)
         .show(ctx, |ui| {
+            ui.set_clip_rect(ui.clip_rect().intersect(rect));
             ui.set_min_size(rect.size());
             ui.set_max_size(rect.size());
             add(ui);

@@ -7,7 +7,7 @@ use icewing_core::geometry::{BaseSize, Maneuver, ManeuverExtra};
 use icewing_core::squad::{Difficulty, OnHit};
 use icewing_core::xws::{UnknownCard, XwsError};
 use icewing_data::PackData;
-use icewing_data::squad::import;
+use icewing_data::squad::{import, matches_pack};
 
 fn fixture() -> PackData {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pack");
@@ -23,6 +23,54 @@ const LIST: &str = r#"{
   ],
   "vendor": {"yasb": {"builder": "YASB - X-Wing 2.5 XWA"}}
 }"#;
+
+#[test]
+fn session_cards_come_from_the_negotiated_pack() {
+    let mut data = fixture();
+    let (_, resolved) = import(LIST, &data, None).unwrap();
+    let squad = resolved.squad;
+    assert!(matches_pack(&squad, &data));
+    for edit in [
+        |s: &mut icewing_core::squad::Squad| s.ships[0].shields += 1,
+        |s: &mut icewing_core::squad::Squad| s.ships[0].hull += 1,
+        |s: &mut icewing_core::squad::Squad| s.ships[0].dial.clear(),
+        |s: &mut icewing_core::squad::Squad| s.ships[0].upgrades[1].charges += 1,
+        |s: &mut icewing_core::squad::Squad| {
+            s.ships[0].program = serde_json::from_str(
+                r#"{"abilities":[{"label":"Injected ability","when":"Setup"}]}"#,
+            )
+            .unwrap()
+        },
+    ] {
+        let mut changed = squad.clone();
+        edit(&mut changed);
+        assert!(!matches_pack(&changed, &data));
+    }
+    data.points
+        .get_mut("XWA")
+        .unwrap()
+        .revision
+        .push_str("-new");
+    assert!(!matches_pack(&squad, &data));
+    let (_, updated) = import(LIST, &data, None).unwrap();
+    assert!(matches_pack(&updated.squad, &data));
+}
+
+#[test]
+fn session_cards_recognize_fixed_loadout_and_alternate_points() {
+    let mut data = fixture();
+    let pilot = data.pilots.iter_mut().find(|p| p.xws == "aceone").unwrap();
+    pilot.standard_loadout = Some(vec!["boostcoil".into()]);
+    let mut alternate = data.points["XWA"].clone();
+    alternate.id = "Alt".into();
+    data.points.insert(alternate.id.clone(), alternate);
+    let list = r#"{"faction":"rebelalliance","pilots":[{"id":"aceone"}]}"#;
+    let (_, mut resolved) = import(list, &data, Some("Alt")).unwrap();
+    assert!(matches_pack(&resolved.squad, &data));
+    assert_eq!(resolved.squad.ships[0].upgrades.len(), 1);
+    resolved.squad.ships[0].upgrades.clear();
+    assert!(!matches_pack(&resolved.squad, &data));
+}
 
 #[test]
 fn squad_import_resolves_cards_points_and_dial() {
@@ -138,6 +186,15 @@ fn delta_7b_modifies_the_primary_instead_of_adding_a_weapon() {
 fn squad_real_data_resolves_core_fixtures() {
     let dir = std::env::var_os("ICEWING_EFFECTIVE_DIR").expect("ICEWING_EFFECTIVE_DIR");
     let data = PackData::load(&PathBuf::from(dir)).unwrap();
+    for text in [
+        include_str!("../../../docs/scripts/training-rebels.json"),
+        include_str!("../../../docs/scripts/training-empire.json"),
+        include_str!("../../../docs/scripts/uip-slam.json"),
+        include_str!("../../../docs/scripts/uip-ability-fo.json"),
+    ] {
+        let (_, imported) = import(text, &data, None).unwrap();
+        assert!(matches_pack(&imported.squad, &data));
+    }
     let (_, resolved) = icewing_data::squad::import(
         include_str!("../../../docs/scripts/training-razor.json"),
         &data,
@@ -145,6 +202,7 @@ fn squad_real_data_resolves_core_fixtures() {
     )
     .unwrap();
     let ship = &resolved.squad.ships[0];
+    assert!(matches_pack(&resolved.squad, &data));
     let catalogue = &ship.upgrades[0].illicit_options;
     let contraband = catalogue
         .iter()
@@ -176,6 +234,7 @@ fn squad_real_data_resolves_core_fixtures() {
         let text = std::fs::read_to_string(&path).unwrap();
         match import(&text, &data, None) {
             Ok((list, r)) => {
+                assert!(matches_pack(&r.squad, &data), "{}", path.display());
                 println!(
                     "{}: {} '{}' {} pts ({}), {} ships",
                     path.file_name().unwrap().to_string_lossy(),

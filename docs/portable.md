@@ -1,14 +1,23 @@
-# Wydania portable
+# Building portable releases
 
-Gotowe pliki dla graczy znajdują się w [GitHub Releases](https://github.com/EmilianekIce/ICE-Wing/releases/latest). Instrukcja poniżej jest dla osób budujących aplikację. Wykonuj polecenia z katalogu głównego projektu.
+Players can download ready-to-run builds from [GitHub Releases](https://github.com/EmilianekIce/ICE-Wing/releases/latest). This guide explains how to build, test and publish the Windows and Linux executables. Run all commands from the repository root.
 
-## Przygotowanie
+## Prepare the build
 
-Użyj tego samego kodu, pliku `Cargo.lock` i katalogu paczki na obu platformach. Wersja programu pochodzi z `workspace.package.version` w `Cargo.toml`. Zwiększ ją przed każdym wydaniem i uaktualnij plik blokady. Zachowaj osobne numery protokołu, formatu zapisu i danych kart.
+Use the same source revision, `Cargo.lock` and pack directory on both platforms. The application version comes from `workspace.package.version` in `Cargo.toml`. Bump it before each release and update the lockfile. Track the network protocol, save format and card data versions separately.
 
-Do budowy potrzebujesz Rusta z [rust-toolchain.toml](../rust-toolchain.toml) i narzędzi systemowych dla Bevy. Do pakowania wystarcza Python 3.10+, do sprawdzenia metadanych obrazów także Pillow. Podpisywanie korzysta z Pythona 3.11+ i biblioteki `cryptography` w wersji co najmniej 40. Gracze nie potrzebują Pythona.
+### Requirements
 
-Katalog `pack` powinien zawierać gotową [paczkę](pack-format.md). Jeżeli masz już wydanie portable, możesz wykorzystać jego rozpakowany katalog `pack` w `bundles/<id>` w profilu. Sprawdź [źródła i prawa do materiałów](third-party-assets.md) przed dalszym rozpowszechnianiem.
+- **Compilation** requires the Rust toolchain specified in [rust-toolchain.toml](../rust-toolchain.toml) and the system dependencies for Bevy.
+- **Packaging** requires Python 3.10 or later. Install Pillow to check image metadata.
+- **Dependency notices** require Python 3.11 or later, fontTools and ripgrep.
+- **Signing** requires Python 3.11 or later and `cryptography` 40 or later.
+
+Players do not need Python.
+
+### Prepare the pack and license notices
+
+Start with a complete [asset pack](pack-format.md) in `pack`. If you already have a portable release, you can reuse its extracted `pack` directory under `bundles/<id>` in your profile. Review the [asset sources and redistribution rights](third-party-assets.md) before distributing a build.
 
 ```sh
 cargo run --locked -p icewing-pack -- check-pack pack
@@ -16,11 +25,17 @@ python docs/scripts/clean-pack.py pack scratch/release-pack
 cargo run --locked -p icewing-pack -- check-pack scratch/release-pack
 ```
 
-Skrypt tworzy osobną kopię. Sprawdza zgodność pikseli po usunięciu metadanych. Po pobraniu zależności dla obu platform uruchom `python docs/scripts/rust-licenses.py` (Python 3.11+, fontTools i ripgrep). Dołącz wygenerowane informacje o licencjach zależności w pliku `scratch/Rust-dependencies.txt` przy pomocy opcji `--rust-notices`. Przejrzyj nowe zasoby, licencje i zbudowane pliki pod kątem prywatnych danych, w tym lokalnych ścieżek w kodzie natywnym. Do kompilacji wydania użyj `--remap-path-prefix` dla katalogów roboczych, narzędzi i profilu.
+The cleanup script creates a separate copy and verifies that removing metadata leaves the image pixels unchanged.
 
-## Kompilacja
+After fetching dependencies for both platforms, run `python docs/scripts/rust-licenses.py`. Use `--rust-notices` when packaging each executable to include the generated license notices from `scratch/Rust-dependencies.txt`.
 
-Do własnych kompilacji pomiń funkcję `self-update`, jeśli aplikacja nie powinna aktualizować się z oficjalnych wydań ICE-Wing. Zwykła kompilacja bez `portable` szuka osobnego katalogu `pack`. W trybie `portable` przed uruchomieniem dopisz do programu archiwum lub podaj `--pack`.
+Review new assets, license files and build outputs for private information, including local paths embedded in native code. Use `--remap-path-prefix` for the working directories, toolchain paths and user profile when compiling release builds.
+
+## Build and package the executables
+
+The commands below enable `self-update`. Omit this feature from custom builds if you do not want them to update from official ICE-Wing releases.
+
+A regular build without the `portable` feature looks for a separate `pack` directory. For a `portable` build, append the archive to the executable with the packaging script before launching it, or supply `--pack` at launch.
 
 ### Windows x64, PowerShell
 
@@ -30,7 +45,7 @@ cargo rustc --locked --release -p icewing-app --features portable,self-update --
 python docs/scripts/portable.py target/release/icewing.exe scratch/release-pack dist/ICE-Wing-windows-x86_64.exe --rust-notices scratch/Rust-dependencies.txt
 ```
 
-Jeśli katalogi zawierają spacje, użyj `CARGO_ENCODED_RUSTFLAGS` z separatorem ASCII 31. Uwzględnij katalogi Cargo i Rustup, jeśli leżą poza profilem. Podane opcje linkują statycznie środowisko uruchomieniowe Visual C++.
+If any paths contain spaces, use `CARGO_ENCODED_RUSTFLAGS` with ASCII character 31 as the separator. Include the Cargo and Rustup directories in the path mappings if they are outside the user profile. The linker flags above statically link the Visual C++ runtime.
 
 ### Linux x86-64
 
@@ -40,27 +55,40 @@ cargo build --locked --release -p icewing-app --features portable,self-update
 python3 docs/scripts/portable.py target/release/icewing scratch/release-pack dist/ICE-Wing-linux-x86_64 --rust-notices scratch/Rust-dependencies.txt
 ```
 
-Wymagany jest sterownik Vulkan oraz biblioteki pulpitu, dźwięku i urządzeń wejściowych. Dla X11 sprawdź obecność `libxkbcommon-x11.so.0`. Po skopiowaniu pliku przez Windows przywróć uprawnienia przez `chmod +x`.
+The Linux build requires a Vulkan driver and system libraries for the desktop, audio and input devices. On X11, check that `libxkbcommon-x11.so.0` is available. If you copy the file through Windows, restore the execute permission with `chmod +x`.
 
-## Sprawdzenie i publikacja
+## Test and publish a release
 
-Skrypt pakujący nie nadpisuje istniejącego wyniku. Dodaje do gry manifest, dane, media, migawkę YASB i licencje. Sprawdza CRC. Nie dołączaj kluczy, profili, kodów zaproszeń ani zapisów do katalogu danych. Wypróbuj oba pliki na pustym profilu. W Windows przykładem jest
+The packaging script appends the manifest, game data, media, YASB snapshot and licenses to the executable and verifies the CRC checksums. It refuses to overwrite an existing output file. Keep keys, profiles, invitation codes and saved games out of the data directory.
+
+### Test both builds
+
+Test each executable with a fresh profile. On Windows, use the following command.
 
 ```powershell
 ./dist/ICE-Wing-windows-x86_64.exe --offline --data-dir scratch/portable-check --script docs/scripts/uip-click-r2.ron --screenshot scratch/portable-check.png --size 1280x720 --exit-after 60
 ```
 
-W Linuksie zamień ścieżkę programu na `./dist/ICE-Wing-linux-x86_64`. Do sprawdzenia połączenia użyj [instrukcji rozgrywki](playtest.md).
+On Linux, replace the executable path with `./dist/ICE-Wing-linux-x86_64`. Follow the [playtest guide](playtest.md) to check connectivity.
 
-1. Przetestuj oba pliki i sprawdź, czy pochodzą z tego samego commita. Umieść je w jednym folderze `dist`. Zachowaj podane wyżej nazwy.
-2. Podpisz wydanie na komputerze wydawcy przez `python docs/scripts/sign-release.py --dir dist`. Skrypt porównuje identyfikatory paczek i klucz publiczny. Zapisuje podpisany manifest `dist/update.json`.
-3. Oznacz sprawdzony commit tagiem `vX.Y.Z`, gdzie `X.Y.Z` odpowiada wersji Cargo. Wyślij commit i tag do GitHuba. Przygotuj opis zmian w `scratch/notes.md`. Z czystego checkoutu uruchom `python docs/scripts/publish-release.py --dir dist --publish scratch/notes.md` z zalogowanym GitHub CLI. Skrypt tworzy szkic i publikuje go jako Latest dopiero po porównaniu sum plików na serwerze. Bez opcji `--publish` sprawdza tylko lokalny podpis i pliki.
-4. Uruchom każdy plik z opcją `--check-update`. Program pobiera tylko manifest z GitHub Releases. Sprawdź, czy zgłasza bieżącą wersję. W Windows odczytaj wynik przez przekierowanie wyjścia.
+### Sign and publish
 
-Klucz prywatny jest chroniony przez Windows DPAPI na koncie wydawcy i znajduje się poza repozytorium. Zachowaj bezpieczną kopię profilu wydawcy wraz z danymi odzyskiwania DPAPI. Samo przeniesienie zaszyfrowanego pliku na inne konto nie wystarcza. Program zawiera wyłącznie [klucz publiczny](../crates/icewing-update/src/release-key.hex). Opcja `--init` służy wyłącznie nowemu, niezależnemu projektowi, który ustawił własny adres wydań i nie ma jeszcze pary kluczy.
+1. Confirm that both executables passed testing and came from the same commit. Put them together in `dist` using the filenames shown above.
+2. On the publisher's computer, run `python docs/scripts/sign-release.py --dir dist`. The script checks the pack identifiers and public key, then writes the signed manifest to `dist/update.json`.
+3. Tag the tested commit as `vX.Y.Z`, where `X.Y.Z` matches the Cargo version. Push the commit and tag to GitHub. Write the release notes in `scratch/notes.md`.
+4. With a clean checkout and an authenticated GitHub CLI session, run `python docs/scripts/publish-release.py --dir dist --publish scratch/notes.md`. The script creates a draft and publishes it as **Latest** only after verifying the checksums of the uploaded files. Without `--publish`, it only verifies the local signature and files.
+5. Run each executable with `--check-update`. This downloads only the manifest from GitHub Releases. Confirm that the program reports the current version. On Windows, redirect the command's output to read the result.
 
-## Jak działa aktualizacja
+### Protect the signing key
 
-Aplikacja pobiera przez HTTPS mały manifest. Przed użyciem jego treści sprawdza podpis Ed25519. Akceptuje wyłącznie nowszą stabilną wersję dla własnej platformy. Sama ustala adres pliku na podstawie wersji i stałej nazwy. Zapisuje pobrany program obok uruchomionego, porównuje rozmiar i SHA-256 z podpisanym manifestem, a następnie zachowuje poprzednią wersję w osobnym katalogu i podmienia program. Nowa wersja działa od kolejnego uruchomienia. Jeżeli w folderze istnieje już kopia o tej nazwie, program jej nie nadpisze.
+The publisher keeps the private key outside the repository. Windows DPAPI protects it under the publisher's account. Securely back up the publisher's profile and DPAPI recovery data together. Copying the encrypted file alone to another account is insufficient to recover the key.
 
-Do odtworzenia starszej partii uruchom poprzednią wersję z `--offline`. Każda zawartość ma osobny katalog `bundles/<id>`. W razie uszkodzenia zawartości zamknij wszystkie okna i przenieś tylko właściwy katalog z `bundles` poza profil. Kolejne uruchomienie odtworzy zasoby.
+The application contains only the [public key](../crates/icewing-update/src/release-key.hex). Use `--init` only for a new, independent project that has configured its own release URL and has no key pair yet.
+
+## How updates work
+
+The application fetches a small manifest over HTTPS and verifies its Ed25519 signature before using its contents. It accepts only a newer stable release for the current platform. It constructs the download URL from the version and a fixed filename.
+
+The updater downloads the new executable alongside the running one and checks its size and SHA-256 digest against the signed manifest. It then backs up the previous version in a separate directory and replaces the executable. It will not overwrite an existing backup with the same name. The new version takes effect on the next launch.
+
+To replay an older match, start the previous version with `--offline`. Each distinct bundle has its own `bundles/<id>` directory. If the assets become corrupted, close all ICE-Wing windows. Move only the affected subdirectory of `bundles` to a location outside the profile. The next launch restores the assets.

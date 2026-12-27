@@ -46,6 +46,7 @@ impl Drop for TempDir {
 
 fn config(role: Role, name: &str, dir: &TempDir) -> SessionConfig {
     let mut c = SessionConfig::new(role, name);
+    c.scripted = true;
     c.relay = RelayChoice::Disabled;
     c.bind = Some("127.0.0.1:0".parse().unwrap());
     c.auto_accept_snapshot = true;
@@ -1268,38 +1269,6 @@ const TURN_BACK: Maneuver = Maneuver::straight(4).with_extra(ManeuverExtra::Koio
 fn mission_setup(duo: &mut Duo, scenario: Scenario) {
     use PlayerId::{Guest, Host};
     duo.act(Host, Action::SetScenario { scenario });
-    duo.roll(Host, RollSpec::FirstPlayer);
-    if scenario == Scenario::Salvage {
-        let first = duo.host.state().first_player.unwrap();
-        let side = if first == Host { -1 } else { 1 };
-        for (x, y) in [(0, 280), (0, -280), (-250, -130), (250, 130)] {
-            let actor = mission::placing(duo.host.state()).unwrap();
-            let center = Point {
-                x: x * 1000,
-                y: y * side * 1000,
-            };
-            duo.act(actor, Action::PlaceSatellite { center });
-        }
-    }
-    for (who, keys) in [
-        (Host, ["coreasteroid5", "gascloud1", "yt2400debris2"]),
-        (Guest, ["coreasteroid2", "gascloud2", "core2asteroid0"]),
-    ] {
-        let xws = keys.map(String::from).to_vec();
-        duo.act(who, Action::SelectObstacles { xws });
-    }
-    for (i, x) in [-180, 180].into_iter().enumerate() {
-        for (j, y) in [-195, 0, 195].into_iter().enumerate() {
-            let st = duo.host.state();
-            let actor = rules::obstacle::placing(st).unwrap();
-            let id = st.obstacles.tokens[3 * i + j].id;
-            let pose = Pose::new(x * 1000, y * 1000, 30_000);
-            duo.act(actor, Action::PlaceObstacle { id, pose });
-        }
-    }
-    let st = duo.host.state();
-    assert!(st.obstacles.ready());
-    assert_eq!(rules::obstacles(st).len(), 6);
     for (player, initiative) in [(Host, 3), (Guest, 2)] {
         let mut squad = duelist(initiative, 4, 2);
         squad.ships[0].dial = vec![
@@ -1318,6 +1287,7 @@ fn mission_setup(duo: &mut Duo, scenario: Scenario) {
         ];
         duo.act(player, Action::SpawnSquad { player, squad });
     }
+    mission_objects(duo, scenario);
     for (player, object, pose) in [
         (Guest, 2, Pose::new(360_000, 400_000, 180_000)),
         (Host, 1, Pose::new(0, -400_000, 0)),
@@ -1325,6 +1295,60 @@ fn mission_setup(duo: &mut Duo, scenario: Scenario) {
         duo.act(player, Action::SetPose { object, pose });
     }
     duo.act(Host, Action::NextPhase);
+}
+
+fn mission_objects(duo: &mut Duo, scenario: Scenario) {
+    use PlayerId::{Guest, Host};
+    for (who, keys) in [
+        (Host, ["coreasteroid5", "gascloud1", "yt2400debris2"]),
+        (Guest, ["coreasteroid2", "gascloud2", "core2asteroid0"]),
+    ] {
+        let xws = keys.map(String::from).to_vec();
+        duo.act(who, Action::SelectObstacles { xws });
+    }
+    duo.roll(Host, RollSpec::FirstPlayer);
+    if matches!(scenario, Scenario::Salvage | Scenario::Assault) {
+        let first = duo.host.state().first_player.unwrap();
+        let side = if first == Host { -1 } else { 1 };
+        for (x, y) in [(0, 280), (0, -280), (-250, -130), (250, 130)] {
+            let actor = mission::placing(duo.host.state()).unwrap();
+            let center = Point {
+                x: x * 1000,
+                y: y * side * 1000,
+            };
+            duo.act(
+                actor,
+                Action::PlaceSatellite {
+                    center,
+                    heading: 15000,
+                },
+            );
+        }
+    } else if matches!(scenario, Scenario::Scramble | Scenario::AncientKnowledge) {
+        for heading in [45_000, 315_000] {
+            let actor = mission::placing(duo.host.state()).unwrap();
+            let y = if actor == Host { 280_000 } else { -280_000 };
+            duo.act(
+                actor,
+                Action::PlaceSatellite {
+                    center: Point { x: 0, y },
+                    heading,
+                },
+            );
+        }
+    }
+    for (i, x) in [-180, 180].into_iter().enumerate() {
+        for (j, y) in [-195, 0, 195].into_iter().enumerate() {
+            let st = duo.host.state();
+            let actor = rules::obstacle::placing(st).unwrap();
+            let id = st.obstacles.tokens[3 * i + j].id;
+            let pose = Pose::new(x * 1000, y * 1000, 30_000);
+            duo.act(actor, Action::PlaceObstacle { id, pose });
+        }
+    }
+    let st = duo.host.state();
+    assert!(st.obstacles.ready());
+    assert_eq!(rules::obstacles(st).len(), 6);
 }
 
 /// Od planowania do kroku akcji hosta. Po dwóch prostych kolejne czerwone
@@ -1367,12 +1391,370 @@ fn assert_mission_saves(duo: &Duo, dir: &TempDir) {
     assert_disk_save(&dir.file("guest.icesave"), &duo.guest);
 }
 
+fn live_duo(dir: &TempDir) -> Duo {
+    let mut h = config(Role::Host, "host", dir);
+    h.scripted = false;
+    let (host, ticket) = start_host(h);
+    let mut g = config(Role::Join(ticket), "guest", dir);
+    g.scripted = false;
+    Duo::new(host, g)
+}
+
+#[test]
+fn session_live_checks_squads_after_switching_to_host_data() {
+    use PlayerId::{Guest, Host};
+    let dir = TempDir::new("live-cards");
+    let mut duo = data_mismatch_duo(&dir);
+    duo.pump_until("różne katalogi", |h, g| {
+        g.link_state() == LinkState::AwaitingData && h.link_state() == LinkState::AwaitingData
+    });
+    duo.host.set_scripted(false);
+    duo.guest.set_scripted(false);
+    let actual = SquadVerifier::new(|sq| sq == &duelist(2, 4, 2));
+    duo.host.squad_verifier = Some(actual.clone());
+    duo.guest.squad_verifier = Some(SquadVerifier::new(|_| false));
+    let spawn = |player, hull| Action::SpawnSquad {
+        player,
+        squad: duelist(2, hull, 2),
+    };
+    duo.host.propose(spawn(Host, 4));
+    duo.guest.set_verified_data(HOST_DATA, Some(actual.clone()));
+    duo.settle("odtworzenie kart hosta na nowej wersji");
+    assert_eq!(duo.guest.state().ships[&1].counter(Counter::Hull), 4);
+    reject(&mut duo, Guest, spawn(Guest, 8));
+    duo.act(Guest, spawn(Guest, 4));
+    assert_eq!(duo.guest.state().ships[&2].counter(Counter::Hull), 4);
+    duo.assert_same();
+    let mut cfg = config(Role::Host, "reopen", &dir);
+    cfg.scripted = false;
+    cfg.load = Some(duo.host.save_file());
+    cfg.squad_verifier = Some(SquadVerifier::new(|_| false));
+    assert!(Session::start(cfg).is_err());
+
+    // Po restarcie magazyn gościa otwiera inną wersję niż jego własny
+    // zapis. Historia i sekrety mają dotrwać do uzgodnienia wersji hosta.
+    let saved = duo.guest.save_file();
+    drop(duo);
+    let mut h = config(Role::Host, "reopened", &dir);
+    h.scripted = false;
+    h.squad_verifier = Some(actual.clone());
+    h.data_hash = HOST_DATA.data_hash;
+    h.load = Some(saved.clone());
+    let (host, ticket) = start_host(h);
+    let mut g = config(Role::Join(ticket), "guest", &dir);
+    g.scripted = false;
+    g.data_hash = [2; 32];
+    g.squad_verifier = Some(SquadVerifier::new(|_| false));
+    g.load = Some(saved.clone());
+    let mut duo = Duo {
+        host,
+        guest: Session::start(g).unwrap(),
+        hev: vec![],
+        gev: vec![],
+    };
+    duo.pump_until("wznowienie przed zmianą wersji", |_, g| {
+        g.needed_data().is_some()
+    });
+    assert_eq!(duo.guest.state(), duo.host.state());
+    assert_eq!(
+        SaveFile::from_bytes(&std::fs::read(dir.file("guest.icesave")).unwrap()).unwrap(),
+        saved
+    );
+    duo.guest.set_verified_data(HOST_DATA, Some(actual));
+    duo.settle("wznowienie po zmianie wersji");
+    assert!(has_sync(&duo.gev, SyncKind::UpToDate));
+    duo.assert_same();
+}
+
+#[test]
+fn session_live_rejects_illegal_history_without_repeated_resync() {
+    use PlayerId::Host;
+    let dir = TempDir::new("live-history");
+    let mut duo = live_duo(&dir);
+    duo.act(
+        Host,
+        Action::SpawnSquad {
+            player: Host,
+            squad: duelist(2, 4, 2),
+        },
+    );
+    let before = duo.guest.save_file();
+    assert_eq!(before.checked_live_restore().unwrap(), *duo.guest.state());
+
+    // Symulacja hosta, który wyłączył lokalne blokady. Wpis jest formalnie
+    // poprawny i ma poprawny hash, ale nie może wejść do zwykłej partii.
+    duo.host.set_scripted(true);
+    duo.host.propose(Action::AddToken {
+        ship: 1,
+        token: Token::Focus,
+    });
+    duo.pump_until("odmowa historii", |_, g| {
+        g.link_state() == LinkState::Offline
+    });
+    assert!(
+        duo.gev
+            .iter()
+            .any(|e| matches!(e, SessionEvent::Desync { .. }))
+    );
+    assert!(
+        duo.gev
+            .iter()
+            .any(|e| matches!(e, SessionEvent::Error(msg) if msg.contains("historia")))
+    );
+    assert_eq!(duo.guest.save_file(), before);
+    let injected = duo.host.save_file();
+    assert_eq!(injected.checked_restore().unwrap(), *duo.host.state());
+    assert!(injected.checked_live_restore().is_err());
+    let snapshot = SaveFile::new(duo.host.state().clone(), vec![]);
+    assert!(snapshot.checked_live_restore().is_err());
+}
+
+/// Próba wysłana wprost do sekwencera, także z pominięciem interfejsu gościa.
+fn reject(duo: &mut Duo, who: PlayerId, a: Action) {
+    let before = state_hash(duo.host.state());
+    duo.act(who, a.clone());
+    assert_eq!(before, state_hash(duo.host.state()), "przyjęto {a:?}");
+    let events = if who == PlayerId::Host {
+        &mut duo.hev
+    } else {
+        &mut duo.gev
+    };
+    let i = events
+        .iter()
+        .rposition(|e| matches!(e, SessionEvent::Rejected { action, .. } if *action == a))
+        .unwrap_or_else(|| panic!("brak odmowy {a:?}"));
+    events.remove(i);
+}
+
+#[test]
+fn session_live_turns_actions_and_combat_reject_manual_changes() {
+    use PlayerId::{Guest, Host};
+    use icewing_core::action::ShipAction;
+    use icewing_core::squad::BarEntry;
+    use icewing_core::state::ActionKind;
+    use rules::TurretFacing;
+
+    let dir = TempDir::new("live-game");
+    let mut duo = live_duo(&dir);
+    let scenario = Scenario::ChanceEngagement;
+    let maneuver = Maneuver::straight(5);
+    duo.act(Host, Action::SetScenario { scenario });
+    for (player, initiative) in [(Host, 3), (Guest, 2)] {
+        let mut squad = duelist(initiative, 5, 6);
+        let c = &mut squad.ships[0];
+        c.dial[0].maneuver = maneuver;
+        c.attacks[0].arc = "Single Turret Arc".into();
+        c.bar = Some(vec![
+            BarEntry {
+                kind: ActionKind::Focus.into(),
+                color: Difficulty::White,
+                linked: false,
+            },
+            BarEntry {
+                kind: ActionKind::RotateArc.into(),
+                color: Difficulty::Red,
+                linked: true,
+            },
+            BarEntry {
+                kind: ActionKind::Evade.into(),
+                color: Difficulty::White,
+                linked: false,
+            },
+        ]);
+        duo.act(player, Action::SpawnSquad { player, squad });
+    }
+    mission_objects(&mut duo, scenario);
+    let pose = |object, x| Action::SetPose {
+        object,
+        pose: if object == 1 {
+            Pose::new(x, -385_000, 0)
+        } else {
+            Pose::new(x, 385_000, 180_000)
+        },
+    };
+    reject(&mut duo, Host, pose(1, 0));
+    duo.act(Guest, pose(2, 0));
+    duo.act(Host, pose(1, 0));
+    reject(&mut duo, Guest, pose(2, 1_000));
+    reject(&mut duo, Guest, Action::Undo);
+    let rotate = Action::RotateTurret {
+        ship: 1,
+        facing: TurretFacing::Left,
+    };
+    duo.act(Host, rotate.clone());
+    duo.act(Host, Action::NextPhase);
+    assert_eq!(duo.host.state().phase, Phase::Planning);
+    let roll = |spec| Action::RollCommit {
+        spec,
+        commit: [1; 32],
+    };
+    reject(&mut duo, Host, pose(1, 1_000));
+    reject(&mut duo, Host, rotate);
+    reject(&mut duo, Guest, roll(RollSpec::FirstPlayer));
+    for counter in [Counter::Hull, Counter::Shields, Counter::Force] {
+        reject(
+            &mut duo,
+            Guest,
+            Action::SetCounter {
+                ship: 2,
+                counter,
+                value: 1,
+            },
+        );
+    }
+    reject(
+        &mut duo,
+        Guest,
+        Action::AddToken {
+            ship: 2,
+            token: Token::Focus,
+        },
+    );
+    reject(
+        &mut duo,
+        Guest,
+        roll(RollSpec::Damage {
+            ship: 2,
+            hits: 1,
+            crits: 0,
+        }),
+    );
+    duo.run(&[
+        step(Host, Act::Dial(1, maneuver), true),
+        step(Guest, Act::Dial(2, maneuver), true),
+        step(Host, Act::Roll(RollSpec::FirstPlayer), true),
+    ]);
+    reject(
+        &mut duo,
+        Guest,
+        Action::DialCommit {
+            ship: 2,
+            commit: [5; 32],
+        },
+    );
+    reject(&mut duo, Guest, Action::Undo);
+    reject(&mut duo, Host, Action::Undo);
+    duo.act(Guest, Action::NextPhase);
+    duo.act(Host, Action::NextPhase);
+    let perform = |action, difficulty| Action::PerformAction {
+        ship: 1,
+        action,
+        difficulty,
+    };
+    let white = |a| perform(a, Difficulty::White);
+    reject(&mut duo, Host, white(ShipAction::Focus));
+    reject(&mut duo, Guest, Action::Pass { ship: 2 });
+    for (who, ship) in [(Guest, 2), (Host, 1)] {
+        duo.run(&[step(who, Act::Reveal(ship), true)]);
+        reject(
+            &mut duo,
+            who,
+            Action::ExecuteManeuver {
+                ship,
+                maneuver: Maneuver::straight(2),
+            },
+        );
+        duo.act(who, Action::ExecuteManeuver { ship, maneuver });
+    }
+    reject(&mut duo, Host, white(ShipAction::Calculate));
+    let turn = ShipAction::RotateArc(TurretFacing::Front);
+    reject(&mut duo, Host, perform(turn, Difficulty::Red));
+    duo.act(Host, white(ShipAction::Focus));
+    reject(&mut duo, Host, white(ShipAction::Evade));
+    reject(&mut duo, Host, white(turn));
+    duo.act(Host, perform(turn, Difficulty::Red));
+    assert_eq!(duo.host.state().ships[&1].turret, TurretFacing::Front);
+    duo.act(Host, Action::NextPhase);
+    let attack = Action::Engage {
+        ship: 1,
+        target: 2,
+        weapon: Default::default(),
+    };
+    duo.act(Host, attack.clone());
+    reject(&mut duo, Guest, Action::Undo);
+    reject(&mut duo, Host, attack.clone());
+    reject(&mut duo, Guest, Action::EndDiceStep);
+    let count = rules::attack_dice(duo.host.state());
+    reject(&mut duo, Host, roll(RollSpec::Attack { count: count + 1 }));
+    duo.roll(Host, RollSpec::Attack { count });
+    let (id, _) = duo.window_faces();
+    reject(&mut duo, Host, Action::EndDiceStep);
+    reject(
+        &mut duo,
+        Guest,
+        Action::ModifyDice {
+            source: ModSource::Token(Token::Evade),
+            dice: vec![0],
+        },
+    );
+    reject(
+        &mut duo,
+        Host,
+        Action::SetDieFace {
+            roll: id,
+            die: 0,
+            face: DieFace::Crit,
+        },
+    );
+    let invalid = roll(RollSpec::Damage {
+        ship: 2,
+        hits: 7,
+        crits: 0,
+    });
+    reject(&mut duo, Guest, invalid.clone());
+    for _ in 0..12 {
+        let st = duo.host.state();
+        let who = rules::step_player(st).unwrap();
+        match duo.step() {
+            AttackStep::AttackerModifiesAttack => {
+                reject(
+                    &mut duo,
+                    Host,
+                    roll(RollSpec::ModReroll {
+                        source: ModSource::Token(Token::Lock { target: 2 }),
+                        dice: vec![0],
+                    }),
+                );
+                duo.act(who, Action::EndDiceStep);
+            }
+            AttackStep::RollDefense => {
+                let count = rules::defense_dice(st);
+                duo.roll(who, RollSpec::Defense { count });
+            }
+            AttackStep::DefenderAfterNeutralize => {
+                let result = rules::outcome(st).unwrap_or_default();
+                reject(&mut duo, Guest, invalid);
+                duo.roll(
+                    who,
+                    RollSpec::Damage {
+                        ship: 2,
+                        hits: result.hits,
+                        crits: result.crits,
+                    },
+                );
+                break;
+            }
+            _ => duo.act(who, Action::EndDiceStep),
+        }
+    }
+    assert!(duo.host.state().attack.is_none());
+    reject(&mut duo, Host, attack);
+    duo.act(Guest, Action::Pass { ship: 2 });
+    duo.act(Host, Action::NextPhase);
+    assert_eq!(duo.host.state().phase, Phase::End);
+    reject(&mut duo, Host, Action::SetObjectives { points: 4 });
+    assert_mission_saves(&duo, &dir);
+    assert_eq!(
+        duo.guest.save_file().checked_live_restore().unwrap(),
+        *duo.host.state()
+    );
+}
+
 #[test]
 fn session_mission_full_twelve_rounds_with_six_obstacles() {
     use PlayerId::{Guest, Host};
     let dir = TempDir::new("mission-complete");
-    let (host, ticket) = start_host(config(Role::Host, "host", &dir));
-    let mut duo = Duo::new(host, config(Role::Join(ticket), "guest", &dir));
+    let mut duo = live_duo(&dir);
     mission_setup(&mut duo, Scenario::ChanceEngagement);
     for round in 1..=12 {
         mission_move(&mut duo, round);
@@ -1404,7 +1786,64 @@ fn session_mission_full_twelve_rounds_with_six_obstacles() {
             24
         );
     }
+    assert_eq!(
+        duo.host.save_file().checked_live_restore().unwrap(),
+        *duo.host.state()
+    );
     assert_mission_saves(&duo, &dir);
+}
+
+#[test]
+fn session_live_all_other_missions_through_scoring_and_replay() {
+    use PlayerId::{Guest, Host};
+    use Scenario::{AncientKnowledge, Assault, Salvage, Scramble};
+    for scenario in [Assault, Scramble, AncientKnowledge, Salvage] {
+        let dir = TempDir::new(&format!("live-{scenario:?}"));
+        let mut duo = live_duo(&dir);
+        mission_setup(&mut duo, scenario);
+        for round in 1..=12 {
+            mission_move(&mut duo, round);
+            if round == 2 && scenario != Assault {
+                let action = match scenario {
+                    Scramble => Action::Scramble {
+                        ship: 1,
+                        satellite: 0,
+                    },
+                    AncientKnowledge => Action::Transmit { ship: 1, cache: 0 },
+                    Salvage => Action::Tow { ship: 1, cache: 0 },
+                    _ => unreachable!(),
+                };
+                reject(&mut duo, Guest, action.clone());
+                duo.act(Host, action.clone());
+                reject(&mut duo, Host, action);
+            }
+            mission_end_phase(&mut duo);
+            if scenario == AncientKnowledge && round == 2 {
+                assert_eq!(duo.host.state().mission.must_forget(), Some(Host));
+                reject(&mut duo, Guest, Action::NextPhase);
+                duo.act(Host, Action::ForgetKnowledge { ship: 1 });
+            }
+            let state = duo.host.state();
+            let points = mission::score(state, Host).objectives;
+            match scenario {
+                AncientKnowledge => assert_eq!(points, if round == 1 { 0 } else { 4 }),
+                Scramble | Salvage => assert_eq!(points, 4 * (round - 1)),
+                Assault => assert_eq!(points > 0, round >= 2),
+                _ => unreachable!(),
+            }
+            assert_eq!(mission::result(state).is_some(), round == 12);
+            duo.act(Host, Action::NextPhase);
+            duo.assert_same();
+        }
+        assert!(duo.host.state().mission.finished());
+        for peer in [&duo.host, &duo.guest] {
+            assert_eq!(
+                peer.save_file().checked_live_restore().unwrap(),
+                *duo.host.state()
+            );
+        }
+        assert_mission_saves(&duo, &dir);
+    }
 }
 
 #[test]

@@ -2,12 +2,55 @@ use super::*;
 use rules::mission::{self, ResultOfGame, Scenario};
 
 fn satellite(x: i32, y: i32) -> Action {
+    rotated(x, y, 0)
+}
+
+fn rotated(x: i32, y: i32, heading: i32) -> Action {
     Action::PlaceSatellite {
         center: rules::Point { x, y },
+        heading,
     }
 }
 
+#[test]
+fn setup_objective_rotation_is_checked_and_replayed_with_undo() {
+    let mut g = G::new();
+    g.ok(
+        HOST,
+        Action::SetScenario {
+            scenario: Scenario::Scramble,
+        },
+    );
+    let p = g.first_player(HOST);
+    let place = |p, heading| Action::PlaceSatellite {
+        center: rules::Point {
+            x: 0,
+            y: if p == HOST { 280_000 } else { -280_000 },
+        },
+        heading,
+    };
+    for angle in [-1, 360_000, i32::MAX] {
+        assert_eq!(g.err(p, place(p, angle)), ActionError::PoseOutOfRange);
+    }
+    g.ok(p, place(p, 359_999));
+    let q = p.opponent();
+    g.ok(q, place(q, 45_000));
+    assert!(!g.undo(p));
+    assert_eq!(g.s.mission.heading(0), 0);
+    assert_eq!(g.s.mission.heading(1), 359_999);
+    assert_eq!(g.s.mission.heading(2), 45_000);
+    assert!(g.undo(q));
+    assert_eq!(g.s.mission.heading(2), 0);
+    g.ok(q, place(q, 245_000));
+    assert_eq!(g.s.mission.heading(2), 245_000);
+    check_replay(&g);
+}
+
 pub(super) fn markers(scenario: Scenario) -> G {
+    markers_with_heading(scenario, 0)
+}
+
+fn markers_with_heading(scenario: Scenario, heading: i32) -> G {
     let mut g = G::new();
     g.ok(HOST, Action::SetScenario { scenario });
     assert_eq!(
@@ -18,7 +61,7 @@ pub(super) fn markers(scenario: Scenario) -> G {
     let first = g.first_player(HOST);
     let five = matches!(scenario, Scenario::Assault | Scenario::Salvage);
     let side = if (first == HOST) == five { -1 } else { 1 };
-    let one = satellite(0, side * 280_000);
+    let one = rotated(0, side * 280_000, heading);
     assert_eq!(
         g.rule(first.opponent(), one.clone()),
         RuleError::SatelliteTurn
@@ -51,6 +94,148 @@ pub(super) fn markers(scenario: Scenario) -> G {
     assert_eq!(mission::placing(&g.s), None);
     assert_eq!(g.rule(first, satellite(0, 0)), RuleError::WrongPhase);
     g
+}
+
+#[test]
+fn setup_objective_rotation_changes_all_three_range_checks() {
+    let mut g = G::new();
+    g.ok(
+        HOST,
+        Action::SetScenario {
+            scenario: Scenario::Scramble,
+        },
+    );
+    let first = g.first_player(HOST);
+    let side = if first == HOST { 1 } else { -1 };
+    // Przy rogu skierowanym do środka odległość spada poniżej R3.
+    assert_eq!(
+        g.rule(first, rotated(0, side * 239_000, 45_000)),
+        RuleError::SatelliteRange
+    );
+    g.ok(first, satellite(0, side * 239_000));
+    assert!(g.undo(first));
+    // Narożnik skraca również odległość od krawędzi przeciwnika.
+    assert_eq!(
+        g.rule(first, satellite(250_000, side * 39_199)),
+        RuleError::SatelliteEdge
+    );
+    g.ok(first, rotated(250_000, side * 39_199, 45_000));
+    assert!(g.undo(first));
+    // Obrót wcześniej położonego celu zmienia odstęp między dwoma bocznymi.
+    g.ok(first, rotated(250_000, side * 120_000, 45_000));
+    let second = satellite(250_000, -side * 120_000);
+    assert_eq!(
+        g.rule(first.opponent(), second.clone()),
+        RuleError::SatelliteRange
+    );
+    assert!(g.undo(first));
+    g.ok(first, satellite(250_000, side * 120_000));
+    g.ok(first.opponent(), second);
+    check_replay(&g);
+}
+
+#[test]
+fn rotated_corner_controls_assault_and_all_three_scenario_actions() {
+    for scenario in [
+        Scenario::Assault,
+        Scenario::Scramble,
+        Scenario::AncientKnowledge,
+        Scenario::Salvage,
+    ] {
+        for (heading, reached) in [(0, false), (45_000, true)] {
+            let mut g = markers_with_heading(scenario, heading);
+            g.squad(HOST, &[1]);
+            g.squad(GUEST, &[2]);
+            let y = g.s.mission.satellites()[1].y;
+            g.place(1, Pose::new(141_000, y - 80_000, 0));
+            g.place(2, Pose::new(-400_000, 400_000, 0));
+            g.ok(
+                HOST,
+                Action::SetPhase {
+                    phase: Phase::Activation,
+                    round: 2,
+                },
+            );
+            g.dial(1, Maneuver::straight(1));
+            g.activate(1);
+            assert_eq!(
+                mission::satellite_distance(&g.s.ships[&1], g.s.mission.objective_pose(1).unwrap()),
+                if reached { 97_595 } else { 103_000 }
+            );
+            match scenario {
+                Scenario::Assault => {
+                    g.ok(GUEST, Action::Pass { ship: 2 });
+                    g.next();
+                    end(&mut g);
+                    assert_eq!(g.s.player(HOST).score, if reached { 4 } else { 0 });
+                }
+                Scenario::Scramble => {
+                    g.ok(
+                        HOST,
+                        Action::Scramble {
+                            ship: 1,
+                            satellite: 1,
+                        },
+                    );
+                    assert_eq!(g.s.mission.control(1), reached.then_some(HOST));
+                }
+                Scenario::AncientKnowledge => {
+                    g.ok(HOST, Action::Transmit { ship: 1, cache: 1 });
+                    assert_eq!(g.s.mission.knows(1), reached);
+                }
+                Scenario::Salvage => {
+                    g.ok(HOST, Action::Tow { ship: 1, cache: 1 });
+                    assert_eq!(g.s.mission.towing(1), reached.then_some(1));
+                    assert_eq!(g.s.mission.objective_pose(1).is_none(), reached);
+                    if reached {
+                        g.ok(HOST, Action::Jettison { ship: 1 });
+                        let drop = |x| Action::DropCache {
+                            center: rules::Point { x, y },
+                        };
+                        assert_eq!(g.rule(GUEST, drop(284_406)), RuleError::PlaceCache);
+                        g.ok(GUEST, drop(284_405));
+                        assert_eq!(
+                            g.s.mission.objective_pose(1),
+                            Some(Pose::new(284_405, y, heading))
+                        );
+                    }
+                }
+                _ => unreachable!(),
+            }
+            check_replay(&g);
+        }
+    }
+}
+
+#[test]
+fn rotated_salvage_drop_must_keep_every_corner_inside_the_mat() {
+    let mut g = markers_with_heading(Scenario::Salvage, 45_000);
+    g.squad(HOST, &[1]);
+    g.squad(GUEST, &[2]);
+    let side = g.s.mission.satellites()[1].y.signum();
+    g.place(1, Pose::new(0, side * 320_000 - 80_000, 0));
+    g.place(2, Pose::new(-400_000, 400_000, 0));
+    g.ok(
+        HOST,
+        Action::SetPhase {
+            phase: Phase::Activation,
+            round: 2,
+        },
+    );
+    g.dial(1, Maneuver::straight(1));
+    g.activate(1);
+    g.ok(HOST, Action::Tow { ship: 1, cache: 1 });
+    g.ok(HOST, Action::Jettison { ship: 1 });
+    let drop = |y| Action::DropCache {
+        center: rules::Point { x: 0, y: side * y },
+    };
+    // Po obrocie skrajny narożnik sięga (18 + 15,1) / √2 ≈ 23,405234 mm.
+    assert_eq!(g.rule(GUEST, drop(433_795)), RuleError::PlaceCache);
+    g.ok(GUEST, drop(433_794));
+    assert!(g.undo(GUEST));
+    assert!(g.s.mission.objective_pose(1).is_none());
+    g.ok(GUEST, drop(433_794));
+    check_replay(&g);
 }
 
 #[test]
@@ -500,8 +685,9 @@ fn xwa_chance_scores_from_edge_only_once_after_first_round() {
         for p in [HOST, GUEST] {
             g.squad(p, &[4]);
         }
-        // Obrót o 45°: narożnik małego statku sięga R2, podczas gdy środek jest dalej.
-        for (object, pose) in [(1, Pose::new(0, -246_284, 45_000)), (2, Pose::new(0, y, 0))] {
+        // Obrócony statek mierzy od narożnika do prowadnicy oddalonej w bok o 12 mm.
+        // 20√2 + 18 + √(200² − 12²) ≈ 245,924 mm.
+        for (object, pose) in [(1, Pose::new(0, -245_924, 45_000)), (2, Pose::new(0, y, 0))] {
             g.ok(g.owner(object), Action::SetPose { object, pose });
         }
         g.ok(

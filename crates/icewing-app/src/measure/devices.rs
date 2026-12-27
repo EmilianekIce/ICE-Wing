@@ -2,14 +2,17 @@
 //! i trafienie kursora korzystają z geometrii rdzenia również bez paczki.
 
 use super::*;
-use crate::media::{MediaLoads, TrackedTexture};
+use crate::media::{MediaLoads, PendingModel, TrackedTexture};
 use crate::pack::Pack;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use icewing_core::geometry::device::{self, DeviceKind};
 use icewing_core::geometry::{Shape, Vec2 as PointMm};
 use icewing_core::rules::devices::Device;
 use std::collections::BTreeMap;
 
 const EDGE_Y: f32 = MAT_TOP_MM + 2.2;
+const BUOY_MODEL: &str = "media/obstacles/models/Buoy.glb";
+const TEAM_MODEL: &str = "media/tokens/objective_new.glb";
 
 pub fn at_point(st: &GameState, p: PointMm) -> impl Iterator<Item = ObjectId> + '_ {
     st.devices.tokens.iter().rev().filter_map(move |d| {
@@ -20,7 +23,13 @@ pub fn at_point(st: &GameState, p: PointMm) -> impl Iterator<Item = ObjectId> + 
 fn texture(kind: DeviceKind) -> &'static str {
     use DeviceKind::*;
     match kind {
-        RedBuoy | BlueBuoy | Commando(_) => "",
+        // Opcjonalne obrazy dopasowane do UV lokalnego Buoy.obj.
+        // SensorBuoys.png w dawnym zapisie należy do innej siatki.
+        RedBuoy => "media/tokens/devices/SensorBuoyRed.png",
+        BlueBuoy => "media/tokens/devices/SensorBuoyBlue.png",
+        Commando(device::Team::Imperial) => "media/tokens/devices/imp-commandos.png",
+        Commando(device::Team::DeathWatch) => "media/tokens/devices/sep-commandos.png",
+        Commando(_) => "media/tokens/devices/Mandos.png",
         Drk1 => "media/tokens/devices/DRKProbe.png",
         BuzzSwarm => "media/tokens/devices/buzz.png",
         ProtonBomb => "media/tokens/devices/proton.png",
@@ -47,8 +56,21 @@ fn texture(kind: DeviceKind) -> &'static str {
 fn uv(kind: DeviceKind, p: Vec2) -> [f32; 2] {
     use DeviceKind::*;
     match kind {
-        BuzzSwarm => [p.y, 1. - p.x],
-        Drk1 | ConnerNet | ClusterMine | ClusterMineSide => [p.x, p.y],
+        // Górna powierzchnia Buoy.obj, po obrocie do osi rdzenia.
+        RedBuoy | BlueBuoy => [0.55891 - p.x * 0.49132, 0.96488 - p.y * 0.64681],
+        // Strona A atlasu 1536 × 1024. Przód oddziału w Mandos jest po
+        // prawej, w pozostałych po lewej. Prowadnice wyznaczają oś +Y.
+        Commando(device::Team::Imperial | device::Team::DeathWatch) => {
+            [(4. + p.y * 663.) / 1536., (1017. - p.x * 841.) / 1024.]
+        }
+        Commando(_) => [(670. - p.y * 665.) / 1536., (179. + p.x * 838.) / 1024.],
+        // Górne ściany buzz.obj i DRKProbe.obj. Dla sondy zostawiamy
+        // margines 1,25% z każdej strony, bo przy końcach prowadnic
+        // atlas przechodzi w przezroczystą biel.
+        BuzzSwarm => [0.0875 + 0.5485 * p.y, 0.4936 - 0.4189 * p.x],
+        #[allow(clippy::approx_constant)] // Współrzędna UV sondy, niezależna od kąta.
+        Drk1 => [0.7854 - 0.7563 * p.x, 0.7609 - 0.7250 * p.y],
+        ConnerNet | ClusterMine | ClusterMineSide => [p.x, p.y],
         ProximityMine => [(536. - p.x * 438.) / 1024., (528. - p.y * 446.) / 1024.],
         BlazerBomb => [(504. - p.x * 334.) / 1024., (518. - p.y * 361.) / 1024.],
         Blaze => [(542. - p.x * 451.) / 1024., (536. - p.y * 466.) / 1024.],
@@ -61,6 +83,8 @@ fn uv(kind: DeviceKind, p: Vec2) -> [f32; 2] {
     }
 }
 
+/// Wierzch i boki zgodne z tym samym wklęsłym wielokątem, co pomiar.
+/// Ściany tworzymy tylko na zewnętrznym obrysie, bez szwów między częściami.
 fn mesh(kind: DeviceKind) -> Mesh {
     let shape = device::shape(kind, Pose::default());
     let vertices = shape.parts().iter().flat_map(|part| {
@@ -70,10 +94,136 @@ fn mesh(kind: DeviceKind) -> Mesh {
     });
     let min = vertices.clone().fold(Vec2::INFINITY, Vec2::min);
     let max = vertices.clone().fold(Vec2::NEG_INFINITY, Vec2::max);
-    let coords: Vec<_> = vertices
-        .map(|p| uv(kind, (p - min) / (max - min)))
-        .collect();
-    token_mesh(&shape).with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, coords)
+    let map = |p: Vec2| uv(kind, (p - min) / (max - min));
+    let mut pos = Vec::new();
+    let mut coords = Vec::new();
+    let mut normal = Vec::new();
+    let mut indices = Vec::new();
+    let at = |p: &PointMm| Vec2::new(p.x as f32, -p.y as f32);
+    for part in shape.parts() {
+        let start = pos.len() as u32;
+        for p in part.points().iter().map(at) {
+            pos.push([p.x, 0., p.y]);
+            coords.push(map(p));
+            normal.push([0., 1., 0.]);
+        }
+        for i in start + 2..pos.len() as u32 {
+            indices.extend([start, i - 1, i]);
+        }
+    }
+    let outline = device::outline(kind, Pose::default());
+    for (a, b) in outline.iter().zip(outline.iter().cycle().skip(1)) {
+        let (a, b) = (at(a), at(b));
+        let n = (b - a).perp().normalize_or_zero();
+        let i = pos.len() as u32;
+        for (p, h) in [(a, 0.), (a, -0.65), (b, -0.65), (b, 0.)] {
+            pos.push([p.x, h, p.y]);
+            coords.push(map(p));
+            normal.push([n.x, 0., n.y]);
+        }
+        indices.extend([i, i + 1, i + 2, i, i + 2, i + 3]);
+    }
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normal)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, coords)
+    .with_inserted_indices(Indices::U32(indices))
+}
+
+/// W Buoy.obj początek lokalny to środek mniejszego koła. Rdzeń ma
+/// początek 14,32 mm dalej i szeroki koniec ku +Y, w Bevy ku −Z.
+fn buoy_transform(mut tr: Transform) -> Transform {
+    tr.translation += tr.rotation * Vec3::new(0., 0., 14.32);
+    tr.rotate_local_y(std::f32::consts::PI);
+    tr.scale = Vec3::new(27.85, 8., 27.85);
+    tr
+}
+
+/// Ten sam model co cele misji, obrócony stroną A atlasu ku górze.
+fn team_transform(mut tr: Transform, team: device::Team) -> Transform {
+    let left = matches!(team, device::Team::Imperial | device::Team::DeathWatch);
+    tr.rotate_local_y(if left {
+        -std::f32::consts::FRAC_PI_2
+    } else {
+        std::f32::consts::FRAC_PI_2
+    });
+    tr.rotate_local_x(std::f32::consts::PI);
+    tr.scale = Vec3::new(100., 25., 100.);
+    tr
+}
+
+/// Skale poziome (mm/jednostkę OBJ) i orientacje z docs/device-geometry.md.
+/// Dla bomb i min (Z, X) modelu to (X, Y) rdzenia. W pionie spłaszczamy
+/// żetony do ok. 0,65 mm, aby nie wystawały przez podstawki statków.
+fn model(kind: DeviceKind, mut tr: Transform) -> Option<(&'static str, Transform)> {
+    use DeviceKind::*;
+    let (path, scale, height) = match kind {
+        RedBuoy | BlueBuoy => return Some((BUOY_MODEL, buoy_transform(tr))),
+        Commando(team) => return Some((TEAM_MODEL, team_transform(tr, team))),
+        // Bombinea2 ma UV pojedynczej bomby, AllBombs używa zbiorczego atlasu.
+        ProtonBomb | IonBomb | SeismicCharge | Bomblet | ThermalDetonator | ElectroProtonBomb
+        | ConcussionBomb => ("media/tokens/devices/Bombinea2.glb", 10.311, 3.25),
+        BlazerBomb => ("media/tokens/devices/BlazeBomb.glb", 10.311, 3.),
+        // Ten sam model, dwie różne skale i tekstury z zapisu TTS.
+        ProximityMine => ("media/tokens/devices/proximity.glb", 10.311, 3.25),
+        Blaze => ("media/tokens/devices/proximity.glb", 10.448, 3.25),
+        ElectroChaff => ("media/obstacles/models/electrochaff.glb", 9.486, 3.3),
+        SpareParts => ("media/tokens/devices/spare-parts-model.glb", 16.978, 7.2),
+        // Kontury wyznaczone z alfa tekstur lub dokładniejsze od lokalnej
+        // siatki wizualnej, zwłaszcza przy prowadnicach obiektów zdalnych.
+        ConnerNet | ClusterMine | ClusterMineSide | LooseCargo | Drk1 | BuzzSwarm => return None,
+    };
+    if kind != SpareParts {
+        tr.rotate_local_y(std::f32::consts::FRAC_PI_2);
+    }
+    tr.scale = Vec3::new(scale, height, scale);
+    Some((path, tr))
+}
+
+/// Zewnętrzny atlas boi nie należy do paczki. Malujemy oba kolory
+/// w układzie UV lokalnego Buoy.obj, również dla zastępczej siatki.
+fn buoy_texture(red: bool) -> Image {
+    const SIZE: u32 = 256;
+    let tint = if red {
+        [214., 48., 51.]
+    } else {
+        [36., 145., 238.]
+    };
+    let mut rgba = Vec::with_capacity((SIZE * SIZE * 4) as usize);
+    for row in 0..SIZE {
+        for col in 0..SIZE {
+            let p = (Vec2::new(col as f32, row as f32) + Vec2::splat(0.5)) / SIZE as f32;
+            let v = (p - Vec2::new(0.31325, 0.71922)) / 0.24566;
+            let r = v.length();
+            let foot = (v + Vec2::Y).length();
+            let rim = (r - 0.91).abs() < 0.028 || (foot - 0.54).abs() < 0.025;
+            let light = if rim {
+                1.15
+            } else if (r - 0.79).abs() < 0.022 || (foot - 0.45).abs() < 0.025 {
+                0.25
+            } else {
+                0.42 + 0.36 * (1. - r).max(0.)
+            };
+            rgba.extend(tint.map(|c| (c * light + 8.) as u8));
+            rgba.push(255);
+        }
+    }
+    let mut image = Image::new(
+        Extent3d {
+            width: SIZE,
+            height: SIZE,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        rgba,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    );
+    crate::media::add_mipmaps(&mut image);
+    image
 }
 
 fn ink(kind: DeviceKind) -> Color {
@@ -137,6 +287,7 @@ pub(super) fn sync(
     server: Res<AssetServer>,
     pack: Res<Pack>,
     mut loads: ResMut<MediaLoads>,
+    mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut models: Local<Models>,
@@ -172,7 +323,14 @@ pub(super) fn sync(
                 DeviceKind::BlueBuoy => Color::srgb(0.04, 0.23, 0.53),
                 _ => ink(d.kind).darker(0.25),
             };
-            let image = (!path.is_empty() && pack.file_exists(path)).then(|| server.load(path));
+            let image = pack
+                .file_exists(path)
+                .then(|| server.load(path))
+                .or_else(|| {
+                    d.kind
+                        .is_buoy()
+                        .then(|| images.add(buoy_texture(d.kind == DeviceKind::RedBuoy)))
+                });
             let material = materials.add(StandardMaterial {
                 base_color: if image.is_some() {
                     Color::WHITE
@@ -184,7 +342,9 @@ pub(super) fn sync(
                 cull_mode: None,
                 ..default()
             });
-            if let Some(image) = image {
+            if let Some(image) = image
+                && image.path().is_some()
+            {
                 loads.textures.push(TrackedTexture {
                     image,
                     material: material.clone(),
@@ -196,22 +356,57 @@ pub(super) fn sync(
         });
         let mut tr = pose_to_transform(d.pose.x, d.pose.y, d.pose.heading);
         tr.translation.y = height(i);
-        commands.spawn((
+        let mut entity = commands.spawn((
             Placed::new(d),
-            Mesh3d(geometry.clone()),
             MeshMaterial3d(material.clone()),
-            tr,
             NotShadowCaster,
         ));
+        if let Some((path, transform)) =
+            model(d.kind, tr).filter(|(path, _)| pack.file_exists(path))
+        {
+            let mesh: Handle<Mesh> = server.load(
+                GltfAssetLabel::Primitive {
+                    mesh: 0,
+                    primitive: 0,
+                }
+                .from_asset(path),
+            );
+            entity.insert((
+                Mesh3d(mesh.clone()),
+                transform,
+                PendingModel {
+                    mesh,
+                    fallback_mesh: geometry.clone(),
+                    fallback_material: material.clone(),
+                    fallback_transform: tr,
+                },
+            ));
+        } else {
+            entity.insert((Mesh3d(geometry.clone()), tr));
+        }
     }
 }
 
-pub(super) fn draw(tokens: Query<&Placed>, mut g: Gizmos<AutoGizmos>) {
-    for token in &tokens {
+pub(super) fn draw(
+    tokens: Query<(&Placed, &MeshMaterial3d<StandardMaterial>)>,
+    materials: Res<Assets<StandardMaterial>>,
+    mut g: Gizmos<AutoGizmos>,
+) {
+    for (token, material) in &tokens {
         g.linestrip(token.outline.iter().copied(), ink(token.kind));
-        if token.kind.is_buoy() {
+        if token.kind.is_buoy()
+            && materials
+                .get(&material.0)
+                .and_then(|m| m.base_color_texture.as_ref())
+                .and_then(Handle::path)
+                .is_none()
+        {
             buoy_mark(&mut g, token);
-        } else if token.kind.is_team() {
+        } else if token.kind.is_team()
+            && materials
+                .get(&material.0)
+                .is_none_or(|m| m.base_color_texture.is_none())
+        {
             let pose = token.pose;
             let tr = pose_to_transform(pose.x, pose.y, pose.heading);
             let at =
@@ -313,7 +508,7 @@ pub(super) fn labels(
         let at = crate::coords::viewport_to_egui(at, window.scale_factor(), ctx.pixels_per_point());
         let mut lines = Vec::new();
         if identify {
-            lines.push(t::device_label(d));
+            lines.push(t::device_label(&game.names, d));
         }
         if d.fuses > 0 {
             lines.push(t::fuses(d.fuses));
@@ -350,6 +545,70 @@ pub(super) fn labels(
 mod tests {
     use super::*;
     use bevy::mesh::VertexAttributeValues;
+
+    #[test]
+    fn device_model_landmarks_follow_the_rotated_rule_outline() {
+        use DeviceKind::*;
+        // Pary skrajnych wierzchołków (X, Z) z OBJ modu. Pomiar sprawdza
+        // także orientację prowadnic względem zrzutu, a nie sam rozmiar.
+        let mine = [(-3.581338, -1.277189), (0.027692, -3.452481)];
+        for (kind, landmarks) in [
+            (ProtonBomb, [(-1.789145, -1.341564), (1.5, 1.4)]),
+            (BlazerBomb, [(-1.8, -1.28), (1.666778, 1.048954)]),
+            (ProximityMine, mine),
+            (Blaze, mine),
+            (ElectroChaff, [(-3.676407, -1.29997), (-1.60248, -6.170201)]),
+            (SpareParts, [(-0.033493, -1.439869), (-0.525073, 1.300051)]),
+        ] {
+            for heading in [0, 83_000, 179_500] {
+                let pose = Pose::new(115_000, 325_000, heading);
+                let tr = pose_to_transform(pose.x, pose.y, heading);
+                let (_, transform) = model(kind, tr).unwrap();
+                let points = device::outline(kind, pose);
+                for (x, z) in landmarks {
+                    let p = transform.transform_point(Vec3::new(x, 0., z));
+                    assert!(
+                        points.iter().any(|q| {
+                            (q.x - f64::from(p.x)).abs() < 0.005
+                                && (q.y + f64::from(p.z)).abs() < 0.005
+                        }),
+                        "{kind:?} at {p:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn droid_art_uses_only_the_face_with_its_guide_on_the_correct_end() {
+        let end = Vec2::new(0.5, 1.);
+        let front = Vec2::new(0.5, 0.);
+        let probe = |p| uv(DeviceKind::Drk1, p);
+        let swarm = |p| uv(DeviceKind::BuzzSwarm, p);
+        assert!(probe(end)[1] < 0.05 && probe(front)[1] < 0.765);
+        assert!(swarm(end)[0] > 0.63 && swarm(front)[0] < 0.09);
+        assert!(swarm(Vec2::ZERO)[1] < 0.5);
+    }
+
+    #[test]
+    fn buoy_model_matches_the_rotated_rule_shape_and_has_distinct_markings() {
+        assert_ne!(texture(DeviceKind::RedBuoy), texture(DeviceKind::BlueBuoy));
+        for heading in [0, 37_000, 270_000] {
+            let pose = Pose::new(72_000, -35_000, heading);
+            let tr = buoy_transform(pose_to_transform(pose.x, pose.y, heading));
+            let outline = device::outline(DeviceKind::BlueBuoy, pose);
+            for (x, z) in [(0., 1.504109), (0., -0.474652), (0.751533, 0.752576)] {
+                let p = tr.transform_point(Vec3::new(x, 0., z));
+                assert!(outline.iter().any(|q| {
+                    (q.x - f64::from(p.x)).abs() < 0.1 && (q.y + f64::from(p.z)).abs() < 0.1
+                }));
+            }
+        }
+        let red = buoy_texture(true);
+        let blue = buoy_texture(false);
+        assert!(red.texture_descriptor.mip_level_count > 1);
+        assert_ne!(red.data, blue.data);
+    }
 
     #[test]
     fn coincident_devices_keep_all_fuse_labels_readable() {
@@ -389,6 +648,10 @@ mod tests {
             RedBuoy,
             BlueBuoy,
             Commando(device::Team::ClanWren),
+            Commando(device::Team::Imperial),
+            Commando(device::Team::DeathWatch),
+            Commando(device::Team::Mandalorian),
+            Commando(device::Team::NiteOwl),
         ] {
             let d = Device {
                 id: 2,
@@ -416,6 +679,8 @@ mod tests {
                 panic!("{kind:?}");
             };
             assert!(vertices.len() >= 3);
+            assert_eq!(vertices.len(), uvs.len());
+            assert!(vertices.iter().any(|p| p[1] < 0.));
             let tr = pose_to_transform(d.pose.x, d.pose.y, d.pose.heading);
             for &[x, y, z] in vertices {
                 let p = tr.transform_point(Vec3::new(x, y, z));

@@ -286,8 +286,11 @@ pub(crate) fn reduce(
                 stack,
             )
         }
-        Action::PlaceSatellite { center } => {
-            let (ev, op) = mission::place(state, *center, actor);
+        Action::PlaceSatellite { center, heading } => {
+            if !(0..FULL_TURN).contains(heading) {
+                return Err(ActionError::PoseOutOfRange);
+            }
+            let (ev, op) = mission::place(state, *center, *heading, actor);
             (vec![ev], Stack::one(op))
         }
         Action::Scramble { ship, satellite } => {

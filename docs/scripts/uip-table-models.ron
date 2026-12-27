@@ -1,0 +1,18 @@
+// Zbliżenie z boku na obrócony model satelity i K-winga z podwójnym
+// wskaźnikiem wieżyczki. Rotacja i cofnięcie dotyczą wyłącznie wskaźnika.
+(host: true, bot: true, steps: [
+    Setting("graphics.preset", "high"),
+    Camera(focus: (185.0, 130.0), heading: 350.0, pitch: 47.0, distance: 300.0),
+    Squad("uip-slam.json"),
+    Guest(Squad("uip-ability-fo.json")),
+    WaitShips(2),
+    Act(SetScenario(scenario: Scramble)),
+    RollFirstPlayer,
+    PlaceSatellite(host: (x: 250000, y: 120000), guest: (x: -250000, y: -120000), heading: 36000),
+    PlaceSatellite(host: (x: 250000, y: 120000), guest: (x: -250000, y: -120000), heading: 36000),
+    Act(SetPose(object: 1, pose: (x: 130000, y: 120000, heading: 15000))),
+    Act(RotateTurret(ship: 1, facing: Left)),
+    Act(Undo),
+    Act(RotateTurret(ship: 1, facing: Right)),
+    PrintHash,
+])

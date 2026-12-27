@@ -48,7 +48,7 @@ pub struct AppSettings {
     pub player_name: String,
     /// Dziennik (pełny log i czat) widoczny; domyślnie schowany (U1).
     pub show_journal: bool,
-    /// `Advanced controls`: rzeczy techniczne i ręczne (D2).
+    /// `Diagnostics and network`: dane techniczne i sieć (D2).
     pub advanced: bool,
     /// Karty statku po najechaniu kursorem na statek (klawisz `H`).
     pub hover_cards: bool,
@@ -737,7 +737,7 @@ fn guest_data(mut game: ResMut<Game>, mut card: ResMut<CardData>, mut pack: ResM
                 lines.push((LineKind::Local, t::HOST_NO_DATA.into(), true));
             }
             GuestPlan::Store => match card.use_for_session(&mut pack, &hex) {
-                Ok(()) => accept(session, &mut card, &need, &mut lines),
+                Ok(()) => accept(session, &mut card, &pack, &need, &mut lines),
                 Err(e) => {
                     warn!("wersja hosta {hex} z magazynu: {e}");
                     session.data_unavailable(t::store_error(&e));
@@ -782,7 +782,7 @@ fn guest_data(mut game: ResMut<Game>, mut card: ResMut<CardData>, mut pack: ResM
                     took.as_millis()
                 );
                 match card.use_for_session(&mut pack, &info.data_hash) {
-                    Ok(()) => accept(session, &mut card, &need, &mut lines),
+                    Ok(()) => accept(session, &mut card, &pack, &need, &mut lines),
                     Err(e) => {
                         warn!("wersja hosta {}: {e}", info.data_hash);
                         session.data_unavailable(t::store_error(&e));
@@ -816,10 +816,11 @@ fn guest_data(mut game: ResMut<Game>, mut card: ResMut<CardData>, mut pack: ResM
 fn accept(
     session: &mut Session,
     card: &mut CardData,
+    pack: &Pack,
     need: &DataVersion,
     lines: &mut Vec<(LineKind, String, bool)>,
 ) {
-    session.set_data(need.data_hash, need.base_hash, need.yasb_sha);
+    session.set_verified_data(*need, pack.squad_verifier());
     let note = t::using_host_data(&need.data_hash);
     card.guest_note = Some(note.clone());
     lines.push((LineKind::Local, note, true));

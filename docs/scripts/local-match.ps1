@@ -7,11 +7,13 @@
 # -Remotes ustawia sonde, roj i trzy statki w fazie systemowej.
 # -Detonations zaczyna od wyboru kolejnosci dwoch detonatorow i Blazer Bomb.
 # -Obstacles dodaje wybor z obu list XWS, rzut i rozstawienie szesciu przeszkod.
+# -FromSetup importuje obie listy ze zwyklymi zasadami i oddaje graczom rozstawienie.
 param(
     [string]$Exe = (Join-Path $PSScriptRoot '../../target/debug/icewing.exe'),
     [string]$Pack = (Join-Path $PSScriptRoot '../../pack'),
     [string]$SessionRoot = (Join-Path $PSScriptRoot '../../scratch/training'),
     [switch]$Capture,
+    [switch]$FromSetup,
     [switch]$Obstacles,
     [switch]$Devices,
     [switch]$Buoys,
@@ -22,8 +24,8 @@ param(
     [switch]$Detonations
 )
 $ErrorActionPreference = 'Stop'
-if (([int]$RazorCrest.IsPresent + [int]$Docking.IsPresent + [int]$Commandos.IsPresent + [int]$Buoys.IsPresent + [int]$Remotes.IsPresent + [int]$Devices.IsPresent + [int]$Obstacles.IsPresent + [int]$Detonations.IsPresent) -gt 1) {
-    throw 'Choose only one of -RazorCrest, -Docking, -Commandos, -Buoys, -Remotes, -Devices, -Obstacles and -Detonations.'
+if (([int]$FromSetup.IsPresent + [int]$RazorCrest.IsPresent + [int]$Docking.IsPresent + [int]$Commandos.IsPresent + [int]$Buoys.IsPresent + [int]$Remotes.IsPresent + [int]$Devices.IsPresent + [int]$Obstacles.IsPresent + [int]$Detonations.IsPresent) -gt 1) {
+    throw 'Choose only one of -FromSetup, -RazorCrest, -Docking, -Commandos, -Buoys, -Remotes, -Devices, -Obstacles and -Detonations.'
 }
 $app = (Resolve-Path -LiteralPath $Exe).Path
 $packDir = (Resolve-Path -LiteralPath $Pack).Path
@@ -34,11 +36,17 @@ Write-Output "ICE-Wing   $run"
 $players = @{}
 $scenario = if ($RazorCrest) { 'training-razor' } elseif ($Docking) { 'training-docking' } elseif ($Commandos) { 'training-commandos' } elseif ($Buoys) { 'training-buoys' } elseif ($Remotes) { 'training-remotes' } elseif ($Detonations) { 'training-detonations' } elseif ($Devices) { 'training-devices' } elseif ($Obstacles) { 'training-obstacles' } else { 'training' }
 $seq = if ($RazorCrest) { 7 } elseif ($Docking) { 6 } elseif ($Commandos) { 7 } elseif ($Buoys) { 14 } elseif ($Remotes) { 21 } elseif ($Detonations) { 18 } elseif ($Devices) { 12 } elseif ($Obstacles) { 24 } else { 13 }
+if ($FromSetup) {
+    $scenario = 'training-live'
+    $seq = 5
+}
 foreach ($role in 'host','guest') {
     $scriptFile = Join-Path $PSScriptRoot "$scenario-$role.ron"
     $dir = Join-Path $run $role
     $options = @('--offline','--no-relay','--bind','127.0.0.1:0','--pack',('"{0}"' -f $packDir),
                  '--data-dir',('"{0}"' -f $dir),'--script',('"{0}"' -f $scriptFile))
+    $nickname = if ($role -eq 'host') { 'Aurora' } else { 'Zenith' }
+    $options += @('--name',$nickname)
     if ($role -eq 'host') {
         $options += @('--host','--ticket-file',('"{0}"' -f $ticketFile))
     } else {

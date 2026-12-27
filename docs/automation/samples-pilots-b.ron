@@ -1,6 +1,6 @@
 // P.14.0 krok 2: probka 15 kart z docs\automation\pilots-b.csv (klasa D, spoza P.11), pelne wpisy wg P-D14.
 // Losowanie: random.Random(140).sample(posortowane xws z klasa D i uwaga bez "P.11", 15), wynik posortowany.
-// Typy i nazwy wg crates\icewing-core\src\ability.rs z worktree P.13.0 (agent-a78e299e774867d9b, niezacommitowane).
+// Type names follow the P.13.0 version of crates/icewing-core/src/ability.rs.
 // Elementy spoza tego slownika oznaczone komentarzem "NEW" (pojecie do dodania) albo "E14" (dopisuje etap 14);
 // takie wpisy nie wczytaja sie, dopoki pojecie nie powstanie.
 // Wspolne zalozenie: okna kosci (`Window`) sa otwarte dla kazdego ataku, wiec wpis sam sprawdza,

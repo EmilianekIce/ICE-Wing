@@ -23,6 +23,7 @@ mod tests;
 pub use code::{CodeError, parse_code};
 pub(crate) use collision::resolve_move_with;
 pub use collision::{Blocker, BlockerKind, MoveKind, MoveResult, resolve_move};
+pub use device::{objective_outline, objective_shape};
 pub use moves::{
     ActionMove, BaseSize, Bearing, Direction, Maneuver, ManeuverExtra, Move, MoveError, PART_MAX,
     RollOffset, Slant, allows_partial, final_pose, pose_along, template_shape, trajectory,

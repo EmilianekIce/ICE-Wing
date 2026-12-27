@@ -2752,6 +2752,7 @@ mod activation_tests;
 mod deployment_tests;
 mod device_tests;
 mod dial_peek;
+mod live_tests;
 mod mission_tests;
 mod obstacle_effect_tests;
 mod obstacle_tests;

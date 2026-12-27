@@ -113,7 +113,7 @@ fn xwa_boba_crew_waits_until_all_normal_ships_and_measures_from_tiles() {
 }
 
 #[test]
-fn xwa_boba_crew_may_touch_gas_and_later_edits_must_preserve_contact() {
+fn xwa_boba_crew_may_touch_gas_and_earlier_obstacles_remain_locked() {
     let mut g = setup(card(3));
     g.ok(GUEST, at(2, 0, 400_000));
     // Najbardziej lewy wierzchołek obrysu gazu GasCloud2.
@@ -128,12 +128,9 @@ fn xwa_boba_crew_may_touch_gas_and_later_edits_must_preserve_contact() {
         id: token.id,
         pose: Pose::new(0, -195_000, 0),
     };
-    assert_eq!(
-        g.rule(actor, edit.clone()),
-        RuleError::DeployReserveObstacle
-    );
+    assert_eq!(g.rule(actor, edit.clone()), RuleError::ObstacleTurn);
     g.ok(HOST, at(1, 200_000, -190_000));
-    g.ok(actor, edit);
+    assert_eq!(g.rule(actor, edit), RuleError::ObstacleTurn);
     verify(&g);
 }
 

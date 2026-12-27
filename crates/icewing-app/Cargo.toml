@@ -24,5 +24,7 @@ bevy_egui = { workspace = true }
 serde = { workspace = true }
 ron = { workspace = true }
 serde_json = { workspace = true }
+ttf-parser = "0.25"
+postcard = { workspace = true, features = ["alloc"] }
 # Napisy na nadruku podstawek (UI.7c); ta sama wersja co w bevy/egui.
 ab_glyph = "0.2.33"

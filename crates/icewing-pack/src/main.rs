@@ -30,7 +30,7 @@ const USAGE: &str = "użycie:
   icewing-pack check-pack [pack]
   icewing-pack check-abilities [pack] [--list]
   icewing-pack build-media [--pack pack] [--mod ref\\TTS_X-Wing2.0] [--cache scratch\\media-cache]
-                           [--threads 6] [--skip ships,cards,files,fonts,bases]";
+                           [--threads 6] [--skip ships,cards,files,fonts,bases,icons,objectives]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -144,12 +144,20 @@ fn run_build_media(args: &[String]) -> Result<(), String> {
         .filter(|s| !s.is_empty())
         .map(str::to_string)
         .collect();
-    if let Some(bad) = skip
-        .iter()
-        .find(|s| !["ships", "cards", "files", "fonts", "bases"].contains(&s.as_str()))
-    {
+    if let Some(bad) = skip.iter().find(|s| {
+        ![
+            "ships",
+            "cards",
+            "files",
+            "fonts",
+            "bases",
+            "icons",
+            "objectives",
+        ]
+        .contains(&s.as_str())
+    }) {
         return Err(format!(
-            "--skip: nieznana część '{bad}' (ships, cards, files, fonts, bases)"
+            "--skip: nieznana część '{bad}' (ships, cards, files, fonts, bases, icons, objectives)"
         ));
     }
     media::run(&media::Args {

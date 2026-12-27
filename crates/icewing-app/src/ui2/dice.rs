@@ -1,4 +1,4 @@
-//! Pojedynczy rzut z karty. Tacki walki są w konsoli.
+//! Stałe tacki przy stole i okno rzutu z karty. Decyzje walki pozostają w konsoli.
 use bevy::prelude::*;
 use bevy_egui::egui::{self, Color32, Id, Rect, Ui, pos2, vec2};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
@@ -15,13 +15,16 @@ use crate::text as t;
 pub struct DicePlugin;
 impl Plugin for DicePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(EguiPrimaryContextPass, ability_window.in_set(UiPanels));
+        app.add_systems(
+            EguiPrimaryContextPass,
+            (ability_window, side_trays).in_set(UiPanels),
+        );
     }
 }
 /// Obraz tacki w okienku: tekstura, kto rzucił, ścianki (opis po najechaniu).
 struct TrayImage {
     texture: egui::TextureId,
-    owner: Option<PlayerId>,
+    owner: Option<(PlayerId, String)>,
     faces: Vec<DieFace>,
 }
 fn pool(
@@ -58,11 +61,11 @@ fn pool(
             Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
             Color32::WHITE,
         );
-        if let Some(o) = v.owner {
+        if let Some((o, name)) = v.owner {
             p.text(
                 rect.min + vec2(6.0, 4.0),
                 egui::Align2::LEFT_TOP,
-                t::player(o),
+                name,
                 th.small_strong(),
                 th.player(o.index() + 1),
             );
@@ -203,7 +206,9 @@ fn ability_window(
                 });
                 let view = views.as_ref().filter(|_| shown).map(|v| TrayImage {
                     texture: v.texture(TrayId::Ability),
-                    owner: table.owner(TrayId::Ability),
+                    owner: table
+                        .owner(TrayId::Ability)
+                        .map(|p| (p, game.names.get(p).to_owned())),
                     faces: table.faces(TrayId::Ability).unwrap_or_default(),
                 });
                 // Po rzucie z okna `Roll` jest nieaktywny: zdolność rzuca raz.
@@ -224,4 +229,257 @@ fn ability_window(
         ability.close(win.key);
     }
     Ok(())
+}
+
+/// Wynik jest publiczny. Źródłem jest bieżący stan, więc również po wznowieniu
+/// i Undo widać właściwe ścianki. Nowy atak nigdy nie dziedziczy starego rzutu.
+pub(crate) fn tray_result<'a>(
+    st: &'a GameState,
+    color: DieColor,
+) -> Option<(u32, PlayerId, &'a [DieFace])> {
+    use icewing_core::state::RollOutcome;
+    let read = |(&id, r): (&u32, &'a icewing_core::state::RollResult)| match &r.outcome {
+        RollOutcome::Dice { color: c, faces } if *c == color => {
+            Some((id, r.owner, faces.as_slice()))
+        }
+        _ => None,
+    };
+    if let Some(a) = &st.attack {
+        let id = match color {
+            DieColor::Red => a.attack_roll,
+            DieColor::Green => a.defense_roll,
+        }?;
+        return st.roll_results.get_key_value(&id).and_then(read);
+    }
+    st.roll_results.iter().rev().find_map(read)
+}
+
+/// Ośmiościan w spoczynku bez wyniku. Nie komunikuje domyślnej liczby kości.
+fn idle_die(p: &egui::Painter, rect: Rect, ink: Color32, hover: f32) {
+    let c = rect.center();
+    let r = rect.height().min(rect.width()) * 0.48;
+    let rotation = Quat::from_rotation_z(-0.14 + hover * 0.22)
+        * Quat::from_rotation_x(0.55 + hover * 0.18)
+        * Quat::from_rotation_y(0.76 + hover * 1.15);
+    let [a, b, d] = [Vec3::X, Vec3::Y, Vec3::Z].map(|v| rotation * v);
+    let light = Vec3::new(-0.42, 0.72, 0.55).normalize();
+    let project = |v: Vec3| c + vec2(v.x, -v.y) * r;
+    // Przy obrocie trójkąt może być prawie odcinkiem. Rysujemy krawędzie
+    // osobno, żeby złączenie obrysu nie wystawało poza bryłę.
+    let mut mesh = egui::Mesh::default();
+    let mut edges = Vec::with_capacity(12);
+    for x in [a, -a] {
+        for y in [b, -b] {
+            for z in [d, -d] {
+                let normal = (x + y + z).normalize();
+                if normal.z <= 0.0 {
+                    continue;
+                }
+                let intensity = normal.dot(light).max(0.0);
+                let shade = Color32::BLACK.lerp_to_gamma(ink, 0.4 + 0.6 * intensity);
+                let fill = shade.lerp_to_gamma(Color32::WHITE, 0.22 * intensity.powi(6));
+                let mut vertices = [x, y, z];
+                if (y - x).cross(z - x).z > 0.0 {
+                    vertices.swap(0, 1);
+                }
+                let points = vertices.map(project);
+                let base = mesh.vertices.len() as u32;
+                for pt in points {
+                    mesh.colored_vertex(pt, fill);
+                }
+                mesh.add_triangle(base, base + 1, base + 2);
+                let stroke =
+                    egui::Stroke::new(0.8, ink.lerp_to_gamma(Color32::WHITE, 0.2 * intensity));
+                for (i, pt) in points.iter().enumerate() {
+                    edges.push(egui::Shape::line_segment(
+                        [*pt, points[(i + 1) % 3]],
+                        stroke,
+                    ));
+                }
+            }
+        }
+    }
+    p.add(mesh);
+    p.extend(edges);
+}
+
+fn side_trays(
+    mut contexts: EguiContexts,
+    game: Res<Game>,
+    layout: Res<Layout>,
+    table: Res<DiceTable>,
+    views: Option<Res<TrayViews>>,
+) -> Result {
+    use super::icons::Sym;
+    let Some(st) = game.state() else {
+        return Ok(());
+    };
+    let ctx = contexts.ctx_mut()?.clone();
+    if !theme::fonts_ready(&ctx) || layout.dice.height() < 60. {
+        return Ok(());
+    }
+    let th = theme::get();
+    let compact = layout.dice.width() < 150.;
+    let frame = w::panel_frame(th).inner_margin(egui::Margin::same(if compact { 3 } else { 7 }));
+    w::panel_at(&ctx, Id::new("match_dice"), layout.dice, frame, |ui| {
+        ui.spacing_mut().item_spacing.y = 4.;
+        let height = (ui.available_height() - 4.) * 0.5;
+        for (tray, color, title, ink) in [
+            (TrayId::Attack, DieColor::Red, t::TRAY_ATTACK, th.col.danger),
+            (
+                TrayId::Defense,
+                DieColor::Green,
+                t::TRAY_DEFENSE,
+                th.col.success,
+            ),
+        ] {
+            let (r, resp) =
+                ui.allocate_exact_size(vec2(ui.available_width(), height), egui::Sense::hover());
+            let p = ui.painter().with_clip_rect(r);
+            let result = tray_result(st, color);
+            let faces = result.map(|(_, _, f)| f).unwrap_or_default();
+            let rolling = result.is_some_and(|(id, _, _)| !table.settled(id));
+            let hover = super::anim::open(ui.ctx(), resp.id.with("focus"), resp.hovered());
+            p.rect_filled(
+                r,
+                5,
+                th.col.sunken.lerp_to_gamma(th.col.hover, hover * 0.45),
+            );
+            let w = if compact { r.width() } else { 80. };
+            let art = Rect::from_center_size(
+                pos2(r.left() + w / 2., r.center().y),
+                vec2(w, (w * VIEW_H / VIEW_W).min(height)),
+            );
+            if let Some(v) = views.as_ref().filter(|_| {
+                table.has_dice(tray)
+                    && result.is_some_and(|(id, _, _)| table.current_roll(tray) == Some(id))
+            }) {
+                p.image(
+                    v.texture(tray),
+                    art,
+                    Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
+                    Color32::WHITE,
+                );
+            } else {
+                idle_die(
+                    &p,
+                    art.shrink(if compact { 1. } else { 4. - 2. * hover }),
+                    ink,
+                    hover,
+                );
+            }
+            let caption = if st.attack.is_some() || result.is_none() {
+                title.to_owned()
+            } else {
+                format!("Last · {title}")
+            };
+            let details = if let Some((_, owner, _)) = result {
+                let name = game.names.get(owner);
+                if rolling {
+                    format!("{name} · Rolling…")
+                } else {
+                    format!(
+                        "{name} · {}",
+                        faces
+                            .iter()
+                            .copied()
+                            .map(t::face_short)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                }
+            } else {
+                "No roll".to_string()
+            };
+            if compact {
+                if !faces.is_empty() {
+                    p.text(
+                        r.center_bottom(),
+                        egui::Align2::CENTER_BOTTOM,
+                        faces.len().to_string(),
+                        th.small_strong(),
+                        ink,
+                    );
+                }
+            } else {
+                let x = art.right() + 7.;
+                let right = r.right() - 6.;
+                p.text(
+                    pos2(x, r.top() + 7.),
+                    egui::Align2::LEFT_TOP,
+                    &caption,
+                    th.small_strong(),
+                    ink,
+                );
+                if !faces.is_empty() {
+                    p.text(
+                        pos2(right, r.top() + 7.),
+                        egui::Align2::RIGHT_TOP,
+                        format!("× {}", faces.len()),
+                        th.small_strong(),
+                        th.col.text_muted,
+                    );
+                }
+                if rolling || result.is_none() {
+                    p.text(
+                        pos2(x, r.bottom() - 17.),
+                        egui::Align2::LEFT_CENTER,
+                        if rolling { "Rolling…" } else { "No roll" },
+                        th.small(),
+                        th.col.text_muted,
+                    );
+                } else {
+                    let step = ((right - x) / faces.len().max(1) as f32).min(26.);
+                    for (i, &f) in faces.iter().enumerate() {
+                        let slot = Rect::from_center_size(
+                            pos2(x + (i as f32 + 0.5) * step, r.bottom() - 18.),
+                            egui::Vec2::splat(step - 2.),
+                        );
+                        p.rect_filled(slot, 3, ink.gamma_multiply(0.19));
+                        let sym = match f {
+                            DieFace::Hit => Some(Sym::Hit),
+                            DieFace::Crit => Some(Sym::Crit),
+                            DieFace::Focus => Some(Sym::Focus),
+                            DieFace::Evade => Some(Sym::Evade),
+                            DieFace::Blank => None,
+                        };
+                        if let Some(sym) = sym {
+                            w::paint_sym(&p, slot.shrink(2.), sym, ink);
+                        } else {
+                            p.circle_stroke(slot.center(), slot.width() * 0.22, (1.4, ink));
+                        }
+                    }
+                }
+            }
+            resp.on_hover_text(format!("{caption}\n{details}"));
+        }
+    });
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use icewing_core::state::{RollOutcome, RollResult};
+    #[test]
+    fn trays_follow_public_results_including_modifications_and_undo() {
+        let mut st = GameState::new(Default::default());
+        let red = DieColor::Red;
+        for (id, face) in [(1, DieFace::Blank), (2, DieFace::Hit)] {
+            st.roll_results.insert(
+                id,
+                RollResult {
+                    owner: PlayerId::Guest,
+                    outcome: RollOutcome::Dice {
+                        color: red,
+                        faces: vec![face],
+                    },
+                },
+            );
+        }
+        assert_eq!(tray_result(&st, red).unwrap().2, [DieFace::Hit]);
+        assert!(tray_result(&st, DieColor::Green).is_none());
+        st.roll_results.remove(&2);
+        assert_eq!(tray_result(&st, red).unwrap().2, [DieFace::Blank]);
+    }
 }

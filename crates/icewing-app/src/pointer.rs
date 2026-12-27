@@ -97,7 +97,8 @@ impl Pointers {
 /// Sygnał wskazuje istniejący statek i kartę (współrzędne przycina już sieć).
 pub fn signal_valid(state: &GameState, signal: &Signal) -> bool {
     match *signal {
-        Signal::Spot { .. } | Signal::Segment { .. } => true,
+        Signal::Spot { .. } => true,
+        Signal::Segment { .. } => crate::measure::free_measure(state),
         Signal::Ship { ship } => state.ship(ship).is_some(),
         Signal::Arrow { from, to } => {
             from != to && state.ship(from).is_some() && state.ship(to).is_some()

@@ -48,15 +48,17 @@ pub fn arm_attack(cx: &mut Ctx, id: ObjectId) {
     if st.ship(id).is_none_or(|x| x.owner != s.me()) {
         return;
     }
-    if rules::ability::attack_grant(st, id).is_some() {
-        cx.cs.pick = Some(Pick::Attack(id));
-        return;
-    }
     let probe = Action::Engage {
         ship: id,
         target: id,
         weapon: Weapon::default(),
     };
+    if s.is_live_game()
+        && let Err(e) = rules::validate_live(st, s.me(), &probe)
+    {
+        cx.toast(t::rejected_action(st, &probe, &e));
+        return;
+    }
     match rules::validate(st, s.me(), &probe) {
         Ok(()) => cx.cs.pick = Some(Pick::Attack(id)),
         Err(e) => cx.toast(t::rejected_action(st, &probe, &ActionError::Rule(e))),
@@ -184,7 +186,7 @@ fn more_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
         .auto_shrink([false, true])
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = th.sp.xs;
-            if sc.own {
+            if sc.own && !cx.s.is_live_game() {
                 w::section(ui, sec_id("manual", id), t::MANUAL_TOOLS, false, |ui| {
                     let key = ui.id().with(("damage", id));
                     let (mut hits, mut crits) =
@@ -225,6 +227,30 @@ fn more_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
                 w::section(ui, sec_id("all_actions", id), t::ALL_ACTIONS, false, |ui| {
                     all_actions(ui, cx, id);
                 });
+            } else if sc.own {
+                let st = cx.s.state();
+                if st.phase == Phase::System {
+                    w::section(ui, sec_id("all_moves", id), "Decloak", false, |ui| {
+                        for g in move_groups(cx.pack, &st.ships[&id]) {
+                            use crate::ship_moves::MoveSet;
+                            if matches!(g.set, MoveSet::Decloak | MoveSet::EchoDecloak) {
+                                action_bar::group_row(ui, cx, id, &g, true);
+                            }
+                        }
+                    });
+                }
+                // Karty mogą przyznawać działania spoza wydrukowanego paska.
+                // Pokazujemy cały zestaw, bez sugerowania odpowiedzi.
+                if matches!(st.abilities.runs.last().and_then(|f| f.wait.as_ref()),
+                    Some((_, rules::ability::Wait::Action { ship, .. })) if *ship == id)
+                {
+                    w::section(ui, sec_id("all_actions", id), t::ALL_ACTIONS, false, |ui| {
+                        all_actions(ui, cx, id);
+                    });
+                    w::section(ui, sec_id("all_moves", id), t::ALL_MOVES, false, |ui| {
+                        all_moves(ui, cx, id);
+                    });
+                }
             }
             ui.add_space(th.sp.xs);
             if ui

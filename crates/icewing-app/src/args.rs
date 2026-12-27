@@ -26,6 +26,8 @@ Użycie: icewing [opcje]
   --no-relay              bez relay i usług n0, tylko adresy IP z ticketu (sieć lokalna)
   --bind <ip:port>        lokalny adres UDP (np. 127.0.0.1:0 do prób na jednym komputerze)
   --script <plik.ron>     skrypt wykonywany po starcie (kamera, statki, akcje gry)
+  --observer              otwórz drugie okno ICE-Wing Observer po rozpoczęciu gry
+  --observe-save <plik>   odtwórz jawny przebieg zapisu do OBS w oknie obserwatora
   --screenshot <out.png>  zapisz zrzut okna i zakończ
   --exit-after <klatki>   zakończ po tylu klatkach (ze zrzutem: zrzut w tej klatce)
   --size <WxH>            rozmiar okna w trybie --script/--screenshot w pikselach, np. 1280x720
@@ -50,6 +52,9 @@ pub struct Args {
     pub pack: Option<PathBuf>,
     pub no_pack: bool,
     pub host: bool,
+    pub observer: bool,
+    pub observer_pipe: bool,
+    pub observe_save: Option<PathBuf>,
     pub join: Option<String>,
     pub load: Option<PathBuf>,
     pub name: Option<String>,
@@ -99,6 +104,9 @@ impl Args {
             match arg.as_str() {
                 "--pack" => out.pack = Some(value("--pack")?.into()),
                 "--no-pack" => out.no_pack = true,
+                "--observer" => out.observer = true,
+                "--observer-pipe" => out.observer_pipe = true,
+                "--observe-save" => out.observe_save = Some(value("--observe-save")?.into()),
                 "--host" => out.host = true,
                 "--join" => out.join = Some(value("--join")?),
                 "--load" => out.load = Some(value("--load")?.into()),
@@ -149,6 +157,16 @@ impl Args {
         let starts = usize::from(out.host)
             + usize::from(out.join.is_some())
             + usize::from(out.load.is_some());
+        if out.view_only()
+            && (starts != 0
+                || out.live
+                || out.script.is_some()
+                || out.observer
+                || out.ui_gallery.is_some()
+                || out.observer_pipe && out.observe_save.is_some())
+        {
+            return Err("Okna obserwatora nie można łączyć z sesją gracza ani skryptem.".into());
+        }
         if starts > 1 {
             return Err("--host, --join i --load wykluczają się".into());
         }
@@ -168,13 +186,18 @@ impl Args {
                 );
             }
         }
-        if out.size.is_some() && !out.headless() {
+        if out.size.is_some() && !out.headless() && !out.view_only() {
             return Err(
                 "--size tylko z --script albo --screenshot (zwykłe okno pamięta swój rozmiar)"
                     .into(),
             );
         }
         Ok(out)
+    }
+
+    /// Proces czytający wyłącznie publiczny widok. Nie uruchamia sesji gracza.
+    pub fn view_only(&self) -> bool {
+        self.observer_pipe || self.observe_save.is_some()
     }
 
     /// Tryb skryptu i zrzutów: stałe okno, zamrożone animacje i znaczniki. Nie obejmuje `--live`.

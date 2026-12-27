@@ -3922,9 +3922,11 @@ dependencies = [
  "icewing-data",
  "icewing-net",
  "icewing-update",
+ "postcard",
  "ron",
  "serde",
  "serde_json",
+ "ttf-parser",
  "zip",
 ]
 

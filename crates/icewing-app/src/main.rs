@@ -38,6 +38,7 @@ mod tokens_ui;
 mod dice3d;
 mod dice_sim;
 // Etap UI (do UI.8 jako `ui2`).
+mod observer;
 mod ui2;
 
 use std::process::ExitCode;
@@ -123,7 +124,7 @@ fn main() -> ExitCode {
     // powtarzalne).
     // `--live`: kroki skryptu w zwykłym oknie; profil nietknięty (ustawienia domyślne, bez zapisu).
     let headless = args.headless();
-    let scripted = args.scripted();
+    let scripted = args.scripted() || args.view_only();
     let app_settings = if scripted {
         // Tryb skryptu nie pyta o nick: domyślna nazwa (krok `Setting("player_name", "")`
         // pokazuje okno pierwszego uruchomienia).
@@ -134,7 +135,17 @@ fn main() -> ExitCode {
     } else {
         AppSettings::load(&profile.dir)
     };
-    let window = if headless {
+    let window = if args.view_only() {
+        let (w, h) = args
+            .size
+            .unwrap_or(if headless { (1920, 1080) } else { (1280, 720) });
+        Window {
+            title: observer::TITLE.into(),
+            visible: !(args.observer_pipe && headless),
+            resolution: WindowResolution::new(w, h).with_scale_factor_override(1.0),
+            ..default()
+        }
+    } else if headless {
         let (w, h) = args.headless_size();
         Window {
             title: "ICE-Wing".into(),
@@ -179,6 +190,11 @@ fn main() -> ExitCode {
         });
 
     let mut app = App::new();
+    if args.view_only() {
+        app.add_plugins(default_plugins);
+        return observer::run(app, &args, pack_dir, profile);
+    }
+    app.insert_resource(observer::WindowFeed::new(args.observer));
     app.add_plugins((
         default_plugins,
         EguiPlugin::default(),
@@ -281,7 +297,9 @@ fn main() -> ExitCode {
     game.want_bot = bot;
     app.insert_resource(game);
     if let Some(script) = script {
-        app.insert_resource(ScriptRunner::new(&script));
+        let mut runner = ScriptRunner::new(&script);
+        runner.restore_rules = args.live;
+        app.insert_resource(runner);
         app.insert_resource(LoadedScript(script));
     }
     if let Some(frame) = target_frame {

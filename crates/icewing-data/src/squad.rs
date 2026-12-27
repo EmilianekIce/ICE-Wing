@@ -175,6 +175,62 @@ pub fn import(
     Ok((list, resolved))
 }
 
+/// Odtwarza karty z kluczy XWS na wersji efektywnej uzgodnionej przez graczy.
+/// Porównanie całej eskadry obejmuje statystyki, paski akcji, koszty, programy,
+/// wyposażenie stałe, karty stanów oraz katalog ukrytego wyboru Razor Crest.
+/// Gracz nadal może zaimportować listę z ostrzeżeniami budowy eskadry.
+pub fn matches_pack(squad: &Squad, data: &PackData) -> bool {
+    if squad.check().is_err() {
+        return false;
+    }
+    let default = PackCatalog::new(data, None);
+    let catalog = if default.points_set() == squad.points_set {
+        default
+    } else {
+        let Some(catalog) = data
+            .points
+            .values()
+            .map(|p| PackCatalog {
+                data,
+                points: Some(p),
+            })
+            .find(|c| c.points_set() == squad.points_set)
+        else {
+            return false;
+        };
+        catalog
+    };
+    let list = SquadList {
+        name: squad.name.clone(),
+        description: String::new(),
+        faction: squad.faction.clone(),
+        points: None,
+        ruleset: None,
+        version: None,
+        builder: None,
+        obstacles: vec![],
+        pilots: squad
+            .ships
+            .iter()
+            .map(|s| xws::ListPilot {
+                id: s.pilot.xws.clone(),
+                ship: None,
+                points: None,
+                upgrades: s
+                    .upgrades
+                    .iter()
+                    .map(|u| (u.slot.clone(), u.card.xws.clone()))
+                    .collect(),
+            })
+            .collect(),
+    };
+    let Ok(mut expected) = xws::resolve(&list, &catalog) else {
+        return false;
+    };
+    expected.squad.extras = extras_for(&expected.squad, data).0;
+    expected.squad == *squad
+}
+
 /// Karty stanu i urządzenia, do których odwołują się programy eskadry (Condition, Drop, Launch),
 /// także przez programy samych stanów; w kolejności pierwszego odwołania. Karta bez programu
 /// w danych też trafia do listy (z pustym programem), żeby stan dało się przypisać. Powyżej

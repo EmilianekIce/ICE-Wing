@@ -135,6 +135,11 @@ Nie wpływa na rozgrywkę i nie wchodzi do `data_hash`; może się różnić mi�
 
 ```
 media\index.json                         MediaIndex (ścieżki względem folderu paczki, separator /)
+media\ships\<katalog statku>\icon.png      sylwetka z modu do nadruku, część icons
+media\bases\<rozmiar>\base.glb            podstawka z nadrukiem według UV modu
+media\bases\<rozmiar>\id.glb              listwy w kolorze gracza
+media\bases\pegs\<typ>.glb                trzpień small, medium, large albo bwing
+media\tokens\objective_new.glb           dwustronny cel misji, część objectives
 media\ships\<xws>\model.glb              model statku + pierwszy stan konfiguracji (np. S-foils otwarte), jedna siatka
 media\ships\<xws>\state<N>.glb           model statku + stan N (N od 1, indeks jak w ships.json model.states)
 media\ships\<xws>\pilot-<obj>.glb        własny model pilota (pilots.json model.mesh) + pierwszy stan statku
@@ -159,10 +164,13 @@ zapisanych mat trafiają do `image_sizes` w `index.json`; z nich aplikacja dziel
 2048). Same maty (i całą część `files`) odświeża `build-media --skip ships,cards,fonts,bases` (bez ruszania
 `index.cards`).
 
-Nadruk podstawki (UI.7c): aplikacja kładzie na wierzchu bazy płytę z teksturą `bases\...` (wycinek wg UV płyty
-z `bases\<rozmiar>\base.obj` modu, stałe w `crates\icewing-app\src\bases.rs`) i nakładkę z inicjatywą, sylwetką
-(czcionka `xwing-miniatures-ships`) i nazwą pilota. Rodzaj łuków z łuków ataku karty statku. Bez pliku (stara paczka,
-brak pary rozmiar-łuki, np. medium/fullfront) nadruk liczy aplikacja.
+Dla zwykłych podstawek aplikacja wczytuje komplet trzech modeli (płyta, oznaczenie gracza, trzpień). Tekstura zależy od rozmiaru, łuków ataku i frakcji. Nakładka zawiera inicjatywę, nazwę i sylwetkę z czcionki lub PNG. Przy niepełnym zestawie zostaje uproszczona bryła z nadrukiem. Część `bases` odbudowuje nadruki oraz komplet modeli. Części `icons` i `objectives` korzystają tylko z lokalnego modu. W celu dodania tych elementów do istniejącej kopii paczki, bez przebudowy kart i modeli statków, wykonaj poniższe polecenie.
+
+```powershell
+cargo run -p icewing-pack -- build-media --pack scratch/icewing-play-27/pack --skip ships,cards,files,fonts
+```
+
+W plikach skanów `servomotorsfoils`, `integratedsfoils`, `stabilizedsfoils` i `pivotwing` strona Open ma nazwę podstawową, Closed ma końcówkę `-sideb`. Katalog zasad ma kolejność odwrotną. Klucz skanu i kadrowania w aplikacji określa `upgrade_image_key`. Plików nie zamienia się ręcznie. Szczegóły kontroli w [audycie stołu](tts-audit.md).
 
 `index.json`: `{format: 1, ships: {xws: {model, states[], textures{klucz: ścieżka}, default_texture?}},
 pilot_models: {xws pilota: ścieżka}, cards: {pilots|upgrades: {xws: ścieżka}}, files: {ścieżka w repo modu: ścieżka w paczce}}`.

@@ -254,6 +254,8 @@ pub enum Step {
     Sleep(u64),
     /// Wypisz `seq` i `state_hash` na stdout.
     PrintHash,
+    /// Każda następna akcja ma przechodzić przez te same blokady, co zwykła partia.
+    LiveRules(bool),
     /// Krok wykonywany przez gościa w tym samym procesie (`bot: true`).
     Guest(Box<Step>),
     /// Wybór statku gry (jak klik w statek): konsola statku pokazuje go.
@@ -283,6 +285,8 @@ pub enum Step {
     PlaceSatellite {
         host: Point,
         guest: Point,
+        #[serde(default)]
+        heading: i32,
     },
     /// Wykonuje gracz wyznaczony przez rzut lub kolejność rozstawienia.
     /// W parze skryptów bez bota oba procesy podają tę samą listę pozycji.
@@ -408,6 +412,8 @@ pub enum Step {
     ShiftClickTarget(ObjectId),
     /// Oczekiwany wynik wybranej linii zadeklarowanego ataku.
     ExpectObstructed(bool),
+    /// Potwierdzona liczba rzuconych czerwonych kości przed przerzutami.
+    ExpectAttackDice(u8),
     /// Sprawdza kolejność lokalnego wyboru przed zatwierdzeniem.
     ConfirmTargets(Vec<ObjectId>),
     Pick(icewing_core::action::AbilityInput),
@@ -553,6 +559,8 @@ pub struct ScriptRunner {
     waiting_since: Option<f64>,
     sleep_until: Option<f64>,
     pub done: bool,
+    pub live_rules: bool,
+    pub restore_rules: bool,
     pub failed: Option<String>,
     /// Akcja kroku `ExpectRejected` wysłana, czekamy na odrzucenie przez zasady.
     awaiting_reject: bool,
@@ -568,6 +576,8 @@ impl ScriptRunner {
             .collect();
         Self {
             done: steps.is_empty(),
+            live_rules: false,
+            restore_rules: false,
             steps,
             dir: script.dir.clone(),
             next: 0,
@@ -856,6 +866,15 @@ fn exec(
             });
             return Ok(Outcome::Done);
         }
+        Step::ExpectAttackDice(expected) => {
+            let dice = s.state().attack.as_ref().map(|a| a.rolled_dice[0]);
+            if dice != Some(*expected) {
+                return Err(format!(
+                    "Expected {expected} rolled attack dice, got {dice:?}"
+                ));
+            }
+            return Ok(Outcome::Done);
+        }
         Step::ExpectObstructed(expected) => {
             let Some(attack) = s.state().attack.as_ref() else {
                 return Err("ExpectObstructed: no attack".into());
@@ -929,7 +948,7 @@ fn exec(
             if !cx.echo {
                 return Err("ExpectBands requires a local player".into());
             }
-            let mut got = crate::measure::auto_overlay(s.state(), cx.console)
+            let mut got = crate::measure::session_overlay(s, cx.console)
                 .and_then(|o| crate::measure::auto_shape(s.state(), o))
                 .ok_or("ExpectBands: no overlay")?
                 .fills;
@@ -949,8 +968,7 @@ fn exec(
                     "ExpectOverlay: unknown overlay '{name}' (none, bands, limit)"
                 ));
             }
-            let now =
-                crate::measure::overlay_name(crate::measure::auto_overlay(s.state(), cx.console));
+            let now = crate::measure::overlay_name(crate::measure::session_overlay(s, cx.console));
             return Ok(if now == name {
                 Outcome::Done
             } else {
@@ -1083,7 +1101,11 @@ fn exec(
                 pose: *pose,
             });
         }
-        Step::PlaceSatellite { host, guest } => {
+        Step::PlaceSatellite {
+            host,
+            guest,
+            heading,
+        } => {
             let Some(actor) = rules::mission::placing(s.state()) else {
                 return Err("PlaceSatellite requires a setup roll and an unfinished layout".into());
             };
@@ -1095,7 +1117,10 @@ fn exec(
             } else {
                 *guest
             };
-            s.propose(Action::PlaceSatellite { center });
+            s.propose(Action::PlaceSatellite {
+                center,
+                heading: *heading,
+            });
         }
         Step::Move { ship, code } => s.propose(move_action(*ship, code)?),
         Step::Dial { ship, code } => match parse_code(code) {
@@ -1136,7 +1161,9 @@ fn exec(
             if confirm && !rules::obstacle::valid_selection(&xws) {
                 return Err(format!("Squad {file}: invalid obstacle selection"));
             }
-            if cx.echo {
+            // W zwykłej partii lokalny interfejs wysyła trójkę sam.
+            // SquadWithObstacles wysyła ją jako własny, sekwencjonowany krok.
+            if cx.echo && !(confirm && s.is_live_game()) {
                 cx.import.obstacles = Some((s.state().game_id, xws.clone()));
             }
             s.propose(Action::SpawnSquad {
@@ -1511,6 +1538,7 @@ fn run_game_steps(
                 | Step::ClickTarget(_)
                 | Step::ShiftClickTarget(_)
                 | Step::ExpectObstructed(_)
+                | Step::ExpectAttackDice(_)
                 | Step::ExpectOverlay(_)
                 | Step::ExpectCounter { .. }
                 | Step::ExpectDevices(_)
@@ -1599,6 +1627,15 @@ fn run_game_steps(
             .as_ref()
             .zip(g.bot.as_ref())
             .is_some_and(|(host, bot)| host.state().seq != bot.state().seq);
+        if let Step::LiveRules(on) = inner {
+            if other_busy || syncing || g.session.as_ref().is_none_or(|s| !idle(s)) {
+                return;
+            }
+            r.live_rules = on;
+            r.next += 1;
+            r.waiting_since = None;
+            return;
+        }
         let tray_busy = !g.dice_queue.is_empty() || ((other_busy || syncing) && !is_wait);
         let target = if guest {
             g.bot.as_mut()

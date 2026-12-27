@@ -701,6 +701,20 @@ pub(crate) fn record(
                 }
                 Extra::Action(k, d) => {
                     m.action = Some((k, d));
+                    // Hux i Battle Meditation rozliczają pierwszego odbiorcę
+                    // w grupie, nawet gdy nie wybrano żadnych dodatkowych.
+                    if k == ActionKind::Coordinate
+                        && ev == Ev::ActionPerformed
+                        && let Some(f) = state.abilities.runs.iter().rev().find(|f| {
+                            f.src.ship == subject
+                                && f.ctx.granted_target == other
+                                && f.steps
+                                    .iter()
+                                    .any(|s| matches!(s, crate::ability::Step::CoordinateGroup(_)))
+                        })
+                    {
+                        m.used.push(f.src);
+                    }
                     // Obiekt wskazany przy akcji musi przetrwać zmianę namierzenia,
                     // nawet jeśli nim była przeszkoda albo urządzenie.
                     if let Event::ActionPerformed {

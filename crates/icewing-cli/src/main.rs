@@ -647,6 +647,8 @@ fn run_session(a: SessionArgs) -> Result<(), String> {
         );
     }
     let mut cfg = SessionConfig::new(a.role, a.name);
+    cfg.scripted = steps.is_some();
+    cfg.squad_verifier = data.verifier.take();
     cfg.relay = a.relay;
     cfg.bind = a.bind;
     cfg.secret_key = secret_key;

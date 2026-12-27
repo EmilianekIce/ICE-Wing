@@ -4691,6 +4691,28 @@
     ],
     "upgrades.generalhux": [
         (
+            name: "Squad Leader restricts Hux's group to the shared action and grants it once",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 1, bar: Some([(kind: Standard(Coordinate), color: White), (kind: Standard(Focus), color: White)]),
+                 upgrades: [(key: "upgrades.generalhux", slot: "Crew"), (key: "upgrades.squadleader", slot: "Talent")]),
+                (owner: Host, at: (100, 80), ship: Some("tiefofighter"), bar: Some([(kind: Standard(Focus), color: White), (kind: Standard(Evade), color: White)])),
+                (owner: Host, at: (-100, 80), ship: Some("tiefofighter"), bar: Some([(kind: Standard(Focus), color: White), (kind: Standard(Evade), color: White)])),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, PerformAction(ship: 1, action: Coordinate(target: 2), difficulty: Red)),
+                Do(Host, AbilityInput(input: Ships([3]))),
+                Fail(Host, PerformAction(ship: 2, action: Evade, difficulty: Red)),
+                Do(Host, PerformAction(ship: 2, action: Focus, difficulty: Red)),
+                Fail(Host, PerformAction(ship: 3, action: Evade, difficulty: Red)),
+                Do(Host, PerformAction(ship: 3, action: Focus, difficulty: Red)),
+            ],
+            expect: [Tokens(2, Focus, 1), Tokens(3, Focus, 1), Tokens(2, Stress, 1), Tokens(3, Stress, 1), Waiting(None)],
+        ),
+        (
             name: "generalhux chooses only eligible ships and binds the second action",
             ships: [
                 (owner: Host, at: (0, 0), initiative: 1, bar: Some([(kind: Standard(Coordinate), color: White)]),

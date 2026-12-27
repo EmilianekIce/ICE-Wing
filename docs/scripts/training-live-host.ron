@@ -1,0 +1,8 @@
+(host: true, steps: [
+    LiveRules(true),
+    Camera(focus: (0.0, 55.0), heading: 0.0, pitch: 81.0, distance: 1530.0),
+    Squad("training-rebels.json"),
+    WaitSeq(4),
+    Act(SetScenario(scenario: Scramble)),
+    WaitSeq(5), PrintHash,
+])

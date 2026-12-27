@@ -321,6 +321,9 @@ pub enum Action {
     },
     PlaceSatellite {
         center: crate::rules::Point,
+        /// Orientacja obrysu celu i modelu w milistopniach.
+        #[serde(default)]
+        heading: i32,
     },
     Scramble {
         ship: ObjectId,

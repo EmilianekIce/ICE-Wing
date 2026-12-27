@@ -1,18 +1,98 @@
-//! Wybór przeszkód jest lokalny do naciśnięcia Confirm. Po potwierdzeniu
-//! przez obu graczy wykładamy na zmianę dowolny z sześciu żetonów.
+//! Poprawna trójka XWS trafia do gry po przyjęciu eskadry. Ręczny wybór
+//! pozostaje lokalny do potwierdzenia. Po rzucie gracze wykładają żetony
+//! na zmianę ze wspólnej puli, po rozstawieniu celów misji.
 use bevy_egui::egui::{self, RichText, Sense, Stroke, Ui, vec2};
 use icewing_core::action::Action;
 use icewing_core::geometry::Pose;
 use icewing_core::geometry::obstacle::{CATALOG, ObstacleDef, ObstacleKind, lookup};
-use icewing_core::rules::obstacle;
-use icewing_core::state::{GameId, GameState, PlayerId};
+use icewing_core::rules::{mission::Scenario, obstacle};
+use icewing_core::state::{GameId, GameState, Phase, PlayerId};
 
-use super::theme;
 use super::widgets::{self as w, Kind, button};
+use super::{anim, game_menu::Overlays, theme};
 use crate::game::GameCmd;
 use crate::measure::{Tool, obstacles::Grab};
 use crate::squad_ui::ImportState;
 use crate::text as t;
+
+/// Na pasku widać zawsze obowiązkowy krok, również po zamknięciu jego okna.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub(super) enum Setup {
+    #[default]
+    Inactive,
+    Import,
+    Mission,
+    Select,
+    Waiting,
+    Roll,
+    Objectives,
+    Place,
+    Opponent,
+    Finished,
+}
+
+impl Setup {
+    pub fn step(st: &GameState, me: PlayerId, live: bool) -> Self {
+        if !live || st.phase != Phase::Setup {
+            Self::Inactive
+        } else if st.player(me).squad.is_none() {
+            Self::Import
+        } else if st.mission.scenario == Scenario::Manual {
+            Self::Mission
+        } else if !st.obstacles.tokens.iter().any(|t| t.owner == me) {
+            Self::Select
+        } else if st.obstacles.tokens.len() != 6 || st.player(me.opponent()).squad.is_none() {
+            Self::Waiting
+        } else if st.first_player.is_none() {
+            Self::Roll
+        } else if !st.mission.ready() {
+            Self::Objectives
+        } else if st.obstacles.ready() {
+            Self::Finished
+        } else if obstacle::placing(st) == Some(me) {
+            Self::Place
+        } else {
+            Self::Opponent
+        }
+    }
+
+    pub fn label(self, me: PlayerId) -> Option<&'static str> {
+        Some(match self {
+            Self::Import => "Import squad",
+            Self::Mission if me == PlayerId::Host => "Choose mission",
+            Self::Mission => "Waiting for mission",
+            Self::Select => "Choose obstacles",
+            Self::Waiting => "Waiting for opponent",
+            Self::Place => "Place obstacle",
+            Self::Opponent => "Opponent placing",
+            _ => return None,
+        })
+    }
+
+    /// Dopóki trwa rozstawianie, wyświetlaj bieżącą czynność zamiast
+    /// powodu blokady następnej fazy (np. brak celów jeszcze przed rzutem).
+    pub fn status(self, me: PlayerId, names: &t::PlayerNames) -> Option<String> {
+        Some(match self {
+            Self::Inactive | Self::Finished => return None,
+            Self::Import => "Import your XWS squad to begin setup".into(),
+            Self::Mission => format!("{} chooses the mission", names.get(PlayerId::Host)),
+            Self::Select => t::OBSTACLE_CHOOSE.into(),
+            Self::Waiting => format!(
+                "Waiting for {}’s squad and obstacles",
+                names.get(me.opponent())
+            ),
+            Self::Roll => "Both obstacle sets are ready".into(),
+            Self::Objectives => "Take turns placing mission objectives".into(),
+            Self::Place => t::OBSTACLE_YOUR_TURN.into(),
+            Self::Opponent => format!("{} is placing an obstacle", names.get(me.opponent())),
+        })
+    }
+
+    pub fn open(self, me: PlayerId, overlays: &mut Overlays) {
+        overlays.mission = self == Self::Mission && me == PlayerId::Host;
+        overlays.obstacles = matches!(self, Self::Select | Self::Place);
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Choices {
@@ -21,26 +101,42 @@ pub(super) struct Choices {
     draft: Vec<String>,
     imported: Vec<String>,
     edit: bool,
+    last_step: Setup,
+    live: bool,
 }
 
 impl Choices {
-    pub fn sync(&mut self, st: &GameState, me: PlayerId, import: &ImportState) {
+    pub fn editing(&self) -> bool {
+        self.edit
+    }
+
+    pub fn sync(
+        &mut self,
+        st: &GameState,
+        me: PlayerId,
+        import: &ImportState,
+        live: bool,
+    ) -> Option<Action> {
         let current = st
             .obstacles
             .tokens
             .iter()
             .filter(|t| t.owner == me)
-            .map(|t| t.xws.clone())
-            .collect::<Vec<_>>();
+            .map(|t| &t.xws);
         let list = import
             .obstacles
             .as_ref()
             .filter(|(id, _)| *id == st.game_id && st.player(me).squad.is_some())
             .map_or(&[][..], |(_, xws)| xws.as_slice());
-        if self.game != Some((st.game_id, me)) || current != self.committed || list != self.imported
-        {
+        let changed = self.game != Some((st.game_id, me));
+        if changed {
+            self.last_step = Setup::Inactive;
+        }
+        self.live = live;
+        let new_list = changed || list != self.imported;
+        if new_list || current.clone().ne(&self.committed) {
             self.game = Some((st.game_id, me));
-            self.committed = current;
+            self.committed = current.cloned().collect();
             self.imported = list.to_vec();
             self.draft = if self.committed.is_empty() && obstacle::valid_selection(list) {
                 self.imported.clone()
@@ -49,8 +145,24 @@ impl Choices {
             };
             self.edit = self.committed.is_empty();
         }
-        if st.obstacles.started() {
+        if st.obstacles.started()
+            || (live && (st.first_player.is_some() || super::topbar::first_player_rolling(st)))
+        {
             self.edit = false;
+        }
+        // Po Undo lub ręcznym wyczyszczeniu trójki nie wysyłamy jej ponownie.
+        (live && new_list && self.edit && obstacle::valid_selection(list))
+            .then(|| Action::SelectObstacles { xws: list.to_vec() })
+    }
+
+    /// Otwórz okno raz na początku właściwego kroku. Po Esc gracz może
+    /// zobaczyć cały stół i wrócić przyciskiem na pasku.
+    pub fn follow(&mut self, step: Setup, me: PlayerId, overlays: &mut Overlays) {
+        if step != self.last_step && !covered(overlays) {
+            self.last_step = step;
+            if !matches!(step, Setup::Inactive | Setup::Import) {
+                step.open(me, overlays);
+            }
         }
     }
 
@@ -70,6 +182,8 @@ impl Choices {
         });
         if self.imported == self.draft && !self.draft.is_empty() {
             w::muted(ui, t::OBSTACLE_XWS);
+        } else if self.live {
+            w::muted(ui, "Select a tile again to remove it from your three.");
         } else {
             w::muted(ui, t::OBSTACLE_TRAINING);
         }
@@ -122,10 +236,15 @@ impl Choices {
         ui: &mut Ui,
         st: &GameState,
         me: PlayerId,
+        names: &t::PlayerNames,
         out: &mut Vec<GameCmd>,
     ) -> Option<Tool> {
         let th = theme::of(ui);
         ui.set_width(6. * TILE_W + 5. * th.sp.xs);
+        if self.live && st.player(me).squad.is_none() {
+            ui.label("Import your squad before selecting obstacles.");
+            return None;
+        }
         if self.edit {
             self.gallery(ui, out);
             return None;
@@ -135,10 +254,12 @@ impl Choices {
         let progress = tokens.iter().filter(|t| t.pose.is_some()).count();
         let status = if tokens.len() != 6 {
             t::OBSTACLE_WAIT
-        } else if !st.mission.ready() {
-            t::OBSTACLE_OBJECTIVES
+        } else if self.live && st.mission.scenario == Scenario::Manual {
+            "The host chooses an XWA mission"
         } else if st.first_player.is_none() {
             t::OBSTACLE_ROLL
+        } else if !st.mission.ready() {
+            t::OBSTACLE_OBJECTIVES
         } else if placing == Some(me) {
             t::OBSTACLE_YOUR_TURN
         } else if st.obstacles.ready() {
@@ -158,11 +279,17 @@ impl Choices {
                     continue;
                 }
                 ui.vertical(|ui| {
-                    ui.label(
-                        RichText::new(t::player(player))
-                            .font(th.small_strong())
-                            .color(th.player(player.index() + 1)),
-                    );
+                    ui.set_width(3. * TILE_W + 2. * th.sp.xs);
+                    let name = names.get(player);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(name)
+                                .font(th.small_strong())
+                                .color(th.player(player.index() + 1)),
+                        )
+                        .truncate(),
+                    )
+                    .on_hover_text(name);
                     ui.horizontal(|ui| {
                         for token in tokens.iter().filter(|t| t.owner == player) {
                             let Some(def) = lookup(&token.xws) else {
@@ -182,12 +309,14 @@ impl Choices {
             ui.label(t::OBSTACLE_DISTANCE);
         }
         w::muted(ui, t::OBSTACLE_DRAG);
-        if progress == 0 {
+        if progress == 0
+            && (!self.live || st.first_player.is_none() && !super::topbar::first_player_rolling(st))
+        {
             ui.horizontal(|ui| {
                 if ui.add(button(Kind::Secondary, t::OBSTACLE_EDIT)).clicked() {
                     self.edit = true;
                 }
-                if ui.add(button(Kind::Ghost, t::OBSTACLE_CLEAR)).clicked() {
+                if !self.live && ui.add(button(Kind::Ghost, t::OBSTACLE_CLEAR)).clicked() {
                     out.push(GameCmd::Propose(Action::SelectObstacles {
                         xws: Vec::new(),
                     }));
@@ -199,6 +328,34 @@ impl Choices {
 }
 
 const TILE_W: f32 = 72.;
+
+pub(super) fn covered(overlays: &Overlays) -> bool {
+    overlays.menu || overlays.settings || overlays.help || overlays.watch
+}
+
+/// Jedna przewijana powierzchnia. Rozmiar wyznaczamy z aktualnej wysokości
+/// ekranu, żeby egui nie zachowało wysokości krótszego widoku po powiększeniu.
+pub(super) fn window(
+    ctx: &egui::Context,
+    open: &mut bool,
+    gallery: bool,
+    contents: impl FnOnce(&mut Ui),
+) {
+    let id = egui::Id::new("setup_obstacles");
+    let screen = ctx.content_rect();
+    let height = (screen.height() - 105.).clamp(120., if gallery { 540. } else { 306. });
+    let width = screen.width().min(494.);
+    egui::Window::new(t::OBSTACLES)
+        .id(id)
+        .order(egui::Order::Foreground)
+        .default_pos(screen.center() - vec2(width, height) * 0.5)
+        .open(open)
+        .collapsible(false)
+        .fixed_size(vec2(width, height))
+        .scroll([width < 494., true])
+        .show(ctx, contents);
+    super::game_menu::raise(ctx, id);
+}
 
 /// Miniatury mają ten sam przelicznik mm na piksele. Wypełnienie składamy
 /// z części wypukłych, bo cała przeszkoda może mieć głębokie wcięcia.
@@ -213,7 +370,8 @@ fn tile(ui: &mut Ui, def: &ObstacleDef, selected: bool, enabled: bool) -> bool {
         },
     );
     let p = ui.painter();
-    let hover = enabled && resp.hovered();
+    let hover = resp.hovered();
+    let glow = anim::open_for(ui.ctx(), resp.id.with("glow"), hover, th.dur.fast);
     let (bg, border) = if selected {
         (th.col.accent_soft, th.col.accent)
     } else if hover {
@@ -225,7 +383,7 @@ fn tile(ui: &mut Ui, def: &ObstacleDef, selected: bool, enabled: bool) -> bool {
         r,
         th.control_radius(),
         bg,
-        Stroke::new(1., border),
+        Stroke::new(1. + glow, if hover { th.col.accent } else { border }),
         egui::StrokeKind::Inside,
     );
     let icon = match def.kind {
@@ -237,7 +395,9 @@ fn tile(ui: &mut Ui, def: &ObstacleDef, selected: bool, enabled: bool) -> bool {
         }
     };
     let center = r.center() - vec2(0., 9.);
-    let map = |p: &icewing_core::geometry::Vec2| center + vec2(p.x as f32, -p.y as f32) * 0.45;
+    let map = |p: &icewing_core::geometry::Vec2| {
+        center + vec2(p.x as f32, -p.y as f32) * (0.45 + glow * 0.04)
+    };
     let ink = if enabled { icon } else { th.col.text_faint };
     let mut mesh = egui::Mesh::default();
     for part in def.shape(Pose::default()).parts() {
@@ -267,14 +427,147 @@ fn tile(ui: &mut Ui, def: &ObstacleDef, selected: bool, enabled: bool) -> bool {
             th.col.text_faint
         },
     );
-    resp.on_hover_text(format!("{} · {}", t::obstacle_kind(def.kind), def.xws))
-        .clicked()
+    let resp = resp.on_hover_text(format!("{} · {}", t::obstacle_kind(def.kind), def.xws));
+    enabled
+        && resp
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use icewing_core::reducer::apply;
+
+    #[test]
+    fn gallery_keeps_all_tiles_visible_after_reopening_and_resizing() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, true, None);
+        let mut choices = Choices::default();
+        let mut frame = |size, gallery| {
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                window(ui.ctx(), &mut true, gallery, |ui| {
+                    if gallery {
+                        ui.set_width(6. * TILE_W + 5. * theme::of(ui).sp.xs);
+                        choices.gallery(ui, &mut Vec::new());
+                    } else {
+                        ui.label(t::OBSTACLE_WAIT);
+                    }
+                });
+            });
+            output.textures_delta.clear();
+            output
+                .shapes
+                .into_iter()
+                .filter(|s| {
+                    matches!(&s.shape, egui::Shape::Text(text)
+                    if s.clip_rect.contains(text.pos + text.galley.size() * 0.5)
+                        && CATALOG.iter().any(|d| t::obstacle_key(d.xws) == text.galley.text()))
+                })
+                .count()
+        };
+        for size in [vec2(1280., 720.), vec2(640., 390.), vec2(1024., 768.)] {
+            frame(size, false);
+            frame(size, true);
+            let visible = frame(size, true);
+            if size.y >= 720. {
+                assert_eq!(visible, CATALOG.len(), "screen {size:?}");
+            } else {
+                assert!(visible >= 6, "screen {size:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn live_xws_submits_once_only_after_import_then_undo_returns_to_selection() {
+        let mut st = GameState::new(GameId([7; 16]));
+        let me = PlayerId::Host;
+        let mut import = ImportState::default();
+        let xws = ["coreasteroid0", "gascloud5", "pomdebris3"]
+            .map(String::from)
+            .to_vec();
+        import.obstacles = Some((st.game_id, xws.clone()));
+        let mut choices = Choices::default();
+        assert_eq!(choices.sync(&st, me, &import, true), None);
+        assert_eq!(Setup::step(&st, me, true), Setup::Import);
+        st.players[0].squad = Some(icewing_core::squad::SquadInfo {
+            name: "Test".into(),
+            faction: "rebelalliance".into(),
+            points_set: "xwa".into(),
+            points: 50,
+        });
+        let action = choices.sync(&st, me, &import, true).unwrap();
+        assert_eq!(action, Action::SelectObstacles { xws });
+        assert_eq!(choices.sync(&st, me, &import, true), None);
+        apply(&mut st, me, &action).unwrap();
+        assert_eq!(choices.sync(&st, me, &import, true), None);
+        assert_eq!(Setup::step(&st, me, true), Setup::Mission);
+        apply(
+            &mut st,
+            me,
+            &Action::SetScenario {
+                scenario: Scenario::Scramble,
+            },
+        )
+        .unwrap();
+        assert_eq!(Setup::step(&st, me, true), Setup::Waiting);
+        apply(&mut st, me, &Action::Undo).unwrap();
+        apply(&mut st, me, &Action::Undo).unwrap();
+        assert_eq!(choices.sync(&st, me, &import, true), None);
+        assert!(choices.edit);
+        apply(
+            &mut st,
+            me,
+            &Action::SetScenario {
+                scenario: Scenario::Scramble,
+            },
+        )
+        .unwrap();
+        assert_eq!(Setup::step(&st, me, true), Setup::Select);
+    }
+
+    #[test]
+    fn live_setup_follows_turns_without_reopening_a_dismissed_gallery() {
+        let [me, them] = PlayerId::ALL;
+        let mut choices = Choices::default();
+        let mut overlays = Overlays::default();
+        choices.follow(Setup::Mission, me, &mut overlays);
+        assert!(overlays.mission);
+        choices.follow(Setup::Select, me, &mut overlays);
+        assert!(!overlays.mission);
+        assert!(overlays.obstacles);
+        overlays.obstacles = false;
+        choices.follow(Setup::Select, me, &mut overlays);
+        assert!(!overlays.obstacles);
+        for step in [
+            Setup::Waiting,
+            Setup::Roll,
+            Setup::Objectives,
+            Setup::Opponent,
+        ] {
+            choices.follow(step, me, &mut overlays);
+            assert!(!overlays.obstacles);
+        }
+        overlays.settings = true;
+        choices.follow(Setup::Place, me, &mut overlays);
+        assert!(!overlays.obstacles);
+        overlays.settings = false;
+        overlays.watch = true;
+        choices.follow(Setup::Place, me, &mut overlays);
+        assert!(!overlays.obstacles);
+        overlays.watch = false;
+        choices.follow(Setup::Place, me, &mut overlays);
+        assert!(overlays.obstacles);
+        choices.follow(Setup::Finished, me, &mut overlays);
+        assert!(!overlays.obstacles);
+        choices.follow(Setup::Mission, them, &mut overlays);
+        assert!(!overlays.mission);
+    }
 
     #[test]
     fn xws_is_only_a_local_draft_for_the_imported_squad() {
@@ -286,7 +579,7 @@ mod tests {
             .to_vec();
         import.obstacles = Some((st.game_id, xws.clone()));
         let mut choices = Choices::default();
-        choices.sync(&st, me, &import);
+        assert_eq!(choices.sync(&st, me, &import, false), None);
         assert!(choices.draft.is_empty());
         st.players[0].squad = Some(icewing_core::squad::SquadInfo {
             name: "Test".into(),
@@ -294,14 +587,14 @@ mod tests {
             points_set: "xwa".into(),
             points: 50,
         });
-        choices.sync(&st, me, &import);
+        assert_eq!(choices.sync(&st, me, &import, false), None);
         assert_eq!(choices.draft, xws);
         assert!(st.obstacles.tokens.is_empty());
         choices.toggle("gascloud2");
         assert_eq!(choices.draft, xws);
         choices.toggle("gascloud5");
         choices.toggle("gascloud2");
-        choices.sync(&st, me, &import);
+        assert_eq!(choices.sync(&st, me, &import, false), None);
         assert_eq!(choices.draft[2], "gascloud2");
         apply(
             &mut st,
@@ -311,14 +604,14 @@ mod tests {
             },
         )
         .unwrap();
-        choices.sync(&st, me, &import);
+        assert_eq!(choices.sync(&st, me, &import, false), None);
         assert!(!choices.edit);
         apply(&mut st, me, &Action::Undo).unwrap();
-        choices.sync(&st, me, &import);
+        assert_eq!(choices.sync(&st, me, &import, false), None);
         assert!(choices.edit);
         assert_eq!(choices.draft, xws);
         st.game_id = GameId([9; 16]);
-        choices.sync(&st, me, &import);
+        assert_eq!(choices.sync(&st, me, &import, false), None);
         assert!(choices.draft.is_empty());
     }
 }

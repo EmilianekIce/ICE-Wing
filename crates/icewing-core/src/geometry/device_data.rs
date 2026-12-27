@@ -197,7 +197,9 @@ static BUOY: TokenGeometry = TokenGeometry {
 
 // Wzdłuż osi +Y leży przód oddziału. Obie pary prowadnic należą do obrysu.
 #[rustfmt::skip]
-static COMMANDO: TokenGeometry = TokenGeometry {
+// ObjectiveTokenData.lua, 100 mm/j., TTS (z, x) -> (w prawo, do przodu).
+// Ten sam żeton służy do oznaczania celów misji i oddziałów komandosów.
+static OBJECTIVE: TokenGeometry = TokenGeometry {
     vertices: &[
         (-18000,-15100), (-15100,-18000), (-12000,-18000), (-10512,-17130), (-9830,-15100),
         (9830,-15100), (10512,-17130), (12000,-18000), (15100,-18000), (18000,-15100),

@@ -4,6 +4,7 @@
 /packs/
 /dist/
 *.icesave
+*.iceplayers
 *.icesecret
 /scratch/
 /.claude/
@@ -18,6 +19,7 @@ __pycache__/
 .env.*
 settings.ron
 ticket.txt
+watch-relay.json
 *.icesave.*
 *.icesecret.*
 *.previous-*/

@@ -84,6 +84,15 @@ pub(crate) fn push_root(
             ));
         }
     }
+    let already_resolved = a.mode == Mode::Must
+        && super::steps_action::resolves_coordinate(&a.steps)
+        && ctx.moment.is_some_and(|id| {
+            state.abilities.moments.iter().any(|m| {
+                m.id == id
+                    && m.subject == src.ship
+                    && super::steps_action::coordinate_handled(state, m)
+            })
+        });
     state.abilities.runs.push(Frame {
         src,
         owner,
@@ -93,7 +102,8 @@ pub(crate) fn push_root(
         targets,
         started: false,
         cost: a.cost.clone(),
-        steps: a.steps.clone(),
+        // Pozostałe efekty karty wciąż muszą zobaczyć wykonaną akcję.
+        steps: a.steps[usize::from(already_resolved)..].to_vec(),
         pc: 0,
         each: Vec::new(),
         wait,
@@ -1261,6 +1271,28 @@ pub(crate) fn action_done(
         } if *id == ship => action.target(),
         _ => None,
     });
+    // Kolejka może zawierać kilka reakcji na tę samą koordynację
+    // (np. Sai i Ciena Ree). Przekazujemy wynik wyłącznie temu zdarzeniu.
+    if let Some(moment) = state
+        .abilities
+        .moments
+        .iter()
+        .rev()
+        .find(|m| m.other == Some(ship) && super::steps_action::coordinate_handled(state, m))
+    {
+        let (id, source) = (moment.id, moment.subject);
+        for i in 0..state.abilities.queue.len() {
+            let q = &state.abilities.queue[i];
+            if q.ctx.moment == Some(id)
+                && q.src.ship == source
+                && super::spec(state, q.src)
+                    .is_some_and(|a| super::steps_action::resolves_coordinate(&a.steps))
+            {
+                state.abilities.queue[i].ctx.granted = granted;
+                state.abilities.queue[i].ctx.granted_target = target;
+            }
+        }
+    }
     if replacement(state).is_some()
         && let [.., parent, _] = state.abilities.runs.as_mut_slice()
         && matches!(parent.wait, Some((_, Wait::Action { ship: target, .. })) if target == ship)

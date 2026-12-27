@@ -1,4 +1,4 @@
-//! Ramki protokołu `icewing/26`: postcard z prefiksem długości `u32` (big-endian).
+//! Ramki protokołu `icewing/27`: postcard z prefiksem długości `u32` (big-endian).
 
 use std::io;
 
@@ -45,7 +45,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 /// 24: komandos, rozliczenia ataków i decyzje z kart (SAVE_FORMAT 21).
 /// 25: rezerwa, dokowanie i rozszerzone programy kart (SAVE_FORMAT 22).
 /// 26: dodatkowe akcje kart i wymiana informacji o tarczach (SAVE_FORMAT 23).
-pub const PROTO_VERSION: u32 = 26;
+/// 27: orientacja celów misji i ścisła kontrola akcji w grze (SAVE_FORMAT 24).
+pub const PROTO_VERSION: u32 = 27;
 
 /// Największa dozwolona długość ładunku ramki (bez prefiksu). Zapas na `Snapshot`.
 pub const MAX_FRAME_LEN: u32 = 16 * 1024 * 1024;
