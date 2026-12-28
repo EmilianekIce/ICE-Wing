@@ -119,23 +119,15 @@
         const entries = live.length ? live : await read(snapshot);
         if (live.length) downloads(live[0]);
         if (entries.length) list.replaceChildren(...entries.map(release));
-        function localize() {
-            const pl = document.documentElement.lang.startsWith("pl");
-            const date = new Intl.DateTimeFormat(pl ? "pl-PL" : "en-GB", { dateStyle: "medium" });
-            list.querySelectorAll("time").forEach(node => node.textContent = date.format(new Date(node.dateTime)));
-            list.querySelectorAll(".release-link").forEach(node => {
-                node.lang = pl ? "pl" : "en";
-                node.textContent = pl ? "Zobacz wydanie na GitHubie ↗" : "View release on GitHub ↗";
-            });
-            status.hidden = live.length > 0;
-            if (!live.length) {
-                status.textContent = entries.length
-                    ? (pl ? "Nie udało się odświeżyć listy. Wyświetlamy zapisaną kopię." : "Could not refresh the list. Showing saved release notes.")
-                    : (pl ? "Nie udało się pobrać historii zmian." : "Could not load release notes.");
-            }
+        const date = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" });
+        list.querySelectorAll("time").forEach(node => node.textContent = date.format(new Date(node.dateTime)));
+        list.querySelectorAll(".release-link").forEach(node => node.textContent = "View release on GitHub ↗");
+        status.hidden = live.length > 0;
+        if (!live.length) {
+            status.textContent = entries.length
+                ? "Could not refresh the list. Showing saved release notes."
+                : "Could not load release notes.";
         }
-        localize();
-        document.addEventListener("languagechange", localize);
     }
 
     load();

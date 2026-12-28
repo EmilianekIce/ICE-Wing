@@ -30,7 +30,7 @@ img { display: block; max-width: 100%; height: auto }
 .wrap { width: min(86%, 1340px); margin-inline: auto }
 header { position: fixed; inset: 0 0 auto; z-index: 4; border-bottom: 1px solid #c6e8ff21; background: #02071142; transition: background .3s }
 header.dark, header:has([aria-expanded=true]) { background: #040911f5; backdrop-filter: blur(15px) }
-.bar, nav, nav a, .brand, .tools, .btn, #language, .actions, .watch, .meta, .selector, .scroll, .instruments, .meter, .label, .copies, .links {
+.bar, nav, nav a, .brand, .tools, .btn, .actions, .watch, .meta, .selector, .scroll, .instruments, .meter, .label, .copies, .links {
   display: flex;
   align-items: center;
 }
@@ -42,8 +42,6 @@ nav a { padding-block: 10px; white-space: nowrap }
 .github { gap: 8px }
 .github svg:last-child { width: 13px; color: var(--dim) }
 .tools { gap: clamp(16px, 2vw, 36px) }
-#language { gap: 8px; padding-block: 12px; font-size: .83rem }
-#language::after { content: ''; width: 5px; height: 5px; transform: rotate(45deg); border: solid currentColor; border-width: 0 1px 1px 0; margin: -4px 0 0 1px }
 #menu, .mobile-play { display: none }
 .btn { width: fit-content; justify-content: center; gap: .7em; line-height: 1.3; font-weight: 650; border: 1px solid transparent; padding: 0 1.8em; min-height: 56px; border-radius: 5px; white-space: nowrap }
 .outline { color: var(--cyan); border-color: #6de0ff99; background: #06121e88 }
@@ -82,7 +80,7 @@ nav a { padding-block: 10px; white-space: nowrap }
 .one { left: 6%; top: -1%; rotate: -9deg }
 .two { width: 4%; left: -3%; top: 12%; rotate: 47deg; opacity: .72 }
 .hero-copy { padding: calc(var(--nav) + 60px) 0 130px }
-.label, .scroll, .readout, .meter, .release-tag, time, .walkthrough summary span:first-child, .steps article::before {
+.label, .scroll, .readout, .meter, .release-tag, time, .phase, .steps article::before {
   font: 600 .78rem/1.5 "Cascadia Mono", Consolas, monospace;
   letter-spacing: .14em;
   text-transform: uppercase;
@@ -125,16 +123,13 @@ h3 { font-size: 1.48rem; line-height: 1.35; letter-spacing: -.035em; font-weight
 .screen:hover img, .still:hover img { transform: scale(1.03) }
 .screen .play { position: absolute; inset: 0; margin: auto; width: 76px; height: 76px; background: #05142c88; backdrop-filter: blur(4px); color: white }
 #round, #download { background: #091422; border-block: 1px solid #89b6e21f }
-.tour { display: grid; align-items: center; grid-template-columns: 32% 62%; gap: 6%; margin-top: 58px }
+.tour { display: grid; align-items: start; grid-template-columns: 32% 62%; gap: 6%; margin-top: 58px }
 details { border-bottom: 1px solid var(--line) }
 details:first-child { border-top: 1px solid var(--line) }
 summary { display: flex; padding: 22px 0; align-items: center; gap: 18px; font-size: clamp(1.05rem, 1.5vw, 1.45rem); letter-spacing: -.03em; font-weight: 600; list-style: none }
 summary::-webkit-details-marker { display: none }
 summary::after { content: '+'; margin-left: auto; color: var(--dim); font: 400 1.5rem/1 Inter }
 [open] summary::after { content: '−'; color: var(--cyan) }
-.walkthrough summary span:first-child { color: var(--cyan) }
-.walkthrough [open] summary { color: var(--cyan) }
-.walkthrough p { margin: 0 0 26px; min-height: 10em }
 .gallery { aspect-ratio: 1.65; background: #040914 }
 .gallery a { position: absolute; inset: 0; transition: opacity .5s, visibility .5s; opacity: 0; visibility: hidden }
 .gallery a.active { visibility: visible; opacity: 1 }
@@ -178,8 +173,6 @@ dialog img, dialog video { max-height: 82dvh; width: min(94vw, 1480px); object-f
   .ship img { animation: arrival 1.35s cubic-bezier(.15,.83,.3,1) }
   .hero-copy { animation: rise .75s ease-out }
   .scroll svg { animation: pulse 2.5s ease-in-out infinite }
-  .reveal { opacity: 0; transform: translateY(28px); transition: opacity .75s, transform .75s }
-  .reveal.in, .reveal:focus-within { opacity: 1; transform: none }
   @keyframes arrival { from { opacity: 0; transform: translate(11%,-6%) scale(.94) } }
   @keyframes rise { from { opacity: 0; transform: translateY(16px) } }
   @keyframes pulse { 50% { transform: translateX(6px) } }
@@ -219,7 +212,6 @@ dialog img, dialog video { max-height: 82dvh; width: min(94vw, 1480px); object-f
   .platforms .btn { max-width: 360px }
   .platforms p { margin-bottom: 5px }
   .tour { grid-template-columns: 1fr; gap: 32px; margin-top: 34px }
-  .walkthrough p { min-height: 0 }
   .gallery { grid-row: 1 }
   .intro, .observer { grid-template-columns: 1fr; gap: 36px }
   .observer div { grid-row: 1 }
@@ -241,8 +233,6 @@ dialog img, dialog video { max-height: 82dvh; width: min(94vw, 1480px); object-f
   .one { left: 8%; top: -4% }
   .two { left: 0; top: 10% }
   .hero-copy { margin-top: 0; padding-bottom: 4px }
-  .walkthrough .gallery { margin-bottom: 24px }
-  .walkthrough:has(.gallery) { align-self: start }
   h1 { width: min(100%,520px); margin: 20px 0 }
   .label { font-size: .7rem; gap: 10px; letter-spacing: .12em }
   .label::before { width: 30px }
@@ -325,4 +315,116 @@ dialog img, dialog video { max-height: 82dvh; width: min(94vw, 1480px); object-f
   .instruments { position: absolute; bottom: 14px; padding: 0 }
   .scroll { font-size: 0; gap: 0 }
   .section { padding-block: 54px }
+}
+
+/* The flight path and the four phases follow native scrolling. */
+#motion {
+  display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%;
+  border: 1px solid #d5f1ff50; background: #05142766;
+}
+#motion svg { width: 17px; height: 17px; stroke-width: 3 }
+#motion[aria-pressed=true] svg:last-child, #motion[aria-pressed=false] svg:first-child { display: none }
+header::after {
+  content: ""; position: absolute; inset: auto 0 -1px; height: 2px;
+  background: linear-gradient(90deg, #1d668c, var(--cyan));
+  transform: scaleX(var(--progress,0)); transform-origin: left;
+}
+.runtime { position: absolute; bottom: 14px; right: 16px; background: #020711cd; padding: 5px 10px; font: 600 12px monospace; letter-spacing: .1em; color: white }
+.walkthrough article {
+  min-height: max(410px, 62svh); display: flex; flex-direction: column;
+  justify-content: center; border-top: 1px solid var(--line); padding-block: 36px;
+}
+.walkthrough h3 { font-size: clamp(26px,2.4vw,40px); margin-block: 14px 18px; letter-spacing: -.05em }
+.phase { font-size: .9rem; color: var(--cyan); display: flex; align-items: center; gap: 18px }
+.phase::after { content: ""; width: 32px; height: 1px; background: currentColor; transition: width .65s }
+.current .phase::after { width: 95px }
+.walkthrough strong { color: white }
+.gallery { position: sticky; top: max(calc(var(--nav) + 10px), calc(53vh - min(16vw, 250px))); max-height: calc(100svh - var(--nav) - 25px); width: 100% }
+.gallery a { transition: opacity .55s, visibility .55s, transform .85s cubic-bezier(.15,.7,.25,1); transform: scale(1.05) translateY(3%) }
+.gallery a.active { transform: none }
+.gallery svg { z-index: 1 }
+.shot { display: block; cursor: zoom-in }
+.shot:focus-visible { outline-offset: -3px }
+.mission {
+  position: relative; isolation: isolate; overflow: hidden; min-height: 76svh;
+  display: grid; align-items: center; padding-block: clamp(86px,10vw,170px); background: #020813;
+}
+.mission::before, .mission::after {
+  content: ""; position: absolute; z-index: -2; inset: -18% 0;
+  background: url(assets/orbit.webp) 77% center / cover no-repeat;
+  transform: translateY(calc((.5 - var(--pass,.5)) * 23%)) scaleY(-1);
+}
+.mission::after { inset: 0; transform: none; background: linear-gradient(90deg,#030710f7 0%, #020916c9 33%,transparent 73%), linear-gradient(var(--ink),transparent 30%,transparent 70%,var(--ink)) }
+.mission p:not(.label) { max-width: min(40vw,52ch); color: #c9d6e6; margin-top: 16px; font-size: clamp(16px,1.15vw,19px) }
+.flyby { position: absolute; width: min(49vw,860px); right: 1%; top: 50%; transform: translateY(-50%); z-index: -1 }
+.flyby img:last-child { width: 100%; filter: drop-shadow(12px -10px 24px #48b6ff6b) }
+.flyby img:not(:last-child) { position: absolute; width: 10%; right: 20%; top: -18%; filter: saturate(.55) }
+.flyby img:nth-child(2) { right: 5%; top: -12%; width: 6% }
+.flyby img { transform: translate(calc((.5 - var(--pass,.5)) * 80%), calc((var(--pass,.5) - .5) * 55%)) rotate(calc((var(--pass,.5) - .5) * 25deg)) }
+.flyby img:first-child { transform: translate(calc((.5 - var(--pass,.5)) * 480%),calc((var(--pass,.5) - .5) * 240%)) rotate(16deg) }
+.flyby img:nth-child(2) { transform: translate(calc((.5 - var(--pass,.5)) * 620%),calc((var(--pass,.5) - .5) * 320%)) rotate(-17deg) }
+@media (max-width:1060px) {
+  .gallery:empty, .gallery:not(:has(.shot)) { display: none }
+  .walkthrough article { min-height: 0; padding-block: 42px }
+  .walkthrough .shot { position: relative; margin-top: 24px; border-radius: 5px; overflow: hidden }
+  .walkthrough img { width: 100%; aspect-ratio: 1.65; object-fit: contain; background: var(--ink) }
+  .walkthrough .shot::after { content: "↗"; position: absolute; right: 10px; bottom: 10px; background: #01060dcf; border-radius: 50%; width: 38px; height: 38px; display: grid; place-items: center }
+  .tour { gap: 0 }
+}
+@media (max-width:760px) {
+  .mission { padding: min(77vw,420px) 0 62px; min-height: auto }
+  .mission p:not(.label) { max-width: 100% }
+  .mission::after { background: linear-gradient(var(--ink),transparent 17%,#050a12ed 48%,var(--ink)) }
+  .flyby { width: min(76vw, 460px); right: 10%; top: min(41vw,220px) }
+  .runtime { font-size: 10px; bottom: 6px; right: 6px }
+  .screen .play { width: 54px; height: 54px }
+  .bar { gap: 5px }
+}
+
+/* No virtual scrolling or duplicated interactive content at the seam. */
+.loop-end { pointer-events: none }
+html:not(.moving) .stars { display: none }
+.moving .loop-end { height: 100dvh }
+.moving .hero { min-height: 100lvh; overflow-anchor: none }
+.moving .hero:focus { outline: none }
+.moving .hero-copy { transform: translateY(calc(var(--travel,0) * -65px)) }
+.moving .stars { position: absolute; z-index: -2; pointer-events: none; left: -18%; top: 0; width: 2px; height: 2px; border-radius: 50%; animation: starlight linear infinite; translate: 0 calc(var(--travel,0) * -20vh) }
+@keyframes starlight {
+  0%,100% { opacity: 0 }
+  25%,75% { opacity: .7 }
+  to { transform: translate(17vw,-10vh) }
+}
+.moving .sky { transform: translateY(calc(var(--travel,0) * 15%)) scale(calc(1 + var(--travel,0) * .17)) }
+.moving .fleet { transform: translate(-50%, -50%) translate(calc(var(--travel,0) * -35%),calc(var(--travel,0) * 24%)) rotate(calc(var(--travel,0) * -14deg)) scale(calc(1 + var(--travel,0) * .38)) }
+.moving .hero-copy, .moving .sky, .moving .fleet, .moving .flyby img, .moving .mission::before, .moving header::after { transition: transform .24s ease-out }
+.moving .ship.active { animation: hover-flight 6.4s ease-in-out infinite }
+.moving .distant { animation: wingman 9s ease-in-out infinite alternate }
+.moving .distant.two { animation-delay: -5s }
+.moving .ship i { animation: thrust 1.9s ease-in-out infinite alternate }
+.moving .ship i:nth-child(2) { animation-delay: -.6s }
+@keyframes hover-flight { 50% { translate: -1.5% 2.8%; rotate: -1deg } }
+@keyframes wingman { to { translate: -52% -34%; rotate: -16deg } }
+@keyframes thrust { from { opacity: .73; scale: .85 1 } to { opacity: 1; scale: 1.15 1.18 } }
+.moving .entrance { opacity: 0; translate: 0 42px; transition: opacity .65s, translate .9s cubic-bezier(.15,.7,.2,1) }
+.moving .scene { translate: 0 12%; transform: perspective(1050px) rotateY(calc((var(--pass,.5) - .5) * 33deg)) rotateX(calc((.5 - var(--pass,.5)) * 14deg)) scale(calc(.9 + var(--pass,.5) * .17)); transition: transform .35s ease-out, opacity .65s, translate .8s ease-out }
+.moving .entrance.in-view, .moving .entrance:focus-within { opacity: 1; translate: none }
+.moving .label::before { transform-origin: left; transform: scaleX(0); transition: transform 1s .12s }
+.moving .label.in-view::before { transform: scaleX(1) }
+.moving .entrance:nth-child(2) { transition-delay: .08s }
+.moving .entrance:nth-child(3) { transition-delay: .16s }
+.moving .platforms .btn { transition: transform .3s, box-shadow .3s, background-color .3s }
+.moving .platforms .btn:hover { transform: translateY(-5px) }
+.moving .release[open] .release-body { animation: rise .44s ease-out }
+.moving dialog[open] { animation: appear .38s cubic-bezier(.16,.76,.35,1) }
+@keyframes appear { from { opacity: 0; transform: scale(.93) translateY(15px) } }
+.moving #download { background-position: center, center calc(var(--pass,.5) * 100%); background-size: cover, auto max(130%,55vw); transition: background-position .3s ease-out }
+html:not(.moving) { scroll-behavior: auto }
+html:not(.moving) *, html:not(.moving) *::before, html:not(.moving) *::after { animation: none !important; transition: none !important }
+@media (max-width:1060px) {
+  .moving .walkthrough .shot img { transform: scale(1.12); transition: transform 1.2s ease-out }
+  .moving .walkthrough .in-view .shot img { transform: none }
+}
+@media (max-width:760px) {
+  .moving .instruments { margin-top: auto }
+  .moving .fleet { transform: translate(-50%,-50%) translate(calc(var(--travel,0) * -55%),calc(var(--travel,0) * 8%)) rotate(calc(var(--travel,0) * -15deg)) }
 }

@@ -1,38 +1,11 @@
 (() => {
     const $ = selector => document.querySelector(selector);
     const all = selector => [...document.querySelectorAll(selector)];
-    const language = $("#language");
-    const params = new URLSearchParams(location.search);
-    const pl = () => document.documentElement.lang === "pl";
-    const strings = all("[data-en], [data-alt], [data-label]").map(node => {
-        const [key, property] = node.dataset.alt ? ["alt", "alt"] :
-            node.dataset.label ? ["label", "ariaLabel"] : ["en", "textContent"];
-        return {node, property, pl: node[property], en: node.dataset[key]};
-    });
-
-    function translate(lang) {
-        document.documentElement.lang = lang;
-        strings.forEach(entry => entry.node[entry.property] = entry[lang]);
-        language.querySelector("span").textContent = lang.toUpperCase();
-        language.ariaLabel = pl() ? "Switch to English" : "Przełącz na język polski";
-        $("#copied").textContent = "";
-        $("#link-status").textContent = "";
-        document.dispatchEvent(new Event("languagechange"));
-    }
-
-    const initial = params.get("lang");
-    translate(["pl", "en"].includes(initial) ? initial : navigator.language.startsWith("pl") ? "pl" : "en");
-    language.onclick = () => {
-        translate(pl() ? "en" : "pl");
-        params.set("lang", document.documentElement.lang);
-        history.replaceState(null, "", "?" + params + location.hash);
-    };
-
     const menu = $("#menu");
     const closeMenu = () => menu.setAttribute("aria-expanded", "false");
     menu.onclick = () => menu.setAttribute("aria-expanded", menu.getAttribute("aria-expanded") !== "true");
     document.addEventListener("click", e => {
-        if (!e.target.closest("#menu, #language")) closeMenu();
+        if (!e.target.closest("#menu")) closeMenu();
     });
     document.addEventListener("focusin", event => {
         if (!event.target.closest("header")) closeMenu();
@@ -60,6 +33,17 @@
 
     const motion = matchMedia("(prefers-reduced-motion: no-preference)");
     const hero = $(".hero");
+    // Two moving star layers. Animate each layer as a unit, not each point.
+    for (const [count, duration] of [[85, 24], [42, 14]]) {
+        const layer = document.createElement("i");
+        layer.className = "stars";
+        layer.setAttribute("aria-hidden", "true");
+        layer.style.animationDuration = duration + "s";
+        layer.style.boxShadow = Array.from({length: count}, () =>
+            `${Math.random() * 120}vw ${Math.random() * 110}vh 1px #bdeaff`
+        ).join(",");
+        hero.append(layer);
+    }
     let start;
     hero.addEventListener("touchstart", event => {
         start = event.touches.length === 1 && !event.target.closest("a, button") ? event.touches[0] : null;
@@ -72,60 +56,105 @@
         start = null;
     }, {passive: true});
     const header = $("header");
-    function scroll() {
-        header.classList.toggle("dark", scrollY > 24);
-        if (scrollY <= hero.offsetHeight) {
-            hero.style.setProperty("--drift", (motion.matches ? scrollY * .16 : 0) + "px");
-            hero.style.setProperty("--float", (motion.matches ? scrollY * -.08 : 0) + "px");
+    const toggle = $("#motion");
+    const end = $(".loop-end");
+    const gallery = $(".gallery");
+    const shots = all(".shot");
+    const steps = all(".walkthrough article");
+    const narrow = matchMedia("(max-width: 1060px)");
+    const scenes = all(".intro, .mission, .observer, #download");
+    const clamp = value => Math.max(0, Math.min(1, value));
+    let animated = motion.matches;
+    let active = -1;
+    let frame;
+
+    function arrangeShots() {
+        shots.forEach((shot, i) => {
+            (narrow.matches ? steps[i] : gallery).append(shot);
+        });
+        schedule();
+    }
+    narrow.addEventListener("change", arrangeShots);
+    arrangeShots();
+
+    // Scroll stays native. Reuse the live hero after the footer so its controls,
+    // selected model and animations stay in sync as the next pass begins.
+    function paint() {
+        frame = null;
+        const height = innerHeight;
+        const seam = end.offsetTop;
+        let y = scrollY;
+        const heroHeight = hero.offsetHeight;
+        const halfway = height * .53;
+        const distances = steps.map(item => {
+            const rect = item.getBoundingClientRect();
+            return Math.abs(rect.top + rect.height / 2 - halfway);
+        });
+        const nearest = distances.indexOf(Math.min(...distances));
+        const progress = scenes.map(node => {
+            const rect = node.getBoundingClientRect();
+            return clamp((height - rect.top) / (height + rect.height));
+        });
+
+        if (animated && seam > 0 && y >= seam - 1) {
+            if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+            window.scrollTo({top: 0, behavior: "instant"});
+            if ($("footer").contains(document.activeElement)) hero.focus({preventScroll: true});
+            y = 0;
+        }
+        const returning = animated && y > seam - height - 160;
+        hero.style.translate = returning ? "0 " + seam + "px" : "";
+        header.classList.toggle("dark", y > 24 && (!returning || seam - y > header.offsetHeight));
+        header.style.setProperty("--progress", animated ? clamp(y / seam) : 0);
+        const travel = animated && !returning ? clamp(y / heroHeight) : 0;
+        hero.style.setProperty("--travel", travel);
+        if (nearest !== active) {
+            active = nearest;
+            steps.forEach((item, i) => {
+                item.classList.toggle("current", i === active);
+                shots[i].classList.toggle("active", i === active);
+            });
+        }
+        scenes.forEach((node, i) => node.style.setProperty("--pass", animated ? progress[i] : .5));
+    }
+    function schedule() {
+        if (!frame) frame = requestAnimationFrame(paint);
+    }
+    addEventListener("scroll", schedule, {passive: true});
+    addEventListener("resize", schedule);
+    new ResizeObserver(schedule).observe(document.body);
+
+    const reveal = new IntersectionObserver(entries => {
+        for (const {target, isIntersecting} of entries) {
+            target.classList.toggle("in-view", isIntersecting);
+        }
+    }, {rootMargin: "0px 0px -3%"});
+    function animateEntries(root) {
+        for (const node of root.querySelectorAll(".label, .section h2, .mission h2, .deck, .steps article, .platforms > div, .walkthrough article, .scene, .release, footer .wrap")) {
+            node.classList.add("entrance");
+            reveal.observe(node);
         }
     }
-    addEventListener("scroll", scroll, {passive: true});
-    motion.addEventListener("change", scroll);
-    scroll();
-    if (motion.matches && "IntersectionObserver" in window) {
-        const observer = new IntersectionObserver(entries => {
-            for (const entry of entries) {
-                if (entry.isIntersecting) {
-                    entry.target.classList.add("in");
-                    observer.unobserve(entry.target);
-                }
-            }
-        });
-        all(".intro, #round .wrap, .steps, .observer, #download .wrap, #updates").forEach(node => {
-            node.classList.add("reveal");
-            observer.observe(node);
-        });
-    }
+    animateEntries(document);
+    const list = $("#release-list");
+    new MutationObserver(() => animateEntries(list)).observe(list, {childList: true});
 
-    const steps = all(".walkthrough details");
-    const shots = all(".gallery a");
-    const gallery = $(".gallery");
-    const narrow = matchMedia("(max-width: 1060px)");
-    function placeGallery() {
-        const step = steps.find(item => item.open) || steps[0];
-        const parent = narrow.matches ? step : $(".tour");
-        if (gallery.parentElement !== parent) parent.append(gallery);
+    function setMotion(enabled) {
+        animated = enabled;
+        document.documentElement.classList.toggle("moving", enabled);
+        toggle.hidden = !motion.matches;
+        toggle.setAttribute("aria-pressed", String(enabled));
+        toggle.title = enabled ? "Pause page motion" : "Enable page motion";
+        schedule();
     }
-    narrow.addEventListener("change", placeGallery);
-    placeGallery();
-    steps.forEach((step, index) => {
-        step.ontoggle = () => {
-            if (!step.open) return;
-            steps.forEach(other => {
-                if (other !== step) other.open = false;
-            });
-            shots.forEach((shot, i) => shot.classList.toggle("active", i === index));
-            placeGallery();
-            if (narrow.matches && step.getBoundingClientRect().top < header.offsetHeight) {
-                step.scrollIntoView({block: "start"});
-            }
-        };
-    });
+    toggle.onclick = () => setMotion(!animated);
+    motion.addEventListener("change", () => setMotion(motion.matches));
+    setMotion(animated);
 
     const viewer = $("#viewer");
     const video = $("video");
     const photo = $("#viewer img");
-    all(".watch, .gallery a, .still").forEach(link => {
+    all(".watch, .shot, .still").forEach(link => {
         link.onclick = event => {
             if (event.ctrlKey || event.metaKey || event.shiftKey) return;
             event.preventDefault();
@@ -150,12 +179,11 @@
 
     $("#copy-link").onclick = async () => {
         const url = new URL(location.pathname, location.origin);
-        url.searchParams.set("lang", document.documentElement.lang);
         url.hash = "download";
         const status = $("#link-status");
         try {
             await navigator.clipboard.writeText(url.href);
-            status.textContent = pl() ? "Link skopiowany." : "Link copied.";
+            status.textContent = "Link copied.";
         } catch {
             status.textContent = url.href;
         }
@@ -169,13 +197,13 @@
                 if (!response.ok) throw new Error(response.status);
                 const squad = await response.json();
                 await navigator.clipboard.writeText(JSON.stringify(squad));
-                $("#copied").textContent = squad.name + (pl() ? " — skopiowano." : " copied.");
+                $("#copied").textContent = squad.name + " copied.";
             } catch {
                 const link = document.createElement("a");
                 link.className = "textlink";
                 link.href = file;
                 link.download = "";
-                link.textContent = pl() ? "Pobierz plik XWS" : "Download XWS file";
+                link.textContent = "Download XWS file";
                 $("#copied").replaceChildren(link);
             }
         };
