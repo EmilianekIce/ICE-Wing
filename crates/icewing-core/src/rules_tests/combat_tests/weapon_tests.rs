@@ -329,6 +329,13 @@ fn xwa_tractor_weapon_tokens_only() {
         assert_eq!(g.cnt(x, Counter::Hull), 9, "{xws}");
         assert!(g.s.ship(x).unwrap().damage.is_empty(), "{xws}");
         assert_eq!(g.tok(x, token), 2, "{xws}");
+        if token == Token::Tractor {
+            // Oba trafienia jednocześnie, tylko jeden wybór i to dla strzelającego.
+            g.err(GUEST, tractor_choice(0));
+            g.ok(HOST, tractor_choice(0));
+            assert!(!g.s.abilities.busy());
+            assert!(g.undo(HOST));
+        }
         // Cofnięcie rzutu obrażeń zdejmuje żetony.
         assert!(g.undo(GUEST));
         assert_eq!(g.tok(x, token), 0, "{xws}");

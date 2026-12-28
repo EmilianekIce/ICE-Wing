@@ -1,7 +1,6 @@
-// Krok UI.2/UI.3: ustawienie `show_journal` = true: dziennik z czatem w lewej kolumnie (region
-// `Layout::journal`, pod kolejką; taca kości nad nim). Akcje i czat przeciwnika są tylko
-// w dzienniku: toastów zdarzeń przeciwnika brak. Para z `ui-journal-off.ron` (ten sam przebieg,
-// dziennik schowany). Stare paski kart schowane krokiem `Cards`.
+// Widoczny Journal pod kolejką, bez wiadomości w dzienniku. Zakładka Chat (1)
+// pokazuje jedną nieprzeczytaną odpowiedź. Brak toastów akcji i czatu przeciwnika.
+// Para z ui-journal-off.ron.
 // icewing --offline --data-dir scratch\dsui --pack pack
 //         --script docs\scripts\ui-journal-on.ron --screenshot scratch\ui\journal-on.png --exit-after 120
 (

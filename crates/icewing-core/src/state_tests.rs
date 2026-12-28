@@ -1270,6 +1270,54 @@ fn state_save_roundtrip_keeps_hash() {
 }
 
 #[test]
+fn state_save_26_preserves_history_clock_and_squad_nonce() {
+    let mut g = Game::new();
+    g.ok(HOST, Action::Chat { text: "a".into() });
+    g.ok(GUEST, Action::Chat { text: "b".into() });
+    let hash = [7u8; 32];
+    let nonce = Some([9u8; 32]);
+    // Pierwszy wpis pochodził z zapisu 25, drugi powstał w wersji 26.
+    let mut bytes = postcard::to_allocvec(&(
+        26u16,
+        hash,
+        GameState::new(GAME),
+        &g.log,
+        1234u32,
+        true,
+        1u64,
+        nonce,
+    ))
+    .unwrap();
+    assert_eq!(SaveFile::peek_data_hash(&bytes), Ok(hash));
+    let save = SaveFile::from_bytes(&bytes).unwrap();
+    assert_eq!(save.format, SAVE_FORMAT);
+    assert_eq!(save.data_hash, hash);
+    assert_eq!(save.elapsed_ms, 1234);
+    assert!(save.clock_paused);
+    assert_eq!(save.legacy_setup_until, 1);
+    assert_eq!(save.squad_nonce, nonce);
+    assert_eq!(save.checked_restore().unwrap(), g.s);
+    // W tym zapisie jedyną zmianą jest numer formatu w pierwszym bajcie.
+    bytes[0] = 27;
+    assert_eq!(save.to_bytes(), bytes);
+}
+
+#[test]
+fn state_obstacle_front_keeps_pre_27_bytes() {
+    use crate::rules::obstacle::Token as Obstacle;
+
+    for placed_by in [None, Some(HOST), Some(GUEST)] {
+        let pose = placed_by.map(|_| Pose::new(200_000, -80_000, 37_500));
+        let old = (10_001u32, HOST, "yt2400debris2", pose, placed_by);
+        let bytes = postcard::to_allocvec(&old).unwrap();
+        let token: Obstacle = postcard::from_bytes(&bytes).unwrap();
+        assert_eq!(token.placer(), placed_by);
+        assert!(!token.flipped());
+        assert_eq!(postcard::to_allocvec(&token).unwrap(), bytes);
+    }
+}
+
+#[test]
 fn checked_restore_validates_even_without_log() {
     let mut save = SaveFile::new(GameState::new(GAME), Vec::new());
     assert_eq!(save.checked_restore().unwrap(), save.snapshot);
@@ -2772,7 +2820,7 @@ fn undo_save_keeps_stacks_and_rejects_format_4() {
     assert_eq!(state_hash(&restored), state_hash(&g.s));
     assert_eq!((g.stack(HOST), g.stack(GUEST)), (2, 0));
 
-    assert_eq!(SAVE_FORMAT, 26);
+    assert_eq!(SAVE_FORMAT, 27);
     let old = SaveFile {
         format: 12,
         ..save.clone()

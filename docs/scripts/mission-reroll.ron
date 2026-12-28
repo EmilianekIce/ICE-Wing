@@ -1,0 +1,14 @@
+// Both clients contribute to both draws. Show the final host panel before initiative.
+(host: true, bot: true, steps: [
+    LiveRules(true),
+    Squad("yasb-rebels.txt"),
+    Guest(SquadWithObstacles("yasb-empire.txt")),
+    WaitShips(10),
+    WaitSeq(4),
+    Mission,
+    WaitSeq(7),
+    Mission,
+    WaitSeq(10),
+    UiOpen("mission"),
+    Sleep(200), PrintHash,
+])

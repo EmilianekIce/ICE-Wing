@@ -86,6 +86,18 @@ pub fn resolve_ship_move(
         .chain(super::obstacles(state))
         .collect();
     let m = m.into();
+    // Promień nie jest akcją. Nie daje częściowego dopalacza ani
+    // możliwości przejścia przez przeszkodę dzięki karcie statku.
+    if state
+        .abilities
+        .runs
+        .last()
+        .is_some_and(|f| f.src.ship == id && f.tractor_move())
+    {
+        return Ok(crate::geometry::resolve_move(
+            ship.pose, m, ship.size, &blockers,
+        )?);
+    }
     let result = resolve_move_with(ship.pose, m, ship.size, &blockers, |a, object| {
         ignored(state, id, object, true, false)
             || (crate::squad::BarKind::from_move(a).is_some()

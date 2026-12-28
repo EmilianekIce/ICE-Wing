@@ -1,6 +1,5 @@
-//! Okno importu eskadry XWS (krok UI.6; z `squad_ui.rs::import_window`, logika [`ImportState`]
-//! zostaje tam): tekst listy z `Paste`, zestaw punktów, podgląd statków z punktami
-//! i wyposażeniem, uwagi i `Place squad`.
+//! Okno importu eskadry z YASB lub XWS. [`ImportState`] dostarcza podgląd
+//! statków z punktami, wyposażeniem i uwagami przed wystawieniem listy.
 
 use bevy::prelude::*;
 use bevy_egui::egui::{self, Id, RichText, Ui};
@@ -86,15 +85,16 @@ pub fn import_window(
                         .desired_rows(5)
                         .desired_width(f32::INFINITY)
                         .hint_text(
-                            RichText::new("{\"faction\": ..., \"pilots\": [...]}")
+                            RichText::new("https://yasb.app/?f=...&d=...  or  XWS JSON")
                                 .color(th.col.text_faint),
                         ),
                 );
             });
         ui.add_space(th.sp.xs);
         ui.horizontal(|ui| {
-            if ui.add(button(Kind::Secondary, t::PASTE).small()).clicked()
-                && let Some(text) = clipboard.get_text().filter(|s| !s.trim().is_empty())
+            let clicked = ui.add(button(Kind::Secondary, t::PASTE).small()).clicked();
+            if let Some(text) =
+                w::pasted_text(&mut clipboard, "squad", clicked).filter(|s| !s.trim().is_empty())
             {
                 st.text = text;
             }
@@ -120,7 +120,7 @@ pub fn import_window(
         ui.add_space(th.sp.sm);
         w::divider_h(ui);
         ui.add_space(th.sp.sm);
-        // Po zmianie zestawu, wklejeniu lub edycji XWS podgląd i przycisk
+        // Po zmianie zestawu, wklejeniu lub edycji listy podgląd i przycisk
         // muszą dotyczyć już nowej listy w tej samej klatce.
         st.refresh(&pack);
         let xwa = pack
@@ -163,13 +163,14 @@ pub fn import_window(
             );
         }
         ui.horizontal(|ui| {
-            let ready = matches!(st.result(), Some(Ok(_)));
             let reason = if placed {
                 Some(t::SQUAD_PLACED)
-            } else if !ready {
-                Some(t::IMPORT_EMPTY)
             } else {
-                None
+                match st.result() {
+                    None => Some(t::IMPORT_EMPTY),
+                    Some(Err(error)) => Some(error.as_str()),
+                    Some(Ok(_)) => None,
+                }
             };
             if ui
                 .add(button(Kind::Primary, t::PLACE_SQUAD).disabled(reason))

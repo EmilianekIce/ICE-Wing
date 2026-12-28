@@ -14,8 +14,8 @@ portable = ["dep:zip"]
 self-update = []
 
 [dependencies]
-zip = { workspace = true, optional = true }
 bevy = { workspace = true, features = ["jpeg"] }
+zip = { workspace = true, optional = true }
 icewing-core = { path = "../icewing-core" }
 icewing-data = { path = "../icewing-data" }
 icewing-net = { path = "../icewing-net" }
@@ -29,6 +29,22 @@ lewton = "0.10.2"
 postcard = { workspace = true, features = ["alloc"] }
 # Napisy na nadruku podstawek (UI.7c); ta sama wersja co w bevy/egui.
 ab_glyph = "0.2.33"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+bevy = { workspace = true, features = ["default"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# Keep WebGPU's render path and omit desktop backends, gamepads and extra threads.
+bevy = { workspace = true, features = [
+    "default_app", "std", "web", "webgpu", "bevy_winit", "default_font",
+    "2d_bevy_render", "3d_bevy_render", "ui_bevy_render", "scene", "picking",
+    "audio",
+] }
+icewing-web-io = { path = "../icewing-web-io" }
+wasm-bindgen = "0.2"
+js-sys = "0.3"
+web-time = "1"
+web-sys = { version = "0.3", features = ["Window", "Document", "HtmlCanvasElement", "Location"] }
 
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 # Używamy natywnej ikony okna z tej samej wersji winit co Bevy.

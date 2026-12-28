@@ -35,7 +35,7 @@ impl Shot {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Key {
     game: GameId,
-    seq: u64,
+    revision: u64,
     me: PlayerId,
     live: bool,
     pick: Pick,
@@ -171,7 +171,7 @@ pub(super) fn show(ctx: &egui::Context, cx: &mut Ctx, center: egui::Rect) {
     }
     let key = Key {
         game: st.game_id,
-        seq: st.seq,
+        revision: crate::game::table_revision(st),
         me: cx.s.me(),
         live: cx.s.is_live_game(),
         pick,
@@ -216,7 +216,7 @@ pub(super) fn show(ctx: &egui::Context, cx: &mut Ctx, center: egui::Rect) {
                     w::muted(ui, "No legal targets for this weapon.");
                 }
                 egui::ScrollArea::vertical()
-                    .id_salt((pick.ship(), key.seq))
+                    .id_salt((pick.ship(), key.revision))
                     .max_height((center.height() - 80.).clamp(68., 300.))
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = th.sp.xs;
@@ -265,7 +265,7 @@ mod tests {
         st.round = 1;
         let key = Key {
             game: st.game_id,
-            seq: st.seq,
+            revision: crate::game::table_revision(&st),
             me: PlayerId::Host,
             live: true,
             pick: Pick::Attack(1),
@@ -396,7 +396,7 @@ mod tests {
         st.obstacles.tokens.push(rules::obstacle::Token {
             id: 10_001,
             owner: PlayerId::Guest,
-            placed_by: Some(PlayerId::Host),
+            placed_by: Some(PlayerId::Host.into()),
             pose: Some(Pose::default()),
             xws: "coreasteroid0".into(),
         });

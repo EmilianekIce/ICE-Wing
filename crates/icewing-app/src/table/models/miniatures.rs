@@ -274,9 +274,16 @@ pub(super) fn build(model: Model) -> (Mesh, StandardMaterial) {
         Model::Satellite => satellite(&mut k, CYAN),
         Model::Crate => freight(&mut k),
         Model::Device(kind) => device(&mut k, kind),
-        Model::Obstacle(xws) => {
+        Model::Obstacle(xws, flipped) => {
             let def = obstacle::lookup(xws).expect("przeszkoda z katalogu");
             terrain::field(&mut k, def);
+            if flipped {
+                // Odbijamy gotowe detale i normalne. Odwrócenie trójkątów
+                // zachowuje zewnętrzną stronę także w przebiegu cieni.
+                k.0.scale_by(vec3(-1., 1., 1.));
+                k.0.invert_winding()
+                    .expect("indeksowane trójkąty przeszkody");
+            }
             if def.kind == ObstacleKind::Asteroid {
                 material.metallic = 0.04;
                 material.perceptual_roughness = 0.93;
@@ -331,7 +338,11 @@ mod tests {
         let models = [Model::Satellite, Model::Crate]
             .into_iter()
             .chain(kinds.into_iter().map(Model::Device))
-            .chain(obstacle::CATALOG.iter().map(|d| Model::Obstacle(d.xws)));
+            .chain(
+                obstacle::CATALOG
+                    .iter()
+                    .map(|d| Model::Obstacle(d.xws, false)),
+            );
         for model in models {
             let (mesh, _) = build(model);
             let points = mesh

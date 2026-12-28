@@ -1,0 +1,9 @@
+{
+  "name": "Thweek",
+  "faction": "scumandvillainy",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {"id": "thweek-legendsandrelics", "ship": "starviperclassattackplatform", "upgrades": {}}
+  ]
+}

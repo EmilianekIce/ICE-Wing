@@ -6,6 +6,7 @@
 //! Klucze `xws` liczone są jak w YASB (`setupCommonCardData` w `cards-common.coffee`).
 
 pub mod coffee;
+pub mod links;
 pub mod matching;
 pub mod text;
 

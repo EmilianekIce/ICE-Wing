@@ -255,7 +255,14 @@ impl Store {
     pub fn open(dir: &Path) -> io::Result<Store> {
         std::fs::create_dir_all(dir.join(VERSIONS_DIR))?;
         std::fs::create_dir_all(dir.join(YASB_DIR))?;
-        let mut s = Store {
+        let mut s = Self::empty(dir);
+        s.update_state(adopt_orphans)
+            .map_err(|e| io::Error::other(e.to_string()))?;
+        Ok(s)
+    }
+
+    fn empty(dir: &Path) -> Self {
+        Self {
             dir: dir.to_path_buf(),
             state: State::default(),
             active: None,
@@ -263,14 +270,66 @@ impl Store {
             min_check_interval: MIN_CHECK_INTERVAL,
             keep_recent: KEEP_RECENT,
             now: None,
+        }
+    }
+
+    /// Aktywna wersja z paczki tylko do odczytu. Przeglądarka korzysta z tego
+    /// samego parsera i nakładki co klient natywny, bez kopii w profilu.
+    pub fn from_bundle(pack: &Path) -> Result<Active, StoreError> {
+        let base = PackData::load(pack)?;
+        let Some(snapshot) = read_snapshot(pack, &base).map_err(StoreError::Rejected)? else {
+            return Ok(Active::new(base, None, Vec::new()));
         };
-        s.update_state(adopt_orphans)
-            .map_err(|e| io::Error::other(e.to_string()))?;
-        Ok(s)
+        if let Some(yasb) = &base.manifest.yasb
+            && yasb.content_hash != overlay::yasb_content_hash(&snapshot.common, &snapshot.en)
+        {
+            return Err(StoreError::Rejected(
+                "YASB snapshot checksum mismatch".into(),
+            ));
+        }
+        let built = Self::empty(pack).build(
+            &base,
+            &snapshot.sha,
+            &snapshot.common,
+            &snapshot.en,
+            Origin::Bundled,
+        )?;
+        Ok(Active::new(built.data, Some(built.info), Vec::new()))
     }
 
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+
+    /// Odtwarza indeks identyfikatorów z linków YASB wyłącznie ze źródeł aktywnej
+    /// wersji kart. Najpierw sprawdza magazyn gracza, potem migawkę w paczce.
+    pub fn yasb_links(
+        data: &PackData,
+        store: Option<&Path>,
+        pack: Option<&Path>,
+    ) -> Result<yasb::links::LinkIndex, String> {
+        const MISSING: &str =
+            "The card sources for this version are unavailable. Paste your squad as XWS instead.";
+        let Some(info) = data.manifest.yasb.as_ref().filter(|y| is_sha(&y.sha)) else {
+            return Err(MISSING.into());
+        };
+        for root in [store, pack].into_iter().flatten() {
+            let Ok(snapshot) = read_snapshot_sha(root, &info.sha) else {
+                continue;
+            };
+            if overlay::yasb_content_hash(&snapshot.common, &snapshot.en) != info.content_hash {
+                continue;
+            }
+            let (Ok(common), Ok(en)) = (
+                std::str::from_utf8(&snapshot.common),
+                std::str::from_utf8(&snapshot.en),
+            ) else {
+                continue;
+            };
+            return yasb::links::LinkIndex::from_sources(common, en)
+                .map_err(|_| MISSING.to_owned());
+        }
+        Err(MISSING.into())
     }
 
     /// Progi kontroli wersji z GitHuba (domyślnie [`SanityLimits::default`]); zmiana w testach.
@@ -371,6 +430,7 @@ impl Store {
         st.normalize();
         let path = self.dir.join(STATE_FILE);
         let res = write_atomic(&path, &to_json_bytes(&st)).map_err(|e| io_err(&path, e));
+        #[cfg(not(target_arch = "wasm32"))]
         drop(lock);
         self.state = st;
         res.map(|()| r)
@@ -1059,13 +1119,20 @@ fn read_snapshot_sha(root: &Path, sha: &str) -> Result<Snapshot, String> {
     let dir = root.join(YASB_DIR).join(sha);
     let read = |name: &str| -> Result<Vec<u8>, String> {
         let p = dir.join(name);
+        #[cfg(not(target_arch = "wasm32"))]
         let len = std::fs::metadata(&p)
             .map_err(|e| format!("{}: {e}", p.display()))?
             .len();
+        #[cfg(target_arch = "wasm32")]
+        let data = icewing_web_io::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+        #[cfg(target_arch = "wasm32")]
+        let len = data.len() as u64;
         if len > yasb::MAX_INPUT as u64 {
             return Err(format!("{}: {len} B ponad limit", p.display()));
         }
-        std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))
+        #[cfg(not(target_arch = "wasm32"))]
+        let data = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+        Ok(data)
     };
     Ok(Snapshot {
         common: read(COMMON_FILE)?,

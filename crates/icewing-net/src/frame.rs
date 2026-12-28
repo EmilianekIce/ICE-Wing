@@ -1,4 +1,4 @@
-//! Ramki protokołu `icewing/29`: postcard z prefiksem długości `u32` (big-endian).
+//! Ramki protokołu `icewing/32`: postcard z prefiksem długości `u32` (big-endian).
 
 use std::io;
 
@@ -50,7 +50,10 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 /// 28: wspólne przejście fazy, zegar, kolejność i wybór kości (SAVE_FORMAT 25).
 /// 29: prywatny import list, wybór misji, pauza, automatyczny rzut przy zmianie fazy,
 /// SkipAction i ResolveObstacle (SAVE_FORMAT 26).
-pub const PROTO_VERSION: u32 = 29;
+/// 30: wspólna mata hosta poza logiem. Format zapisu bez zmian.
+/// 31: wybór strony przeszkody przy rozstawianiu i relokacji (SAVE_FORMAT 27).
+/// 32: wspólny wybór ruchu za traktor, nowe źródło CardSlot::Tractor.
+pub const PROTO_VERSION: u32 = 32;
 
 /// Największa dozwolona długość ładunku ramki (bez prefiksu). Zapas na `Snapshot`.
 pub const MAX_FRAME_LEN: u32 = 16 * 1024 * 1024;
@@ -175,6 +178,8 @@ pub enum Frame {
     PauseClock {
         paused: bool,
     },
+    /// Host -> gość: nazwa maty z lokalnego katalogu, poza stanem gry.
+    HostMat(String),
 }
 
 /// Koduje ramkę razem z prefiksem długości.
@@ -245,6 +250,11 @@ mod tests {
     }
 
     #[test]
+    fn alpn_matches_hello_protocol() {
+        assert_eq!(crate::ALPN, format!("icewing/{PROTO_VERSION}").as_bytes());
+    }
+
+    #[test]
     fn roundtrip_over_duplex() {
         rt().block_on(async {
             let (mut a, mut b) = tokio::io::duplex(64);
@@ -268,6 +278,13 @@ mod tests {
                 Frame::Propose {
                     pid: 1,
                     action: Action::Chat { text: "hej".into() },
+                },
+                Frame::Propose {
+                    pid: 2,
+                    action: Action::PlaceObstacleFlipped {
+                        id: 10_001,
+                        pose: icewing_core::geometry::Pose::new(-200_000, 120_000, 37_500),
+                    },
                 },
                 Frame::Commit {
                     entry: LogEntry {
@@ -457,6 +474,7 @@ mod tests {
             ),
             (Frame::SquadRejected(ActionError::InvalidSquad), 17),
             (Frame::PauseClock { paused: true }, 18),
+            (Frame::HostMat("kamino".into()), 19),
         ];
         for (f, idx) in &all {
             let bytes = encode(f).unwrap();

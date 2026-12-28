@@ -3,9 +3,12 @@
 //! SHA najpierw z `info/refs` (git smart-HTTP, poza limitem API), API GitHuba tylko jako zapas
 //! (60 zapytań na godzinę bez tokena, 304 też się liczy). Bez tokenów i bez danych gracza.
 
+#[cfg(not(target_arch = "wasm32"))]
 use icewing_data::yasb::{COMMON_FILE, EN_FILE};
 use std::fmt;
+#[cfg(not(target_arch = "wasm32"))]
 use std::io::Read;
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::{Duration, Instant};
 
 /// Repozytorium YASB.
@@ -18,6 +21,7 @@ pub const MAX_REFS: u64 = 1024 * 1024;
 /// Limit pliku `.coffee` (taki sam jak wejścia parsera YASB).
 pub const MAX_FILE: u64 = icewing_data::yasb::MAX_INPUT as u64;
 /// Limit odpowiedzi API z samym SHA.
+#[cfg(not(target_arch = "wasm32"))]
 const MAX_API: u64 = 1024;
 
 pub const REFS_URL: &str = "https://github.com/raithos/xwing.git/info/refs?service=git-upload-pack";
@@ -26,10 +30,6 @@ pub const API_URL: &str = "https://api.github.com/repos/raithos/xwing/commits/ma
 pub const RAW_BASE: &str = "https://raw.githubusercontent.com/raithos/xwing";
 /// Ogólny `User-Agent`, bez danych gracza.
 pub const USER_AGENT: &str = concat!("icewing/", env!("CARGO_PKG_VERSION"));
-
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
-const FILE_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FetchError {
@@ -105,18 +105,28 @@ impl Default for Endpoints {
 
 /// Pobieranie z GitHuba (ureq). Czasy: połączenie 5 s, zapytanie o SHA 15 s, plik 30 s;
 /// opcjonalnie wspólny limit na wszystkie zapytania ([`GithubFetcher::with_limit`]).
+#[cfg(not(target_arch = "wasm32"))]
 pub struct GithubFetcher {
     agent: ureq::Agent,
     endpoints: Endpoints,
     deadline: Option<Instant>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Default for GithubFetcher {
     fn default() -> Self {
         GithubFetcher::new()
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+#[cfg(not(target_arch = "wasm32"))]
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+#[cfg(not(target_arch = "wasm32"))]
+const FILE_TIMEOUT: Duration = Duration::from_secs(30);
+
+#[cfg(not(target_arch = "wasm32"))]
 impl GithubFetcher {
     pub fn new() -> GithubFetcher {
         GithubFetcher::with_endpoints(Endpoints::default())
@@ -228,6 +238,7 @@ impl GithubFetcher {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn map_err(e: ureq::Error) -> FetchError {
     match e {
         ureq::Error::StatusCode(c) => FetchError::Status(c),
@@ -237,6 +248,7 @@ fn map_err(e: ureq::Error) -> FetchError {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Fetcher for GithubFetcher {
     fn head_sha(&self) -> Result<String, FetchError> {
         match self.sha_from_refs() {

@@ -25,6 +25,7 @@ struct Seat {
     obstacle: ObjectId,
     xws: &'static str,
     rock: Pose,
+    flipped: bool,
     ship: Pose,
 }
 
@@ -39,13 +40,14 @@ fn seat(st: &GameState, s: &Ship) -> Option<Seat> {
                 return None;
             }
             let rock = t.pose?;
-            let shape = def.shape(rock);
+            let shape = def.shape_on(rock, t.flipped());
             // R0 jak w rules::obstacle::at_zero_of. Prowadnice liczą się
             // przy nakładaniu, sam styk mierzymy od krawędzi płytki.
             (shape.overlaps(&base) || shape.ship_distance_um(s.pose, s.size) == 0).then_some(Seat {
                 obstacle: t.id,
                 xws: def.xws,
                 rock,
+                flipped: t.flipped(),
                 ship: s.pose,
             })
         })
@@ -88,7 +90,7 @@ impl Seat {
         let mut peak = 0_f32;
         // Opieramy najbliższą łapę na grzbiecie skały lub krawędzi
         // wraku. Przy skrajnym kontakcie kadłub pozostaje nad swoją bazą.
-        for point in models::surface_points(self.xws) {
+        for point in models::surface_points(self.xws, self.flipped) {
             let p = root.rotation.inverse() * (tr.transform_point(point) - root.translation);
             peak = peak.max(p.y);
             for tip in feet {
@@ -201,10 +203,9 @@ pub(super) fn sync(
                 .map(|c| c.seat)
                 .filter(|p| {
                     p.ship == s.pose
-                        && st
-                            .obstacles
-                            .token(p.obstacle)
-                            .is_some_and(|t| t.pose == Some(p.rock) && t.xws == p.xws)
+                        && st.obstacles.token(p.obstacle).is_some_and(|t| {
+                            t.pose == Some(p.rock) && t.xws == p.xws && t.flipped() == p.flipped
+                        })
                 })
                 .or_else(|| seat(st, s))
         } else {
@@ -299,7 +300,7 @@ mod tests {
         st.obstacles.tokens.push(Token {
             id: 10001,
             owner,
-            placed_by: Some(owner),
+            placed_by: Some(owner.into()),
             pose: Some(Pose::default()),
             xws: "gascloud1".into(),
         });
@@ -317,6 +318,29 @@ mod tests {
     }
 
     #[test]
+    fn reflected_rock_supports_the_opposite_leg() {
+        let tips = [
+            vec3(-14., -18., -15.),
+            vec3(14., -18., -15.),
+            vec3(-17., -19., 4.),
+            vec3(17., -19., 4.),
+        ];
+        let seat = Seat {
+            obstacle: 10001,
+            xws: "coreasteroid0",
+            rock: Pose::new(0, 0, 35000),
+            flipped: false,
+            ship: Pose::new(0, 0, 35000),
+        };
+        let expected = seat.anchor(tips) * vec3(-1., 1., 1.);
+        let mirrored = Seat {
+            flipped: true,
+            ..seat
+        };
+        assert!(mirrored.anchor(tips).distance(expected) < 0.001);
+    }
+
+    #[test]
     fn a_rotated_landing_stays_over_the_plate_and_lowers_the_weapon_mount() {
         let tips = [
             vec3(-14., -18., -15.),
@@ -330,6 +354,7 @@ mod tests {
                     obstacle: 10001,
                     xws,
                     rock: Pose::new(x, 0, 35000),
+                    flipped: false,
                     ship: Pose::new(0, 0, 90000),
                 };
                 let anchor = seat.anchor(tips);

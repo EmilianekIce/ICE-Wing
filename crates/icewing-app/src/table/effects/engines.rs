@@ -153,6 +153,7 @@ pub(super) fn exhaust(
     };
     let axis = world.rotation * Vec3::Z;
     for (i, p) in hull.motors.iter().enumerate() {
+        let (radius, tint) = hull.nozzles.get(i).copied().unwrap_or((radius, tint));
         let phase = time * 13. + i as f32 * 1.7;
         let pulse = flutter + 0.057 * phase.sin() + 0.035 * (phase * 1.71).sin();
         let size = radius * (0.95 + power * 0.4) * pulse * airborne.sqrt();

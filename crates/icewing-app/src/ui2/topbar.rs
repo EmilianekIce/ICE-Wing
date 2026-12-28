@@ -15,7 +15,7 @@ use bevy_egui::egui::{self, Color32, Id, RichText, Ui, vec2};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 use icewing_core::action::Action;
 use icewing_core::rules;
-use icewing_core::rules::mission::{self, Scenario};
+use icewing_core::rules::mission::{self, Scenario, XWA_MISSIONS};
 use icewing_core::state::{GameState, Phase, PlayerId, RollSpec};
 use icewing_net::{LinkState, Session};
 
@@ -91,6 +91,8 @@ pub(super) fn first_player_rolling(state: &GameState) -> bool {
         .any(|r| matches!(r.spec, RollSpec::FirstPlayer))
 }
 
+pub(super) const DRAWING_MISSION: &str = "Drawing a random mission…";
+
 /// Stan przycisku `Roll first player`: `None` = ukryty (wtedy `Next phase`), `Some(Err(powód))`
 /// = wyszarzony.
 pub fn roll_button(state: &GameState, me: PlayerId) -> Option<Result<(), String>> {
@@ -99,6 +101,9 @@ pub fn roll_button(state: &GameState, me: PlayerId) -> Option<Result<(), String>
             || state.obstacles.tokens.len() == 6 && !state.obstacles.ready());
     if (!setup && state.phase != Phase::Planning) || state.first_player.is_some() {
         return None;
+    }
+    if state.mission_rolling() {
+        return Some(Err(DRAWING_MISSION.into()));
     }
     if first_player_rolling(state) {
         return Some(Err(t::ROLLING_FIRST_PLAYER.into()));
@@ -263,11 +268,19 @@ fn top_bar(
     let mut out = Vec::new();
     let setup = Setup::current(s);
     let awaiting_squads = matches!(setup, Setup::Import | Setup::WaitingForSquad);
-    if st.phase == Phase::Setup {
+    // Rozpatrz listę przeszkód po zakończeniu losowania. W trakcie rzutu
+    // silnik nie przyjmie automatycznego wyboru z importu.
+    if st.phase == Phase::Setup && !st.mission_rolling() {
         if let Some(action) = choices.sync(st, s.me(), &import, s.is_live_game()) {
             out.push(GameCmd::Propose(action));
         }
-        if !import.open && measure.tool == Tool::None {
+        // Po pierwszym losowaniu nie zamykaj okna z wynikiem pod ręką gracza.
+        // Po zamknięciu lub rzucie o pierwszeństwo przechodzimy do kolejnego kroku.
+        let reviewing_draw = overlays.mission
+            && st.first_player.is_none()
+            && !first_player_rolling(st)
+            && st.mission_draw().is_some();
+        if !import.open && measure.tool == Tool::None && !reviewing_draw {
             choices.follow(setup, s.me(), &mut overlays);
         }
     }
@@ -379,14 +392,7 @@ fn top_bar(
                             }
                         });
                     }
-                    let label = if st.phase == Phase::Setup {
-                        "Mission".to_string()
-                    } else {
-                        format!(
-                            "{}  –  {}",
-                            st.players[0].score, st.players[1].score
-                        )
-                    };
+                    let label = mission_button_label(st);
                     if ui
                         .add(
                             button(Kind::Secondary, &label)
@@ -394,7 +400,14 @@ fn top_bar(
                                 .disabled(awaiting_squads.then_some(t::SQUADS_REQUIRED))
                                 .selected(overlays.mission),
                         )
-                        .on_hover_text(format!("Mission and scoring\n{}  {}  –  {}  {}", game.names.get(PlayerId::Host), st.players[0].score, st.players[1].score, game.names.get(PlayerId::Guest)))
+                        .on_hover_ui(|ui| {
+                            ui.label(mission_title(st));
+                            ui.label(format!(
+                                "{}  {}  –  {}  {}",
+                                game.names.get(PlayerId::Host), st.players[0].score,
+                                st.players[1].score, game.names.get(PlayerId::Guest)
+                            ));
+                        })
                         .clicked()
                     {
                         overlays.mission = !overlays.mission;
@@ -446,11 +459,15 @@ fn top_bar(
                     }
                     ui.add_space(th.sp.md);
                     let (kind, text) = match measure.tool {
-                        Tool::Obstacle(_) if game.error.is_none() => {
-                            (StatusKind::Info, t::OBSTACLE_SETUP.to_owned())
+                        _ if st.mission_rolling() && game.error.is_none() => {
+                            (StatusKind::Info, "Waiting for both players to finish the draw".into())
+                        }
+                        Tool::Obstacle(grab) if game.error.is_none() => {
+                            let hint = if grab.dragging() { t::OBSTACLE_SETUP } else { t::ROTATE_SETUP };
+                            (StatusKind::Info, hint.to_owned())
                         }
                         Tool::Satellite { heading, .. } if game.error.is_none() => {
-                            (StatusKind::Info, format!("{}° · {}", heading / 1000, t::OBSTACLE_SETUP))
+                            (StatusKind::Info, format!("{}° · {}", heading / 1000, t::ROTATE_SETUP))
                         }
                         Tool::Buoy { heading, .. } if game.error.is_none() => {
                             (StatusKind::Info, format!("{}° · {}", heading / 1000, t::BUOY_SETUP))
@@ -530,9 +547,20 @@ fn top_bar(
                 .max_height((ctx.content_rect().height() - 100.).max(200.))
         };
         window.show(&ctx, |ui| {
-            mission_panel(ui, st, s.me(), &game.names, s.is_live_game(), &mut out);
-            if (st.phase == Phase::Setup && !st.mission.ready() && setup.label(s.me()).is_none())
-                || st.mission.dropping().is_some()
+            mission_panel(
+                ui,
+                st,
+                s.me(),
+                &game.names,
+                s.is_live_game(),
+                roll_busy(s, &game),
+                &mut out,
+            );
+            if !st.mission_rolling()
+                && ((st.phase == Phase::Setup
+                    && !st.mission.ready()
+                    && setup.label(s.me()).is_none())
+                    || st.mission.dropping().is_some())
             {
                 ui.separator();
                 if let Some(state) = roll_button(st, s.me()) {
@@ -780,13 +808,31 @@ fn round_breakdown(ui: &mut Ui, st: &GameState, round: u16, me: PlayerId, names:
     }
 }
 
-const XWA_MISSIONS: [Scenario; 5] = [
-    Scenario::ChanceEngagement,
-    Scenario::Assault,
-    Scenario::Scramble,
-    Scenario::AncientKnowledge,
-    Scenario::Salvage,
-];
+fn mission_button_label(st: &GameState) -> String {
+    if st.phase != Phase::Setup {
+        return format!("{}  –  {}", st.players[0].score, st.players[1].score);
+    }
+    if st.mission_rolling() || st.mission_draw().is_some() {
+        "Mission · Random".into()
+    } else {
+        "Mission".into()
+    }
+}
+
+fn mission_title(st: &GameState) -> String {
+    if st.mission_rolling() {
+        DRAWING_MISSION.into()
+    } else if let Some(draw) = st.mission_draw() {
+        format!(
+            "Random mission #{draw} · {}",
+            t::scenario_name(st.mission.scenario)
+        )
+    } else if st.mission.scenario == Scenario::Manual {
+        "Mission and scoring".into()
+    } else {
+        t::scenario_name(st.mission.scenario).into()
+    }
+}
 
 fn mission_panel(
     ui: &mut Ui,
@@ -794,6 +840,7 @@ fn mission_panel(
     me: PlayerId,
     names: &t::PlayerNames,
     live: bool,
+    busy: bool,
     out: &mut Vec<GameCmd>,
 ) {
     let th = theme::of(ui);
@@ -803,23 +850,45 @@ fn mission_panel(
         ui.label(t::SQUADS_REQUIRED);
         return;
     }
-    if st.phase == Phase::Setup
-        && me == PlayerId::Host
-        && (!live || st.first_player.is_none() && !first_player_rolling(st))
-    {
+    if st.mission_rolling() {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(RichText::new(DRAWING_MISSION).font(th.body_strong()));
+        });
+        w::muted(ui, "Waiting for both players to finish the draw.");
+        return;
+    }
+    let draw = st.mission_draw();
+    if let Some(number) = draw {
+        ui.label(
+            RichText::new(format!("Random mission #{number}"))
+                .font(th.small_strong())
+                .color(th.col.accent),
+        );
+        ui.label(RichText::new(t::scenario_name(scenario)).font(th.heading()));
+    }
+    let before_roll = st.first_player.is_none() && !first_player_rolling(st);
+    if st.phase == Phase::Setup && me == PlayerId::Host && (!live || before_roll) {
         let choosing = live && scenario == Scenario::Manual;
         let buttons = |ui: &mut Ui| {
             let width = if choosing { ui.available_width() } else { 0. };
-            if ui
-                .add(button(Kind::Primary, "Random mission").min_width(width))
-                .clicked()
-            {
-                // Losuje tylko host. Do obu graczy i powtórki trafia gotowa misja.
-                let mut rng = icewing_core::fair::RollStream::new(icewing_net::random_bytes());
-                let index = rng.next_index(XWA_MISSIONS.len() as u32) as usize;
-                out.push(GameCmd::Propose(Action::SetScenario {
-                    scenario: XWA_MISSIONS[index],
-                }));
+            if before_roll {
+                let label = if draw.is_some() {
+                    "Reroll mission"
+                } else {
+                    "Random mission"
+                };
+                let roll = ui.add(
+                    button(Kind::Primary, label)
+                        .min_width(width)
+                        .disabled(busy.then_some(t::DICE_BUSY)),
+                );
+                if roll.clicked() {
+                    out.push(GameCmd::Roll(vec![RollSpec::Mission]));
+                }
+                if draw.is_some() && !busy {
+                    roll.on_hover_text("Draw a different mission before rolling for first player.");
+                }
             }
             if choosing {
                 ui.separator();
@@ -854,7 +923,7 @@ fn mission_panel(
             "{} chooses the mission.",
             names.get(PlayerId::Host)
         ));
-    } else {
+    } else if draw.is_none() {
         ui.label(w::caption_text(ui, t::scenario_name(scenario)));
     }
     if live && scenario == Scenario::Manual {
@@ -1081,6 +1150,10 @@ fn player_name(
     response
 }
 
+fn roll_busy(s: &Session, game: &Game) -> bool {
+    !Game::can_roll(s) || !game.dice_queue.is_empty()
+}
+
 fn roll_ui(
     ui: &mut Ui,
     state: Result<(), String>,
@@ -1088,10 +1161,9 @@ fn roll_ui(
     game: &Game,
     out: &mut Vec<GameCmd>,
 ) {
-    let busy = !Game::can_roll(s) || !game.dice_queue.is_empty();
     let reason = match &state {
         Err(why) => Some(why.as_str()),
-        Ok(()) if busy => Some(t::DICE_BUSY),
+        Ok(()) if roll_busy(s, game) => Some(t::DICE_BUSY),
         Ok(()) => None,
     };
     let resp = ui.add(button(Kind::Primary, t::ROLL_FIRST_PLAYER).disabled(reason));
@@ -1157,6 +1229,28 @@ fn placement_ui(
     false
 }
 
+fn placement_controls(ui: &mut Ui, measure: &mut Measure, overlays: &mut Overlays) {
+    if ui
+        .add(button(Kind::Secondary, t::CANCEL).key("Esc"))
+        .clicked()
+    {
+        overlays.cancel_placement(measure);
+        return;
+    }
+    if let Tool::Obstacle(grab) = &mut measure.tool {
+        // Podczas przeciągania gracz trzyma LPM, więc odwraca żeton klawiszem F.
+        if !grab.dragging() && ui.add(button(Kind::Secondary, t::FLIP).key("F")).clicked() {
+            grab.flip();
+        }
+        let th = theme::of(ui);
+        ui.label(
+            RichText::new(t::obstacle_side(grab.flipped()))
+                .font(th.small_strong())
+                .color(th.col.accent),
+        );
+    }
+}
+
 /// Prawa grupa (od prawej): zmiana fazy, rzut lub rozstawienie oraz `Undo`.
 fn right_group(
     ui: &mut Ui,
@@ -1177,13 +1271,12 @@ fn right_group(
         roll_button(st, me)
     };
     match roll {
+        _ if st.mission_rolling() => {
+            ui.label(DRAWING_MISSION);
+            ui.spinner();
+        }
         _ if matches!(measure.tool, Tool::Obstacle(_) | Tool::Buoy { .. }) => {
-            if ui
-                .add(button(Kind::Secondary, t::CANCEL).key("Esc"))
-                .clicked()
-            {
-                overlays.cancel_placement(measure);
-            }
+            placement_controls(ui, measure, overlays);
         }
         _ if let Some(label) = setup.label(me) => {
             let active = matches!(setup, Setup::Select | Setup::Place)
@@ -1299,6 +1392,75 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pool_flip_and_cancel_fit_in_the_small_top_bar() {
+        let mut st = GameState::new(GameId([7; 16]));
+        let xws = ["coreasteroid5", "yt2400debris0", "gascloud5"]
+            .map(String::from)
+            .to_vec();
+        apply(&mut st, PlayerId::Host, &Action::SelectObstacles { xws }).unwrap();
+        let grab = crate::measure::obstacles::Grab::new(&st, &st.obstacles.tokens[0]).unwrap();
+        let mut measure = Measure {
+            tool: Tool::Obstacle(grab),
+            ..Default::default()
+        };
+        let mut overlays = Overlays::default();
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, true, None);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1280., 720.));
+        let mut bar = screen;
+        bar.set_height(theme::get().size.top_bar_h);
+        let mut frame = |events, m: &mut Measure| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                ui.set_height(bar.height());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    placement_controls(ui, m, &mut overlays);
+                });
+            });
+            output.textures_delta.clear();
+            let center = |label: &str| {
+                output
+                    .shapes
+                    .iter()
+                    .find_map(|s| {
+                        let egui::Shape::Text(t) = &s.shape else {
+                            return None;
+                        };
+                        let r = egui::Rect::from_min_size(t.pos, t.galley.size());
+                        (t.galley.text() == label
+                            && bar.contains_rect(r)
+                            && s.clip_rect.contains_rect(r))
+                        .then_some(r.center())
+                    })
+                    .unwrap_or_else(|| panic!("missing {label}"))
+            };
+            let flip = center(t::FLIP);
+            assert!(flip.x < center(t::CANCEL).x);
+            let Tool::Obstacle(current) = m.tool else {
+                panic!("lost placement tool")
+            };
+            assert!(center(t::obstacle_side(current.flipped())).x < flip.x);
+            flip
+        };
+        let pos = frame(vec![], &mut measure);
+        for pressed in [true, false] {
+            let event = egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            frame(vec![egui::Event::PointerMoved(pos), event], &mut measure);
+        }
+        assert!(matches!(measure.tool, Tool::Obstacle(g) if g.flipped()));
+        assert!(!overlays.obstacles);
+    }
+
+    #[test]
     fn first_player_marker_follows_the_roll_without_shifting_either_name() {
         let ctx = egui::Context::default();
         ctx.set_fonts(theme::fonts(None));
@@ -1364,58 +1526,137 @@ mod tests {
     }
 
     #[test]
-    fn random_mission_click_proposes_one_xwa_mission_only_after_both_squads() {
+    fn random_mission_click_starts_a_shared_roll_and_both_players_see_the_result() {
         let [host, guest] = PlayerId::ALL;
         let mut st = GameState::new(GameId([7; 16]));
         let ctx = egui::Context::default();
         theme::apply(&ctx, true, None);
         let frame = |st: &GameState, me, events| {
             let mut out = Vec::new();
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1280., 720.));
             let input = egui::RawInput {
+                screen_rect: Some(screen),
                 events,
                 ..Default::default()
             };
             let mut output = ctx.run_ui(input, |ui| {
-                mission_panel(ui, st, me, &Default::default(), true, &mut out);
+                mission_panel(ui, st, me, &Default::default(), true, false, &mut out);
             });
             output.textures_delta.clear();
-            let pos = output.shapes.iter().find_map(|s| match &s.shape {
-                egui::Shape::Text(t) if t.galley.text() == "Random mission" => {
-                    Some(t.pos + t.galley.size() * 0.5)
-                }
-                _ => None,
-            });
-            (pos, out)
+            let labels = output
+                .shapes
+                .iter()
+                .filter_map(|s| {
+                    let egui::Shape::Text(t) = &s.shape else {
+                        return None;
+                    };
+                    let r = egui::Rect::from_min_size(t.pos, t.galley.size());
+                    (screen.contains_rect(r) && s.clip_rect.contains(r.center()))
+                        .then(|| (t.galley.text().to_owned(), r.center()))
+                })
+                .collect::<std::collections::BTreeMap<_, _>>();
+            (labels, out)
         };
-        assert!(frame(&st, host, vec![]).0.is_none());
+        let click = |st: &GameState, label: &str| {
+            let pos = frame(st, host, vec![]).0[label];
+            let event = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            frame(st, host, vec![egui::Event::PointerMoved(pos), event(true)]);
+            frame(st, host, vec![event(false)]).1
+        };
+        assert!(!frame(&st, host, vec![]).0.contains_key("Random mission"));
         st.players[0].squad = Some(icewing_core::squad::SquadInfo {
             name: "Test".into(),
             faction: "rebelalliance".into(),
             points_set: "xwa".into(),
             points: 50,
         });
-        assert!(frame(&st, host, vec![]).0.is_none());
+        assert!(!frame(&st, host, vec![]).0.contains_key("Random mission"));
         st.players[1].squad = st.players[0].squad.clone();
-        assert!(frame(&st, guest, vec![]).0.is_none());
-        let pos = frame(&st, host, vec![]).0.unwrap();
-        let click = |pressed| egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Default::default(),
-        };
-        frame(&st, host, vec![egui::Event::PointerMoved(pos), click(true)]);
-        let (_, commands) = frame(&st, host, vec![click(false)]);
+        assert!(!frame(&st, guest, vec![]).0.contains_key("Random mission"));
+        for player in PlayerId::ALL {
+            let xws = ["coreasteroid5", "yt2400debris0", "gascloud5"]
+                .map(String::from)
+                .to_vec();
+            apply(&mut st, player, &Action::SelectObstacles { xws }).unwrap();
+        }
+        for (number, label) in [(1, "Random mission"), (2, "Reroll mission")] {
+            let previous = st.mission.scenario;
+            let commands = click(&st, label);
+            let [GameCmd::Roll(specs)] = &commands[..] else {
+                panic!("expected a shared mission roll, got {commands:?}");
+            };
+            assert_eq!(specs.as_slice(), [RollSpec::Mission]);
+            let roll = st.next_roll;
+            let seed_a = [7; 32];
+            let commit = Action::RollCommit {
+                spec: specs[0].clone(),
+                commit: icewing_core::fair::roll_commit(&seed_a),
+            };
+            rules::validate_live(&st, host, &commit).unwrap();
+            apply(&mut st, host, &commit).unwrap();
+            for player in PlayerId::ALL {
+                let labels = frame(&st, player, vec![]).0;
+                assert!(labels.contains_key(DRAWING_MISSION));
+                assert!(!labels.contains_key(label));
+                assert!(!labels.contains_key(t::scenario_name(Scenario::Assault)));
+                assert_eq!(roll_button(&st, player), Some(Err(DRAWING_MISSION.into())));
+            }
+            apply(
+                &mut st,
+                guest,
+                &Action::RollContribute {
+                    roll,
+                    seed_b: [9; 32],
+                },
+            )
+            .unwrap();
+            apply(&mut st, host, &Action::RollReveal { roll, seed_a }).unwrap();
+            assert_eq!(st.mission_draw(), Some(number));
+            assert_ne!(st.mission.scenario, previous);
+            assert!(XWA_MISSIONS.contains(&st.mission.scenario));
+            assert_eq!(mission_button_label(&st), "Mission · Random");
+            for player in PlayerId::ALL {
+                let labels = frame(&st, player, vec![]).0;
+                assert!(labels.contains_key(&format!("Random mission #{number}")));
+                assert!(labels.contains_key(t::scenario_name(st.mission.scenario)));
+                assert_eq!(labels.contains_key("Reroll mission"), player == host);
+            }
+        }
+        let other = XWA_MISSIONS
+            .into_iter()
+            .find(|&s| s != st.mission.scenario)
+            .unwrap();
+        let commands = click(&st, t::scenario_name(other));
         let [GameCmd::Propose(action @ Action::SetScenario { scenario })] = &commands[..] else {
-            panic!("expected a mission, got {commands:?}");
+            panic!("expected a manual mission selection, got {commands:?}");
         };
-        assert!(XWA_MISSIONS.contains(scenario));
-        assert_ne!(*scenario, Scenario::Manual);
-        rules::validate_live(&st, host, action).unwrap();
-        apply(&mut st, host, action).unwrap();
-        assert_eq!(st.mission.scenario, *scenario);
+        assert_eq!(*scenario, other);
+        let mut manual = st.clone();
+        apply(&mut manual, host, action).unwrap();
+        assert_eq!(manual.mission_draw(), None);
+        assert_eq!(mission_button_label(&manual), "Mission");
+        let mut rolling = st.clone();
+        apply(
+            &mut rolling,
+            host,
+            &Action::RollCommit {
+                spec: RollSpec::FirstPlayer,
+                commit: [1; 32],
+            },
+        )
+        .unwrap();
+        assert!(
+            !frame(&rolling, host, vec![])
+                .0
+                .contains_key("Reroll mission")
+        );
         st.first_player = Some(host);
-        assert!(frame(&st, host, vec![]).0.is_none());
+        assert!(!frame(&st, host, vec![]).0.contains_key("Reroll mission"));
     }
 
     #[test]

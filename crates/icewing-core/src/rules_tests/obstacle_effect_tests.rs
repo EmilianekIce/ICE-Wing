@@ -304,7 +304,7 @@ fn xwa_multiple_obstacles_resolve_in_flight_order_with_one_obstacle_hit_moment()
     g.place(2, Pose::new(0, 410_000, 180_000));
     let gas = g.setup_obstacles(GAS, Pose::default());
     let rock = g.s.obstacles.tokens.last().unwrap();
-    let (rock, by) = (rock.id, rock.placed_by.unwrap());
+    let (rock, by) = (rock.id, rock.placer().unwrap());
     g.ok(
         by,
         Action::PlaceObstacle {

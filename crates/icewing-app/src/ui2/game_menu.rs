@@ -1,5 +1,5 @@
 //! Menu gry (D10, krok UI.6): przycisk menu w pasku albo `Esc` bez wybranego statku.
-//! `Resume`, `Copy invite code`, `Import squad`, `Settings`, `Controls`, `Go offline`/`Leave
+//! `Resume`, `Copy invite code`, `Import squad`, `Settings`, `Controls`, `Report a bug`, `Go offline`/`Leave
 //! game`; przy `Diagnostics and network` także statki testowe i diagnostyka (seq, hash, dane, RTT).
 //!
 //! Tu jest też stan nakładek ([`Overlays`]: menu, ustawienia, ściąga), obsługa `Esc`/`F1`
@@ -29,6 +29,8 @@ use crate::profile::hex;
 use crate::squad_ui::ImportState;
 use crate::testships;
 use crate::text as t;
+
+mod report;
 
 /// Szerokość menu.
 const MENU_W: f32 = 280.0;
@@ -68,6 +70,7 @@ impl Plugin for GameMenuPlugin {
                     watch_window,
                     super::import::import_window,
                     super::settings::settings_window,
+                    report::window,
                     super::help::help_window,
                     snapshot_modal,
                 )
@@ -90,6 +93,7 @@ pub struct Overlays {
     #[cfg(feature = "self-update")]
     pub update_preview: Option<crate::app_update::Status>,
     pub watch: bool,
+    pub(super) report: bool,
     pub mission: bool,
     pub obstacles: bool,
     /// Rozwiń listę mat w ustawieniach w najbliższej klatce (krok `UiOpen("settings.mat")`).
@@ -103,13 +107,14 @@ pub struct Overlays {
 }
 
 impl Overlays {
-    /// Otwiera nakładkę po nazwie (krok skryptu `UiOpen`): `menu`, `settings`,
+    /// Otwiera nakładkę po nazwie (krok skryptu `UiOpen`): `menu`, `report`, `settings`,
     /// `settings.mat` (ustawienia z rozwiniętą listą mat), `controls`, `none` (zamyka
     /// wszystkie).
     pub fn open_named(&mut self, name: &str) -> Result<(), String> {
         match name.trim().to_ascii_lowercase().as_str() {
             "menu" => self.menu = true,
             "watch" => self.watch = true,
+            "report" => self.report = true,
             "mission" => {
                 self.mission = true;
                 self.obstacles = false;
@@ -138,6 +143,7 @@ impl Overlays {
             "none" => {
                 self.menu = false;
                 self.watch = false;
+                self.report = false;
                 self.mission = false;
                 self.obstacles = false;
                 self.settings = false;
@@ -146,7 +152,7 @@ impl Overlays {
             }
             other => {
                 return Err(format!(
-                    "unknown window '{other}' (menu|watch|mission|obstacles|settings|settings.mat|controls|none)"
+                    "unknown window '{other}' (menu|watch|report|mission|obstacles|settings|settings.mat|controls|none)"
                 ));
             }
         }
@@ -172,6 +178,8 @@ impl Overlays {
     fn close_top(&mut self, import: &mut ImportState) -> bool {
         if self.help {
             self.help = false;
+        } else if self.report {
+            self.report = false;
         } else if self.watch {
             self.watch = false;
         } else if self.settings {
@@ -230,7 +238,7 @@ pub fn overlay_keys(
         UiCmd::Cancel => {
             !overlays.esc(&mut import, menu_allowed) && !overlays.cancel_placement(&mut measure)
         }
-        _ => true,
+        _ => !overlays.report,
     });
 }
 
@@ -437,6 +445,10 @@ pub fn game_menu(
                             }
                             if item(ui, t::CONTROLS, Some("F1"), false).clicked() {
                                 overlays.help = true;
+                                overlays.menu = false;
+                            }
+                            if item(ui, report::TITLE, None, false).clicked() {
+                                overlays.report = true;
                                 overlays.menu = false;
                             }
                             ui.add_space(th.sp.xs);
@@ -753,12 +765,17 @@ mod tests {
     #[test]
     fn open_by_name() {
         let mut o = Overlays::default();
+        o.open_named("report").unwrap();
+        assert!(o.report);
+        assert!(o.esc(&mut ImportState::default(), true));
+        assert!(!o.report && !o.menu);
+        o.open_named("report").unwrap();
         o.open_named("Settings").unwrap();
         o.open_named("controls").unwrap();
         o.open_named("menu").unwrap();
         assert!(o.settings && o.help && o.menu);
         o.open_named("none").unwrap();
-        assert!(!o.settings && !o.help && !o.menu);
+        assert!(!o.settings && !o.help && !o.menu && !o.report);
         assert!(o.open_named("journal").is_err());
     }
 }

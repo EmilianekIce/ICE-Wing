@@ -531,6 +531,7 @@ fn xwa_tractored_minus_one_defense_die() {
     // 1/2/3 wg bazy, jak jonizacja): mały statek z 1 żetonem -1 kość; średni z 1 żetonem nie.
     let (mut g, h, x) = duel_at_range_2(pilot(5, 3, 2, 9), pilot(4, 3, 2, 9));
     g.give(x, Token::Tractor, 1);
+    g.ok(GUEST, tractor_choice(0));
     let ev = g.ok(HOST, engage(h, x));
     let Event::Engaged { dice: Some(d), .. } = &ev[0] else {
         panic!("{ev:?}");
@@ -547,6 +548,7 @@ fn xwa_tractored_minus_one_defense_die() {
     g.ok(HOST, engage(ids[0], ids[1]));
     assert_eq!(rules::defense_dice(&g.s), 2);
     g.give(ids[1], Token::Tractor, 1);
+    g.ok(GUEST, tractor_choice(0));
     assert_eq!(rules::defense_dice(&g.s), 1);
 }
 

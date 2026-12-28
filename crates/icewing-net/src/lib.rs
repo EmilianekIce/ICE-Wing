@@ -1,6 +1,7 @@
-//! icewing-net: połączenie P2P przez iroh, ramki protokołu `icewing/29` i sesja gry.
+//! icewing-net: połączenie P2P przez iroh, ramki protokołu `icewing/32` i sesja gry.
 //!
-//! Runtime tokio działa we własnym wątku. Reszta programu (Bevy, CLI) widzi tylko API
+//! Na komputerze Tokio działa we własnym wątku, w przeglądarce zadania korzystają
+//! z pętli zdarzeń. Reszta programu (Bevy, CLI) widzi tylko API
 //! synchroniczne: [`Session`] (gra: propozycje, log, resync, zapis) zbudowaną na
 //! [`NetHandle`] (transport: wysyła [`NetCommand`], odbiera [`NetEvent`]).
 //! Opis protokołu: `docs/protocol.md`.
@@ -13,6 +14,7 @@ mod transport;
 use std::net::SocketAddr;
 use std::sync::Mutex;
 use std::sync::mpsc;
+#[cfg(not(target_arch = "wasm32"))]
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -25,7 +27,7 @@ pub use session::{
 pub use ticket::{TICKET_PREFIX, Ticket, TicketParseError};
 
 /// ALPN protokołu. Niezgodna zmiana formatu ramek = nowy ALPN.
-pub const ALPN: &[u8] = b"icewing/29";
+pub const ALPN: &[u8] = b"icewing/32";
 
 /// Wersja aplikacji wysyłana w `Hello`.
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -121,15 +123,17 @@ pub enum NetEvent {
     Stopped,
 }
 
-/// Uchwyt do wątku sieci. Upuszczenie zamyka połączenie i czeka na koniec wątku.
+/// Uchwyt do zadania sieci. Upuszczenie zleca zamknięcie połączenia.
 pub struct NetHandle {
     cmd_tx: tokio::sync::mpsc::UnboundedSender<NetCommand>,
     ev_rx: Mutex<mpsc::Receiver<NetEvent>>,
+    #[cfg(not(target_arch = "wasm32"))]
     thread: Option<JoinHandle<()>>,
 }
 
 impl NetHandle {
     /// Uruchamia wątek sieci z własnym runtime tokio.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn start(config: NetConfig) -> std::io::Result<NetHandle> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -153,6 +157,23 @@ impl NetHandle {
         })
     }
 
+    /// Kanały jak w wersji natywnej. Wszystkie operacje sieciowe oddają sterowanie
+    /// przeglądarce na czas oczekiwania na WebSocket, dane lub zegar.
+    #[cfg(target_arch = "wasm32")]
+    pub fn start(config: NetConfig) -> std::io::Result<NetHandle> {
+        transport::check_browser_route(&config)?;
+        let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (ev_tx, ev_rx) = mpsc::channel();
+        n0_future::task::spawn(async move {
+            transport::run(config, cmd_rx, ev_tx.clone()).await;
+            let _ = ev_tx.send(NetEvent::Stopped);
+        });
+        Ok(NetHandle {
+            cmd_tx,
+            ev_rx: Mutex::new(ev_rx),
+        })
+    }
+
     pub fn send(&self, cmd: NetCommand) {
         // Po zakończeniu wątku polecenia są bez znaczenia.
         let _ = self.cmd_tx.send(cmd);
@@ -168,6 +189,7 @@ impl NetHandle {
     }
 
     /// Czeka na zdarzenie najwyżej `timeout` (dla CLI i testów; Bevy używa `try_recv`).
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn recv_timeout(&self, timeout: Duration) -> Option<NetEvent> {
         self.ev_rx.lock().ok()?.recv_timeout(timeout).ok()
     }
@@ -176,6 +198,7 @@ impl NetHandle {
 impl Drop for NetHandle {
     fn drop(&mut self) {
         let _ = self.cmd_tx.send(NetCommand::Shutdown);
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }

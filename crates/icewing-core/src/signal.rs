@@ -25,6 +25,8 @@ pub enum CardSlot {
     /// Źródło obowiązkowego przebiegu po manewrze. Nie jest kartą do kliknięcia.
     Obstacle(crate::geometry::obstacle::ObstacleKind),
     Device(crate::geometry::device::DeviceKind),
+    /// Ruch za żeton. Źródłem wyboru jest reguła gry, a nie karta przesuwanego statku.
+    Tractor,
 }
 
 /// Co wskazujemy. Współrzędne w mikrometrach, jak `Pose`.

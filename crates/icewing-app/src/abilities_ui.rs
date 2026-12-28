@@ -54,7 +54,8 @@ fn card_set<'a>(pack: &'a Pack, ship: &StateShip, slot: CardSlot) -> Option<&'a 
         | CardSlot::Condition(_)
         | CardSlot::Damage(_)
         | CardSlot::Obstacle(_)
-        | CardSlot::Device(_) => None,
+        | CardSlot::Device(_)
+        | CardSlot::Tractor => None,
     }
 }
 
@@ -90,7 +91,8 @@ fn ability_text(pack: &Pack, ship: &StateShip, slot: CardSlot) -> Option<String>
         | CardSlot::Condition(_)
         | CardSlot::Damage(_)
         | CardSlot::Obstacle(_)
-        | CardSlot::Device(_) => None,
+        | CardSlot::Device(_)
+        | CardSlot::Tractor => None,
     }
 }
 
@@ -101,6 +103,9 @@ pub fn dock_buttons(
     ship: &StateShip,
     slot: CardSlot,
 ) -> Vec<AbilityButton> {
+    use icewing_core::ability::{DeviceChange, Step};
+    use icewing_core::geometry::device::DeviceKind;
+
     let mut programmed = false;
     let mut buttons = Vec::new();
     for card in
@@ -111,6 +116,22 @@ pub fn dock_buttons(
         };
         programmed |= !p.abilities.is_empty() || !p.passives.is_empty();
         for (i, a) in p.abilities.iter().enumerate() {
+            // Modyfikatory drugiego szablonu występują tylko przy parze
+            // detonatorów. Nie filtrujemy faz ani liczby ładunków.
+            if matches!(
+                a.steps.as_slice(),
+                [Step::AdjustDevice {
+                    change: DeviceChange::LaunchFive,
+                    ..
+                } | Step::AdjustDevice { second: true, .. }]
+            ) && !ship
+                .card
+                .iter()
+                .flat_map(|c| &c.upgrades)
+                .any(|u| u.card.xws == DeviceKind::ThermalDetonator.upgrade())
+            {
+                continue;
+            }
             if a.mode == icewing_core::ability::Mode::May {
                 buttons.push(AbilityButton {
                     program: Some((card, i as u8)),
@@ -144,7 +165,8 @@ pub fn card_buttons(pack: &Pack, ship: &StateShip, slot: CardSlot) -> Vec<Abilit
         | CardSlot::Condition(_)
         | CardSlot::Damage(_)
         | CardSlot::Obstacle(_)
-        | CardSlot::Device(_) => 0,
+        | CardSlot::Device(_)
+        | CardSlot::Tractor => 0,
     };
     if charges > 0 {
         out.push(AbilityButton {
@@ -253,7 +275,8 @@ pub fn has_charges(ship: &StateShip, slot: CardSlot) -> bool {
         | CardSlot::Condition(_)
         | CardSlot::Damage(_)
         | CardSlot::Obstacle(_)
-        | CardSlot::Device(_) => return false,
+        | CardSlot::Device(_)
+        | CardSlot::Tractor => return false,
         CardSlot::Pilot => (card.charges, Counter::Charges),
         CardSlot::Upgrade(i) => (
             card.upgrades
@@ -345,6 +368,125 @@ mod tests {
     use super::*;
     use crate::script::{Script, Step};
     use icewing_core::{GameId, apply, state::PlayerId};
+
+    #[test]
+    #[ignore = "wymaga ICEWING_TEST_PACK z kartami XWA"]
+    fn nym_trajectory_click_uses_equipped_bombs_only() {
+        use crate::ui2::card_dock::card_click_for;
+        use crate::ui2::card_view::{CardClick, CardKey};
+        use icewing_core::fair::Secrets;
+        use icewing_core::geometry::{Maneuver, Pose, device::DeviceKind};
+        use icewing_core::state::Phase;
+        let dir = std::path::PathBuf::from(std::env::var_os("ICEWING_TEST_PACK").unwrap());
+        let pack = Pack::new(None, icewing_update::Store::from_bundle(&dir).unwrap());
+        let host = PlayerId::Host;
+        for kind in [DeviceKind::ProtonBomb, DeviceKind::ThermalDetonator] {
+            let list = format!(
+                r#"{{"faction":"scumandvillainy","pilots":[{{"id":"captainnym","ship":"scurrgh6bomber",
+                "upgrades":{{"device":["{}"],"sensor":["trajectorysimulator"],
+                    "title":["havoc"],"gunner":["skilledbombardier"],"astromech":["genius"]}}}}]}}"#,
+                kind.upgrade()
+            );
+            let (_, resolved) =
+                icewing_data::squad::import(&list, pack.data().unwrap(), None).unwrap();
+            let upgrades = &resolved.squad.ships[0].upgrades;
+            let slot = |key| upgrades.iter().position(|u| u.card.xws == key).unwrap() as u8;
+            let bomb = Counter::UpgradeCharges(slot(kind.upgrade()));
+            let sensor = slot("trajectorysimulator");
+            let gunner = slot("skilledbombardier");
+            let genius = slot("genius");
+            let game = GameId([7; 16]);
+            let mut st = GameState::new(game);
+            for action in [
+                Action::SpawnSquad {
+                    player: host,
+                    squad: resolved.squad,
+                },
+                Action::SetPose {
+                    object: 1,
+                    pose: Pose::default(),
+                },
+                Action::SetPhase {
+                    phase: Phase::System,
+                    round: 1,
+                },
+            ] {
+                apply(&mut st, host, &action).unwrap();
+            }
+            let click = card_click_for(&st, &pack, host, CardKey::upgrade(1, sensor));
+            let CardClick::Menu(speeds) =
+                card_click_for(&st, &pack, host, CardKey::upgrade(1, gunner))
+            else {
+                panic!("expected speed selection")
+            };
+            if kind == DeviceKind::ThermalDetonator {
+                assert!(matches!(click, CardClick::Menu(items) if items.len() == 3));
+                assert_eq!(speeds.len(), 4);
+                continue;
+            }
+            assert_eq!(speeds.len(), 2);
+            let CardClick::Use(button) = click else {
+                panic!("expected direct launch")
+            };
+            let before = st.ships[&1].counter(bomb);
+            let action = use_action(1, CardSlot::Upgrade(sensor), &button);
+            let change = |i: usize| use_action(1, CardSlot::Upgrade(gunner), &speeds[i]);
+            for slower in [false, true] {
+                let mut launch = st.clone();
+                if slower {
+                    apply(&mut launch, host, &change(1)).unwrap();
+                    let CardClick::Menu(choices) =
+                        card_click_for(&launch, &pack, host, CardKey::upgrade(1, gunner))
+                    else {
+                        panic!("expected active modifier")
+                    };
+                    assert!(!choices[0].label.starts_with("Clear"));
+                    assert!(choices[1].label.starts_with("Clear"));
+                }
+                apply(&mut launch, host, &action).unwrap();
+                assert_eq!(launch.devices.tokens.len(), 1);
+                assert_eq!(launch.devices.tokens[0].kind, kind);
+                assert_eq!(
+                    launch.devices.tokens[0].pose.y,
+                    if slower { 205_500 } else { 245_500 }
+                );
+                assert_eq!(launch.ships[&1].counter(bomb), before - 1);
+                assert_eq!(launch.ships[&1].counter(Counter::Charges), 1);
+            }
+
+            apply(&mut st, host, &Action::NextPhase).unwrap();
+            assert_eq!(st.phase, Phase::Activation);
+            let maneuver = Maneuver::straight(1);
+            let mut secrets = Secrets::new(game);
+            apply(&mut st, host, &secrets.commit_dial(1, maneuver, [9; 32])).unwrap();
+            let reveal = secrets.reveal_dial(&st, 1).unwrap();
+            apply(&mut st, host, &reveal).unwrap();
+            apply(
+                &mut st,
+                host,
+                &Action::ExecuteManeuver { ship: 1, maneuver },
+            )
+            .unwrap();
+            assert!(apply(&mut st, host, &action).is_err());
+            apply(&mut st, host, &change(0)).unwrap();
+            let CardClick::Use(button) =
+                card_click_for(&st, &pack, host, CardKey::upgrade(1, genius))
+            else {
+                panic!("expected Genius drop")
+            };
+            apply(
+                &mut st,
+                host,
+                &use_action(1, CardSlot::Upgrade(genius), &button),
+            )
+            .unwrap();
+            assert_eq!(st.devices.tokens.len(), 1);
+            assert_eq!(st.devices.tokens[0].kind, kind);
+            assert_eq!(st.devices.tokens[0].pose.y, st.ships[&1].pose.y - 125_500);
+            assert_eq!(st.ships[&1].counter(bomb), before - 1);
+            assert_eq!(st.ships[&1].counter(Counter::Charges), 1);
+        }
+    }
 
     #[test]
     fn dock_keeps_program_indices_even_outside_timing_window() {

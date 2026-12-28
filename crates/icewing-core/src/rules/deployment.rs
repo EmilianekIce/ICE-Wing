@@ -311,9 +311,10 @@ fn location(state: &GameState, id: ObjectId, ship: &Ship, pose: Pose) -> Result<
             reserve_location(state, id, ship, pose, &shape)?;
         } else {
             let mut original = state.clone();
-            for &(_, token, old) in state.obstacles.relocations.iter().rev() {
+            for &(prior, token, old) in state.obstacles.relocations.iter().rev() {
                 if let Some(t) = original.obstacles.tokens.iter_mut().find(|t| t.id == token) {
                     t.pose = Some(old);
+                    t.set_side(prior.flipped());
                 }
             }
             reserve_location(&original, id, ship, pose, &shape)?;
@@ -462,10 +463,17 @@ pub(super) fn validate(
         Action::SpawnTestShip {
             owner, size, pose, ..
         } => test_location(state, *owner, *size, *pose),
-        Action::PlaceObstacle { .. } if obstacle::can_relocate(state, actor) => Ok(()),
-        Action::PlaceObstacle { id, pose } => protect_reserve(state, None, |next| {
-            next.obstacles.place(actor, *id, *pose);
-        }),
+        Action::PlaceObstacle { .. } | Action::PlaceObstacleFlipped { .. }
+            if obstacle::can_relocate(state, actor) =>
+        {
+            Ok(())
+        }
+        Action::PlaceObstacle { id, pose } | Action::PlaceObstacleFlipped { id, pose } => {
+            protect_reserve(state, None, |next| {
+                let flipped = matches!(action, Action::PlaceObstacleFlipped { .. });
+                next.obstacles.place(actor, *id, *pose, flipped, false);
+            })
+        }
         Action::SetPhase { phase, .. } if *phase != Phase::Setup => ready(state),
         // Podczas normalnego rozstawienia nie omijamy pomiaru ruchem z menu.
         Action::ExecuteManeuver { .. }

@@ -1,0 +1,8 @@
+// Open the local draft only. No browser, clipboard or GitHub request.
+(
+    host: true,
+    bot: true,
+    steps: [
+        UiOpen("report"),
+    ],
+)

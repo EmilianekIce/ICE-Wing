@@ -393,7 +393,6 @@ fn all_actions(ui: &mut Ui, cx: &mut Ctx, id: ObjectId) {
             let it = BarItem {
                 item: Item::Act(k),
                 difficulty: Difficulty::White,
-                linked: false,
             };
             let name = t::capitalize(t::action_kind(k));
             if w::token_button(

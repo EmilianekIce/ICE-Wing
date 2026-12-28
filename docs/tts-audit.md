@@ -31,10 +31,26 @@ The GLB check detects changes to geometry or texture coordinates during conversi
 
 ## Known differences
 
-- Four additional Special Operatives ship types appear in the newer YASB data. They are the First Order TIE/rb Heavy (6 pilots), Sheathipede I-class Shuttle (5), Omicron-class Attack Shuttle (4) and Resistance Racer (5). The audited mod assigns no model, texture or silhouette to these identifiers. ICE-Wing displays a placeholder. A similar maneuver dial does not establish that two ships look alike.
+- Four additional Special Operatives ship types appear in the newer YASB data. They are the First Order TIE/rb Heavy (6 pilots), Sheathipede I-class Shuttle (5), Omicron-class Attack Shuttle (4) and Resistance Racer (5). The audited mod assigns no model, texture or silhouette to these identifiers. The 27b test pack used placeholders. Version 0.5.0 includes the models below.
 - Han Solo, Hodo and JoJo from Special Operatives use the default paint schemes for their existing chassis. The pack contains four optional hyperspace ring variants. The audited card data has no corresponding double-sided configuration for them. The additional Firespray canopy is a customization option.
 - The mod includes a buoy model but lacks the `SensorBuoys.png` image. The game distinguishes the two sides by color. The DRK‑1 probe and Buzz Swarm use the mod's textures on the outlines specified by the rules because the areas of the visual models differ by about 4–5%. ICE-Wing still generates some status tokens and measuring tools from graphics or geometry in the application.
 - The 27b spectator view used simplified 2D ships and public outlines. It did not transmit the player's screen. For the current 3D observer window, see [ICE-Wing Observer for OBS](watch.md). Older packs may lack some of the additional models.
+
+## Special Operatives
+
+The development pack with YASB `59e296d4` (effective data `43c34731`) covers **87 of 87 chassis and 730 of 730 pilot cards**. Eight new miniatures cover the 20 cards previously missing a hull. Each has a separate paint atlas, a silhouette projected from the top and local coordinates for its engines and weapons. See [visual and audio sources](third-party-assets.md#special-operatives-in-the-development-build).
+
+Run the generator **after** building the base media. The command replaces existing files with the same names in the eight output directories. Use a copy of the pack if you have custom models. The optional `--preview` switch needs `moderngl` and an OpenGL 3.3 context. It writes four views per model to PNGs in the output directory.
+
+```sh
+python -m pip install numpy pillow mapbox-earcut
+python docs/scripts/special_ops/build.py --out pack
+python docs/scripts/audit-ship-models.py --pack pack --effective-data PATH_TO_VERSION
+```
+
+In `media/ships/resistanceracer/`, the folders `black`, `blue`, `green`, `red` and `yellow` correspond to Griff Halloran, Torra Doza, Hype Fazon, Freya Fenris and Bo Keevil. Each pilot uses the matching mesh, texture and base icon. A ship preview without a pilot uses Blue Ace. A legacy single-model folder remains a fallback.
+
+The accompanying `mounts.json` stores the vertex count, nozzle positions, radii and colors, forward and rear ports in local millimeters. The First Order TIE/rb also records its pivot and the start of its rotating vertex range. The game checks the range against the topology in `table/effects/gunnery/mounts.rs` before splitting the mesh. After changing this turret, check the exported count and the two barrel ends against the catalog and run `cargo test -p icewing-app special_operatives_rigs -- --ignored` with `ICEWING_TEST_PACK` pointing to the generated pack.
 
 ## Supply your own files
 

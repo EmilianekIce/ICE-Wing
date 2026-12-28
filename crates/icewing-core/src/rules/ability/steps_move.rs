@@ -11,8 +11,9 @@ use crate::action::{ActionError, Event, ShipAction};
 use crate::geometry::{
     ActionMove, Bearing, Direction, Maneuver, ManeuverExtra, MoveKind, ObjectId, RollOffset, Slant,
 };
+use crate::signal::CardSlot;
 use crate::squad::Difficulty;
-use crate::state::{ActionKind, Counter, GameState, Token, UndoOp};
+use crate::state::{ActionKind, Counter, GameState, Phase, PlayerId, Token, UndoOp};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Bank {
@@ -32,6 +33,43 @@ fn bank(state: &GameState, id: ObjectId, action: bool) -> Option<Bank> {
     .map(|(rule, _)| rule)
 }
 
+/// Ten sam koszt próby dla wyboru wariantu i deklaracji ruchu.
+fn template_cost(
+    state: &GameState,
+    id: ObjectId,
+    mv: ActionMove,
+    action: bool,
+) -> Result<Option<Bank>, ActionError> {
+    let Some(rule) = bank(state, id, action) else {
+        return Ok(None);
+    };
+    if matches!(mv, ActionMove::Boost { .. }) {
+        return Ok(None);
+    }
+    if !matches!(mv, ActionMove::ViperRoll { length: 1, .. }) {
+        return if rule != Bank::Required && matches!(mv, ActionMove::BarrelRoll { length: 1, .. }) {
+            Ok(None)
+        } else {
+            Err(RuleError::NotGranted { ship: id }.into())
+        };
+    }
+    if rule == Bank::Charge && state.ships[&id].counter(Counter::Charges) == 0 {
+        return Err(ActionError::CannotPay { ship: id });
+    }
+    Ok(Some(rule))
+}
+
+/// Wariant już dostępnej akcji dopalacza lub beczki. Sprawdzamy wyłącznie
+/// uprawnienie do szablonu i koszt próby, bez obliczania końcowej pozycji.
+pub fn action_template_allowed(state: &GameState, id: ObjectId, mv: ActionMove) -> bool {
+    state
+        .ship(id)
+        .is_some_and(|s| crate::geometry::allows_partial(mv, s.size).is_ok())
+        && standard_template(state, id, mv)
+        && check_template(state, id, mv).is_ok()
+        && template_cost(state, id, mv, true).is_ok()
+}
+
 /// Wybór łuku jest deklaracją użycia opcjonalnego efektu. Koszt dotyczy
 /// próby, również jeśli na końcu szablonu nie ma miejsca.
 pub(crate) fn pay_template(
@@ -41,19 +79,9 @@ pub(crate) fn pay_template(
     action: bool,
     fx: &mut Effects,
 ) -> Result<(), ActionError> {
-    let Some(rule) = bank(state, id, action) else {
+    let Some(rule) = template_cost(state, id, mv, action)? else {
         return Ok(());
     };
-    if matches!(mv, ActionMove::Boost { .. }) {
-        return Ok(());
-    }
-    if !matches!(mv, ActionMove::ViperRoll { length: 1, .. }) {
-        return if rule != Bank::Required && matches!(mv, ActionMove::BarrelRoll { length: 1, .. }) {
-            Ok(())
-        } else {
-            Err(RuleError::NotGranted { ship: id }.into())
-        };
-    }
     let ship = state
         .ships
         .get_mut(&id)
@@ -61,10 +89,7 @@ pub(crate) fn pay_template(
     match rule {
         Bank::Required => {}
         Bank::Charge => {
-            let left = ship
-                .counter(Counter::Charges)
-                .checked_sub(1)
-                .ok_or(ActionError::CannotPay { ship: id })?;
+            let left = ship.counter(Counter::Charges) - 1;
             fx.set_counter(ship, id, Counter::Charges, left);
         }
         Bank::Strain => {
@@ -337,6 +362,59 @@ pub(super) fn choose(state: &GameState, f: &Frame, kind: ActionKind) -> Flow {
     Flow::Wait(f.owner, Wait::Option(options))
 }
 
+pub(super) fn tractor_allowed(state: &GameState, id: ObjectId) -> bool {
+    state
+        .ship(id)
+        .is_some_and(|s| !super::super::destroyed(s) && super::super::tokens::tractored(s))
+        && state.mission.towing(id).is_none()
+}
+
+/// Rezerwacja w chwili nadania, zanim wielokrotne trafienie lub kolejny
+/// krok tej samej karty doda następny żeton. Stay też zużywa ten wybór.
+pub(super) fn first_tractor(state: &mut GameState, id: ObjectId, added: u16) -> bool {
+    state.phase != Phase::Setup
+        && state.ship(id).is_some_and(|s| {
+            // Ketsu może zachować żetony z poprzedniej rundy. Kolejny
+            // żeton ponad progiem nie jest ponownym osiągnięciem progu.
+            let count = s.token_count(Token::Tractor);
+            let threshold = super::super::tokens::ion_threshold(s.size);
+            count >= threshold && count.saturating_sub(added) < threshold
+        })
+        && state.abilities.tractored_this_round.insert(id)
+        && tractor_allowed(state, id)
+}
+
+pub(crate) fn queue_tractor(
+    state: &mut GameState,
+    owner: PlayerId,
+    ship: ObjectId,
+    added: u16,
+    fx: &mut Effects,
+) {
+    if !first_tractor(state, ship, added) {
+        return;
+    }
+    let card = CardSlot::Tractor;
+    if state.abilities.queue.len() >= super::MAX_QUEUE {
+        fx.events.push(Event::AbilityOverflow {
+            ship,
+            card,
+            ability: 0,
+        });
+        return;
+    }
+    state.abilities.queue.push(super::Queued {
+        src: super::AbilityRef {
+            ship,
+            card,
+            ability: 0,
+        },
+        owner,
+        ctx: super::RunCtx::default(),
+        steps: Some(vec![Step::Choose(tractor_choices())]),
+    });
+}
+
 /// RR TRACTOR: wyłącznie prosta 1, również dla statków mających specjalne
 /// szablony akcji. Pierwszą opcją jest pozostawienie statku na miejscu.
 fn tractor_templates() -> Vec<(String, Option<ActionMove>)> {
@@ -370,17 +448,15 @@ fn tractor_templates() -> Vec<(String, Option<ActionMove>)> {
     list
 }
 
-pub(super) fn tractor_choices() -> Wait {
-    Wait::Option(
-        tractor_templates()
-            .into_iter()
-            .map(|(label, _)| Opt {
-                label,
-                cost: Vec::new(),
-                steps: Vec::new(),
-            })
-            .collect(),
-    )
+pub(super) fn tractor_choices() -> Vec<Opt> {
+    tractor_templates()
+        .into_iter()
+        .map(|(label, _)| Opt {
+            label,
+            cost: Vec::new(),
+            steps: Vec::new(),
+        })
+        .collect()
 }
 
 pub(super) fn tractor_move(
@@ -388,17 +464,49 @@ pub(super) fn tractor_move(
     fx: &mut Effects,
     f: &Frame,
     choice: u8,
-) -> Result<(), ActionError> {
+) -> Result<Flow, ActionError> {
     let (_, mv) = tractor_templates()
         .into_iter()
         .nth(usize::from(choice))
         .ok_or(ActionError::AbilityDenied {
             reason: crate::action::AbilityDeny::BadInput,
         })?;
-    if let Some(mv) = mv {
-        move_ship(state, fx, f, mv, false)?;
+    let Some(mv) = mv else { return Ok(Flow::Next) };
+    let start = fx.events.len();
+    move_ship(state, fx, f, mv, false)?;
+    let id = f.src.ship;
+    if !fx.events[start..]
+        .iter()
+        .any(|e| matches!(e, Event::Moved {ship, kind: MoveKind::Full, ..} if *ship == id))
+        || state.ship(id).is_none_or(|s| s.owner == f.owner)
+    {
+        return Ok(Flow::Next);
     }
-    Ok(())
+    // Po faktycznym ruchu przez przeciwnika tylko właściciel może
+    // obrócić przesunięty statek o 90° za jeden stres.
+    use crate::ability::{Num, ShipRef::This, TokenType};
+    let options = [
+        ("Keep heading", 0),
+        ("Left 90° · +1 stress", -1),
+        ("Right 90° · +1 stress", 1),
+    ]
+    .into_iter()
+    .map(|(label, turns)| Opt {
+        label: label.to_owned(),
+        cost: Vec::new(),
+        steps: if turns == 0 {
+            Vec::new()
+        } else {
+            vec![
+                Step::RotateShip(This, turns),
+                Step::Gain(This, TokenType::Stress, Num::N(1)),
+            ]
+        },
+    })
+    .collect();
+    let mut turn = super::run::child(f, Vec::new(), vec![Step::Choose(options)]);
+    turn.owner = state.ships[&id].owner;
+    Ok(Flow::Push(Box::new(turn)))
 }
 
 pub(super) fn reposition(

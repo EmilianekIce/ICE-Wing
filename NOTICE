@@ -26,12 +26,17 @@ Inter 4.1 (https://github.com/rsms/inter), release file Inter-4.1.zip,
 extras/ttf/Inter-Regular.ttf and extras/ttf/Inter-SemiBold.ttf (unmodified)
 Copyright (c) 2016 The Inter Project Authors
 Licensed under the SIL Open Font License, Version 1.1 (LICENSES/Inter-OFL.txt).
-ICE-Wing embeds these fonts in the executable.
+ICE-Wing embeds these fonts in the desktop and web applications.
+
+Rust dependencies
+
+The Windows, Linux and WebAssembly releases include package versions,
+licenses and notices in LICENSES/Rust-dependencies.txt.
 
 Game data and media
 
-The following credits apply to ICE-Wing data packs, including those
-embedded in single-file portable builds. See docs/third-party-assets.md
+The following credits apply to ICE-Wing data packs distributed with
+the portable and web editions. See docs/third-party-assets.md
 for the contents of the bundled pack, sources and licensing limits.
 
 xwing-data2 3.9.1 (https://github.com/xwingtmg/xwing-data2)
@@ -58,6 +63,12 @@ Pilot and upgrade card images from Project Goldenrod
 https://github.com/eirikmun/x-wing2.0-project-goldenrod/tree/2.5
 https://github.com/SogeMoge/x-wing2.0-project-goldenrod/tree/2.0-legacy
 ICE-Wing retains some original PNGs and converts others to JPEG.
+
+Special Operatives models and sounds
+ICE-Wing generates eight additional meshes, textures, silhouettes and
+engine and weapon placements with its own scripts. Visual references
+include X-Wing Alliance card sheets and StarWars.com. The four engine
+cues combine OpenAI Sound flybys with existing ICE-Wing effects.
 
 xwing-miniatures-font (https://github.com/geordanr/xwing-miniatures-font)
 xwing-miniatures.ttf and xwing-miniatures-ships.ttf, copied unchanged

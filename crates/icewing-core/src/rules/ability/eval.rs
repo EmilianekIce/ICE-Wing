@@ -108,7 +108,8 @@ pub(crate) fn charge_slot(ship: &Ship, slot: CardSlot) -> Option<(Counter, u16)>
         CardSlot::Condition(_)
         | CardSlot::Damage(_)
         | CardSlot::Obstacle(_)
-        | CardSlot::Device(_) => None,
+        | CardSlot::Device(_)
+        | CardSlot::Tractor => None,
     }
 }
 
@@ -970,7 +971,7 @@ impl Env<'_> {
                     | CardSlot::ShipAbility
                     | CardSlot::Condition(_)
                     | CardSlot::Obstacle(_)
-                    | CardSlot::Device(_)
+                    | CardSlot::Device(_) | CardSlot::Tractor
                     | CardSlot::Damage(_) => false,
                 };
                 b == (*face == CardFace::B)

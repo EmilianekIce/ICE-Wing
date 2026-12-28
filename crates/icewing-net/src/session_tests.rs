@@ -441,6 +441,47 @@ fn session_50_actions_with_rolls_and_dials_over_iroh() {
 }
 
 #[test]
+fn session_host_mat_follows_sync_changes_and_reconnect_outside_the_save() {
+    let dir = TempDir::new("host-mat");
+    let (mut host, ticket) = start_host(config(Role::Host, "host", &dir));
+    host.set_host_mat("kamino");
+    let save = host.save_file().to_bytes();
+    let mut duo = Duo::new(host, config(Role::Join(ticket), "guest", &dir));
+    duo.pump_until("mata po dołączeniu", |_, g| {
+        g.remote_mat() == Some("kamino")
+    });
+    assert_eq!(duo.host.remote_mat(), None);
+    duo.guest.set_host_mat("stars");
+    assert_eq!(duo.guest.remote_mat(), Some("kamino"));
+    // Nawet z pominięciem API gość nie steruje matą, nazwa nie może być ścieżką.
+    duo.host
+        .on_net(NetEvent::Frame(Frame::HostMat("stars".into())));
+    assert_eq!(duo.host.host_mat(), Some("kamino"));
+    for bad in ["", "../x", r"..\x", "https://x", "a.png", &"a".repeat(97)] {
+        duo.guest
+            .on_net(NetEvent::Frame(Frame::HostMat(bad.into())));
+        assert_eq!(duo.guest.remote_mat(), Some("kamino"));
+    }
+
+    duo.host.set_host_mat("standard-07-hoth-limb");
+    duo.pump_until("zmiana podczas gry", |_, g| {
+        g.remote_mat() == Some("standard-07-hoth-limb")
+    });
+    duo.guest.set_online(false);
+    duo.pump_until("rozłączenie", |h, g| {
+        h.link_state() == LinkState::Offline && g.link_state() == LinkState::Offline
+    });
+    duo.host.set_host_mat("stars");
+    assert_eq!(duo.guest.remote_mat(), Some("standard-07-hoth-limb"));
+    duo.guest.set_online(true);
+    duo.pump_until("zmiana podczas rozłączenia", |_, g| {
+        g.remote_mat() == Some("stars")
+    });
+    duo.assert_same();
+    assert_eq!(duo.host.save_file().to_bytes(), save);
+}
+
+#[test]
 fn session_reconnect_catches_up_with_log_tail() {
     let dir = TempDir::new("s2");
     let (host, ticket) = start_host(config(Role::Host, "host", &dir));
@@ -1361,7 +1402,11 @@ fn mission_objects(duo: &mut Duo, scenario: Scenario) {
             let actor = rules::obstacle::placing(st).unwrap();
             let id = st.obstacles.tokens[3 * i + j].id;
             let pose = Pose::new(x * 1000, y * 1000, 30_000);
-            duo.act(actor, Action::PlaceObstacle { id, pose });
+            let flipped = j == 1;
+            duo.act(actor, Action::place_obstacle(id, pose, flipped));
+            for peer in [&duo.host, &duo.guest] {
+                assert_eq!(peer.state().obstacles.token(id).unwrap().flipped(), flipped);
+            }
         }
     }
     let st = duo.host.state();
@@ -1929,6 +1974,103 @@ fn session_live_turns_actions_and_combat_reject_manual_changes() {
         duo.guest.save_file().checked_live_restore().unwrap(),
         *duo.host.state()
     );
+}
+
+#[test]
+fn session_live_mission_draw_twice_and_resume() {
+    use PlayerId::{Guest, Host};
+    let dir = TempDir::new("mission-draw");
+    let mut duo = live_duo(&dir);
+    let commit = Action::RollCommit {
+        spec: RollSpec::Mission,
+        commit: [1; 32],
+    };
+    reject(&mut duo, Host, commit.clone());
+    for (player, initiative) in [(Host, 3), (Guest, 2)] {
+        duo.act(
+            player,
+            Action::SpawnSquad {
+                player,
+                squad: duelist(initiative, 4, 2),
+            },
+        );
+    }
+    duo.pump_until("wspólne odkrycie eskadr", |h, g| {
+        h.state().squads_ready() && settled(h, g)
+    });
+    reject(&mut duo, Guest, commit.clone());
+    duo.act(
+        Host,
+        Action::SetScenario {
+            scenario: Scenario::Assault,
+        },
+    );
+    assert_eq!(duo.guest.state().mission.scenario, Scenario::Assault);
+    assert_eq!(duo.guest.state().mission_draw(), None);
+
+    let check_draw = |duo: &Duo, roll| {
+        assert_mission_saves(duo, &dir);
+        let st = duo.host.state();
+        let scenario = st.mission.scenario;
+        let draw = st.mission_draw().expect("wynik losowania misji");
+        assert_ne!(scenario, Scenario::Manual);
+        assert!(!st.mission_rolling());
+        assert_eq!(st.first_player, None);
+        assert_eq!(st.roll_results[&roll].owner, Host);
+        assert_eq!(
+            st.roll_results[&roll].outcome,
+            RollOutcome::Mission {
+                scenario,
+                draw,
+                active: true,
+            }
+        );
+        let event = Event::MissionDrawn {
+            roll,
+            scenario,
+            draw,
+        };
+        for events in [&duo.hev, &duo.gev] {
+            assert_eq!(count_events(events, |e| *e == event), 1);
+        }
+        scenario
+    };
+    let roll = duo.host.state().next_roll;
+    duo.roll(Host, RollSpec::Mission);
+    let first = check_draw(&duo, roll);
+
+    // Po utracie połączenia host zapisał zobowiązanie i sekret. Gość ma
+    // jeszcze stan po pierwszym losowaniu. Obie strony wznawiają z dysku.
+    duo.guest.set_online(false);
+    duo.pump_until("rozłączenie przed ponowieniem", |h, g| {
+        !h.is_live() && !g.is_live()
+    });
+    let before = duo.host.state().seq;
+    let roll = duo.host.state().next_roll;
+    duo.host.roll(RollSpec::Mission);
+    assert!(duo.host.state().mission_rolling());
+    assert_eq!(duo.host.state().seq, before + 1);
+    drop(duo);
+
+    let resume = |role, name| {
+        let mut cfg = config(role, name, &dir);
+        cfg.scripted = false;
+        let bytes = std::fs::read(cfg.save_path.as_ref().unwrap()).unwrap();
+        cfg.load = Some(SaveFile::from_bytes(&bytes).unwrap());
+        cfg
+    };
+    let (host, ticket) = start_host(resume(Role::Host, "host"));
+    assert!(host.state().mission_rolling());
+    let mut duo = Duo::new(host, resume(Role::Join(ticket), "guest"));
+    duo.settle("dokończenie drugiego losowania po wznowieniu");
+    assert!(has_sync(&duo.gev, SyncKind::LogTail { entries: 1 }));
+    assert_eq!(duo.host.state().seq, before + 3);
+    let second = check_draw(&duo, roll);
+    assert_ne!(first, second);
+
+    mission_objects(&mut duo, second);
+    reject(&mut duo, Host, commit);
+    assert_mission_saves(&duo, &dir);
 }
 
 #[test]

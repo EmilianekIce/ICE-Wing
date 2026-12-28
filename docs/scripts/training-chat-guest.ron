@@ -1,0 +1,14 @@
+(steps: [
+    LiveRules(true),
+    Camera(focus: (0.0, -55.0), heading: 0.0, pitch: 81.0, distance: 1530.0),
+    Setting("show_journal", "false"),
+    Setting("mat", "standard-02-dark-blue-nebula"),
+    WaitHostMat("standard-06-bespin-sunrise"),
+    Chat("Ready to play?"),
+    WaitSeq(2),
+    WaitHostMat("standard-07-hoth-limb"),
+    Chat("I see Hoth too. Good luck!"),
+    WaitSeq(3),
+    Squad("training-empire.json"),
+    WaitSeq(8), PrintHash, Sleep(1000),
+])

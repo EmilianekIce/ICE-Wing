@@ -23,8 +23,13 @@
 
 use std::collections::{BTreeSet, VecDeque};
 use std::fmt;
+#[cfg(not(target_arch = "wasm32"))]
+use std::fs::read;
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::Path;
+use std::path::PathBuf;
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::{Duration, Instant};
 
 use icewing_core::action::{Action, ActionError, Event};
@@ -36,6 +41,10 @@ use icewing_core::save::SaveFile;
 use icewing_core::signal::Signal;
 use icewing_core::squad::Squad;
 use icewing_core::state::{Digest, GameId, GameState, PlayerId, RollId, RollSpec, state_hash};
+#[cfg(target_arch = "wasm32")]
+use icewing_web_io::{read, write as write_atomic};
+#[cfg(target_arch = "wasm32")]
+use n0_future::time::{Duration, Instant};
 use tracing::debug;
 
 mod squads;
@@ -357,6 +366,8 @@ pub struct Session {
     /// Ulotna zgoda dla bieżącej pozycji, oddzielnie dla hosta i gościa.
     phase_ready: [bool; 2],
     clock: MatchClock,
+    /// Ostatni wybór hosta zostaje na czas rozłączenia, tylko w tej sesji.
+    host_mat: Option<String>,
     squad_verifier: Option<SquadVerifier>,
     squads: squads::Exchange,
     squad_nonce: Option<icewing_core::state::Secret32>,
@@ -397,6 +408,13 @@ pub struct Session {
 }
 
 const MATCH_TIME: Duration = Duration::from_secs(75 * 60);
+
+fn valid_mat_id(id: &str) -> bool {
+    (1..=96).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
 
 fn clock_phase(st: &GameState) -> bool {
     use icewing_core::state::Phase;
@@ -492,15 +510,15 @@ impl Session {
             clock = MatchClock::default();
         }
         let loaded = match &config.secrets_path {
-            Some(p) if p.exists() => {
-                let bytes = std::fs::read(p)
-                    .map_err(|e| SessionError(format!("odczyt {}: {e}", p.display())))?;
-                Some(
+            Some(p) => match read(p) {
+                Ok(bytes) => Some(
                     Secrets::from_bytes(&bytes)
                         .map_err(|e| SessionError(format!("{}: {e}", p.display())))?,
-                )
-            }
-            _ => None,
+                ),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(SessionError(format!("odczyt {}: {e}", p.display()))),
+            },
+            None => None,
         };
         // Gość bez zapisu nie zna jeszcze `game_id`: sekrety z pliku zostają do migawki.
         let fresh_guest = me == PlayerId::Guest && state.seq == 0 && log.is_empty();
@@ -540,6 +558,7 @@ impl Session {
             scripted: config.scripted,
             phase_ready: [false; 2],
             clock,
+            host_mat: None,
             squad_verifier: config.squad_verifier,
             squads: squads::Exchange::default(),
             squad_nonce,
@@ -664,6 +683,36 @@ impl Session {
         if stopped || (running && periodic && self.clock.started.is_some()) {
             self.autosave();
         }
+    }
+
+    /// Host podaje nazwę wyświetlanej maty. Wysyłamy tylko zmianę lub ponowną synchronizację.
+    pub fn set_host_mat(&mut self, id: &str) {
+        if self.me != PlayerId::Host || self.host_mat.as_deref() == Some(id) || !valid_mat_id(id) {
+            return;
+        }
+        self.host_mat = Some(id.to_owned());
+        self.send_host_mat();
+    }
+
+    fn send_host_mat(&self) {
+        if let Link::Live { conn } = self.link
+            && let Some(id) = &self.host_mat
+        {
+            self.net.send(NetCommand::SendOn {
+                conn,
+                frame: Frame::HostMat(id.clone()),
+            });
+        }
+    }
+
+    /// Ostatnia publiczna nazwa maty wspólna dla graczy i obserwatora.
+    pub fn host_mat(&self) -> Option<&str> {
+        self.host_mat.as_deref()
+    }
+
+    /// Tylko dla gościa. Klient wyszukuje tę nazwę w swoim katalogu mat.
+    pub fn remote_mat(&self) -> Option<&str> {
+        self.host_mat().filter(|_| self.me == PlayerId::Guest)
     }
 
     pub fn link_state(&self) -> LinkState {
@@ -1112,6 +1161,7 @@ impl Session {
     }
 
     /// Jak [`Session::poll`], ale czeka na pierwsze zdarzenie najwyżej `timeout` (CLI, testy).
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn poll_timeout(&mut self, timeout: Duration) -> Vec<SessionEvent> {
         if self.events.is_empty()
             && let Some(ev) = self.net.recv_timeout(timeout)
@@ -1190,6 +1240,11 @@ impl Session {
             }
             // Wskazanie nie zmienia stanu, więc i automatów nie rusza.
             NetEvent::Frame(Frame::Signal(s)) => self.on_signal(s),
+            NetEvent::Frame(Frame::HostMat(id)) => {
+                if self.me == PlayerId::Guest && self.is_live() && valid_mat_id(&id) {
+                    self.host_mat = Some(id);
+                }
+            }
             NetEvent::Frame(frame) => {
                 self.on_frame(frame);
                 self.automate();
@@ -1343,6 +1398,7 @@ impl Session {
         self.net.send(NetCommand::SendOn { conn, frame });
         // Kolejne `Commit` idą tym samym strumieniem za odpowiedzią, więc gość jest zgodny.
         self.link = Link::Live { conn };
+        self.send_host_mat();
         self.send_squad_offer();
         self.emit(SessionEvent::Synced {
             seq: self.state.seq,
@@ -1758,7 +1814,7 @@ impl Session {
         let Some(path) = self.secrets_path.clone() else {
             return true;
         };
-        if let Err(e) = write_atomic(&path, &self.secrets.to_bytes()) {
+        if let Err(e) = write_atomic(&path, self.secrets.to_bytes().as_slice()) {
             self.emit(SessionEvent::Error(format!(
                 "zapis sekretów {}: {e}",
                 path.display()
@@ -1789,6 +1845,7 @@ fn make_hello(name: &str, data: &DataVersion, state: &GameState, instance: u64) 
 }
 
 /// Zapis przez plik tymczasowy i zmianę nazwy, żeby przerwanie nie zostawiło połowy pliku.
+#[cfg(not(target_arch = "wasm32"))]
 fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
@@ -1818,6 +1875,7 @@ fn frame_name(f: &Frame) -> &'static str {
         Frame::Squads { .. } => "Squads",
         Frame::SquadRejected(_) => "SquadRejected",
         Frame::PauseClock { .. } => "PauseClock",
+        Frame::HostMat(_) => "HostMat",
     }
 }
 

@@ -8,12 +8,19 @@ use bevy::prelude::*;
 pub(super) const AIM_TIME: f32 = 0.235;
 const SCALE: f32 = 17.2945;
 
+#[derive(Clone, Copy, PartialEq)]
+enum Orientation {
+    Forward,
+    Reverse,
+    Pitch,
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Mount {
     indices: &'static [(usize, usize)],
     pivot: Vec3,
     tips: &'static [Vec3],
-    backwards: bool,
+    orientation: Orientation,
 }
 
 impl Mount {
@@ -22,12 +29,34 @@ impl Mount {
     }
 
     fn rest(self) -> Quat {
-        if self.backwards {
+        if self.orientation == Orientation::Reverse {
             let mean =
                 self.tips.iter().copied().sum::<Vec3>() / self.tips.len() as f32 - self.pivot;
             Quat::from_rotation_y((-mean.x).atan2(-mean.z))
         } else {
             Quat::IDENTITY
+        }
+    }
+
+    fn sector(self, heading: Quat) -> Quat {
+        // Między panelem a kabiną TIE/rb moduł obraca się wokół osi X.
+        if self.orientation == Orientation::Pitch {
+            Quat::from_rotation_x((heading * Vec3::Z).z.clamp(-1., 1.).acos())
+        } else {
+            heading
+        }
+    }
+
+    pub fn aim(self, heading: Quat) -> Quat {
+        // Po obrocie ograniczenie wychyłu na boki chroni przed
+        // przeciągnięciem luf przez kabinę przy celowaniu w skraj łuku.
+        if self.orientation == Orientation::Pitch {
+            let dir = heading * Vec3::NEG_Z;
+            let sweep = if dir.z > 0. { std::f32::consts::PI } else { 0. };
+            let yaw = (-dir.x).clamp(-0.15, 0.15).asin();
+            Quat::from_rotation_x(sweep) * Quat::from_rotation_y(yaw)
+        } else {
+            heading
         }
     }
 
@@ -192,7 +221,8 @@ pub(in crate::table) fn track(
                 .iter()
                 .rev()
                 .find(|a| a.entity == id && a.index == i);
-            let heading = aim.map_or(rest, |a| rest.slerp(a.heading, a.weight));
+            let rest = m.sector(rest);
+            let heading = aim.map_or(rest, |a| rest.slerp(m.aim(a.heading), a.weight));
             m.pose(heading, aim.map_or(0., |a| a.kick))
         });
         if let Some(b) = battery {
@@ -249,7 +279,7 @@ pub(in crate::table) struct Joint;
 
 pub(super) fn origin(m: Mount, direction: Quat, index: usize, model: Transform) -> Vec3 {
     let v = m.tips[index % m.tips.len()];
-    model.transform_point(m.pose(direction, 0.).transform_point(v / SCALE))
+    model.transform_point(m.pose(m.aim(direction), 0.).transform_point(v / SCALE))
 }
 
 pub(super) fn muzzle_points(
@@ -293,6 +323,26 @@ pub(super) fn muzzle_points(
 mod tests {
     use super::*;
     use bevy::mesh::{Indices, PrimitiveTopology};
+
+    #[test]
+    fn heavy_pod_turns_between_the_wing_and_cockpit() {
+        let mount = catalog("firstordertierbheavy", 21524)[0];
+        let scale = Transform::from_scale(Vec3::splat(SCALE));
+        for i in 0..=20 {
+            let facing = Quat::from_rotation_y(std::f32::consts::PI * i as f32 / 20.);
+            let pose = mount.pose(mount.sector(facing), 0.);
+            let tip = scale.transform_point(pose.transform_point(mount.tips[0] / SCALE));
+            assert!((tip.x - mount.pivot.x).abs() < 0.001);
+            if i == 10 {
+                assert!(tip.y > 15.);
+            }
+            if i == 20 {
+                assert!(tip.z > 15.);
+            }
+        }
+        let front = origin(mount, Quat::from_rotation_y(0.52), 0, scale);
+        assert!(front.z < -14. && (front.y + 4.6).abs() < 0.01);
+    }
 
     #[test]
     fn double_arc_uses_the_opposite_gun_and_turns_about_the_actual_socket() {
@@ -360,7 +410,9 @@ mod tests {
                 for i in 0..m.tips.len() {
                     let tip = origin(m, Quat::IDENTITY, i, pose);
                     assert!(tip.z < pivot.z, "{ship}");
-                    assert!(tip.distance(m.tips[i]) < 0.001 || m.backwards);
+                    assert!(
+                        tip.distance(m.tips[i]) < 0.001 || m.orientation == Orientation::Reverse
+                    );
                 }
             }
         }

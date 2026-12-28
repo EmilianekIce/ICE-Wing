@@ -4,6 +4,8 @@ use crate::action::ShipAction;
 use crate::squad::BarEntry;
 use crate::state::ActionKind;
 
+mod available_actions;
+
 const STRAIGHT: Maneuver = Maneuver::straight(1);
 
 fn ship(initiative: u8, kinds: &[ActionKind]) -> ShipCard {
@@ -380,12 +382,6 @@ fn nantex() -> ShipCard {
     c
 }
 
-fn tractor_choice(choice: u8) -> Action {
-    Action::AbilityInput {
-        input: crate::action::AbilityInput::Option(choice),
-    }
-}
-
 #[test]
 fn xwa_pinpoint_pays_then_rotates_then_moves_before_other_effects() {
     use rules::TurretFacing::{Front, Left, Rear};
@@ -489,6 +485,7 @@ fn xwa_pinpoint_pays_then_rotates_then_moves_before_other_effects() {
 fn xwa_pinpoint_remembers_an_earlier_tractor_even_after_removal() {
     let mut g = fixture(vec![nantex()]);
     g.give(1, Token::Tractor, 1);
+    g.ok(HOST, tractor_choice(0));
     g.ok(
         HOST,
         Action::RemoveToken {
@@ -510,7 +507,9 @@ fn xwa_pinpoint_remembers_an_earlier_tractor_even_after_removal() {
 #[test]
 fn xwa_pinpoint_boost_cannot_cross_an_asteroid() {
     let mut g = G::new();
-    g.squad_of(HOST, vec![nantex()]);
+    let mut ship = nantex();
+    ship.program = ron::from_str("(passives:[(hook:RepositionAcrossObstacles)])").unwrap();
+    g.squad_of(HOST, vec![ship]);
     g.squad(GUEST, &[5]);
     g.face_off(160);
     g.setup_obstacles("coreasteroid0", Pose::default());

@@ -412,6 +412,22 @@ pub enum Action {
     ResolveObstacle {
         ship: ObjectId,
     },
+    /// Położenie rewersem do góry. PlaceObstacle zachowuje znaczenie awersu
+    /// i swój numer w logach wcześniejszych wersji.
+    PlaceObstacleFlipped {
+        id: ObjectId,
+        pose: Pose,
+    },
+}
+
+impl Action {
+    pub fn place_obstacle(id: ObjectId, pose: Pose, flipped: bool) -> Self {
+        if flipped {
+            Self::PlaceObstacleFlipped { id, pose }
+        } else {
+            Self::PlaceObstacle { id, pose }
+        }
+    }
 }
 
 /// Wejście gracza dla czekającego przebiegu zdolności (`Action::AbilityInput`, P-D14 pkt 4).
@@ -935,6 +951,11 @@ pub enum Event {
     },
     ActionSkipped {
         ship: ObjectId,
+    },
+    MissionDrawn {
+        roll: RollId,
+        scenario: crate::rules::mission::Scenario,
+        draw: u32,
     },
 }
 

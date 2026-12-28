@@ -277,6 +277,10 @@ pub(crate) fn gained(
     token: Token,
     fx: &mut Effects,
 ) {
+    if token == Token::Tractor {
+        super::ability::steps_move::queue_tractor(state, actor, id, 1, fx);
+        return;
+    }
     // Disruptor prevents the gain itself, including any subsequent triggers.
     if token == Token::Jam
         && state.ship(id).is_some_and(|s| {

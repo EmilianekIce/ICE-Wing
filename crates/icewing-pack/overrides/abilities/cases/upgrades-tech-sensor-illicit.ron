@@ -373,8 +373,6 @@
             steps: [
                 Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 1)),
                 Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 2)),
-                Fail(Host, UseCardAbility(ship: 1, card: Upgrade(1), ability: 3)),
-                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 1)),
                 Do(Host, UseCardAbility(ship: 1, card: Upgrade(1), ability: 3)),
                 Do(Host, ResolveDevice(target: 1)),
             ],
@@ -391,6 +389,8 @@
             ])],
             phase: Some(System),
             steps: [
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 1), CannotPay),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 2), CannotPay),
                 Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
                 Waiting(Host),
                 Fail(Host, AbilityInput(input: Card(Upgrade(3)))),

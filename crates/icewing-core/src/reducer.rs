@@ -93,6 +93,18 @@ pub(crate) fn reduce_with_rules(
     action: &Action,
     legacy: bool,
 ) -> Result<Vec<Event>, ActionError> {
+    // W trakcie uzgadniania wyniku nie może się zmienić pula scenariuszy.
+    if let Some((&roll, _)) = state
+        .rolls
+        .iter()
+        .find(|(_, r)| r.spec == RollSpec::Mission)
+        && !matches!(
+            action,
+            Action::RollContribute { .. } | Action::RollReveal { .. } | Action::Chat { .. }
+        )
+    {
+        return Err(ActionError::RollPending(roll));
+    }
     // Po zakończeniu partii nie można już wnieść wkładu ani ujawnić wyniku.
     // Nawet przed wkładem obrażenia mogą jeszcze zmienić zwycięzcę.
     if state.phase == Phase::End
@@ -273,8 +285,9 @@ pub(crate) fn reduce_with_rules(
                 op.map_or(Stack::Keep, Stack::one),
             )
         }
-        Action::PlaceObstacle { id, pose } => {
-            let op = rules::obstacle::place(state, actor, *id, *pose);
+        Action::PlaceObstacle { id, pose } | Action::PlaceObstacleFlipped { id, pose } => {
+            let flipped = matches!(action, Action::PlaceObstacleFlipped { .. });
+            let op = rules::obstacle::place(state, actor, *id, *pose, flipped);
             (
                 vec![Event::ObstaclePlaced {
                     player: actor,
@@ -286,7 +299,11 @@ pub(crate) fn reduce_with_rules(
         }
         Action::SetScenario { scenario } => {
             let stack = if state.mission.scenario != *scenario {
-                Stack::one(state.mission.select(*scenario))
+                let mut ops = vec![state.mission.select(*scenario)];
+                if let Some(roll) = mission::retire_draw(state) {
+                    ops.push(UndoOp::MissionOverride { roll });
+                }
+                Stack::Push(ops)
             } else {
                 Stack::Keep
             };
@@ -1658,10 +1675,11 @@ fn revert(
             t.pose = Some(*pose);
             Some(None)
         }
-        UndoOp::ObstacleSelection { .. } | UndoOp::ObstaclePose { .. } => {
-            obstacle::undo(state, author, op).map(|()| None)
-        }
+        UndoOp::ObstacleSelection { .. }
+        | UndoOp::ObstaclePose { .. }
+        | UndoOp::ObstacleFlipped { .. } => obstacle::undo(state, author, op).map(|()| None),
         UndoOp::Scenario { .. }
+        | UndoOp::MissionOverride { .. }
         | UndoOp::Caches { .. }
         | UndoOp::HalfPoints { .. }
         | UndoOp::MissionPoint { .. }
@@ -2233,7 +2251,8 @@ fn use_ability(
         | CardSlot::Condition(_)
         | CardSlot::Damage(_)
         | CardSlot::Obstacle(_)
-        | CardSlot::Device(_) => {
+        | CardSlot::Device(_)
+        | CardSlot::Tractor => {
             return Err(ActionError::InvalidAbility);
         }
         CardSlot::Upgrade(i) => {
@@ -2318,8 +2337,18 @@ fn use_ability(
                             events: Vec::new(),
                             ops: Vec::new(),
                         };
-                        for _ in 0..delta.unsigned_abs() {
-                            rules::token_gained(state, actor, id, token, &mut fx);
+                        if token == Token::Tractor {
+                            rules::ability::steps_move::queue_tractor(
+                                state,
+                                actor,
+                                id,
+                                u16::from(delta.unsigned_abs()),
+                                &mut fx,
+                            );
+                        } else {
+                            for _ in 0..delta.unsigned_abs() {
+                                rules::token_gained(state, actor, id, token, &mut fx);
+                            }
                         }
                         events.extend(fx.events);
                         undo.extend(fx.ops);
@@ -2580,6 +2609,31 @@ fn reveal_roll(
     let PendingRoll { owner, spec, .. } = state.rolls.remove(&roll).ok_or(missing)?;
     let game_id = state.game_id;
     Ok(match spec {
+        RollSpec::Mission => {
+            let mut stream = RollStream::for_roll(game_id, roll, seed_a, &seed_b);
+            let scenario = mission::draw_scenario(state.mission.scenario, &mut stream);
+            let draw = state.mission_draw().unwrap_or_default().saturating_add(1);
+            mission::retire_draw(state);
+            state.mission.select(scenario);
+            state.roll_results.insert(
+                roll,
+                RollResult {
+                    owner,
+                    outcome: RollOutcome::Mission {
+                        scenario,
+                        draw,
+                        active: true,
+                    },
+                },
+            );
+            // Zamiast cofania jawnego wyniku gracze mogą zainicjować kolejny rzut.
+            fx.ops.push(UndoOp::Sealed);
+            Event::MissionDrawn {
+                roll,
+                scenario,
+                draw,
+            }
+        }
         RollSpec::FriendlyOverlap { ship } => {
             let mut stream = RollStream::for_roll(game_id, roll, seed_a, &seed_b);
             let color = DieColor::Red;
@@ -2851,6 +2905,11 @@ fn faces_of(d: Drawn) -> Vec<DieFace> {
 /// Poprawność opisu rzutu. Przerzut: tylko własny, ujawniony rzut kośćmi, indeksy rosnąco.
 fn check_roll_spec(state: &GameState, actor: PlayerId, spec: &RollSpec) -> Result<(), ActionError> {
     match spec {
+        RollSpec::Mission => {
+            if let Some(&roll) = state.rolls.keys().next() {
+                return Err(ActionError::RollPending(roll));
+            }
+        }
         RollSpec::Dice { count, .. } => {
             if !(1..=MAX_DICE).contains(count) {
                 return Err(ActionError::InvalidRollSpec);

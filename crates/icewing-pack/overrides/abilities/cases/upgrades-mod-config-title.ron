@@ -1221,7 +1221,7 @@
                 Do(Host, EndDiceStep),
                 Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
             ],
-            expect: [Tokens(2, Tractor, 1)],
+            expect: [Tokens(2, Tractor, 1), Waiting(Some(Host))],
         ),
         (
             name: "Shadow Caster cannot tractor after a miss",

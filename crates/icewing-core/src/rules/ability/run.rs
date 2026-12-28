@@ -161,6 +161,11 @@ fn drive_queue(state: &mut GameState, fx: &mut Effects, mut obstacle_first: bool
                 }
                 obstacle_first = false;
                 let q = state.abilities.queue.remove(0);
+                if q.src.card == crate::signal::CardSlot::Tractor
+                    && !super::steps_move::tractor_allowed(state, q.src.ship)
+                {
+                    continue;
+                }
                 if obstacle_effects::lost(state, q.src) {
                     continue;
                 }
@@ -568,7 +573,9 @@ pub(crate) fn input(
             let step = usize::from(f.pc)
                 .checked_sub(f.cost.len())
                 .and_then(|i| f.steps.get(i));
-            if let Some(Step::SelectStartingDamage) = step {
+            if f.tractor_move() {
+                flow = super::steps_move::tractor_move(state, fx, &f, *k)?;
+            } else if let Some(Step::SelectStartingDamage) = step {
                 let Some(kind) = super::steps_damage::ship_damage_options(state, f.owner)
                     .get(usize::from(*k))
                     .copied()
@@ -596,8 +603,6 @@ pub(crate) fn input(
                 flow = super::super::devices::equipment::choose(state, fx, &f, step, *k)?;
             } else if let Some(Step::Reposition(kind)) = step {
                 super::steps_move::reposition(state, fx, &f, *kind, *k)?;
-            } else if let Some(Step::PinpointTractorArray) = step {
-                super::steps_move::tractor_move(state, fx, &f, *k)?;
             } else if let Some(
                 s @ (Step::ChangeDial(..)
                 | Step::ChangeSpeed(_)
@@ -1336,7 +1341,7 @@ pub(crate) fn action_done(
         f.ctx.group_action.get_or_insert((ship, kind));
         f.ctx.attempted = true;
         // XWA FAQ s. 39: najpierw cała akcja obrotu, potem ruch za
-        // pierwsze tractored, dopiero dalej inne zdolności z kolejki.
+        // traktor, dopiero dalej inne zdolności z kolejki.
         if let Some((
             owner,
             Wait::Action {
@@ -1345,7 +1350,13 @@ pub(crate) fn action_done(
             },
         )) = f.wait
         {
-            set_wait(state, fx, i, owner, super::steps_move::tractor_choices());
+            set_wait(
+                state,
+                fx,
+                i,
+                owner,
+                Wait::Option(super::steps_move::tractor_choices()),
+            );
             return;
         }
         f.wait = None;

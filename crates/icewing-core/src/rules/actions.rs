@@ -8,8 +8,8 @@
 //! ACT-*, STR-5, TL-*, JAM-1, ION-5, END-4 w docs/flycasual-port.md; odstępstwa XWA wg
 //! docs/rules-notes.md p. 10 i 15 oraz RR ACTIONS, LOCK, JAM, COORDINATE, RELOAD, CLOAK).
 //!
-//! Akcji nikt nie proponuje: gracz wybiera ją z menu statku, silnik pilnuje legalności (b) i
-//! liczy skutki (a) w jednym wpisie logu, cofanym jednym `Undo`.
+//! Pasek pokazuje dostępne teraz rodzaje i kolory akcji. Cel i wariant wybiera gracz.
+//! Silnik pilnuje legalności i liczy skutki w jednym wpisie logu, cofanym jednym `Undo`.
 //!
 //! Gałęzie:
 //! - STR-5 (`StressRule.cs:66-72`, RR STRESS): statek ze stresem nie wykonuje akcji. Wyjątki z
@@ -23,8 +23,8 @@
 //!   (FlyCasual po wykonaniu i bez kosztu przy porażce). Kolor podaje akcja (z paska akcji albo
 //!   karty w danych, jak `ExecuteManeuverAs`), więc zmiany koloru przez karty (ACT-9) wybiera
 //!   gracz.
-//! - ACT-5 USER (U1): akcji łączonej nikt nie proponuje; gracz klika ją jako kolejną
-//!   `PerformAction` w kolorze łączenia.
+//! - ACT-5 USER: akcja łączona pojawia się po udanej pierwszej akcji. Gracz klika ją jako
+//!   kolejną `PerformAction` w kolorze łączenia.
 //! - ACT-6, P5 (decyzja 12a): RR stosuje blokady stresu, jonizacji i "raz na rundę" do każdej
 //!   akcji, także darmowej z karty, więc `PerformAction` jest każdą akcją statku w każdej
 //!   fazie. Po najechaniu na statek obowiązują ograniczenia z `activation`.
@@ -62,6 +62,9 @@ use super::tokens::{break_locks, cloaked, gain, gained, ionized};
 use super::{Effects, RuleError};
 use crate::ability::Hook;
 use crate::squad::{BarEntry, BarKind};
+
+mod available;
+pub use available::available_actions;
 
 /// Sloty kart, które przeładowanie może odnowić (RR RELOAD).
 const RELOAD_SLOTS: [&str; 3] = ["Torpedo", "Missile", "Device"];

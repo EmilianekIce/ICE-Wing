@@ -13,9 +13,12 @@
 
 use std::path::PathBuf;
 
+#[cfg(not(target_arch = "wasm32"))]
 use bevy::ecs::system::NonSendMarker;
 use bevy::prelude::*;
-use bevy::window::{Monitor, MonitorSelection, PrimaryWindow, WindowPosition};
+use bevy::window::PrimaryWindow;
+#[cfg(not(target_arch = "wasm32"))]
+use bevy::window::{Monitor, MonitorSelection, WindowPosition};
 use bevy_egui::EguiContexts;
 use bevy_egui::egui::{
     self, CornerRadius, Id, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
@@ -26,10 +29,13 @@ use super::anim::{self, UiClock};
 use super::game_menu::{Overlays, modal, raise};
 use super::theme::{self, Theme};
 use super::widgets::{self as w, Glyph, Kind, button};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::data_update::WindowSettings;
 use crate::data_update::{
     AppSettings, CardData, CardView, CheckState, DiceSkin, FILL_PCT, GraphicsPreset,
-    GraphicsSettings, LIGHT_PCT, MAT_STARS, SUN_ELEVATION, WindowSettings, auto_scale_pct,
+    GraphicsSettings, LIGHT_PCT, MAT_STARS, SUN_ELEVATION, auto_scale_pct,
 };
+use crate::game::Game;
 use crate::pack::{MatEntry, Pack};
 use crate::scene;
 use crate::sound::{Mixer, SoundGroup};
@@ -100,6 +106,7 @@ fn fit_scale(pct: u16, width: u32, height: u32, journal: bool) -> f32 {
 pub fn apply_scale(
     mut contexts: EguiContexts,
     settings: Res<AppSettings>,
+    panels: Res<super::layout::LayoutState>,
     window: Query<&Window, With<PrimaryWindow>>,
     mut configured: Local<bool>,
 ) -> Result {
@@ -122,7 +129,7 @@ pub fn apply_scale(
         pct,
         window.physical_width(),
         window.physical_height(),
-        settings.show_journal,
+        settings.show_journal || panels.chat_open,
     ) / native;
     if (ctx.zoom_factor() - zoom).abs() > 1e-3 {
         info!(
@@ -140,6 +147,7 @@ pub fn apply_scale(
 /// zmaksymalizowane, czyli w rozdzielczości monitora). Rozmiar i położenie ustawia `main.rs`
 /// przy tworzeniu okna; tu raz, gdy okno i monitory już są: maksymalizacja i powrót na środek
 /// monitora głównego, gdy zapamiętane położenie nie leży na żadnym monitorze (odłączony ekran).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn restore_window(
     mut window: Query<&mut Window, With<PrimaryWindow>>,
     monitors: Query<&Monitor>,
@@ -181,6 +189,7 @@ pub fn restore_window(
 }
 
 /// Czy okno (lewy górny róg, rozmiar) pokazuje co najmniej 100 x 50 px na którymś monitorze.
+#[cfg(any(test, not(target_arch = "wasm32")))]
 fn window_visible(pos: IVec2, size: IVec2, monitors: &[(IVec2, IVec2)]) -> bool {
     monitors.iter().any(|&(mp, ms)| {
         let lo = pos.max(mp);
@@ -194,6 +203,7 @@ fn window_visible(pos: IVec2, size: IVec2, monitors: &[(IVec2, IVec2)]) -> bool 
 /// maksymalizację przy starcie nie zapisują stanów pośrednich); okno zminimalizowane się nie
 /// liczy. Stan maksymalizacji z winit (Bevy go nie odczytuje), więc system biegnie w wątku
 /// głównym.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn track_window(
     window: Query<(Entity, &Window), With<PrimaryWindow>>,
     file: Res<SettingsFile>,
@@ -551,6 +561,7 @@ pub fn settings_window(
     mut contexts: EguiContexts,
     mut overlays: ResMut<Overlays>,
     mut settings: ResMut<AppSettings>,
+    game: Res<Game>,
     mut card: ResMut<CardData>,
     mut pack: ResMut<Pack>,
     mut mixer: ResMut<Mixer>,
@@ -707,7 +718,9 @@ pub fn settings_window(
                     gfx_row(ui, t::SET_REFLECTIONS, None, &mut g.reflections);
                     gfx_row(ui, t::SET_BLOOM, None, &mut g.bloom);
                     gfx_row(ui, t::SET_SSAO, Some(t::SET_SSAO_HINT), &mut g.ssao);
-                    mat_popup = mat_row(ui, &mut s.mat, &pack.mats(), overlays.mat_list);
+                    let remote_mat = game.session.as_ref().and_then(|s| s.remote_mat());
+                    mat_popup =
+                        mat_row(ui, &mut s.mat, &pack.mats(), remote_mat, overlays.mat_list);
                     section_caption(ui, t::SETTINGS_LIGHT);
                     light_section(ui, &mut s.graphics);
                     section_caption(ui, t::SETTINGS_ADVANCED);
@@ -718,7 +731,9 @@ pub fn settings_window(
                         t::SET_ADVANCED_HINT,
                         &mut s.advanced,
                     );
-                    section_caption(ui, t::SETTINGS_DATA);
+                    if !cfg!(target_arch = "wasm32") || s.advanced {
+                        section_caption(ui, t::SETTINGS_DATA);
+                    }
                     #[cfg(feature = "self-update")]
                     bool_row(
                         ui,
@@ -727,6 +742,7 @@ pub fn settings_window(
                         t::AUTO_UPDATE_APP_HINT,
                         &mut s.auto_update_app,
                     );
+                    #[cfg(not(target_arch = "wasm32"))]
                     bool_row(
                         ui,
                         "updates",
@@ -919,12 +935,28 @@ fn sun_wheel(ui: &mut Ui, azimuth: &mut u16, elevation: u16) {
 /// z listy domyślnych w `scene.rs`). Lista w dwóch grupach wg wymiarów grafiki w paczce:
 /// "High resolution" i "Standard". `open`: lista rozwinięta (krok skryptu
 /// `UiOpen("settings.mat")`). Zwraca identyfikator popupu listy (do trzymania go nad oknem).
-fn mat_row(ui: &mut Ui, mat: &mut String, mats: &[MatEntry], open: bool) -> Id {
+fn mat_row(
+    ui: &mut Ui,
+    mat: &mut String,
+    mats: &[MatEntry],
+    remote: Option<&str>,
+    open: bool,
+) -> Id {
     let label = |m: &str| match m {
         "" => t::MAT_DEFAULT_LABEL.to_string(),
         MAT_STARS => t::MAT_STARS_LABEL.to_string(),
         m => scene::mat_label(m),
     };
+    if let Some(id) = remote {
+        setting_row(ui, t::SET_HOST_MAT, Some(t::SET_MAT_HINT), |ui| {
+            if id == MAT_STARS || mats.iter().any(|e| e.name == id) {
+                ui.label(label(id));
+            } else {
+                ui.label(t::MAT_MISSING_LABEL);
+            }
+        });
+        return Id::NULL;
+    }
     let mut popup = Id::NULL;
     setting_row(ui, t::SET_MAT, Some(t::SET_MAT_HINT), |ui| {
         let r = egui::ComboBox::from_id_salt("ui2_set_mat")

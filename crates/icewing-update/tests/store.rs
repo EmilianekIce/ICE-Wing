@@ -185,6 +185,29 @@ fn base(pack: &Path) -> PackData {
 }
 
 #[test]
+fn read_only_web_bundle_matches_desktop_without_mutating_sources() {
+    for with_snapshot in [true, false] {
+        let tmp = Tmp::new("web-bundle");
+        let (pack, effective) = make_pack(&tmp.0, with_snapshot);
+        let before = snapshot(&pack);
+        let web = Store::from_bundle(&pack).unwrap();
+        let desktop = open(&tmp.0.join("store")).startup(Some(&pack));
+        assert_eq!(to_hex(&web.data_hash), effective);
+        assert_eq!(web.data_hash, desktop.data_hash);
+        assert_eq!(web.base_hash, desktop.base_hash);
+        assert_eq!(web.yasb_sha, desktop.yasb_sha);
+        assert_eq!(snapshot(&pack), before);
+        if with_snapshot {
+            std::fs::write(pack.join("yasb").join(SHA_A).join(EN_FILE), b"changed").unwrap();
+            assert!(matches!(
+                Store::from_bundle(&pack),
+                Err(StoreError::Rejected(_))
+            ));
+        }
+    }
+}
+
+#[test]
 fn first_start_offline_gives_bundled_with_effective_hash() {
     let t = Tmp::new("bundled");
     let (pack, effective) = make_pack(t.path(), true);
@@ -208,6 +231,44 @@ fn first_start_offline_gives_bundled_with_effective_hash() {
     let a2 = store.startup(Some(&pack));
     assert_eq!(a2.data_hash_hex(), effective);
     assert_eq!(store.versions().len(), 1);
+}
+
+#[test]
+fn yasb_links_only_accept_the_active_snapshot() {
+    let t = Tmp::new("yasb-links");
+    let (pack, _) = make_pack(t.path(), true);
+    let ds = t.path().join("ds");
+    let mut store = open(&ds);
+    let mut data = store.startup(Some(&pack)).data.unwrap();
+    assert!(Store::yasb_links(&data, None, Some(&pack)).is_ok());
+
+    let dir = ds.join("yasb").join(SHA_A);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (common, en) = yasb_files();
+    std::fs::write(dir.join(COMMON_FILE), &common).unwrap();
+    std::fs::write(dir.join(EN_FILE), en).unwrap();
+    assert!(Store::yasb_links(&data, Some(&ds), None).is_ok());
+
+    // Prawidłowe źródła o innej treści pod tym samym SHA nie pasują do wersji kart.
+    std::fs::write(dir.join(EN_FILE), yasb_variant("other").1).unwrap();
+    let path = ds.to_string_lossy();
+    assert!(
+        Store::yasb_links(&data, Some(&ds), None)
+            .is_err_and(|e| e.contains("XWS") && !e.contains(path.as_ref()))
+    );
+    assert!(Store::yasb_links(&data, Some(&ds), Some(&pack)).is_ok());
+
+    // Nawet jeśli taka ścieżka prowadzi do właściwej migawki, nie jest to SHA.
+    data.manifest.yasb.as_mut().unwrap().sha = format!("../yasb/{SHA_A}");
+    assert!(Store::yasb_links(&data, None, Some(&pack)).is_err());
+
+    std::fs::write(dir.join(EN_FILE), [0xff]).unwrap();
+    let info = data.manifest.yasb.as_mut().unwrap();
+    info.sha = SHA_A.into();
+    info.content_hash = overlay::yasb_content_hash(&common, &[0xff]);
+    assert!(Store::yasb_links(&data, Some(&ds), None).is_err());
+    data.manifest.yasb = None;
+    assert!(Store::yasb_links(&data, None, Some(&pack)).is_err());
 }
 
 #[test]

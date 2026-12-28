@@ -159,7 +159,8 @@ pub(super) fn objectives(
 enum Model {
     Satellite,
     Crate,
-    Obstacle(&'static str),
+    // Strona jest częścią klucza encji i siatki, również przy odbiciu bez ruchu.
+    Obstacle(&'static str, bool),
     Device(DeviceKind),
 }
 
@@ -174,8 +175,8 @@ pub(super) struct Miniature(Id, Model);
 
 /// Podpory korzystają z wierzchołków tego samego modelu co scena.
 /// Odczyt przy zajęciu nowej pozycji, poza pętlą nieruchomej figurki.
-pub(super) fn surface_points(xws: &'static str) -> Vec<Vec3> {
-    let (mesh, _) = miniatures::build(Model::Obstacle(xws));
+pub(super) fn surface_points(xws: &'static str, flipped: bool) -> Vec<Vec3> {
+    let (mesh, _) = miniatures::build(Model::Obstacle(xws, flipped));
     mesh.attribute(Mesh::ATTRIBUTE_POSITION)
         .and_then(|v| v.as_float3())
         .into_iter()
@@ -196,7 +197,7 @@ fn pieces(st: &GameState) -> BTreeMap<Miniature, Pose> {
     let terrain = st.obstacles.tokens.iter().filter_map(|t| {
         let def = obstacle::lookup(&t.xws)?;
         Some((
-            Miniature(Id::Object(t.id), Model::Obstacle(def.xws)),
+            Miniature(Id::Object(t.id), Model::Obstacle(def.xws, t.flipped())),
             t.pose?,
         ))
     });
@@ -219,18 +220,24 @@ impl Miniature {
         let (height, yaw, roll) = match self.1 {
             Model::Satellite => (11., seconds * 0.19 + 0.2 * phase, 0.095),
             Model::Crate => (9., 0.11 * sway, 0.065),
-            Model::Obstacle(_) => (1.9, 0.035 * sway, 0.023),
+            Model::Obstacle(..) => (1.9, 0.035 * sway, 0.023),
             Model::Device(kind) if kind.is_bomb() || kind.is_mine() => (10., 0.09 * sway, 0.06),
             Model::Device(_) => (8., 0.07 * sway, 0.053),
         };
         tr.translation.y = height + 0.68 * (phase + seconds * 1.34).cos();
-        if let Model::Obstacle(xws) = self.1
+        if let Model::Obstacle(xws, _) = self.1
             && obstacle::lookup(xws).is_some_and(|o| o.kind == obstacle::ObstacleKind::Gas)
         {
             tr.scale.y = 1. + 0.092 * sway + 0.047 * (seconds * 1.63 + phase * 2.).cos();
         }
-        tr.rotate_local_y(yaw);
-        tr.rotate_local_z(roll * (phase + seconds).sin());
+        // Odbicie lokalnego X odwraca kierunek kołysania wokół Y i Z.
+        let sign = if matches!(self.1, Model::Obstacle(_, true)) {
+            -1.
+        } else {
+            1.
+        };
+        tr.rotate_local_y(sign * yaw);
+        tr.rotate_local_z(sign * roll * (phase + seconds).sin());
         tr
     }
 }
@@ -299,7 +306,7 @@ pub(super) fn scenery(
         }
         // Pomiar od krawędzi podstawki w jej własnym układzie.
         let margin = match key.1 {
-            Model::Obstacle(_) => 23.,
+            Model::Obstacle(..) => 23.,
             Model::Satellite => 13.,
             _ => 9.,
         };
@@ -315,7 +322,7 @@ pub(super) fn scenery(
         // Skała i wrak pozostają pod kadłubem także w trakcie dolotu.
         // Płytka wsuwa się pod bryłę. Nie zdradzamy, który statek ma
         // podpory, zanim gracz zdecyduje o otwarciu karty.
-        if let Miniature(Id::Object(id), Model::Obstacle(xws)) = key
+        if let Miniature(Id::Object(id), Model::Obstacle(xws, _)) = key
             && obstacle::lookup(xws).is_some_and(|o| {
                 matches!(
                     o.kind,
@@ -384,6 +391,35 @@ pub(super) fn scenery(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flipping_in_place_mirrors_animated_terrain_and_preserves_outward_faces() {
+        let pose = Pose::from_mm(52., -31., 37.);
+        let base = pose_transform(pose);
+        let mirror = vec3(-1., 1., 1.);
+        for xws in ["coreasteroid0", "pomdebris1", "gascloud1"] {
+            let [front, back] = [false, true]
+                .map(|flipped| Miniature(Id::Object(10_001), Model::Obstacle(xws, flipped)));
+            let (a, _) = miniatures::build(front.1);
+            let (mut b, _) = miniatures::build(back.1);
+            b.invert_winding().unwrap();
+            assert!(a.indices().unwrap().iter().eq(b.indices().unwrap().iter()));
+            let local = |tr: Transform, p| {
+                base.rotation.inverse() * (tr.transform_point(p) - base.translation)
+            };
+            for time in [0., 2.3] {
+                let [ta, tb] = [front, back].map(|m| m.resting(pose, time));
+                let positions = Mesh::ATTRIBUTE_POSITION;
+                let av = a.attribute(positions).unwrap().as_float3().unwrap();
+                let bv = b.attribute(positions).unwrap().as_float3().unwrap();
+                assert_eq!(av.len(), bv.len());
+                for (&p, &q) in av.iter().zip(bv) {
+                    let expected = local(ta, Vec3::from_array(p)) * mirror;
+                    assert!(local(tb, Vec3::from_array(q)).distance(expected) < 0.001);
+                }
+            }
+        }
+    }
 
     #[test]
     fn both_sides_use_the_same_outline_and_fit_under_a_base() {

@@ -40,6 +40,13 @@ const MOVE_SAMPLES: u16 = 48;
 /// Czas wyświetlania komunikatu (s).
 pub const TOAST_SECONDS: f32 = 5.0;
 
+/// Klucz lokalnych wyborów gracza. Każdy Chat dodaje jeden wpis i jeden wiersz
+/// rozmowy, więc tylko inne akcje (również Undo) zmieniają ten licznik.
+/// Numery wpisów w protokole, dzienniku i historii cofania pozostają bez zmian.
+pub(crate) fn table_revision(st: &GameState) -> u64 {
+    st.seq.saturating_sub(st.chat.len() as u64)
+}
+
 /// Ustawienia sieci i profilu z wiersza poleceń.
 #[derive(Resource, Debug, Clone)]
 pub struct NetSettings {
@@ -299,16 +306,23 @@ pub(crate) struct FiringMode {
     turret: bool,
 }
 
+pub(crate) fn recorded_turret(arc: Option<&icewing_core::ability::ArcSel>) -> bool {
+    use icewing_core::ability::ArcSel;
+    matches!(arc, Some(ArcSel::Turret | ArcSel::DoubleTurret))
+}
+
 pub(crate) fn weapon_key(
     state: &GameState,
     ship: ObjectId,
     weapon: icewing_core::rules::Weapon,
+    turret: bool,
 ) -> FiringMode {
-    use icewing_core::rules::{self, Weapon};
+    use icewing_core::rules::Weapon;
     let Some(ship) = state.squad_ship(ship) else {
         return FiringMode::default();
     };
-    let turret = rules::weapon(ship, weapon).is_some_and(|stats| stats.arc.is_turret());
+    // Tormentor może użyć łuku obrotowego zamiast Bullseye. Dla efektu
+    // obowiązuje rozstrzygnięty łuk ataku, także po wznowieniu i w OBS.
     let xws = match weapon {
         Weapon::Primary { .. } => String::new(),
         Weapon::Card { card } => ship
@@ -465,6 +479,8 @@ pub struct Game {
     /// Ostatni stan sieci w słowach (łączenie, ponawianie).
     pub net_note: Option<String>,
     pub journal: Vec<JournalLine>,
+    /// Nowe wiadomości od drugiego gracza od ostatniego wyświetlenia czatu.
+    pub unread_chat: usize,
     pub toasts: Vec<Toast>,
     /// Błąd startu albo błąd krytyczny sieci (ekran startowy i panel).
     pub error: Option<String>,
@@ -621,11 +637,11 @@ fn file_name(p: &Path) -> String {
 }
 
 fn read_save(path: &Path, backup_host: bool) -> Result<SaveFile, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let bytes = crate::profile::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let save = SaveFile::from_bytes(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    if backup_host && matches!(postcard::take_from_bytes::<u16>(&bytes), Ok((25, _))) {
+    if backup_host && let Ok((format @ (25 | 26), _)) = postcard::take_from_bytes::<u16>(&bytes) {
         let backup = path
-            .with_file_name("backup-v25")
+            .with_file_name(format!("backup-v{format}"))
             .join(path.file_name().unwrap());
         copy_save_set(path, &backup).map_err(|e| format!("{}: {e}", backup.display()))?;
     }
@@ -660,6 +676,7 @@ pub fn start_host(
             )
         }
     };
+    #[cfg(not(target_arch = "wasm32"))]
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
@@ -685,20 +702,14 @@ pub fn start_guest(
     let ticket: Ticket = ticket.trim().parse().map_err(|e| format!("{e}"))?;
     let host_id = ticket.addr.id.to_string();
     let path = settings.profile.guest_save(&host_id);
+    #[cfg(not(target_arch = "wasm32"))]
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     // Preserve a damaged or unreadable save instead of silently replacing it.
-    let load = if path
-        .try_exists()
-        .map_err(|e| format!("{}: {e}", path.display()))?
-    {
+    let load = if crate::profile::exists(&path).map_err(|e| format!("{}: {e}", path.display()))? {
         Some(read_save(&path, false)?)
-    } else if let old = settings.profile.guest_save_for(&host_id, 25)
-        && old
-            .try_exists()
-            .map_err(|e| format!("{}: {e}", old.display()))?
-    {
+    } else if let Some(old) = settings.profile.previous_guest_save(&host_id)? {
         let save = read_save(&old, false)?;
         copy_save_set(&old, &path).map_err(|e| format!("{}: {e}", path.display()))?;
         Some(save)
@@ -984,6 +995,42 @@ pub(crate) fn flight_seconds(path: &[Pose]) -> f32 {
     (0.32 + 0.043 * distance.sqrt() + 0.0019 * angle).clamp(0.42, 1.32)
 }
 
+/// Gość przy synchronizacji dostaje też Applied dla wpisów z historii.
+/// Synced kończy tę partię wpisów. U hosta dotyczy tylko stanu gościa.
+fn live_notifications(events: &[SessionEvent], me: PlayerId, toasts: &mut Vec<Toast>) -> usize {
+    let live = if me == PlayerId::Guest {
+        events
+            .rsplit(|ev| matches!(ev, SessionEvent::Synced { .. }))
+            .next()
+            .unwrap_or_default()
+    } else {
+        events
+    };
+    let mut chats = 0;
+    for ev in live {
+        let SessionEvent::Applied { entry, events } = ev else {
+            continue;
+        };
+        if entry.actor != me && matches!(entry.action, Action::Chat { .. }) {
+            chats += 1;
+        }
+        // Wynik jest wspólny, chociaż wpis RollReveal pochodzi od hosta.
+        for event in events {
+            if let Event::MissionDrawn { scenario, draw, .. } = event {
+                toasts.push(Toast {
+                    text: format!(
+                        "{} · {}",
+                        text::mission_draw_title(*draw),
+                        text::scenario_name(*scenario)
+                    ),
+                    left: TOAST_SECONDS,
+                });
+            }
+        }
+    }
+    chats
+}
+
 pub fn poll_sessions(
     mut game: ResMut<Game>,
     settings: Res<NetSettings>,
@@ -995,6 +1042,11 @@ pub fn poll_sessions(
     };
     let me = session.me();
     let events = session.poll();
+    let received = live_notifications(&events, me, &mut g.toasts);
+    if received > 0 {
+        g.unread_chat += received;
+        g.sounds.extend(crate::sound::chat_notification());
+    }
     for e in &events {
         debug!("session: {e:?}");
     }
@@ -1014,6 +1066,7 @@ pub fn poll_sessions(
                 {
                     error!("ticket file {}: {e}", p.display());
                 }
+                #[cfg(not(target_arch = "wasm32"))]
                 info!("ticket: {t}");
                 g.ticket = Some(t);
                 push_line(
@@ -1231,8 +1284,11 @@ pub fn poll_sessions(
                             target,
                             dice: Some(dice),
                         } => {
-                            g.declared =
-                                Some((*ship, *target, weapon_key(state, *ship, dice.weapon)));
+                            g.declared = Some((
+                                *ship,
+                                *target,
+                                weapon_key(state, *ship, dice.weapon, dice.arc.is_turret()),
+                            ));
                         }
                         Event::AttackFinished {
                             attacker,
@@ -1252,7 +1308,12 @@ pub fn poll_sessions(
                                         .iter()
                                         .rev()
                                         .find(|a| a.target == *defender)?;
-                                    Some(weapon_key(state, *attacker, record.weapon))
+                                    Some(weapon_key(
+                                        state,
+                                        *attacker,
+                                        record.weapon,
+                                        recorded_turret(record.arc.as_ref()),
+                                    ))
                                 })
                                 .unwrap_or_default();
                             let mut shot =
@@ -1354,7 +1415,7 @@ pub fn poll_sessions(
         && Game::can_roll(session)
         && let Some((spec, tray)) = g.dice_queue.pop_front()
     {
-        g.rolling_to = Some(tray);
+        g.rolling_to = (!matches!(spec, RollSpec::Mission)).then_some(tray);
         session.roll(spec);
     }
     let rebuild = need_rebuild.then(|| session.save_file());
@@ -1490,6 +1551,148 @@ fn print_hash_on_exit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn loading_host_saves_preserves_each_older_format_with_secrets() {
+        let dir = std::env::temp_dir().join(format!(
+            "icewing-host-backup-{}",
+            hex(&icewing_net::random_bytes::<8>())
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("host.icesave");
+        let current = SaveFile::new(GameState::new(GameId([7; 16])), Vec::new());
+        let v25 = postcard::to_allocvec(&(
+            25u16,
+            current.data_hash,
+            &current.snapshot,
+            &current.log_since_snapshot,
+            current.elapsed_ms,
+        ))
+        .unwrap();
+        let v26 = SaveFile {
+            format: 26,
+            ..current.clone()
+        }
+        .to_bytes();
+        for (format, bytes) in [(25, v25), (26, v26)] {
+            std::fs::write(&path, &bytes).unwrap();
+            std::fs::write(secrets_path(&path), [format]).unwrap();
+            assert_eq!(read_save(&path, true).unwrap(), current);
+            let copy = dir.join(format!("backup-v{format}")).join("host.icesave");
+            assert_eq!(std::fs::read(&copy).unwrap(), bytes);
+            assert_eq!(std::fs::read(secrets_path(&copy)).unwrap(), [format]);
+        }
+        std::fs::write(&path, current.to_bytes()).unwrap();
+        assert_eq!(read_save(&path, true).unwrap(), current);
+        assert!(!dir.join("backup-v27").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resumed_attack_uses_the_declared_turret_arc() {
+        use icewing_core::ability::ArcSel;
+        assert!(recorded_turret(Some(&ArcSel::Turret)));
+        assert!(recorded_turret(Some(&ArcSel::DoubleTurret)));
+        assert!(!recorded_turret(Some(&ArcSel::Bullseye)));
+        assert!(!recorded_turret(Some(&ArcSel::Rear)));
+        assert!(!recorded_turret(None));
+    }
+
+    #[test]
+    fn only_live_opponent_chat_triggers_notifications() {
+        let applied = |actor, action| SessionEvent::Applied {
+            entry: LogEntry {
+                seq: 1,
+                actor,
+                action,
+                hash_after: [0; 32],
+            },
+            events: vec![],
+        };
+        let chat = |actor| {
+            applied(
+                actor,
+                Action::Chat {
+                    text: "hello".into(),
+                },
+            )
+        };
+        let host = PlayerId::Host;
+        let guest = PlayerId::Guest;
+        let history = [
+            chat(host),
+            SessionEvent::Synced {
+                seq: 1,
+                how: SyncKind::LogTail { entries: 1 },
+            },
+            applied(host, Action::NextPhase),
+            chat(guest),
+        ];
+        let mut toasts = Vec::new();
+        assert_eq!(live_notifications(&history, guest, &mut toasts), 0);
+        assert_eq!(live_notifications(&history, host, &mut toasts), 1);
+        let live = [chat(host), chat(guest), chat(host)];
+        assert_eq!(live_notifications(&live, guest, &mut toasts), 2);
+        assert_eq!(live_notifications(&live, host, &mut toasts), 1);
+        assert!(toasts.is_empty());
+    }
+
+    #[test]
+    fn mission_reveal_notifies_both_players_once_and_replays_only_in_the_journal() {
+        use crate::ui2::toasts::opponent_events;
+        use icewing_core::{
+            fair::{Secrets, contribute},
+            log::execute,
+        };
+
+        let initial = GameState::new(GameId([36; 16]));
+        let mut st = initial.clone();
+        let mut secrets = Secrets::new(st.game_id);
+        let mut notifications = Vec::new();
+        let mut log = Vec::new();
+        let mut expected = Vec::new();
+        for (roll, title) in [(1, "Random mission"), (2, "Mission rerolled")] {
+            let seed_a = [roll as u8; 32];
+            for (actor, action) in [
+                (
+                    PlayerId::Host,
+                    secrets.commit_roll(RollSpec::Mission, seed_a),
+                ),
+                (PlayerId::Guest, contribute(roll, [51; 32])),
+                (PlayerId::Host, Action::RollReveal { roll, seed_a }),
+            ] {
+                let (entry, events) = execute(&mut st, actor, action).unwrap();
+                log.push(entry.clone());
+                notifications.push(SessionEvent::Applied { entry, events });
+            }
+            expected.push((title, text::scenario_name(st.mission.scenario)));
+        }
+        let mut game = Game::default();
+        game.rebuild_journal(&SaveFile::new(initial, log.clone()));
+        assert!(game.toasts.is_empty());
+        assert_eq!(game.journal.len(), 2);
+        let rows: Vec<_> = log.iter().map(|e| (e.seq, e.actor, &e.action)).collect();
+        for me in PlayerId::ALL {
+            let mut toasts = Vec::new();
+            assert_eq!(live_notifications(&notifications, me, &mut toasts), 0);
+            assert_eq!(toasts.len(), 2);
+            for (i, (title, scenario)) in expected.iter().enumerate() {
+                assert_eq!(toasts[i].text, format!("{title} · {scenario}"));
+                assert_eq!(
+                    game.journal[i].text,
+                    format!("{title} #{} · {scenario}", i + 1)
+                );
+            }
+            // Schowany dziennik nie powiela wyników, także starszego, już nieaktywnego.
+            assert!(opponent_events(&st, &rows, &game.journal, "Player", me, 0, st.seq).is_empty());
+        }
+        notifications.push(SessionEvent::Synced {
+            seq: st.seq,
+            how: SyncKind::LogTail { entries: 6 },
+        });
+        live_notifications(&notifications, PlayerId::Guest, &mut game.toasts);
+        assert!(game.toasts.is_empty());
+    }
 
     #[test]
     fn spawn_poses_are_on_the_mat_and_face_each_other() {
@@ -1647,7 +1850,7 @@ mod tests {
             .push(icewing_core::rules::obstacle::Token {
                 id: 10001,
                 owner,
-                placed_by: Some(owner),
+                placed_by: Some(owner.into()),
                 xws: "coreasteroid1".into(),
                 pose: Some(Pose::new(0, 80_000, 0)),
             });

@@ -1,0 +1,10 @@
+// Pair with mission-reroll-guest.ron. Both lists provide three obstacles.
+(host: true, steps: [
+    LiveRules(true),
+    Squad("yasb-rebels.txt"),
+    WaitShips(10), WaitSeq(4),
+    Mission, WaitSeq(7),
+    Mission, WaitSeq(10),
+    UiOpen("mission"),
+    Sleep(250), PrintHash, Sleep(1000),
+])

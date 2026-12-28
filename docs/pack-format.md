@@ -144,6 +144,7 @@ media\ships\<xws>\model.glb              model statku + pierwszy stan konfigurac
 media\ships\<xws>\state<N>.glb           model statku + stan N (N od 1, indeks jak w ships.json model.states)
 media\ships\<xws>\pilot-<obj>.glb        własny model pilota (pilots.json model.mesh) + pierwszy stan statku
 media\ships\<xws>\tex\<klucz>.jpg|png     tekstura (klucz jak w ships.json model.textures)
+media\ships\<xws>\[<wariant>\]model.glb   dodatkowy model Special Operatives poza indeksem, obok texture.png, icon.png i mounts.json
 media\cards\pilots\<xws>.png|jpg          obraz karty pilota
 media\cards\upgrades\<xws>[-sideb].png|jpg
 media\tokens\ dials\ dice\ mats\ obstacles\ bombs\   pozostałe grafiki (podfoldery jak w modzie)
@@ -155,8 +156,8 @@ media\bases\<rozmiar>\<łuki>\<frakcja>.png  nadruk podstawki z modu (część `
 ```
 
 Maty (UI.7c): wszystkie obrazy z `textures\Mats` modu (klucze `assets/textures/Mats/<plik>` w `files`, część `files`)
-są do wyboru w ustawieniach aplikacji (`settings.ron` pole `mat`, lokalnie, nic nie idzie przez sieć); wideo
-(`standard-04`, `standard-05`) pomijane. Maty epickie 6x3 aplikacja pokazuje środkowym kwadratem. Na macie nie ma
+są do wyboru w ustawieniach aplikacji (pole `mat` w `settings.ron`). Podczas sesji obaj gracze używają maty hosta.
+Przez sieć idzie tylko nazwa bez rozszerzenia. Aplikacja pomija wideo (`standard-04`, `standard-05`). Maty epickie 6x3 aplikacja pokazuje środkowym kwadratem. Na macie nie ma
 siatki ani podziałki (decyzja użytkownika 2026-12-02). Limit mat inny niż innych grafik: krótszy bok do 4096 px,
 dłuższy do 8192 (mata epicka 2:1 zachowuje środkowy kwadrat do 4096); mniejsze kopiowane bez zmian. Wymiary
 zapisanych mat trafiają do `image_sizes` w `index.json`; z nich aplikacja dzieli listę mat na "High resolution"

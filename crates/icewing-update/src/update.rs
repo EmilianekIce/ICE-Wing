@@ -1,6 +1,8 @@
 //! Sprawdzanie YASB (punkty 2-3 "Aktualizacji przy starcie") i ścieżka gościa (wersja hosta).
 
-use crate::fetch::{FetchError, Fetcher, GithubFetcher};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::fetch::GithubFetcher;
+use crate::fetch::{FetchError, Fetcher};
 use crate::state::{OVERLAY_REVISION, Origin, VersionInfo};
 use crate::store::{Store, StoreError, base_hash_of};
 use crate::{is_hash, is_sha};
@@ -8,9 +10,8 @@ use icewing_data::PackData;
 use icewing_data::overlay::{self, OverlayReport};
 use icewing_data::yasb::{COMMON_FILE, EN_FILE};
 use std::fmt;
-use std::path::PathBuf;
-use std::sync::mpsc;
-use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
+use std::{path::PathBuf, sync::mpsc, time::Duration};
 
 /// Wynik sprawdzenia `master` YASB.
 #[derive(Clone, Debug)]
@@ -205,11 +206,13 @@ pub fn fetch_exact(
 
 /// Wątek tła: własny `Store` na `dir`, baza z `pack`, [`check_now`] z [`GithubFetcher`].
 /// Wynik odbiera wątek główny (`try_recv` co klatkę).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn spawn_check(dir: PathBuf, pack: PathBuf) -> mpsc::Receiver<UpdateOutcome> {
     spawn_check_with(dir, pack, GithubFetcher::new())
 }
 
 /// [`spawn_check`] z własnym źródłem (atrapa w testach).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn spawn_check_with<F: Fetcher + Send + 'static>(
     dir: PathBuf,
     pack: PathBuf,
@@ -238,6 +241,7 @@ pub fn spawn_check_with<F: Fetcher + Send + 'static>(
 }
 
 /// Wątek tła dla gościa: [`fetch_exact`] z [`GithubFetcher::with_limit`].
+#[cfg(not(target_arch = "wasm32"))]
 pub fn spawn_fetch_exact(
     dir: PathBuf,
     pack: PathBuf,
@@ -252,6 +256,7 @@ pub fn spawn_fetch_exact(
 
 /// [`spawn_fetch_exact`] z własnym źródłem. `make` tworzy je w wątku tła (żeby limit czasu
 /// `GithubFetcher::with_limit` liczył się od startu pobierania).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn spawn_fetch_exact_with<F: Fetcher, M: FnOnce() -> F + Send + 'static>(
     dir: PathBuf,
     pack: PathBuf,

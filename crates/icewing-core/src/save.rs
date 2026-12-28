@@ -58,8 +58,9 @@ use crate::state::GameState;
 /// 25: zegar, kolejność przy remisie inicjatywy, styk podstawek i wybór kości.
 /// 26: pauza zegara, granica reguł wersji 25 i nonce do potwierdzenia pary eskadr.
 /// Po odkryciu zapisujemy też publiczny nonce do weryfikacji wznowionej wymiany.
-/// Wczytujemy również zapis 25 bez tych pól.
-pub const SAVE_FORMAT: u16 = 26;
+/// 27: stronę przeszkody pamiętają stan, log, cofanie i historia relokacji.
+/// Awers zachowuje kodowanie z formatów 25 i 26. Odczytujemy oba formaty.
+pub const SAVE_FORMAT: u16 = 27;
 
 /// Zawartość pliku zapisu. `format` jest pierwszym polem, a `data_hash` drugim, więc oba da
 /// się odczytać przed dekodowaniem reszty ([`SaveFile::peek_data_hash`]).
@@ -76,7 +77,7 @@ pub struct SaveFile {
     pub elapsed_ms: u32,
     /// Pauza graczy, niezależna od chwilowego braku połączenia.
     pub clock_paused: bool,
-    /// Ostatni wpis wczytany z formatu 25. Zero dla partii zaczętych w 26.
+    /// Ostatni wpis wczytany z formatu 25. Zero dla partii zaczętych od formatu 26.
     /// Wznowienie partii nie rozszerza zakresu dawnych reguł.
     pub legacy_setup_until: u64,
     /// Dopiero po wspólnym odsłonięciu obu eskadr. Pozwala sprawdzić
@@ -129,13 +130,18 @@ impl SaveFile {
         self
     }
 
+    fn read_format(bytes: &[u8]) -> Result<(u16, &[u8]), SaveError> {
+        let (format, rest) = postcard::take_from_bytes::<u16>(bytes).map_err(SaveError::Decode)?;
+        if !matches!(format, 25 | 26 | SAVE_FORMAT) {
+            return Err(SaveError::UnsupportedFormat(format));
+        }
+        Ok((format, rest))
+    }
+
     /// Sam `data_hash` z bajtów zapisu, bez dekodowania stanu (aplikacja wybiera wersję
     /// danych przed startem sesji).
     pub fn peek_data_hash(bytes: &[u8]) -> Result<[u8; 32], SaveError> {
-        let (format, rest) = postcard::take_from_bytes::<u16>(bytes).map_err(SaveError::Decode)?;
-        if !matches!(format, 25 | SAVE_FORMAT) {
-            return Err(SaveError::UnsupportedFormat(format));
-        }
+        let (_, rest) = Self::read_format(bytes)?;
         let (hash, _) = postcard::take_from_bytes::<[u8; 32]>(rest).map_err(SaveError::Decode)?;
         Ok(hash)
     }
@@ -145,7 +151,7 @@ impl SaveFile {
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, SaveError> {
-        let (format, rest) = postcard::take_from_bytes::<u16>(bytes).map_err(SaveError::Decode)?;
+        let (format, rest) = Self::read_format(bytes)?;
         if format == 25 {
             type OldFields = ([u8; 32], GameState, Vec<LogEntry>, u32);
             let ((hash, snapshot, log, elapsed_ms), tail) =
@@ -158,14 +164,14 @@ impl SaveFile {
             save.legacy_setup_until = save.log_since_snapshot.last().map_or(0, |e| e.seq);
             return Ok(save);
         }
-        if format != SAVE_FORMAT {
-            return Err(SaveError::UnsupportedFormat(format));
-        }
-        let (save, rest) =
+        // Format 26 ma ten sam układ pól. Zachowujemy także ewentualną
+        // granicę starych reguł ustawioną wcześniej przy wczytaniu formatu 25.
+        let (mut save, rest) =
             postcard::take_from_bytes::<SaveFile>(bytes).map_err(SaveError::Decode)?;
         if !rest.is_empty() {
             return Err(SaveError::TrailingBytes);
         }
+        save.format = SAVE_FORMAT;
         Ok(save)
     }
 

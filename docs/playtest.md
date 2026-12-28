@@ -1,6 +1,6 @@
 # Play a match and check synchronization
 
-Use two copies of ICE-Wing 0.4.0 with **protocol 29** and **save format 26**. Both players need the same base pack. The game can also open format 25 from 0.3.0 and 0.3.1. See the [network protocol](protocol.md) for version history.
+Use two copies of ICE-Wing 0.5.0 with **protocol 32** and **save format 27**. Release 0.4.0 uses protocol 29 and must be paired with another copy of that release. Both players need the same base pack. Version 0.5.0 opens formats 25 and 26 as well. See the [network protocol](protocol.md) for version history.
 
 [Connect](#connect-two-players) · [Set up the table](#set-up-a-mission-with-obstacles) · [Play a round](#play-a-round) · [Check combat](#resolve-an-attack) · [Reconnect](#reconnect-and-resume) · [Run the scripts](#automated-interface-and-save-checks)
 
@@ -10,6 +10,12 @@ Use two copies of ICE-Wing 0.4.0 with **protocol 29** and **save format 26**. Bo
 2. The guest pastes the code under **Join a game** and clicks **Join a game**. Keep the default connection settings for an internet test. Check that the names shown on both sides match the players.
 3. Use [Rebels](scripts/training-rebels.json) and [Empire](scripts/training-empire.json). Click **Place squad** on just one computer. Confirm that only the owner sees the list and the other player cannot see ships, cards or obstacles. Reconnect and verify that the list is still private. Confirm the second squad and check that both appear together. Try the reverse order in another game. An unrevealed squad stays in memory, so import it again if you close the game before the reveal.
 4. To compare the two clients, turn on **Diagnostics and network** in **Settings**. Open the game menu and expand **Diagnostics**. Once both clients have processed the same actions, compare the sequence number (`seq`), state hash and card data hash. Hover over the short hashes to see their full values. This setting leaves the rules unchanged.
+
+Repeat the import with the links in [yasb-rebels.txt](scripts/yasb-rebels.txt) and [yasb-empire.txt](scripts/yasb-empire.txt). Paste each URL directly into **Import squad**. Compare the preview with the XWS version. Expect 50 points per squad, four Rebel ships, six Imperial ships and three obstacles per player. Try an unknown pilot ID and verify that the game blocks confirmation until you correct the link.
+
+To check mat synchronization, choose different mats in **Settings** before connecting. Both players should see the host's mat after joining. Change it on the host while connected, then again while the guest is offline. Verify the guest sees the latest selection on reconnect and gets their own preference back after leaving the game.
+
+To check **☰ → Report a bug**, enter a short title and description. Close the window with Esc, then reopen it and check that your draft is still there. Use **Copy report** to inspect the text. The game adds the version, OS and protocol. A long description switches the main button to **Copy description and open GitHub**. Avoid posting a test issue.
 
 ### One computer with two windows
 
@@ -26,14 +32,22 @@ This creates two separate profiles under `scratch/training`, connects the window
 
 ## Set up a mission with obstacles
 
-The host can choose a mission once both players have confirmed their squads. Try **Random mission** and compare the result on both screens. Undo must leave both revealed lists intact. Use **Scramble the Transmissions** for the placement checks.
+Once both squads are revealed, have the host click **Random mission**. Both players should see **Mission · Random** in the top bar and the same result under **Random mission #1**. On the host, click **Reroll mission**. Check that the scenario changes, both panels show **Random mission #2**, and each draw appears once in the journal. Only the host can reroll. After the first-player roll starts, the button should disappear.
 
-1. **Check the obstacle lists.** ICE-Wing takes a valid set of three obstacles from each XWS list. If a list is missing its set, choose three different tokens in the gallery and click **Confirm selection**. Reopen **Obstacles** on the top bar to revise your set before the roll.
+To check the result before rolling for first player, run [the host script](scripts/mission-reroll-host.ron) and [the guest script](scripts/mission-reroll-guest.ron) together or use [the single-client script](scripts/mission-reroll.ron) with its built-in opponent.
+
+For the placement checks, have the host choose a different mission manually. The random label should disappear. Undo should restore the draw and leave both revealed lists intact. Choose **Scramble the Transmissions** before continuing.
+
+1. **Check the obstacle lists.** ICE-Wing takes a valid set of three obstacles from each squad list. If a list is missing its set, choose three different tokens in the gallery and click **Confirm selection**. Reopen **Obstacles** on the top bar to revise your set before the roll.
 2. **Roll first player.** Check that both players see the same result. Try placing an obstacle before completing the objectives. The game should reject it and leave the table unchanged.
 3. **Place the objectives.** In Scramble, the central satellite is already on the mat. Take turns placing the other two. Use `Q` and `E` to rotate by 15° or hold `Shift` for 1° steps. Only the player placing the token should see the teal area for its center. Click to place. Check the orientation from both windows.
 4. **Place all six obstacles.** Pick an obstacle, click **Cancel** and check that all six tiles reappear and the tint disappears. Repeat with `Esc`. Pick any remaining token, including one from the other player's set. Try a position too close to an edge and another overlapping an objective. Check the reason for each refusal, then pick a legal position. You can adjust your most recent obstacle until the next placement. Once your opponent places a token, try dragging or undoing your earlier placement. It should stay put.
 5. **Deploy ships.** Follow the initiative order shown by the game. Drag a ship with the left mouse button and use `Q` or `E` to turn it. If it has a turret, set its initial facing under **Attack**. Check that deploying the next ship locks the previous ship's position and turret. Resolve any required card or device placements at their own steps.
 6. **Start round 1.** Choose **Next phase**. An incomplete setup should tell you what is missing. Both clients should enter Planning together.
+
+### Flip an obstacle
+
+Pick an asymmetric debris token. Click **Flip** in the top bar to see **Side B** and check the mirrored outline and teal placement area. Press **F** to switch back. Rotate with **Q/E** and repeat. Your opponent should see the result only when you place it. Hold the left mouse button on the last token, press **F** and release at the same spot. **Undo** should restore just the previous side. Try the same correction with a move and a rotation. One **Undo** should restore all three changes together. Check the sides again after reopening the save.
 
 ## Check flight, collisions and sound
 
@@ -92,11 +106,14 @@ Use a single mono or stereo stream, 8–96 kHz, up to 4 seconds and 512 KiB per 
 | Alternate flybys | `tie-b.ogg`, `tie-c.ogg`, `xwing-b.ogg`, `xwing-c.ogg`, `ywing-b.ogg` |
 | YT-1300 and Firespray | `falcon-a.ogg`, `falcon-b.ogg`, `falcon-c.ogg`, `firespray-a.ogg`, `firespray-b.ogg` |
 | Special engines | `interceptor.ogg`, `shadow.ogg`, `bomber.ogg` |
+| Special Operatives | `ops-heavy.ogg`, `ops-omicron.ogg`, `ops-shuttle.ogg`, `ops-racer.ogg` |
 | Special weapons | `falcon-gun.ogg`, `slave-gun.ogg`, `heavy-gun.ogg`, `droid-gun.ogg`, `ion-gun.ogg`, `proton.ogg` |
 | Secondary explosions | `ion.ogg`, `seismic.ogg`, `bomb.ogg`, `mine.ogg` |
 | Ship destruction by size | `destroy-b.ogg` (small), `destroy-a.ogg` (medium), `destroy-c.ogg` (large) |
 
-The game includes 64 sound effects. These include edited recordings contributed for the project and effects created with OpenAI Sound. Ships with multiple engine recordings cycle through them on successive maneuvers. To check three flybys per ship, run [this test](scripts/effects-flybys.ron) with `--live` in a fresh profile. Verify that each ship keeps its characteristic engine tone.
+Version 0.5.0 includes 68 sound effects. These include edited recordings contributed for the project and effects created with OpenAI Sound. Ships with multiple engine recordings cycle through them on successive maneuvers. To check three flybys per ship, run [this test](scripts/effects-flybys.ron) with `--live` in a fresh profile. Verify that each ship keeps its characteristic engine tone.
+
+With the [Special Operatives models](tts-audit.md#special-operatives), run [the lineup](scripts/special-ops.ron) to inspect all eight hulls. [Blue Ace in flight](scripts/ops-flight.ron) shows the two orange jets on Torra's racer. [Tormentor](scripts/ops-heavy.ron) rotates both cannons between the cockpit and the port wing. The [rear attack](scripts/ops-shot.ron) checks the firing direction. Use `--live` to hear the engines. For screenshots, set `ICEWING_TABLE_FRAME` to `move:0.55`, `turret:0.5` or `shot:0.40` for the respective script.
 
 Developers can build a private executable with a custom mix by setting `ICEWING_SFX_DIR` to an absolute directory of prepared Ogg files for that build. Use only the effect names listed above. Files in the player's profile take priority. For a standard build leave the variable unset. Source recordings and private mixes stay outside version control.
 
@@ -114,12 +131,21 @@ These shortcuts apply to the player window. Click outside chat and other text fi
 | Cancel a selection, deselect or open the game menu | `Esc` |
 | Advance the phase | `Enter` |
 | Request an undo | `Ctrl+Z` |
-| Toggle cards, card previews on hover, or journal and chat | `C`, `H` or `J` respectively |
+| Toggle cards, card previews on hover, or the Journal tab | `C`, `H` or `J` respectively |
 | Orbit, pan or zoom | Right drag, middle drag or mouse wheel |
 | Top view or focus on the selected ship | `T` or `F` |
 | Point something out | Hold `Alt` and click the table, a ship or a card. Drag from ship to ship for an arrow. |
 
 A shared pointer should disappear after a few seconds without changing `seq` or the state hash. Check this while both players are idle.
+
+**Chat** is available below the queue throughout the game. If the queue is collapsed, click **Chat** to expand it. Write a message and press `Enter` or click **Send**. Press `J` outside the text field to add or remove **Journal**. While reading the journal, have your opponent send a message. The **Chat** tab should show the unread count and play a short chime. Click it to read the message. Check that regular journal entries and your own messages produce no chat alert. Set the interface volume to zero to mute the chime.
+
+## Check the action bar, tractor tokens and bombs
+
+- Run [the TIE Advanced v1 roll](scripts/uip-linked-roll.ron). The ship starts with one barrel roll icon. After the roll the only action left should be a red Focus. Undo restores the previous choices.
+- Run [Thweek in the System Phase](scripts/uip-tractor-thweek.ron). Click the pilot and choose **Gain tractor** in a fresh game. The player assigning the token chooses whether to move the ship the first time it reaches its size threshold each round. Try staying put, boosting and rolling. When an opponent moves the ship, its owner can then rotate it 90° for a stress token.
+- Equip Captain Nym with Havoc, Proton Bombs, Skilled Bombardier, Trajectory Simulator and Genius. In System choose **Device: speed -1** on Skilled Bombardier, then click Trajectory Simulator. A single bomb should launch forward with the 4 straight template. On a separate round without a device use, complete a full maneuver and choose **Device: speed +1** before Genius. The bomb should drop behind the ship using the 2 straight template. The sensor works only in System. Nym still decides whether to prevent detonation separately.
+- Run [Nym with Thermal Detonators](scripts/uip-device-nym-bombardier.ron). The first detonator should launch forward with the 4 straight template and the second should drop behind the ship with the 2 straight template. Repeat manually, selecting the second device for both the shorter template and the launch. Try selecting those modifiers in either order before placing the pair. Only the selected device should launch forward. **Clear** cancels the selected modifier.
 
 ## Play a round
 
@@ -201,6 +227,8 @@ The first two runs compare the host and guest at `seq=5` and `seq=24` respective
 
 | Scenario | Check |
 | --- | --- |
+| [uip-obstacle-flip](scripts/uip-obstacle-flip.ron) | YASB lists, flipped debris and the F shortcut during placement |
+| [obstacle-sides](scripts/obstacle-sides.ron) | Two identical debris tokens on opposite sides, both at the same angle |
 | [uip-live-setup](scripts/uip-live-setup.ron) | XWS obstacles, two rotated satellites, rejected early placements, six obstacles and ten deployed ships |
 | [uip-live-round](scripts/uip-live-round.ron) | Two rounds, rejected actions, a full attack and entry into round 3 |
 | [uip-live-attack](scripts/uip-live-attack.ron) | A prepared engagement with normal rules enabled for combat. Test illegal edits, timing and the attack overlay. |
@@ -222,6 +250,7 @@ Run `./docs/scripts/local-match.ps1` with one option from the table. These fixtu
 
 | Option | What to check after handoff |
 | --- | --- |
+| `-Chat` | Both tables should show Hoth. The guest starts with a different preference and waits for Bespin, then Hoth, before replying. The host should see **Chat (2)** next to **Journal**. Open Chat to see all three messages and clear the count. The guest can already read them with Journal off. |
 | `-RazorCrest` | Choose **Reveal and equip** and check Contraband Cybernetics and its charge. Undo the reveal, restart both clients and reveal the same choice again. |
 | `-Docking` | Check the Ghost's rear weapon with AP-5 docked. Try the front guides, then **Rear guides** and a speed-1 straight. Verify the extra weapon disappears and AP-5 has one action. Repeat with an emergency deployment and disconnect before the damage roll. |
 | `-Commandos` | Move Clan Wren with **Remotes** and **Straight 2**. Undo and repeat. At initiative 2, test the range-1 attack with three red dice and one remaining charge. Check that the team cannot use its dice effect twice in one attack. |

@@ -58,6 +58,8 @@ pub struct PlateSpec {
     pub name: String,
     /// `xws` statku (sylwetka).
     pub ship: Option<String>,
+    /// Pilot może mieć całkowicie inny obrys niż pozostali na tym samym podwoziu.
+    variant_icon: Option<&'static str>,
     /// Łuki ataku statku (broń główna z karty).
     pub arcs: Vec<ArcKind>,
 }
@@ -71,6 +73,7 @@ impl PlateSpec {
             limited: c.limited,
             name: c.pilot.name.clone(),
             ship: Some(c.ship.xws.clone()),
+            variant_icon: crate::table::racer_folder(&c.ship.xws, Some(&c.pilot.xws)),
             arcs: attack_arcs(c.attacks.iter().map(|a| a.arc.as_str())),
         }
     }
@@ -87,6 +90,7 @@ impl PlateSpec {
             limited: p.map_or(0, |p| p.limited.clamp(0, 3) as u8),
             name: p.map_or_else(|| fallback.to_string(), |p| p.name.clone()),
             ship: Some(ship.to_string()),
+            variant_icon: crate::table::racer_folder(ship, pilot.map(|p| pack.pilot_key(p))),
             arcs: s.map_or_else(
                 || vec![ArcKind::Front],
                 |s| {
@@ -335,7 +339,7 @@ pub(crate) fn load_icon(pack: &Pack, key: &str) -> Option<Image> {
         .as_ref()?
         .join(format!("media/ships/{key}/icon.png"));
     let image = Image::from_buffer(
-        &std::fs::read(path).ok()?,
+        &crate::media::read_file(path).ok()?,
         ImageType::Extension("png"),
         CompressedImageFormats::NONE,
         true,
@@ -365,7 +369,7 @@ impl Plates {
             .dir
             .as_ref()
             .zip(pack.media.as_ref().and_then(|m| m.files.get(SHIP_FONT_KEY)))
-            .and_then(|(dir, rel)| std::fs::read(dir.join(rel)).ok())
+            .and_then(|(dir, rel)| crate::media::read_file(dir.join(rel)).ok())
             .and_then(|b| FontArc::try_from_vec(b).ok());
         if ships.is_none() {
             info!("nadruk podstawek: bez czcionki sylwetek (paczka bez fonts)");
@@ -565,7 +569,6 @@ pub fn spawn_plate(
                         image,
                         material: m.clone(),
                         fallback_color: Color::srgb(0.06, 0.07, 0.09),
-                        done: false,
                     });
                     m
                 })
@@ -605,10 +608,14 @@ pub fn spawn_plate(
         && (ctx.plates.ships.is_none() || ship_glyph(ship).is_none())
         && let Some(key) = icon_key(ship)
     {
+        let variant = spec.variant_icon.unwrap_or(key);
         ctx.plates
             .icons
-            .entry(key.to_string())
-            .or_insert_with(|| load_icon(ctx.pack, key));
+            .entry(variant.to_string())
+            .or_insert_with(|| {
+                load_icon(ctx.pack, variant)
+                    .or_else(|| (variant != key).then(|| load_icon(ctx.pack, key)).flatten())
+            });
     }
     let overlay_img = overlay_image(ctx.plates, spec, hx, hz, z0, textured);
     let img = ctx.images.add(overlay_img);
@@ -928,7 +935,7 @@ fn overlay_image(
         .ship
         .as_deref()
         .and_then(icon_key)
-        .and_then(|key| plates.icons.get(key))
+        .and_then(|key| plates.icons.get(spec.variant_icon.unwrap_or(key)))
         .and_then(Option::as_ref)
     {
         let (x, y) = at(side_x, side_z);

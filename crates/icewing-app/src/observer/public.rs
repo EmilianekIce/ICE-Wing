@@ -263,6 +263,7 @@ fn card_title(st: &GameState, id: ObjectId, slot: CardSlot) -> Option<String> {
         // Emitujemy sumy obrażeń. Nazwy i indeksy kart uszkodzeń nie opuszczają gry.
         CardSlot::Damage(_) => return None,
         CardSlot::Obstacle(kind) => text::obstacle_kind(kind).to_owned(),
+        CardSlot::Tractor => "Tractor".into(),
         CardSlot::Device(kind) => kind.name().to_owned(),
     })
 }
@@ -592,6 +593,14 @@ pub fn cue(
                 40,
                 Cue::new(Kind::Setup, "Scenario", text::scenario_name(scenario)),
             ),
+            Event::MissionDrawn { scenario, draw, .. } => (
+                40,
+                Cue::new(
+                    Kind::Setup,
+                    format!("{} #{draw}", text::mission_draw_title(draw)),
+                    text::scenario_name(scenario),
+                ),
+            ),
             Event::SatellitePlaced { index, .. } => (
                 40,
                 Cue::new(
@@ -907,6 +916,34 @@ mod tests {
         assert_eq!((item.kind, item.detail.as_str()), (Kind::Score, "0 – 4"));
         let frame = project(&after, &PlayerNames::default());
         assert_eq!(frame.state.player(GUEST).score, 4);
+    }
+
+    #[test]
+    fn mission_cue_distinguishes_manual_selection_from_confirmed_draws() {
+        let mut st = game();
+        let mut secrets = Secrets::new(st.game_id);
+        let manual = confirmed(
+            &mut st,
+            HOST,
+            Action::SetScenario {
+                scenario: rules::mission::Scenario::Salvage,
+            },
+        )
+        .unwrap();
+        assert_eq!(manual, Cue::new(Kind::Setup, "Scenario", "Salvage Mission"));
+        for (roll, title) in [(1, "Random mission #1"), (2, "Mission rerolled #2")] {
+            let commit = secrets.commit_roll(RollSpec::Mission, [roll as u8; 32]);
+            assert_eq!(confirmed(&mut st, HOST, commit), None);
+            assert_eq!(confirmed(&mut st, GUEST, contribute(roll, [98; 32])), None);
+            let reveal = secrets.reveal_roll(&st, roll).unwrap();
+            let note = confirmed(&mut st, HOST, reveal).unwrap();
+            assert_eq!(
+                note,
+                Cue::new(Kind::Setup, title, text::scenario_name(st.mission.scenario))
+            );
+            let public = project(&st, &PlayerNames::default());
+            assert!(public.state.roll_results.is_empty() && public.state.rolls.is_empty());
+        }
     }
 
     #[test]

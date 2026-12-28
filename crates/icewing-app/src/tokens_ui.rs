@@ -653,7 +653,7 @@ mod tests {
         cs.pick = Some(pick(ActionKind::Lock));
         assert!(!cs.target_exists(&st, target));
         st.obstacles.tokens[0].pose = Some(Pose::new(0, 0, 55000));
-        st.obstacles.tokens[0].placed_by = Some(PlayerId::Host);
+        st.obstacles.tokens[0].placed_by = Some(PlayerId::Host.into());
         assert_eq!(
             crate::measure::obstacles::at_point(&st, Vec2::new(0., 0.))
                 .unwrap()

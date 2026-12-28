@@ -1,0 +1,14 @@
+(host: true, steps: [
+    LiveRules(true),
+    Camera(focus: (0.0, 55.0), heading: 0.0, pitch: 81.0, distance: 1530.0),
+    Setting("show_journal", "true"),
+    Setting("mat", "standard-06-bespin-sunrise"),
+    WaitSeq(1),
+    Chat("Ready! Let's play on Hoth."),
+    Setting("mat", "standard-07-hoth-limb"),
+    WaitSeq(3),
+    Squad("training-rebels.json"),
+    WaitSeq(7),
+    Act(SetScenario(scenario: Scramble)),
+    WaitSeq(8), PrintHash, Sleep(1000),
+])

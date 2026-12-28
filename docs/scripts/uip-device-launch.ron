@@ -5,7 +5,7 @@
     Act(SetPose(object: 1, pose: (x: 0, y: -135000, heading: 0))),
     Guest(Act(SetPose(object: 2, pose: (x: 60000, y: 110000, heading: 180000)))),
     Act(SetPhase(phase: System, round: 1)),
-    ClickCard(ship: 1, slot: Upgrade(2), pick: Some(0)),
+    ClickCard(ship: 1, slot: Upgrade(2)),
     Pick(Card(Upgrade(0))),
     ExpectDevices([(ProtonBomb, 0)]),
     ExpectCounter(ship: 1, counter: UpgradeCharges(0), value: 1),

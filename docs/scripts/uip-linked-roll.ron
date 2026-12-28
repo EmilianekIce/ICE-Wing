@@ -1,0 +1,17 @@
+// TIE Advanced v1 ma Evade oraz dwie akcje prowadzące do czerwonego Focus.
+// Po udanej beczce na pasku powinna zostać tylko jedna czerwona ikona Focus.
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, -40.0), heading: 0.0, pitch: 72.0, distance: 740.0),
+    Squad("uip-linked-roll.json"), Guest(Squad("uip-ability-fo.json")), WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 10000, y: -220000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 40000, y: 180000, heading: 180000)))),
+    Act(SetPhase(phase: Activation, round: 1)),
+    Dial(ship: 1, code: "s2"), Reveal(ship: 1), Move(ship: 1, code: "s2"),
+    OpenMenu(1),
+    Act(PerformAction(ship: 1, action: Reposition(BarrelRoll(direction: Left, length: 1, offset: Center)), difficulty: White)),
+    Act(PerformAction(ship: 1, action: Focus, difficulty: Red)),
+    ExpectToken(ship: 1, token: Stress, count: 1),
+    Act(Undo),
+    ExpectToken(ship: 1, token: Stress, count: 0),
+    PrintHash,
+])

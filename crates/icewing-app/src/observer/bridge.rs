@@ -1,10 +1,18 @@
-//! The only route from either player to the observer is a write-only anonymous pipe.
+//! The only route from either player to the observer is a one-way public feed.
 //! Session events and the replay state stay on the player side of that boundary.
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
+#[cfg(not(target_arch = "wasm32"))]
 use std::process::{Child, Command, Stdio};
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::mpsc::{self, SyncSender};
+#[cfg(not(target_arch = "wasm32"))]
 use std::thread;
+
+#[cfg(target_arch = "wasm32")]
+mod web;
+#[cfg(target_arch = "wasm32")]
+pub(super) use web::{next_update, observer_error};
 
 use bevy::prelude::*;
 use icewing_core::{
@@ -162,7 +170,12 @@ impl Projection {
                         .attack
                         .as_ref()
                         .map_or_else(game::FiringMode::default, |a| {
-                            game::weapon_key(&self.last.state, *attacker, a.weapon)
+                            game::weapon_key(
+                                &self.last.state,
+                                *attacker,
+                                a.weapon,
+                                game::recorded_turret(a.arc.as_ref()),
+                            )
                         });
                     let mut shot = Shot::resolved(*attacker, *defender, result.hit, key, &events);
                     self.shield_loss.finish(&mut shot);
@@ -240,17 +253,51 @@ struct Batch {
     entries: Vec<LogEntry>,
     names: PlayerNames,
     clock: Option<MatchClock>,
+    mat: Option<String>,
+}
+
+impl Projection {
+    /// Only the sanitized public view can cross this boundary, on every platform.
+    fn send_batch(
+        &mut self,
+        batch: Batch,
+        mut send: impl FnMut(LiveUpdate) -> io::Result<()>,
+    ) -> io::Result<()> {
+        if let Some(clock) = batch.clock {
+            send(LiveUpdate::Clock(clock))?;
+        }
+        if let Some(id) = batch.mat {
+            send(LiveUpdate::Mat(id))?;
+        }
+        for entry in batch.entries {
+            if let Some(update) = self.step(&entry, &batch.names)? {
+                send(LiveUpdate::Frames(vec![update]))?;
+            }
+        }
+        let names = icewing_core::PlayerId::ALL.map(|id| batch.names.get(id).to_owned());
+        if names != self.last.names {
+            self.last.names = names;
+            send(LiveUpdate::Frames(vec![self.current()]))?;
+        }
+        Ok(())
+    }
 }
 
 struct Running {
+    #[cfg(not(target_arch = "wasm32"))]
     child: Child,
     id: GameId,
     count: usize,
     last_hash: Option<icewing_core::state::Digest>,
     names: PlayerNames,
     clock: MatchClock,
+    mat: Option<String>,
+    #[cfg(not(target_arch = "wasm32"))]
     tx: SyncSender<Batch>,
+    #[cfg(target_arch = "wasm32")]
+    view: Projection,
 }
+#[cfg(not(target_arch = "wasm32"))]
 impl Drop for Running {
     fn drop(&mut self) {
         // This is only the private child started by open(). No other processes.
@@ -267,8 +314,12 @@ pub struct WindowFeed {
     pub full_hd: bool,
     pub error: Option<String>,
     active: Option<Running>,
+    #[cfg(not(target_arch = "wasm32"))]
     playback: Option<Child>,
+    #[cfg(target_arch = "wasm32")]
+    playback: Option<()>,
 }
+#[cfg(not(target_arch = "wasm32"))]
 impl Drop for WindowFeed {
     fn drop(&mut self) {
         if let Some(mut c) = self.playback.take() {
@@ -295,6 +346,7 @@ impl WindowFeed {
         self.playback.is_some()
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn open_save(&mut self, path: &std::path::Path, pack: &Pack) {
         self.stop();
         let launch = || -> io::Result<Child> {
@@ -307,10 +359,28 @@ impl WindowFeed {
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub fn open_save(&mut self, path: &std::path::Path, _pack: &Pack) {
+        self.stop();
+        if let Some(mode) = path.to_str()
+            && super::valid_archive_path(path)
+            && web::watch(mode, self.full_hd)
+        {
+            self.playback = Some(());
+        } else {
+            self.error = Some("Allow pop-ups to open the replay in a new tab.".into());
+        }
+    }
+
     pub fn stop(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(mut c) = self.playback.take() {
             let _ = c.kill();
             let _ = c.wait();
+        }
+        #[cfg(target_arch = "wasm32")]
+        if self.playback.take().is_some() || self.active.is_some() {
+            web::close();
         }
         self.active = None;
         self.error = None;
@@ -318,12 +388,42 @@ impl WindowFeed {
     }
     pub fn open(&mut self, s: &Session, names: &PlayerNames, pack: &Pack) {
         self.stop();
+        #[cfg(target_arch = "wasm32")]
+        if !web::watch("live", self.full_hd) {
+            self.error = Some("Allow pop-ups to open the observer in a new tab.".into());
+            return;
+        }
+        self.reset(s, names, pack);
+    }
+
+    fn reset(&mut self, s: &Session, names: &PlayerNames, pack: &Pack) {
         match self.start(s, names, pack) {
             Ok(active) => self.active = Some(active),
-            Err(_) => self.error = Some("Could not open the observer window.".into()),
+            Err(_) => {
+                self.active = None;
+                self.error = Some("Could not open the observer window.".into());
+            }
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
+    fn start(&self, s: &Session, names: &PlayerNames, _pack: &Pack) -> io::Result<Running> {
+        let (view, frames) = Projection::history(s.save_file(), names, super::MAX_HISTORY)?;
+        let clock = MatchClock::from_session(s);
+        web::history(&frames)?;
+        web::send(LiveUpdate::Clock(clock))?;
+        Ok(Running {
+            id: s.state().game_id,
+            count: s.log().len(),
+            last_hash: s.log().last().map(|e| e.hash_after),
+            names: names.clone(),
+            clock,
+            mat: None,
+            view,
+        })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn start(&self, s: &Session, names: &PlayerNames, pack: &Pack) -> io::Result<Running> {
         let mut cmd = window_command(pack)?;
         cmd.args([
@@ -349,6 +449,7 @@ impl WindowFeed {
             last_hash: s.log().last().map(|e| e.hash_after),
             names: names.clone(),
             clock,
+            mat: None, // The first publish sends the shared mat, even without log entries.
             tx,
         };
         let initial = s.save_file();
@@ -362,20 +463,7 @@ impl WindowFeed {
                 drop(frames);
                 write_packet(&mut pipe, &LiveUpdate::Clock(clock))?;
                 for batch in rx {
-                    if let Some(clock) = batch.clock {
-                        write_packet(&mut pipe, &LiveUpdate::Clock(clock))?;
-                    }
-                    for entry in batch.entries {
-                        if let Some(update) = view.step(&entry, &batch.names)? {
-                            write_packet(&mut pipe, &LiveUpdate::Frames(vec![update]))?;
-                        }
-                    }
-                    let names =
-                        icewing_core::PlayerId::ALL.map(|id| batch.names.get(id).to_owned());
-                    if names != view.last.names {
-                        view.last.names = names;
-                        write_packet(&mut pipe, &LiveUpdate::Frames(vec![view.current()]))?;
-                    }
+                    view.send_batch(batch, |packet| write_packet(&mut pipe, &packet))?;
                 }
                 Ok(())
             })?;
@@ -383,6 +471,7 @@ impl WindowFeed {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn window_command(pack: &Pack) -> io::Result<Command> {
     let mut cmd = Command::new(std::env::current_exe()?);
     cmd.arg("--offline")
@@ -403,6 +492,12 @@ fn window_command(pack: &Pack) -> io::Result<Command> {
 
 /// No P2P role is assigned to the observer. Either participant can broadcast locally.
 pub fn publish(game: Res<Game>, pack: Res<Pack>, mut feed: ResMut<WindowFeed>) {
+    #[cfg(target_arch = "wasm32")]
+    if (feed.active() || feed.playing_save()) && !web::watching() {
+        feed.active = None;
+        feed.playback = None;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
     if let Some(child) = feed.playback.as_mut() {
         if game.session.is_some() {
             feed.stop();
@@ -415,7 +510,7 @@ pub fn publish(game: Res<Game>, pack: Res<Pack>, mut feed: ResMut<WindowFeed>) {
     }
     let Some(s) = game.session.as_ref() else {
         if feed.active() {
-            feed.stop();
+            feed.active = None;
         }
         return;
     };
@@ -435,9 +530,13 @@ pub fn publish(game: Res<Game>, pack: Res<Pack>, mut feed: ResMut<WindowFeed>) {
             .map(|e| e.hash_after)
             != active.last_hash
     {
+        #[cfg(target_arch = "wasm32")]
+        feed.reset(s, &game.names, &pack);
+        #[cfg(not(target_arch = "wasm32"))]
         feed.open(s, &game.names, &pack);
         return;
     }
+    #[cfg(not(target_arch = "wasm32"))]
     match active.child.try_wait() {
         Ok(Some(exit)) => {
             feed.stop();
@@ -454,16 +553,22 @@ pub fn publish(game: Res<Game>, pack: Res<Pack>, mut feed: ResMut<WindowFeed>) {
     }
     let entries = &s.log()[active.count..];
     let clock = MatchClock::from_session(s);
-    if entries.is_empty() && active.names == game.names && active.clock == clock {
+    let mat = s.host_mat().filter(|&id| active.mat.as_deref() != Some(id));
+    if entries.is_empty() && active.names == game.names && active.clock == clock && mat.is_none() {
         return;
     }
     let batch = Batch {
         entries: entries.to_vec(),
         names: game.names.clone(),
         clock: (active.clock != clock).then_some(clock),
+        mat: mat.map(str::to_owned),
     };
-    if active.tx.try_send(batch).is_err() {
-        feed.stop();
+    #[cfg(not(target_arch = "wasm32"))]
+    let failed = active.tx.try_send(batch).is_err();
+    #[cfg(target_arch = "wasm32")]
+    let failed = active.view.send_batch(batch, web::send).is_err();
+    if failed {
+        feed.active = None;
         feed.error =
             Some("Observer disconnected. Reopen to resume at the current position.".into());
     } else {
@@ -471,6 +576,9 @@ pub fn publish(game: Res<Game>, pack: Res<Pack>, mut feed: ResMut<WindowFeed>) {
         active.last_hash = s.log().last().map(|e| e.hash_after);
         active.names = game.names.clone();
         active.clock = clock;
+        if let Some(id) = mat {
+            active.mat = Some(id.to_owned());
+        }
     }
 }
 
@@ -480,16 +588,18 @@ mod tests {
     use icewing_core::{action::Action, log::execute, state::PlayerId};
 
     #[test]
-    fn observer_clock_does_not_add_frames_to_public_history() {
+    fn observer_clock_and_mat_do_not_add_frames_to_public_history() {
         let view = Projection::new(GameState::new(Default::default()), &PlayerNames::default());
         let clock = MatchClock::new(std::time::Duration::from_secs(31), true);
         let mut buf = vec![];
         write_initial(&mut buf, &VecDeque::from([view.current()])).unwrap();
         write_packet(&mut buf, &LiveUpdate::Clock(clock)).unwrap();
+        write_packet(&mut buf, &LiveUpdate::Mat("kamino".into())).unwrap();
         write_packet(&mut buf, &LiveUpdate::Frames(vec![view.current()])).unwrap();
         let mut input = &buf[..];
         assert_eq!(read_initial(&mut input).unwrap().len(), 1);
         assert!(matches!(read_live(&mut input).unwrap(), LiveUpdate::Clock(c) if c == clock));
+        assert!(matches!(read_live(&mut input).unwrap(), LiveUpdate::Mat(id) if id == "kamino"));
         assert!(matches!(read_live(&mut input).unwrap(), LiveUpdate::Frames(f) if f.len() == 1));
         assert!(input.is_empty());
     }
@@ -508,6 +618,28 @@ mod tests {
         )
         .unwrap();
         assert!(view.step(&entry, &names).unwrap().is_none());
+        // A metadata update in the same batch must never forward the chat.
+        // This is the shared boundary for the browser tab and the native pipe.
+        let (entry, _) = execute(
+            &mut st,
+            PlayerId::Guest,
+            Action::Chat {
+                text: "PRIVATE-TEXT".into(),
+            },
+        )
+        .unwrap();
+        let batch = Batch {
+            entries: vec![entry],
+            names,
+            clock: None,
+            mat: Some("kamino".into()),
+        };
+        let mut live = vec![];
+        view.send_batch(batch, |packet| write_packet(&mut live, &packet))
+            .unwrap();
+        let mut input = &live[..];
+        assert!(matches!(read_live(&mut input).unwrap(), LiveUpdate::Mat(id) if id == "kamino"));
+        assert!(input.is_empty());
         let mut buf = vec![];
         write_packet(&mut buf, &view.current()).unwrap();
         assert!(!buf.windows(12).any(|s| s == b"PRIVATE-TEXT"));
@@ -607,6 +739,7 @@ mod tests {
             write_initial(&mut to, &initial).unwrap();
             let clock = MatchClock::new(std::time::Duration::from_secs(227), false);
             write_packet(&mut to, &LiveUpdate::Clock(clock)).unwrap();
+            write_packet(&mut to, &LiveUpdate::Mat("standard-07-hoth-limb".into())).unwrap();
             write_packet(
                 &mut to,
                 &LiveUpdate::Frames(vec![packets[count - 1].clone()]),

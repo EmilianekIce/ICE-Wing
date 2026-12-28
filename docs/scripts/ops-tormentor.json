@@ -1,0 +1,13 @@
+{
+  "name": "Special Operatives",
+  "faction": "firstorder",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {
+      "id": "tormentor-specialoperatives",
+      "ship": "firstordertierbheavy",
+      "upgrades": {}
+    }
+  ]
+}

@@ -25,6 +25,44 @@ fn token_id(owner: PlayerId, index: usize) -> ObjectId {
     FIRST + u32::from(owner.index()) * PER_PLAYER as u32 + index as u32
 }
 
+/// Dwa pierwsze warianty mają w postcard ten sam zapis co dawny PlayerId.
+/// Awers zachowuje więc także hashe już rozegranych partii.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Placement {
+    Host,
+    Guest,
+    HostFlipped,
+    GuestFlipped,
+}
+
+impl Placement {
+    fn new(player: PlayerId, flipped: bool) -> Self {
+        match (player, flipped) {
+            (PlayerId::Host, false) => Self::Host,
+            (PlayerId::Guest, false) => Self::Guest,
+            (PlayerId::Host, true) => Self::HostFlipped,
+            (PlayerId::Guest, true) => Self::GuestFlipped,
+        }
+    }
+
+    fn player(self) -> PlayerId {
+        match self {
+            Self::Host | Self::HostFlipped => PlayerId::Host,
+            Self::Guest | Self::GuestFlipped => PlayerId::Guest,
+        }
+    }
+
+    pub(super) fn flipped(self) -> bool {
+        matches!(self, Self::HostFlipped | Self::GuestFlipped)
+    }
+}
+
+impl From<PlayerId> for Placement {
+    fn from(player: PlayerId) -> Self {
+        Self::new(player, false)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Token {
     pub id: ObjectId,
@@ -32,12 +70,24 @@ pub struct Token {
     pub owner: PlayerId,
     pub xws: String,
     pub pose: Option<Pose>,
-    pub placed_by: Option<PlayerId>,
+    pub placed_by: Option<Placement>,
 }
 
 impl Token {
+    pub fn placer(&self) -> Option<PlayerId> {
+        self.placed_by.map(Placement::player)
+    }
+
+    pub fn flipped(&self) -> bool {
+        self.placed_by.is_some_and(Placement::flipped)
+    }
+
+    pub(super) fn set_side(&mut self, flipped: bool) {
+        self.placed_by = self.placer().map(|p| Placement::new(p, flipped));
+    }
+
     pub fn shape(&self) -> Option<Shape> {
-        Some(lookup(&self.xws)?.shape(self.pose?))
+        Some(lookup(&self.xws)?.shape_on(self.pose?, self.flipped()))
     }
 }
 
@@ -46,7 +96,8 @@ pub struct Obstacles {
     pub tokens: Vec<Token>,
     order: Vec<ObjectId>,
     // Po Place Forces pamiętamy, jak leżały przeszkody przy wystawianiu statków.
-    pub(super) relocations: Vec<(PlayerId, ObjectId, Pose)>,
+    // Gracz wykonujący relokację i strona żetonu sprzed relokacji.
+    pub(super) relocations: Vec<(Placement, ObjectId, Pose)>,
 }
 
 pub fn valid_selection(xws: &[String]) -> bool {
@@ -104,18 +155,44 @@ impl Obstacles {
         })
     }
 
-    pub(crate) fn place(&mut self, actor: PlayerId, id: ObjectId, to: Pose) -> Option<UndoOp> {
+    pub(super) fn place(
+        &mut self,
+        actor: PlayerId,
+        id: ObjectId,
+        to: Pose,
+        flipped: bool,
+        relocated: bool,
+    ) -> Option<UndoOp> {
         let t = self.tokens.iter_mut().find(|t| t.id == id)?;
+        let before = t.flipped();
         let from = t.pose.replace(to);
-        if from.is_none() {
-            t.placed_by = Some(actor);
+        if from == Some(to) && before == flipped {
+            return None;
+        }
+        if let Some(old) = from {
+            if relocated {
+                self.relocations
+                    .push((Placement::new(actor, before), id, old));
+            }
+        } else {
             self.order.push(id);
         }
-        (from != Some(to)).then_some(UndoOp::ObstaclePose {
-            id,
-            from,
-            to,
-            relocated: false,
+        t.placed_by = Some(Placement::new(t.placer().unwrap_or(actor), flipped));
+        Some(if before == flipped {
+            UndoOp::ObstaclePose {
+                id,
+                from,
+                to,
+                relocated,
+            }
+        } else {
+            UndoOp::ObstacleFlipped {
+                id,
+                from,
+                to,
+                relocated,
+                flipped,
+            }
         })
     }
 
@@ -131,7 +208,7 @@ impl Obstacles {
                         || !pose_ok(pose)
                         || self.relocations[..i]
                             .iter()
-                            .any(|&(actor, _, _)| actor == p)
+                            .any(|&(actor, _, _)| actor.player() == p.player())
                 })
             || self.order.len() > TOTAL
             || (state.phase != Phase::Setup && !self.ready())
@@ -159,7 +236,7 @@ impl Obstacles {
             return false;
         }
         // Po pierwszej rundzie first_player odnosi się do bieżącej rundy.
-        let mut actor = self.order.first().and_then(|&id| self.token(id)?.placed_by);
+        let mut actor = self.order.first().and_then(|&id| self.token(id)?.placer());
         if self.started()
             && state.phase == Phase::Setup
             && (state.first_player != actor || state.first_player_roll().is_some())
@@ -173,9 +250,9 @@ impl Obstacles {
             // Po rozstawieniu ładunek sejsmiczny może zdjąć żeton z maty.
             // Kolejność rozstawienia pozostaje częścią historii.
             if self.order[..i].contains(&id)
-                || t.placed_by != actor
+                || t.placer() != actor
                 || match t.pose {
-                    Some(pose) => site(state, t, pose, false).is_err(),
+                    Some(pose) => site(state, t, pose, t.flipped(), false).is_err(),
                     None => state.phase == Phase::Setup,
                 }
             {
@@ -207,17 +284,23 @@ pub fn placing(state: &GameState) -> Option<PlayerId> {
 
 /// Warunki geometryczne po obrocie. Przy wczytywaniu zapisu sprawdzamy pierwotne
 /// cele, bo w Salvage skrzynia mogła później zmienić położenie.
-fn site(state: &GameState, token: &Token, pose: Pose, check_ships: bool) -> Result<(), RuleError> {
+fn site(
+    state: &GameState,
+    token: &Token,
+    pose: Pose,
+    flipped: bool,
+    check_ships: bool,
+) -> Result<(), RuleError> {
     let def = lookup(&token.xws).ok_or(RuleError::ObstacleSelection)?;
     if !pose_ok(pose)
-        || def.outline(pose).iter().any(|p| {
+        || def.outline_on(pose, flipped).iter().any(|p| {
             let extent = libm::round(p.x.abs().max(p.y.abs()) * 1000.) as i64;
             457_200 - extent <= 2 * RANGE_BAND_UM
         })
     {
         return Err(RuleError::ObstacleEdge);
     }
-    let shape = def.shape(pose);
+    let shape = def.shape_on(pose, flipped);
     if state
         .obstacles
         .tokens
@@ -254,7 +337,7 @@ fn permit(state: &GameState, actor: PlayerId) -> Option<usize> {
             .obstacles
             .relocations
             .iter()
-            .any(|&(p, _, _)| p == actor)
+            .any(|&(p, _, _)| p.player() == actor)
     {
         return None;
     }
@@ -272,7 +355,7 @@ pub fn can_relocate(state: &GameState, actor: PlayerId) -> bool {
 /// przeciwnika lub rozpoczęcia wystawiania boi i statków.
 fn can_adjust(state: &GameState, actor: PlayerId, token: &Token) -> bool {
     state.phase == Phase::Setup
-        && token.placed_by == Some(actor)
+        && token.placer() == Some(actor)
         && state.obstacles.order.last() == Some(&token.id)
         && state.deployed.is_empty()
         && state.devices.tokens.is_empty()
@@ -291,18 +374,13 @@ pub(crate) fn place(
     actor: PlayerId,
     id: ObjectId,
     pose: Pose,
+    flipped: bool,
 ) -> Option<UndoOp> {
     let grant = permit(state, actor);
-    let mut op = state.obstacles.place(actor, id, pose)?;
-    if let Some(i) = grant
-        && let UndoOp::ObstaclePose {
-            from: Some(old),
-            relocated,
-            ..
-        } = &mut op
-    {
-        *relocated = true;
-        state.obstacles.relocations.push((actor, id, *old));
+    let op = state
+        .obstacles
+        .place(actor, id, pose, flipped, grant.is_some())?;
+    if let Some(i) = grant {
         state.abilities.timed.remove(i);
     }
     Some(op)
@@ -313,6 +391,7 @@ pub fn check(
     player: PlayerId,
     id: ObjectId,
     pose: Pose,
+    flipped: bool,
 ) -> Result<(), RuleError> {
     if state.phase != Phase::Setup {
         return Err(RuleError::WrongPhase);
@@ -334,10 +413,10 @@ pub fn check(
         if t.pose.is_none() || super::deployment::ready(state).is_err() {
             return Err(RuleError::DeployTurn);
         }
-        site(state, t, pose, true)?;
+        site(state, t, pose, flipped, true)?;
         let shape = lookup(&t.xws)
             .ok_or(RuleError::ObstacleSelection)?
-            .shape(pose);
+            .shape_on(pose, flipped);
         if state.ships.values().any(|s| {
             let tile = ship_shape(s.pose, s.size);
             shape.distance_um(&Shape::new(vec![tile.parts()[0].clone()])) <= 2 * RANGE_BAND_UM
@@ -354,7 +433,7 @@ pub fn check(
     if !allowed {
         return Err(RuleError::ObstacleTurn);
     }
-    site(state, t, pose, true)
+    site(state, t, pose, flipped, true)
 }
 
 pub(crate) fn kind(state: &GameState, id: ObjectId) -> ObstacleKind {
@@ -489,6 +568,11 @@ pub(super) fn validate_live(
                     id,
                     relocated: false,
                     ..
+                }
+                | UndoOp::ObstacleFlipped {
+                    id,
+                    relocated: false,
+                    ..
                 } if state
                     .obstacles
                     .token(*id)
@@ -515,9 +599,11 @@ pub(super) fn validate_live(
         Action::SetPose { .. } | Action::PlaceBuoy { .. } | Action::NextPhase
     );
     match action {
-        Action::SetScenario { .. } if !legacy_setup && !state.squads_ready() => {
-            Err(RuleError::SquadsRequired)
-        }
+        Action::SetScenario { .. }
+        | Action::RollCommit {
+            spec: RollSpec::Mission,
+            ..
+        } if !legacy_setup && !state.squads_ready() => Err(RuleError::SquadsRequired),
         Action::SetScenario {
             scenario: Scenario::Manual,
         } => Err(RuleError::ChooseMission),
@@ -540,6 +626,7 @@ pub(super) fn validate_live(
                     ..
                 } | Action::PlaceSatellite { .. }
                     | Action::PlaceObstacle { .. }
+                    | Action::PlaceObstacleFlipped { .. }
             ) =>
         {
             if !state.squads_ready() {
@@ -580,7 +667,8 @@ pub(super) fn validate(
             }
             Ok(())
         }
-        Action::PlaceObstacle { id, pose } => check(state, actor, *id, *pose),
+        Action::PlaceObstacle { id, pose } => check(state, actor, *id, *pose, false),
+        Action::PlaceObstacleFlipped { id, pose } => check(state, actor, *id, *pose, true),
         Action::SetPhase { phase, .. } if *phase != Phase::Setup && !state.obstacles.ready() => {
             Err(RuleError::PlaceObstacles)
         }
@@ -648,20 +736,34 @@ pub(crate) fn undo(state: &mut GameState, actor: PlayerId, op: &UndoOp) -> Optio
             from,
             to,
             relocated,
+        }
+        | UndoOp::ObstacleFlipped {
+            id,
+            from,
+            to,
+            relocated,
+            ..
         } => {
             let t = state.obstacles.token(*id)?;
             if t.pose != Some(*to) || (!relocated && !can_adjust(state, actor, t)) {
                 return None;
             }
+            let before = match op {
+                UndoOp::ObstacleFlipped { flipped, .. } if *flipped == t.flipped() => !flipped,
+                UndoOp::ObstacleFlipped { .. } => return None,
+                _ => t.flipped(),
+            };
             if let Some(pose) = from {
                 if *relocated {
-                    if state.obstacles.relocations.last() != Some(&(actor, *id, *pose)) {
+                    if state.obstacles.relocations.last()
+                        != Some(&(Placement::new(actor, before), *id, *pose))
+                    {
                         return None;
                     }
-                    site(state, t, *pose, false).ok()?;
+                    site(state, t, *pose, before, false).ok()?;
                     state.obstacles.relocations.pop();
                 } else {
-                    site(state, t, *pose, true).ok()?;
+                    site(state, t, *pose, before, true).ok()?;
                 }
             } else {
                 if *relocated {
@@ -678,8 +780,10 @@ pub(crate) fn undo(state: &mut GameState, actor: PlayerId, op: &UndoOp) -> Optio
             }
             let t = state.obstacles.tokens.iter_mut().find(|t| t.id == *id)?;
             t.pose = *from;
-            if !relocated {
-                t.placed_by = from.map(|_| actor);
+            if from.is_none() {
+                t.placed_by = None;
+            } else {
+                t.set_side(before);
             }
         }
         _ => return None,

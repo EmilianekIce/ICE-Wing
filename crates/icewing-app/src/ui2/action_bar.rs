@@ -1,12 +1,8 @@
 //! Pasek akcji statku w konsoli (krok UI.4; akcje z 12a, ruchy z akcji z `ship_moves`).
 //!
-//! Decyzje użytkownika (PLAN.md, "Po poprawkach UI.1", wiążące): pasek jest widoczny tylko
-//! w kroku akcji tego statku (po jego ruchu w aktywacji, [`action_step`]); pokazuje **cały**
-//! pasek akcji z karty (pilot, ulepszenia, dary kart) symbolami w kolorze trudności, bez
-//! filtrowania legalności i bez podświetlania. Klik wykonuje akcję albo, gdy akcja wymaga
-//! wyboru, otwiera wiersz szczegółów (kierunek ruchu, strona wzmocnienia, karta) lub wybór
-//! celu na stole (namierzenie, zagłuszenie, koordynacja). Gdy zasady nie pozwalają (stres,
-//! akcja już wykonana ...), krótki toast z powodem z `rules::check`.
+//! W Actions widać tylko akcje, które można obecnie zadeklarować. Wpisy
+//! łączone pojawiają się po pierwszej akcji. Różne szablony i koszty
+//! tej samej akcji wybiera się spod wspólnego symbolu.
 //!
 //! Kierunek i wyrównanie ruchu wybiera gracz. Po wybraniu SLAM klika manewr na całej
 //! tarczy, bez podglądu pozycji i bez podpowiedzi prędkości.
@@ -27,9 +23,9 @@ use super::theme;
 use super::widgets::{self as w, Kind};
 use crate::game::Game;
 use crate::move_preview::{AlignPreview, AlignedMove, preview_result};
-use crate::ship_moves::{MoveGroup, MoveSet, move_groups, set_for_action};
+use crate::ship_moves::{MoveGroup, MoveSet, move_groups};
 use crate::text as t;
-use crate::tokens_ui::{ALL_KINDS, actions_for, reload_cards};
+use crate::tokens_ui::{actions_for, reload_cards};
 
 // --- Krok akcji ---------------------------------------------------------------------------------
 
@@ -53,8 +49,6 @@ pub enum Item {
 pub struct BarItem {
     pub item: Item,
     pub difficulty: Difficulty,
-    /// Akcja łączona (po poprzedniej, zwykle czerwona).
-    pub linked: bool,
 }
 
 /// Karta zleca konkretny dopalacz lub akcję z wyborem celu. Czytamy zapis
@@ -96,83 +90,111 @@ pub(super) fn fixed_grant(st: &GameState, id: ObjectId) -> Option<(&[ActionKind]
     fixed.then_some((kinds, *color))
 }
 
-/// Cały pasek akcji statku: akcje z kart w ich kolejności i kolorze, potem grupy ruchów
-/// dozwolone tylko przez menu modu (np. Echo). Statek bez danych kart: wszystkie akcje
-/// i ruchy, białe.
-fn bar_items(state: &GameState, id: ObjectId, groups: &[MoveGroup]) -> Vec<BarItem> {
-    let Some(ship) = state.ship(id) else {
-        return Vec::new();
-    };
-    if let Some((kinds, color)) = fixed_grant(state, id) {
-        return kinds
-            .iter()
-            .map(|&kind| BarItem {
-                item: if kind == ActionKind::Boost {
-                    Item::Move(MoveSet::Boost)
-                } else {
-                    Item::Act(kind)
-                },
-                difficulty: rules::action_difficulty(state, id, kind, color),
-                linked: false,
-            })
-            .collect();
-    }
-    let mut out: Vec<BarItem> = Vec::new();
-    let push =
-        |item: Item, difficulty: Difficulty, linked: bool, paired: bool, out: &mut Vec<BarItem>| {
-            if paired
-                || linked
-                || !out
-                    .iter()
-                    .any(|b| b.item == item && b.difficulty == difficulty && !b.linked)
+/// Zachowujemy wynik tylko dla jednego statku i wpisu w logu.
+/// Zmiana kolejki, cofnięcie i wznowienie nie korzystają ze starej listy.
+#[derive(Debug)]
+pub(super) struct ActionMenu {
+    key: (icewing_core::state::GameId, u64, ObjectId),
+    items: Vec<BarItem>,
+    groups: Vec<MoveGroup>,
+    cards: Vec<(String, Action)>,
+    mission: Vec<Action>,
+}
+
+fn legal(state: &GameState, id: ObjectId, action: &Action) -> bool {
+    state.ship(id).is_some_and(|s| {
+        rules::validate_live(state, s.owner, action).is_ok()
+            && rules::check(state, s.owner, action).is_ok()
+    })
+}
+
+fn bar_items(state: &GameState, id: ObjectId, groups: &mut [MoveGroup]) -> Vec<BarItem> {
+    let entries = rules::available_actions(state, id);
+    let mut seen = Vec::new();
+    for group in groups.iter_mut() {
+        group.moves.retain(|(_, mv)| {
+            if seen.contains(mv)
+                || !BarKind::from_move(*mv)
+                    .is_some_and(|kind| entries.iter().any(|e| e.kind == kind))
+                || !rules::action_template_allowed(state, id, *mv)
             {
+                return false;
+            }
+            seen.push(*mv);
+            true
+        });
+    }
+    let mut out = Vec::new();
+    for entry in entries {
+        let difficulty = entry.color;
+        if matches!(entry.kind, BarKind::BarrelRoll | BarKind::Boost) {
+            for group in groups.iter().filter(|g| {
+                g.moves
+                    .first()
+                    .is_some_and(|(_, mv)| BarKind::from_move(*mv) == Some(entry.kind))
+            }) {
                 out.push(BarItem {
-                    item,
+                    item: Item::Move(group.set),
                     difficulty,
-                    linked,
                 });
             }
-        };
-    let entries = rules::action_bar(state, id);
-    if !entries.is_empty() || ship.card.as_ref().is_some_and(|c| c.bar.is_some()) {
-        for (i, entry) in entries.iter().enumerate() {
-            // Początek sekwencji musi zostać przy własnej strzałce, także gdy
-            // ten sam symbol wcześniej wystąpił sam lub z inną akcją łączoną.
-            let paired = entries.get(i + 1).is_some_and(|e| e.linked);
-            if let Some(kind) = entry.kind.action_kind()
-                && !matches!(entry.kind, BarKind::BarrelRoll | BarKind::Boost)
-            {
-                push(Item::Act(kind), entry.color, entry.linked, paired, &mut out);
-            } else if let Some(set) = set_for_action(entry.kind)
-                && groups.iter().any(|g| g.set == set)
-            {
-                push(Item::Move(set), entry.color, entry.linked, paired, &mut out);
-            }
-        }
-        // Niektóre karty dają obrót bez drukowanej pozycji na pasku.
-        if let Some((Some(color), _)) =
-            rules::ability::grant_for(state, id, Some(BarKind::RotateArc))
-        {
-            let d = rules::action_difficulty(state, id, ActionKind::RotateArc, color);
-            push(Item::Act(ActionKind::RotateArc), d, false, false, &mut out);
-        }
-        for g in groups.iter().filter(|g| g.allowed) {
-            if !out.iter().any(|b| b.item == Item::Move(g.set)) {
-                push(Item::Move(g.set), Difficulty::White, false, false, &mut out);
-            }
-        }
-    } else {
-        for k in ALL_KINDS {
-            push(Item::Act(k), Difficulty::White, false, false, &mut out);
-        }
-        for g in groups {
-            push(Item::Move(g.set), Difficulty::White, false, false, &mut out);
+        } else if let Some(kind) = entry.kind.action_kind() {
+            out.push(BarItem {
+                item: Item::Act(kind),
+                difficulty,
+            });
         }
     }
-    // Odsłonięcie gracz wybiera w More → All moves. Na pasku w aktywacji
-    // pozostaje akcja Cloak, bez dodatkowych identycznych symboli odsłonięcia.
-    out.retain(|b| !matches!(b.item, Item::Move(MoveSet::Decloak | MoveSet::EchoDecloak)));
     out
+}
+
+fn menu(cx: &mut Ctx, id: ObjectId) -> std::sync::Arc<ActionMenu> {
+    let state = cx.s.state();
+    let key = (state.game_id, state.seq, id);
+    if let Some(old) = &cx.cs.action_menu
+        && old.key == key
+    {
+        return old.clone();
+    }
+    let ship = &state.ships[&id];
+    let mut groups = move_groups(cx.pack, ship);
+    let items = bar_items(state, id, &mut groups);
+    let mut cards = Vec::new();
+    for card in rules::ability::slots(ship) {
+        let Some(p) = rules::ability::program(state, ship, card) else {
+            continue;
+        };
+        for (i, a) in p.abilities.iter().enumerate() {
+            let action = Action::UseCardAbility {
+                ship: id,
+                card,
+                ability: i as u8,
+            };
+            if matches!(a.when, icewing_core::ability::When::Action(_))
+                && a.mode == icewing_core::ability::Mode::May
+                && legal(state, id, &action)
+            {
+                cards.push((a.label.clone(), action));
+            }
+        }
+    }
+    let mission = if action_step(state) == Some(id) {
+        mission_options(id, state.mission.scenario, state.mission.towing(id))
+            .into_iter()
+            .filter(|a| legal(state, id, a))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let result = std::sync::Arc::new(ActionMenu {
+        key,
+        items,
+        groups,
+        cards,
+        mission,
+    });
+    cx.cs.action_menu = Some(result.clone());
+    result
 }
 
 /// Symbol akcji albo grupy ruchów (jak na kartach).
@@ -412,18 +434,24 @@ fn bar_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
     let Some(ship) = s.state().ship(id) else {
         return;
     };
-    let groups = move_groups(cx.pack, ship);
-    // Rozwinięta akcja (kierunek, wyrównanie, cel) zastępuje pasek, aż gracz ją wykona albo
-    // zamknie (konsola ma 200 px wysokości, wiersze szczegółów pod paskiem by się nie mieściły).
-    if detail_ui(ui, cx, id, &groups) {
+    let menu = menu(cx, id);
+    // Ręczne ruchy z More i skryptów korzystają z pełnych grup szablonów.
+    let manual = matches!(cx.cs.detail, Some((_, Detail::Move(_, None))))
+        || cx.preview.0.is_some() && cx.cs.detail.is_none();
+    if manual {
+        if detail_ui(ui, cx, id, &move_groups(cx.pack, ship)) {
+            return;
+        }
+    } else if detail_ui(ui, cx, id, &menu.groups) {
         return;
     }
-    let items = bar_items(s.state(), id, &groups);
-    let fixed = fixed_grant(s.state(), id).is_some();
+    let skip = sc.own && rules::action_required(s.state()) == Some(id);
+    if menu.items.is_empty() && menu.cards.is_empty() && menu.mission.is_empty() && !skip {
+        return;
+    }
     ui.horizontal(|ui| {
         ui.label(w::caption_text(ui, t::ACTIONS));
-        if sc.own
-            && rules::action_required(s.state()) == Some(id)
+        if skip
             && ui
                 .add(w::button(Kind::Secondary, t::SKIP_ACTION).small())
                 .clicked()
@@ -434,125 +462,93 @@ fn bar_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
     let mut clicked = None;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(th.sp.sm, th.sp.xs + 2.0);
-        for (i, it) in items.iter().enumerate() {
-            let button = |ui: &mut Ui| {
-                let name = item_name(it.item, &groups, it.difficulty);
-                w::token_button(
-                    Id::new(("ui2_bar", id, i)),
-                    item_sym(it.item),
-                    th.difficulty(it.difficulty),
-                    &name,
-                )
-                .side(30.0)
-                .show(ui)
-            };
-            // Akcja łączona razem ze strzałką: przy zawijaniu przechodzą do wiersza razem.
-            let r = if it.linked {
-                // Rozmiar z góry: `allocate_ui` zawija całą grupę (zwykłe `horizontal` nie).
-                let size = vec2(8.0 + ui.spacing().item_spacing.x + 30.0, 30.0);
-                ui.allocate_ui_with_layout(
-                    size,
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        let (r, _) = ui.allocate_exact_size(vec2(8.0, 30.0), egui::Sense::hover());
-                        w::paint_glyph(
-                            ui.painter(),
-                            r.shrink2(vec2(0.0, 10.0)),
-                            w::Glyph::ChevronRight,
-                            th.col.text_faint,
-                        );
-                        button(ui)
-                    },
-                )
-                .inner
-            } else {
-                button(ui)
-            };
-            if r.clicked() {
+        for (i, it) in menu.items.iter().enumerate() {
+            let sym = item_sym(it.item);
+            if menu.items[..i]
+                .iter()
+                .any(|prev| item_sym(prev.item) == sym)
+            {
+                continue;
+            }
+            let variants = || menu.items.iter().filter(|v| item_sym(v.item) == sym);
+            let name = item_name(it.item, &menu.groups, it.difficulty);
+            let response = w::token_button(
+                Id::new(("ui2_bar", id, i)),
+                sym,
+                th.difficulty(it.difficulty),
+                &name,
+            )
+            .side(30.0)
+            .show(ui);
+            if variants().nth(1).is_some() {
+                egui::Popup::menu(&response).show(|ui| {
+                    for v in variants() {
+                        let name = item_name(v.item, &menu.groups, v.difficulty);
+                        if ui.button(name).clicked() {
+                            clicked = Some(*v);
+                            ui.close();
+                        }
+                    }
+                });
+            } else if response.clicked() {
                 clicked = Some(*it);
             }
         }
-        if fixed {
-            return;
-        }
-        // Akcje wydrukowane na kartach, bez filtrowania po aktualnej legalności.
-        for card in rules::ability::slots(ship) {
-            let Some(p) = rules::ability::program(s.state(), ship, card) else {
-                continue;
-            };
-            for (i, a) in p.abilities.iter().enumerate() {
-                if matches!(a.when, icewing_core::ability::When::Action(_))
-                    && a.mode == icewing_core::ability::Mode::May
-                    && ui
-                        .add(w::button(Kind::Secondary, &a.label).small())
-                        .clicked()
-                {
-                    cx.propose(Action::UseCardAbility {
-                        ship: id,
-                        card,
-                        ability: i as u8,
-                    });
-                }
+        for (label, action) in &menu.cards {
+            if ui.add(w::button(Kind::Secondary, label).small()).clicked() {
+                cx.propose(action.clone());
             }
         }
     });
     if let Some(it) = clicked {
-        click(cx, id, it, &groups);
+        click(cx, id, it, &menu.groups);
     }
-    if !fixed
-        && sc.own
-        && action_step(s.state()) == Some(id)
-        && let Some(a) = mission_buttons(
-            ui,
-            id,
-            s.state().mission.scenario,
-            s.state().mission.towing(id),
-        )
-    {
+    if let Some(a) = mission_buttons(ui, &menu.mission, s.state().mission.towing(id)) {
         cx.propose(a);
     }
 }
 
-/// Stałe numery znaczników. Runda, zasięg, stres, ładunki i bieżąca kontrola
-/// nie wpływają na widoczność żadnego z przycisków.
-fn mission_buttons(
-    ui: &mut Ui,
-    ship: ObjectId,
-    scenario: Scenario,
-    towing: Option<u8>,
-) -> Option<Action> {
-    let (kind, count) = match scenario {
-        Scenario::Scramble => (ActionKind::Scramble, 3),
-        Scenario::AncientKnowledge => (ActionKind::Transmit, 3),
-        Scenario::Salvage => (ActionKind::Tow, 5),
-        _ => return None,
-    };
+fn mission_options(ship: ObjectId, scenario: Scenario, towing: Option<u8>) -> Vec<Action> {
+    match scenario {
+        Scenario::Scramble => (0..3)
+            .map(|satellite| Action::Scramble { ship, satellite })
+            .collect(),
+        Scenario::AncientKnowledge => (0..3)
+            .map(|cache| Action::Transmit { ship, cache })
+            .collect(),
+        Scenario::Salvage => (0..5)
+            .map(|cache| Action::Tow { ship, cache })
+            .chain(towing.map(|_| Action::Jettison { ship }))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn mission_buttons(ui: &mut Ui, actions: &[Action], towing: Option<u8>) -> Option<Action> {
+    if actions.is_empty() {
+        return None;
+    }
     let mut clicked = None;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = theme::of(ui).sp.xs;
-        ui.label(w::caption_text(ui, t::action_kind(kind)));
-        for cache in 0..count {
-            if ui
-                .add(w::button(Kind::Secondary, &format!("#{cache}")).small())
-                .clicked()
-            {
-                clicked = Some(match scenario {
-                    Scenario::Scramble => Action::Scramble {
-                        ship,
-                        satellite: cache,
-                    },
-                    Scenario::AncientKnowledge => Action::Transmit { ship, cache },
-                    Scenario::Salvage => Action::Tow { ship, cache },
-                    _ => unreachable!(),
-                });
+        for (idx, a) in actions.iter().enumerate() {
+            let (kind, label) = match a {
+                Action::Scramble { satellite, .. } => {
+                    (ActionKind::Scramble, format!("#{satellite}"))
+                }
+                Action::Transmit { cache, .. } => (ActionKind::Transmit, format!("#{cache}")),
+                Action::Tow { cache, .. } => (ActionKind::Tow, format!("#{cache}")),
+                Action::Jettison { .. } => {
+                    (ActionKind::Tow, t::jettison(towing.expect("towed cache")))
+                }
+                _ => continue,
+            };
+            if idx == 0 && !matches!(a, Action::Jettison { .. }) {
+                ui.label(w::caption_text(ui, t::action_kind(kind)));
             }
-        }
-        if let Some(cache) = towing
-            && ui
-                .add(w::button(Kind::Secondary, &t::jettison(cache)).small())
-                .clicked()
-        {
-            clicked = Some(Action::Jettison { ship });
+            if ui.add(w::button(Kind::Secondary, &label).small()).clicked() {
+                clicked = Some(a.clone());
+            }
         }
     });
     clicked
@@ -984,10 +980,7 @@ mod tests {
             (
                 "Jam, Coordinate",
                 Difficulty::Red,
-                vec![
-                    Item::Act(ActionKind::Jam),
-                    Item::Act(ActionKind::Coordinate),
-                ],
+                vec![Item::Act(ActionKind::Coordinate)],
             ),
         ] {
             let mut st = two_ships();
@@ -1013,10 +1006,10 @@ mod tests {
             assert_eq!(button.len(), 1);
             let click = crate::abilities_ui::use_action(1, CardSlot::Pilot, &button[0]);
             run(&mut st, click);
-            let groups = move_groups(&pack, &st.ships[&1]);
-            let items = bar_items(&st, 1, &groups);
+            let mut groups = move_groups(&pack, &st.ships[&1]);
+            let items = bar_items(&st, 1, &mut groups);
             assert_eq!(items.iter().map(|b| b.item).collect::<Vec<_>>(), expected);
-            assert!(items.iter().all(|b| !b.linked && b.difficulty == color));
+            assert!(items.iter().all(|b| b.difficulty == color));
             assert!(fixed_grant(&st, 2).is_none());
             if kinds == "Boost" {
                 let boost = groups.iter().find(|g| g.set == MoveSet::Boost).unwrap();
@@ -1026,36 +1019,67 @@ mod tests {
         }
     }
 
-    #[test]
-    fn rotate_arc_keeps_link_and_printed_difficulty() {
+    fn opened_bar(bar: &str) -> GameState {
         let mut st = two_ships();
+        commit(&mut st, 1);
+        run(&mut st, reveal(1));
+        run(&mut st, exec(1));
         let mut card = crate::testships::test_card("Pilot", 3, &["Single Turret Arc"]);
-        card.bar = Some(
-            ron::from_str(
-                "[(kind:Standard(Focus),color:White),(kind:RotateArc,color:Red,linked:true)]",
-            )
-            .unwrap(),
-        );
-        st.ships.get_mut(&1).unwrap().card = Some(card);
-        let items = bar_items(&st, 1, &[]);
-        assert_eq!(items.len(), 2);
-        assert_eq!(items[1].item, Item::Act(ActionKind::RotateArc));
-        assert_eq!(items[1].difficulty, Difficulty::Red);
-        assert!(items[1].linked);
-        assert_eq!(item_sym(items[1].item), Sym::RotateArc);
+        card.bar = Some(ron::from_str(bar).unwrap());
+        card.dial.push(icewing_core::squad::DialManeuver {
+            maneuver: Maneuver::straight(2),
+            difficulty: Difficulty::White,
+        });
+        let s = st.ships.get_mut(&1).unwrap();
+        s.counters.insert(icewing_core::state::Counter::Hull, 3);
+        s.card = Some(card);
+        st
+    }
+
+    fn active_items(st: &GameState) -> Vec<BarItem> {
+        let mut groups = move_groups(&crate::pack::Pack::default(), &st.ships[&1]);
+        bar_items(st, 1, &mut groups)
     }
 
     #[test]
-    fn slam_keeps_its_color_and_icon_even_while_stressed() {
-        let mut st = two_ships();
-        let mut card = crate::testships::test_card("Pilot", 3, &["Double Turret Arc"]);
-        card.bar = Some(ron::from_str("[(kind:Slam,color:Red)]").unwrap());
-        st.ships
-            .get_mut(&1)
-            .unwrap()
-            .counters
-            .insert(icewing_core::state::Counter::Hull, 3);
-        st.ships.get_mut(&1).unwrap().card = Some(card);
+    fn rotate_arc_follows_focus_only_and_keeps_link_color() {
+        let mut st = opened_bar(
+            "[(kind:Standard(Focus),color:White),(kind:RotateArc,color:Red,linked:true)]",
+        );
+        assert_eq!(
+            active_items(&st),
+            [BarItem {
+                item: Item::Act(ActionKind::Focus),
+                difficulty: Difficulty::White
+            }]
+        );
+        run(
+            &mut st,
+            Action::PerformAction {
+                ship: 1,
+                action: ShipAction::Focus,
+                difficulty: Difficulty::White,
+            },
+        );
+        assert_eq!(
+            active_items(&st),
+            [BarItem {
+                item: Item::Act(ActionKind::RotateArc),
+                difficulty: Difficulty::Red
+            }]
+        );
+    }
+
+    #[test]
+    fn stressed_ship_has_no_slam_icon() {
+        let mut st = opened_bar("[(kind:Slam,color:Red)]");
+        assert_eq!(
+            active_items(&st),
+            [BarItem {
+                item: Item::Act(ActionKind::Slam),
+                difficulty: Difficulty::Red
+            }]
+        );
         run(
             &mut st,
             Action::AddToken {
@@ -1063,11 +1087,7 @@ mod tests {
                 token: Token::Stress,
             },
         );
-        let items = bar_items(&st, 1, &[]);
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].item, Item::Act(ActionKind::Slam));
-        assert_eq!(items[0].difficulty, Difficulty::Red);
-        assert_eq!(item_sym(items[0].item), Sym::Slam);
+        assert!(active_items(&st).is_empty());
     }
 
     #[test]
@@ -1085,7 +1105,7 @@ mod tests {
                     |ui| {
                         ui.set_width(160.);
                         let towing = (scenario == Scenario::Salvage).then_some(4);
-                        action = mission_buttons(ui, 5, scenario, towing);
+                        action = mission_buttons(ui, &mission_options(5, scenario, towing), towing);
                     },
                 );
                 output.textures_delta.clear();
@@ -1136,56 +1156,81 @@ mod tests {
     }
 
     #[test]
-    fn test_ship_bar_has_everything() {
-        let st = two_ships();
-        let ship = &st.ships[&1];
-        let groups = crate::ship_moves::move_groups(&crate::pack::Pack::default(), ship);
-        let items = bar_items(&st, 1, &groups);
-        for k in ALL_KINDS {
-            assert!(items.iter().any(|b| b.item == Item::Act(k)), "{k:?}");
-        }
-        for set in [MoveSet::Decloak, MoveSet::EchoDecloak] {
-            assert!(groups.iter().any(|g| g.set == set));
-            assert!(!items.iter().any(|b| b.item == Item::Move(set)));
-        }
-        assert!(
-            items
-                .iter()
-                .any(|b| b.item == Item::Move(MoveSet::BarrelRoll))
+    fn one_barrel_roll_then_only_red_focus_and_undo_restores_both_choices() {
+        let mut st = opened_bar(
+            "[
+            (kind:BarrelRoll,color:White),
+            (kind:Standard(Evade),color:White),
+            (kind:BarrelRoll,color:White),
+            (kind:Standard(Focus),color:Red,linked:true)
+        ]",
         );
+        let initial = active_items(&st);
+        assert_eq!(
+            initial,
+            [
+                BarItem {
+                    item: Item::Move(MoveSet::BarrelRoll),
+                    difficulty: Difficulty::White
+                },
+                BarItem {
+                    item: Item::Act(ActionKind::Evade),
+                    difficulty: Difficulty::White
+                }
+            ]
+        );
+        run(
+            &mut st,
+            move_command(
+                1,
+                ActionMove::BarrelRoll {
+                    direction: icewing_core::geometry::Direction::Left,
+                    length: 1,
+                    offset: RollOffset::Center,
+                },
+                Some(Difficulty::White),
+            ),
+        );
+        let linked = active_items(&st);
+        assert_eq!(
+            linked,
+            [BarItem {
+                item: Item::Act(ActionKind::Focus),
+                difficulty: Difficulty::Red
+            }]
+        );
+        run(
+            &mut st,
+            Action::PerformAction {
+                ship: 1,
+                action: ShipAction::Focus,
+                difficulty: Difficulty::Red,
+            },
+        );
+        assert!(active_items(&st).is_empty());
+        assert_eq!(st.ships[&1].token_count(Token::Stress), 1);
+        run(&mut st, Action::Undo);
+        assert_eq!(active_items(&st), linked);
+        run(&mut st, Action::Undo);
+        assert_eq!(active_items(&st), initial);
     }
 
     #[test]
-    fn bar_keeps_colors_and_linked_pairs() {
-        let mut st = two_ships();
-        let mut card = crate::testships::test_card("Pilot", 3, &["Front Arc"]);
-        card.bar = Some(
-            ron::from_str(
-                "[
-            (kind:Standard(Reinforce),color:White),
-            (kind:Standard(Reinforce),color:Red),
-            (kind:Standard(Reinforce),color:Red),
-            (kind:Standard(Reinforce),color:White),
-            (kind:Standard(Reload),color:Red,linked:true),
-            (kind:Standard(Reload),color:Purple)
-        ]",
-            )
-            .unwrap(),
-        );
-        st.ships.get_mut(&1).unwrap().card = Some(card);
-        let items = bar_items(&st, 1, &[]);
+    fn card_with_microthrusters_shows_only_curved_roll() {
+        let mut st = opened_bar("[(kind:BarrelRoll,color:White)]");
+        st.ships
+            .get_mut(&1)
+            .unwrap()
+            .card
+            .as_mut()
+            .unwrap()
+            .ship_program = ron::from_str("(passives:[(hook:BankBarrelRoll)])").unwrap();
         assert_eq!(
-            items
-                .iter()
-                .map(|b| (b.difficulty, b.linked))
-                .collect::<Vec<_>>(),
-            [
-                (Difficulty::White, false),
-                (Difficulty::Red, false),
-                (Difficulty::White, false),
-                (Difficulty::Red, true),
-                (Difficulty::Purple, false)
-            ]
+            active_items(&st),
+            [BarItem {
+                item: Item::Move(MoveSet::ViperRoll),
+                difficulty: Difficulty::White
+            }]
         );
     }
 

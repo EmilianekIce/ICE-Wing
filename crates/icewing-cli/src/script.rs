@@ -67,6 +67,8 @@ pub enum Step {
     Index {
         n: u32,
     },
+    /// Host losuje misję po odkryciu obu eskadr, przed rzutem o pierwszeństwo.
+    Mission,
     /// Rzut o pierwszego gracza rundy (krok 10c.1; wkład przeciwnika i ujawnienie automatycznie).
     FirstPlayer,
     Chat(String),
@@ -197,6 +199,7 @@ impl Step {
                 count: *count,
             }),
             Step::Index { n } => Do::Roll(RollSpec::Index { n: *n }),
+            Step::Mission => Do::Roll(RollSpec::Mission),
             Step::FirstPlayer => Do::Roll(RollSpec::FirstPlayer),
             Step::Chat(text) => Do::Propose(Action::Chat { text: text.clone() }),
             Step::WaitSeq(n) => Do::WaitSeq(*n),
@@ -255,6 +258,16 @@ impl Step {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mission_uses_a_shared_roll_before_first_player() {
+        let steps = parse("[Mission, FirstPlayer]").unwrap();
+        assert!(matches!(steps[0].to_do(), Ok(Do::Roll(RollSpec::Mission))));
+        assert!(matches!(
+            steps[1].to_do(),
+            Ok(Do::Roll(RollSpec::FirstPlayer))
+        ));
+    }
 
     #[test]
     fn parses_combat_steps() {

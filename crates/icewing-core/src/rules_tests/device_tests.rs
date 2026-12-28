@@ -394,6 +394,188 @@ fn xwa_fuse_delays_one_activation_only_and_undo_restores_it() {
     verify(&g);
 }
 
+fn trajectory_game(kind: DeviceKind) -> G {
+    use crate::ability::{DeviceChange, Window};
+
+    let template = game(&[kind], &[], 0);
+    let Action::SpawnSquad { squad, .. } = &template.log[0].action else {
+        unreachable!()
+    };
+    let mut squad = squad.clone();
+    let ship = &mut squad.ships[0];
+    if kind == ThermalDetonator {
+        let mut pair = ship.upgrades[0].program.abilities[0].clone();
+        pair.cost = vec![Cost::Charge(2)];
+        pair.steps.push(Step::Drop { kind, speed: 2 });
+        ship.upgrades[0].program.abilities.push(pair);
+    }
+    let mut bombardier = upgrade("skilledbombardier", 0, 0, false);
+    bombardier.slot = "Gunner".into();
+    for second in [false, true] {
+        let mut launch = ability(
+            When::Phase(Phase::System, PhaseAt::During),
+            vec![Step::AdjustDevice {
+                change: DeviceChange::LaunchFive,
+                second,
+            }],
+        );
+        launch.limit = Limit::Unlimited;
+        ship.ship_program.abilities.push(launch);
+        for change in [DeviceChange::Faster, DeviceChange::Slower] {
+            let mut speed = ability(
+                When::Window(Window::BeforeDrop),
+                vec![Step::AdjustDevice { change, second }],
+            );
+            speed.limit = Limit::Unlimited;
+            bombardier.program.abilities.push(speed);
+        }
+    }
+    ship.upgrades.push(bombardier);
+    let mut g = G::new();
+    g.ok(
+        HOST,
+        Action::SpawnSquad {
+            player: HOST,
+            squad,
+        },
+    );
+    g.place(1, Pose::default());
+    start(&mut g);
+    g
+}
+
+#[test]
+fn xwa_trajectory_pair_options_require_two_thermals_and_switch_without_blocking() {
+    let first = || use_card(CardSlot::ShipAbility, 0);
+    let second = || use_card(CardSlot::ShipAbility, 1);
+    for kind in [ProtonBomb, ProximityMine, ThermalDetonator] {
+        let mut g = trajectory_game(kind);
+        g.set(1, Counter::UpgradeCharges(0), 1);
+        g.err(HOST, first());
+        g.err(HOST, second());
+        if kind == ProximityMine {
+            g.err(HOST, use_card(CardSlot::Pilot, 1));
+            g.ok(HOST, drop_card(0));
+        } else {
+            g.ok(HOST, use_card(CardSlot::Pilot, 1));
+            assert_eq!(g.s.devices.tokens[0].pose, Pose::new(0, 235_500, 0));
+        }
+        assert_eq!(g.cnt(1, Counter::UpgradeCharges(0)), 0);
+        verify(&g);
+    }
+
+    let mut g = trajectory_game(ThermalDetonator);
+    g.ok(HOST, first());
+    g.ok(HOST, second());
+    assert_eq!(g.s.devices.adjustments(1).count(), 1);
+    assert!(g.undo(HOST));
+    assert_eq!(g.s.devices.adjustments(1).next().unwrap().ability, 0);
+    g.ok(HOST, first());
+    assert_eq!(g.s.devices.adjustments(1).count(), 0);
+    g.ok(HOST, second());
+    g.ok(HOST, use_card(CardSlot::Upgrade(0), 1));
+    g.ok(HOST, Action::ResolveDevice { target: 1 });
+    assert_eq!(g.s.devices.tokens[0].pose, Pose::new(0, -75_500, 180_000));
+    assert_eq!(g.s.devices.tokens[1].pose, Pose::new(0, 235_500, 0));
+    assert_eq!(g.cnt(1, Counter::UpgradeCharges(0)), 0);
+    verify(&g);
+}
+
+#[test]
+fn xwa_skilled_bombardier_shortens_only_the_launched_thermal_in_either_click_order() {
+    for selected in [0_u8, 1] {
+        let launch = use_card(CardSlot::ShipAbility, selected);
+        let slower = use_card(CardSlot::Upgrade(1), selected * 2 + 1);
+        for order in [[&slower, &launch], [&launch, &slower]] {
+            let mut g = trajectory_game(ThermalDetonator);
+            for action in order {
+                g.ok(HOST, action.clone());
+            }
+            assert_eq!(g.s.devices.adjustments(1).count(), 2);
+            let mut expected = [
+                Pose::new(0, -75_500, 180_000),
+                Pose::new(0, -115_500, 180_000),
+            ];
+            expected[usize::from(selected)] = Pose::new(0, 195_500, 0);
+
+            g.ok(HOST, use_card(CardSlot::Upgrade(0), 1));
+            assert_eq!(g.s.devices.tokens.len(), 1);
+            assert_eq!(g.s.devices.tokens[0].pose, expected[0]);
+            assert_eq!(g.cnt(1, Counter::UpgradeCharges(0)), 0);
+            verify(&g);
+            let finish = Action::ResolveDevice { target: 1 };
+            g.err(GUEST, finish.clone());
+            g.ok(HOST, finish.clone());
+            assert_eq!(g.s.devices.tokens.len(), 2);
+            assert_eq!(g.s.devices.tokens[1].pose, expected[1]);
+            assert!(g.undo(HOST));
+            assert_eq!(g.s.devices.tokens.len(), 1);
+            g.ok(HOST, finish);
+            assert_eq!(g.s.devices.tokens[1].pose, expected[1]);
+            assert_eq!(g.cnt(1, Counter::UpgradeCharges(0)), 0);
+            verify(&g);
+        }
+    }
+}
+
+#[test]
+fn xwa_skilled_bombardier_switches_speed_and_undo_restores_the_choice() {
+    let mut g = trajectory_game(ThermalDetonator);
+    let faster = || use_card(CardSlot::Upgrade(1), 0);
+    let slower = || use_card(CardSlot::Upgrade(1), 1);
+    let pair = || use_card(CardSlot::Upgrade(0), 1);
+    g.ok(HOST, faster());
+    g.ok(HOST, use_card(CardSlot::ShipAbility, 0));
+    // Prosta 6 nie istnieje. Nie wystawiaj żadnego żetonu ani nie pobieraj kosztu.
+    assert_eq!(g.rule(HOST, pair()), RuleError::DeviceTemplate);
+    assert!(g.s.devices.tokens.is_empty());
+    assert_eq!(g.cnt(1, Counter::UpgradeCharges(0)), 2);
+    g.ok(HOST, slower());
+    assert_eq!(g.s.devices.adjustments(1).count(), 2);
+    assert!(g.undo(HOST));
+    assert_eq!(g.rule(HOST, pair()), RuleError::DeviceTemplate);
+    g.ok(HOST, slower());
+    g.ok(HOST, slower());
+    // Powtórne kliknięcie usuwa tylko zmianę prędkości.
+    assert_eq!(g.s.devices.adjustments(1).count(), 1);
+    g.ok(HOST, pair());
+    assert_eq!(g.s.devices.tokens[0].pose, Pose::new(0, 235_500, 0));
+    assert!(g.undo(HOST));
+    assert_eq!(g.cnt(1, Counter::UpgradeCharges(0)), 2);
+    assert!(g.undo(HOST));
+    g.ok(HOST, pair());
+    g.ok(HOST, Action::ResolveDevice { target: 1 });
+    assert_eq!(g.s.devices.tokens[0].pose, Pose::new(0, 195_500, 0));
+    assert_eq!(g.s.devices.tokens[1].pose, Pose::new(0, -115_500, 180_000));
+    verify(&g);
+}
+
+#[test]
+fn xwa_skilled_bombardier_failed_template_does_not_carry_to_the_next_round() {
+    let mut g = trajectory_game(ThermalDetonator);
+    g.ok(HOST, use_card(CardSlot::Upgrade(1), 1));
+    assert_eq!(
+        g.rule(HOST, use_card(CardSlot::Upgrade(0), 1)),
+        RuleError::DeviceTemplate
+    );
+    assert_eq!(g.s.devices.adjustments(1).count(), 1);
+    end_activation(&mut g);
+    assert_eq!(g.s.devices.adjustments(1).count(), 0);
+    g.ok(HOST, Action::Pass { ship: 1 });
+    g.next();
+    g.next();
+    g.dial(1, Maneuver::straight(1));
+    g.first_player(HOST);
+    g.next();
+    assert_eq!((g.s.phase, g.s.round), (Phase::System, 2));
+    g.ok(HOST, use_card(CardSlot::ShipAbility, 0));
+    g.ok(HOST, use_card(CardSlot::Upgrade(0), 1));
+    g.ok(HOST, Action::ResolveDevice { target: 1 });
+    assert_eq!(g.s.devices.tokens[0].pose, Pose::new(0, 235_500, 0));
+    assert_eq!(g.s.devices.tokens[1].pose, Pose::new(0, -115_500, 180_000));
+    verify(&g);
+}
+
 #[test]
 fn xwa_trajectory_selection_uses_selected_charge_and_rolls_belong_to_victim() {
     let mut g = game(&[IonBomb, ProtonBomb], &[Pose::new(0, 320_000, 0)], 0);

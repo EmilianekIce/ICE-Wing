@@ -176,7 +176,10 @@ pub fn draw(
         // Obrażenia i odkrycie karty (krok 12b.1) czytają strumień wprost w reducerze
         // ([`RollStream::for_roll`], `rules\damage.rs`: jedno `next_index` na każdą kartę
         // odkrywaną, w kolejności rozdawania); tu nic nie losują.
-        RollSpec::Damage { .. } | RollSpec::ExposeDamage { .. } => Drawn::Faces(Vec::new()),
+        // Losowanie misji również używa strumienia bezpośrednio, bo pula zależy od stanu.
+        RollSpec::Damage { .. } | RollSpec::ExposeDamage { .. } | RollSpec::Mission => {
+            Drawn::Faces(Vec::new())
+        }
     }
 }
 

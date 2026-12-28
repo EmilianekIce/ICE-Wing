@@ -1,5 +1,5 @@
 //! Rozstawianie przeszkód. Kursor i linie są lokalne. Do logu trafia tylko
-//! ostateczna poza, sprawdzana ponownie przez rdzeń po obu stronach.
+//! ostateczna poza i strona żetonu, sprawdzane przez rdzeń u obu graczy.
 
 use super::*;
 use crate::media::{MediaLoads, PendingModel, TrackedTexture};
@@ -15,6 +15,8 @@ pub struct Grab {
     id: ObjectId,
     xws: &'static str,
     from: Option<Pose>,
+    from_flipped: bool,
+    flipped: bool,
     offset: Option<Point>,
     heading: i32,
 }
@@ -22,7 +24,10 @@ pub struct Grab {
 impl Grab {
     pub(super) fn footprint(self) -> (ObjectId, icewing_core::geometry::Shape) {
         let def = lookup(self.xws).expect("Grab wymaga znanej przeszkody");
-        (self.id, def.shape(Pose::new(0, 0, self.heading)))
+        (
+            self.id,
+            def.shape_on(Pose::new(0, 0, self.heading), self.flipped),
+        )
     }
 
     pub fn new(st: &GameState, token: &Token) -> Option<Self> {
@@ -31,6 +36,8 @@ impl Grab {
             id: token.id,
             xws: lookup(&token.xws)?.xws,
             from: token.pose,
+            from_flipped: token.flipped(),
+            flipped: token.flipped(),
             offset: None,
             heading: token.pose.unwrap_or_default().heading,
         })
@@ -42,6 +49,7 @@ impl Grab {
             && st.obstacles.tokens.iter().any(|t| {
                 t.id == self.id
                     && t.pose == self.from
+                    && t.flipped() == self.from_flipped
                     && lookup(&t.xws).is_some_and(|d| d.xws == self.xws)
                     && if self.from.is_some() {
                         obstacle::can_pick_up(st, me, t.id)
@@ -57,6 +65,14 @@ impl Grab {
 
     pub fn rotate(&mut self, degrees: i32) {
         self.heading = (self.heading + degrees * 1000).rem_euclid(FULL_TURN);
+    }
+
+    pub fn flip(&mut self) {
+        self.flipped = !self.flipped;
+    }
+
+    pub fn flipped(self) -> bool {
+        self.flipped
     }
 
     fn pose(self, cursor: Point) -> Pose {
@@ -75,11 +91,11 @@ impl Grab {
         cursor: Point,
     ) -> Result<Option<Action>, rules::RuleError> {
         let pose = self.pose(cursor);
-        if self.from == Some(pose) {
+        if self.from == Some(pose) && self.flipped == self.from_flipped {
             return Ok(None);
         }
-        obstacle::check(st, me, self.id, pose)?;
-        Ok(Some(Action::PlaceObstacle { id: self.id, pose }))
+        obstacle::check(st, me, self.id, pose, self.flipped)?;
+        Ok(Some(Action::place_obstacle(self.id, pose, self.flipped)))
     }
 }
 
@@ -147,22 +163,32 @@ pub(crate) struct Placed {
     xws: &'static str,
     kind: ObstacleKind,
     pose: Pose,
+    flipped: bool,
     outline: Vec<PointMm>,
     limit: Vec<Vec2>,
 }
 
 impl Placed {
-    fn new(id: ObjectId, def: &ObstacleDef, pose: Pose) -> Self {
-        let outline = def.outline(pose);
+    fn new(id: ObjectId, def: &ObstacleDef, pose: Pose, flipped: bool) -> Self {
+        let outline = def.outline_on(pose, flipped);
         let limit = exclusion(&outline, pose);
         Self {
             id,
             xws: def.xws,
             kind: def.kind,
             pose,
+            flipped,
             outline,
             limit,
         }
+    }
+
+    fn transform(&self) -> Transform {
+        let mut tr = pose_to_transform(self.pose.x, self.pose.y, self.pose.heading);
+        if self.flipped {
+            tr.scale.x = -1.;
+        }
+        tr
     }
 }
 
@@ -219,18 +245,18 @@ pub(super) fn sync(
         .map_or(&[][..], |s| s.obstacles.tokens.as_slice());
     let mut known = Vec::new();
     for (entity, mut token, mut tr) in &mut tokens {
-        let Some((def, pose)) = state
+        let Some((def, pose, flipped)) = state
             .iter()
             .find(|t| t.id == token.id)
-            .and_then(|t| Some((lookup(&t.xws)?, t.pose?)))
-            .filter(|(def, _)| def.xws == token.xws)
+            .and_then(|t| Some((lookup(&t.xws)?, t.pose?, t.flipped())))
+            .filter(|(def, _, _)| def.xws == token.xws)
         else {
             commands.entity(entity).despawn();
             continue;
         };
-        if pose != token.pose {
-            *token = Placed::new(token.id, def, pose);
-            *tr = pose_to_transform(pose.x, pose.y, pose.heading);
+        if pose != token.pose || flipped != token.flipped {
+            *token = Placed::new(token.id, def, pose, flipped);
+            *tr = token.transform();
         }
         known.push(token.id);
     }
@@ -262,13 +288,14 @@ pub(super) fn sync(
             let material = materials.add(StandardMaterial {
                 base_color_texture: Some(image.clone()),
                 unlit: true,
+                // Ujemna skala rodzica zmienia kolejność obiegu trójkątów.
+                cull_mode: None,
                 ..default()
             });
             loads.textures.push(TrackedTexture {
                 image,
                 material: material.clone(),
                 fallback_color: ink(def.kind),
-                done: false,
             });
             let scale = def.mm_per_unit() as f32;
             commands
@@ -295,12 +322,9 @@ pub(super) fn sync(
                 ))
                 .id()
         };
+        let placed = Placed::new(t.id, def, pose, t.flipped());
         commands
-            .spawn((
-                Placed::new(t.id, def, pose),
-                pose_to_transform(pose.x, pose.y, pose.heading),
-                Visibility::default(),
-            ))
+            .spawn((placed.transform(), placed, Visibility::default()))
             .add_child(visual);
     }
 }
@@ -349,12 +373,12 @@ pub(super) fn draw(
         && let Some(def) = lookup(grab.xws)
     {
         let pose = grab.pose(um(p));
-        let color = if obstacle::check(s.state(), s.me(), grab.id, pose).is_ok() {
+        let color = if obstacle::check(s.state(), s.me(), grab.id, pose, grab.flipped).is_ok() {
             Color::srgb(0.35, 1.0, 0.72)
         } else {
             Color::srgb(1.0, 0.35, 0.28)
         };
-        cursor_g.linestrip(closed(&def.outline(pose)), color);
+        cursor_g.linestrip(closed(&def.outline_on(pose, grab.flipped)), color);
     }
 }
 
@@ -403,6 +427,17 @@ mod tests {
         assert_eq!(drag.finish(&st, host, cursor), Ok(None));
         assert!(pickup(&st, guest, cursor).is_none());
         assert!(pickup(&st, host, Point { x: 0, y: 0 }).is_none());
+        drag.flip();
+        let flipped = drag.finish(&st, host, cursor).unwrap().unwrap();
+        assert!(matches!(flipped, Action::PlaceObstacleFlipped { .. }));
+        apply(&mut st, host, &flipped).unwrap();
+        assert!(!drag.active(&st, host));
+        let reverse = pickup(&st, host, cursor).unwrap();
+        assert!(reverse.flipped());
+        assert_eq!(reverse.finish(&st, host, cursor), Ok(None));
+        apply(&mut st, host, &Action::Undo).unwrap();
+        drag.flip();
+        assert_eq!(drag.finish(&st, host, cursor), Ok(None));
         drag.rotate(15);
         let pos = Point {
             x: cursor.x + 8_000,
@@ -449,13 +484,15 @@ mod tests {
     fn all_guides_are_one_band_from_the_rotated_token_edges() {
         for def in CATALOG {
             let pose = Pose::from_mm(-100., 172., 56.0);
-            let shape = def.shape(pose);
-            for p in exclusion(&def.outline(pose), pose) {
-                let gap = shape.point_distance_um(PointMm::new(f64::from(p.x), f64::from(p.y)));
-                assert!((gap - RANGE_BAND_UM).abs() <= 10, "{}: {gap}", def.xws);
+            for flipped in [false, true] {
+                let shape = def.shape_on(pose, flipped);
+                for p in exclusion(&def.outline_on(pose, flipped), pose) {
+                    let gap = shape.point_distance_um(PointMm::new(f64::from(p.x), f64::from(p.y)));
+                    assert!((gap - RANGE_BAND_UM).abs() <= 10, "{}: {gap}", def.xws);
+                }
+                assert!(files(def).is_some());
+                assert!(token_mesh(&shape).count_vertices() >= 3);
             }
-            assert!(files(def).is_some());
-            assert!(token_mesh(&shape).count_vertices() >= 3);
         }
     }
 }

@@ -173,7 +173,7 @@ pub(super) fn arrange(
 ) -> Vec<Placement> {
     let mut objects = ships.to_vec();
     objects.extend(st.obstacles.tokens.iter().filter_map(|token| {
-        let edge = obstacle::lookup(&token.xws)?.outline(Pose::default());
+        let edge = obstacle::lookup(&token.xws)?.outline_on(Pose::default(), token.flipped());
         Some((token.id, Footprint::from_outline(token.pose?, edge)))
     }));
     objects.extend(

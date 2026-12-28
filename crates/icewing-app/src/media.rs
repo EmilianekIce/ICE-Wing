@@ -6,6 +6,13 @@ use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerD
 use bevy::prelude::*;
 use bevy::render::render_resource::{TextureDimension, TextureFormat};
 
+// Tylko małe zasoby potrzebne synchronicznie przy budowie obiektów. Na WWW
+// pozostałe modele i tekstury pobiera na żądanie AssetServer spod `pack/`.
+#[cfg(target_arch = "wasm32")]
+pub(crate) use icewing_web_io::read as read_file;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use std::fs::read as read_file;
+
 /// Ile klatek najwyżej czekamy na wczytanie grafik przed zrzutem.
 pub const MAX_WAIT_FRAMES: u32 = 900;
 
@@ -23,7 +30,6 @@ pub struct TrackedTexture {
     pub image: Handle<Image>,
     pub material: Handle<StandardMaterial>,
     pub fallback_color: Color,
-    pub done: bool,
 }
 
 /// Wszystko, na co trzeba poczekać przed zrzutem ekranu.
@@ -65,21 +71,37 @@ fn finish_textures(
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    for t in loads.textures.iter_mut().filter(|t| !t.done) {
+    // Uchwyty gotowych grafik należą do materiałów na stole. Pozostawienie
+    // drugiego kompletu w kolejce utrzymywało w pamięci wszystkie poprzednie gry.
+    loads.textures.retain(|t| {
         if is_failed(&server, &t.image) {
             warn!("tekstura statku nie wczytana: {:?}", t.image.path());
             if let Some(mut m) = materials.get_mut(&t.material) {
                 m.base_color_texture = None;
                 m.base_color = t.fallback_color;
             }
-            t.done = true;
-        } else if images.get(&t.image).is_some() {
-            if let Some(mut img) = images.get_mut(&t.image) {
-                add_mipmaps(&mut img);
-            }
-            t.done = true;
+            return false;
         }
-    }
+        let Some(img) = images.get(&t.image) else {
+            return true;
+        };
+        // Kilka modeli może korzystać z jednej grafiki. Ponowne get_mut
+        // oznaczyłoby ją do niepotrzebnego wysłania na GPU.
+        if img.texture_descriptor.mip_level_count == 1
+            && img.data.is_some()
+            && let Some(mut img) = images.get_mut(&t.image)
+        {
+            add_mipmaps(&mut img);
+            #[cfg(target_arch = "wasm32")]
+            if t.image
+                .path()
+                .is_some_and(|p| p.path().starts_with("media/ships"))
+            {
+                img.asset_usage = bevy::asset::RenderAssetUsages::RENDER_WORLD;
+            }
+        }
+        false
+    });
 }
 
 fn finish_models(
@@ -114,15 +136,14 @@ fn update_ready(
             .variants
             .retain(|h| !server.is_loaded(h) && !is_failed(&server, h));
     }
-    let images_done = loads
+    loads
         .images
-        .iter()
-        .all(|h| server.is_loaded(h) || is_failed(&server, h));
+        .retain(|h| !server.is_loaded(h) && !is_failed(&server, h));
     ready.0 = models.is_empty()
         && stands.is_empty()
         && loads.variants.is_empty()
-        && loads.textures.iter().all(|t| t.done)
-        && images_done
+        && loads.textures.is_empty()
+        && loads.images.is_empty()
         && !loads.scene_pending;
 }
 
@@ -142,18 +163,28 @@ pub fn add_mipmaps(image: &mut Image) -> bool {
         return false;
     }
     let (mut w, mut h) = (desc.size.width as usize, desc.size.height as usize);
-    let Some(data) = image.data.as_ref() else {
+    let Some(data) = image.data.as_mut() else {
         return false;
     };
-    if data.len() != w * h * 4 {
+    if w == 0 || h == 0 || w.checked_mul(h).and_then(|n| n.checked_mul(4)) != Some(data.len()) {
         return false;
     }
-    let mut out = data.clone();
-    let mut prev = data.clone();
-    let mut levels = 1;
+    // Wszystkie poziomy w jednym buforze. Na WASM kopie pełnej tekstury
+    // powiększały stertę nawet po zwolnieniu pamięci tymczasowej.
+    let levels = w.max(h).ilog2() + 1;
+    let Some(total) = (1..levels).try_fold(data.len(), |sum, i| {
+        sum.checked_add((w >> i).max(1) * (h >> i).max(1) * 4)
+    }) else {
+        return false;
+    };
+    if data.try_reserve_exact(total - data.len()).is_err() {
+        return false;
+    }
+    let mut start = 0;
+    data.resize(total, 0);
     while w > 1 || h > 1 {
         let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
-        let mut next = vec![0u8; nw * nh * 4];
+        let (prev, next) = data[start..].split_at_mut(w * h * 4);
         for y in 0..nh {
             let y0 = (y * 2).min(h - 1);
             let y1 = (y * 2 + 1).min(h - 1);
@@ -169,13 +200,10 @@ pub fn add_mipmaps(image: &mut Image) -> bool {
                 }
             }
         }
-        out.extend_from_slice(&next);
-        prev = next;
+        start += prev.len();
         w = nw;
         h = nh;
-        levels += 1;
     }
-    image.data = Some(out);
     image.texture_descriptor.mip_level_count = levels;
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::Repeat,
@@ -194,6 +222,30 @@ mod tests {
     use super::*;
     use bevy::asset::RenderAssetUsages;
     use bevy::render::render_resource::Extent3d;
+
+    #[test]
+    fn mips_average_adjacent_rows_in_place_even_after_width_reaches_one() {
+        let mut img = Image::new(
+            Extent3d {
+                width: 1,
+                height: 5,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            [0, 100, 150, 200, 250]
+                .into_iter()
+                .flat_map(|x| [x; 4])
+                .collect(),
+            TextureFormat::Rgba8Unorm,
+            RenderAssetUsages::default(),
+        );
+        assert!(add_mipmaps(&mut img));
+        assert_eq!(img.texture_descriptor.mip_level_count, 3);
+        assert_eq!(
+            &img.data.unwrap()[20..],
+            &[[50; 4], [175; 4], [113; 4]].concat()
+        );
+    }
 
     #[test]
     fn mip_chain_has_all_levels() {

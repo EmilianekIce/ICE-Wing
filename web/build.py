@@ -1,0 +1,135 @@
+"""Build the ICE-Wing browser client and stage public static files. Python 3.11+."""
+from __future__ import annotations
+
+import argparse
+import gzip
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(ROOT / "docs" / "scripts"))
+from portable import resources  # noqa: E402
+
+
+def at_start(name):
+    """Synchronous lookups needed by the rule engine, font and GLB metadata readers."""
+    if not name.startswith("pack/media/"):
+        return True
+    p = Path(name)
+    return (name == "pack/media/index.json" or
+            name.startswith("pack/media/fonts/") or
+            (name.startswith("pack/media/dice/") and p.suffix == ".glb") or
+            (name.startswith("pack/media/ships/") and p.name in ("icon.png", "mounts.json")))
+
+
+def write_static(out, name, data):
+    stem, ext = name.rsplit(".", 1)
+    digest = hashlib.sha256(data).hexdigest()[:16]
+    target = out / f"{stem}-{digest}.{ext}"
+    target.write_bytes(data)
+    return target.name
+
+
+def build_code(bindgen, dest):
+    version = next(p["version"] for p in tomllib.loads((ROOT / "Cargo.lock").read_text("utf-8"))["package"]
+                   if p["name"] == "wasm-bindgen")
+    actual = subprocess.check_output([bindgen, "--version"], text=True).strip().split()[-1]
+    if actual != version:
+        raise ValueError(f"Cargo.lock requires wasm-bindgen-cli {version}, found {actual}")
+    subprocess.run(["cargo", "build", "--locked", "--profile", "web", "--target",
+                    "wasm32-unknown-unknown", "-p", "icewing-app"], cwd=ROOT, check=True)
+    target = ROOT / os.environ.get("CARGO_TARGET_DIR", "target")
+    subprocess.run([bindgen, "--target", "web", "--no-typescript", "--remove-name-section",
+                    "--remove-producers-section", "--out-dir", dest,
+                    "--out-name", "icewing", target / "wasm32-unknown-unknown/web/icewing.wasm"],
+                   check=True)
+
+
+def stage(pack, generated, out, notices=None):
+    if pack == out or pack in out.parents or out in pack.parents:
+        raise ValueError("Keep the site and input pack in separate directories")
+    if out.exists() and any(out.iterdir()) and not (out / ".icewing-static").is_file():
+        raise ValueError("Choose an empty output directory or an existing ICE-Wing web build")
+    out.mkdir(parents=True, exist_ok=True)
+    (out / ".icewing-static").touch()
+    (out / ".nojekyll").touch()
+    if (generated / "snippets").exists():
+        # Keep wasm-bindgen's relative imports unchanged.
+        shutil.copytree(generated / "snippets", out / "snippets", dirs_exist_ok=True)
+
+    # Version large assets separately from code so UI-only releases reuse the browser cache.
+    media = []
+    digest = hashlib.sha256()
+    preload = {}
+    payload = bytearray()
+    for path, name in resources(pack, notices):
+        if not name.startswith("pack/"):
+            dest = out / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, dest)
+            continue
+        if at_start(name):
+            raw = path.read_bytes()
+            preload[name] = (len(payload), len(raw))
+            payload.extend(raw)
+        else:
+            with path.open("rb") as f:
+                checksum = hashlib.file_digest(f, "sha256").digest()
+            digest.update(name.encode("utf-8") + b"\0" + checksum)
+            media.append((path, name))
+    if "pack/media/index.json" not in preload or not media:
+        raise ValueError("Expected the full ICE-Wing media pack")
+    root = "pack-" + digest.hexdigest()[:16]
+    for path, name in media:
+        dest = out / root / name.removeprefix("pack/")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if not dest.is_file() or dest.stat().st_size != path.stat().st_size:
+            shutil.copyfile(path, dest)
+    header = json.dumps({"index": preload, "media": [name for _, name in media]},
+                        separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    bundle = gzip.compress(struct.pack("<I", len(header)) + header + payload, 6, mtime=0)
+    binary = gzip.compress((generated / "icewing_bg.wasm").read_bytes(), 6, mtime=0)
+    boot = {
+        "root": root,
+        "glue": write_static(out, "client.js", (generated / "icewing.js").read_bytes()),
+        "game": write_static(out, "client.bin", binary),
+        "data": write_static(out, "cards.bin", bundle),
+        "bytes": len(bundle) + len(binary),
+    }
+    # Publish the entry point last to avoid mixing assets from different builds.
+    script = "const release = " + json.dumps(boot) + ";\n" + (HERE / "entry.js").read_text("utf-8")
+    js = write_static(out, "entry.js", script.encode("utf-8"))
+    css = write_static(out, "site.css", (HERE / "site.css").read_bytes())
+    shutil.copyfile(ROOT / "crates/icewing-app/assets/icewing.svg", out / "icewing.svg")
+    source = pack / "media/mats/standard-02-dark-blue-nebula.jpg"
+    if not source.exists():
+        source = next((pack / "media/mats").glob("*.jpg"))
+    html = (HERE / "index.html").read_text("utf-8").replace("entry.js", js).replace("site.css", css)
+    html = html.replace("sky.jpg", f"{root}/media/mats/{source.name}")
+    (out / "index.html").write_text(html, encoding="utf-8")
+    print(f"{out}\n{boot['bytes'] / 1e6:.2f} MB at launch + JS, {len(media)} on-demand files")
+    return boot
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--pack", type=Path, default=ROOT / "pack")
+    cli.add_argument("--out", type=Path, default=ROOT / "dist/web")
+    cli.add_argument("--bindgen", default="wasm-bindgen")
+    cli.add_argument("--generated", type=Path, help="Reuse an existing wasm-bindgen --target web directory")
+    cli.add_argument("--rust-notices", type=Path)
+    args = cli.parse_args()
+    with tempfile.TemporaryDirectory() as work:
+        generated = args.generated or Path(work)
+        if not args.generated:
+            build_code(args.bindgen, generated)
+        stage(args.pack.resolve(), generated, args.out.resolve(), args.rust_notices)

@@ -437,11 +437,12 @@ mod tests {
             grab.finish(&st, host, p).is_ok()
         });
         let mut grab = obstacles::Grab::new(&st, &st.obstacles.tokens[1]).unwrap();
-        for degrees in [0, 77] {
+        for degrees in [0, 77, 0, -77] {
             grab.rotate(degrees);
             compare(&obstacle_area(&st, guest, grab), |p| {
                 grab.finish(&st, guest, p).is_ok()
             });
+            grab.flip();
         }
     }
 }

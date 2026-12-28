@@ -6,7 +6,7 @@
     Act(SetPose(object: 3, pose: (x: 150000, y: 170000, heading: 0))),
     WaitSeq(6),
     Act(SetPhase(phase: System, round: 1)),
-    ClickCard(ship: 1, slot: Upgrade(1), pick: Some(0)),
+    ClickCard(ship: 1, slot: Upgrade(1)),
     ClickCard(ship: 2, slot: Upgrade(0), pick: Some(1)),
     ClickCard(ship: 3, slot: Pilot, pick: Some(0)),
     ClickCard(ship: 3, slot: Upgrade(0), pick: Some(2)),

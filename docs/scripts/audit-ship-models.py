@@ -44,6 +44,14 @@ CONFIG = {
     "vultureclassdroidfighter": "grapplingstruts",
 }
 
+RACERS = {
+    "griffhalloran-specialoperatives": "black",
+    "torradoza-specialoperatives": "blue",
+    "hypefazon-specialoperatives": "green",
+    "freyafenris-specialoperatives": "red",
+    "bokeevil-specialoperatives": "yellow",
+}
+
 
 def read(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
@@ -176,14 +184,21 @@ def audit(pack, effective):
             texture = textures.get(media.get("default_texture"))
             if texture:
                 default_skins[pid] = texture
+        color = RACERS.get(pid) if key == "resistanceracer" else None
+        variant = f"media/ships/{key}/{color}" if color else None
         if key in allowed and not (model and (pack / model).is_file()):
             directory = f"media/ships/{key}"
+            if variant and (pack / variant / "model.glb").is_file():
+                directory = variant
+                variants[pid] = f"{directory}/model.glb"
             model = f"{directory}/model.glb"
             texture = None
             if (pack / model).is_file():
                 texture = next((p for ext in ("png", "jpg")
                                 if (pack / (p := f"{directory}/texture.{ext}")).is_file()), None)
-                extra_models[key] = {"model": model, "texture": texture, "valid_glb": model_ok(pack / model)}
+                extra_models[directory.removeprefix("media/ships/")] = {
+                    "model": model, "texture": texture, "valid_glb": model_ok(pack / model)
+                }
         stats = pilot["stats"] if pilot.get("stats") is not None else ship["stats"]
         faction = FACTIONS.get(pilot["faction"])
         size = ship["size"]
@@ -212,7 +227,9 @@ def audit(pack, effective):
         if key not in glyphs:
             missing["glyph"].append(pid)
             icon = f"media/ships/{icon_aliases.get(key, key)}/icon.png"
-            if icon_ok(pack / icon):
+            if variant and icon_ok(pack / variant / "icon.png"):
+                icons[pid] = f"{variant}/icon.png"
+            elif icon_ok(pack / icon):
                 icons[key] = icon
             else:
                 missing["silhouette"].append(pid)

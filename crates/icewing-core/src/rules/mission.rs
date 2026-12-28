@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Effects, Point, RuleError, destroyed, range_band};
 use crate::geometry::{BaseSize, ObjectId, Pose, objective_shape};
-use crate::state::{ActionKind, Counter, Phase, Ship, UndoOp};
+use crate::state::{ActionKind, Counter, Phase, RollId, RollOutcome, RollSpec, Ship, UndoOp};
 use crate::{Action, Event, GameState, PlayerId};
 
 mod caches;
@@ -29,6 +29,34 @@ pub enum Scenario {
     Scramble,
     AncientKnowledge,
     Salvage,
+}
+
+/// Kolejność należy do protokołu, więc oba klienty i powtórka wybierają tak samo.
+pub const XWA_MISSIONS: [Scenario; 5] = [
+    Scenario::ChanceEngagement,
+    Scenario::Assault,
+    Scenario::Scramble,
+    Scenario::AncientKnowledge,
+    Scenario::Salvage,
+];
+
+pub(crate) fn draw_scenario(current: Scenario, stream: &mut crate::fair::RollStream) -> Scenario {
+    let remaining = XWA_MISSIONS.into_iter().filter(|s| *s != current);
+    let index = stream.next_index(remaining.clone().count() as u32);
+    remaining
+        .into_iter()
+        .nth(index as usize)
+        .expect("indeks z puli misji")
+}
+
+/// Poprzedni wynik pozostaje w historii rzutów, także po ręcznym wyborze.
+pub(crate) fn retire_draw(state: &mut GameState) -> Option<RollId> {
+    for (&id, result) in state.roll_results.iter_mut().rev() {
+        if let RollOutcome::Mission { active, .. } = &mut result.outcome {
+            return std::mem::take(active).then_some(id);
+        }
+    }
+    None
 }
 
 impl Scenario {
@@ -558,6 +586,25 @@ pub(super) fn validate(
     }
     caches::validate(state, actor, action)?;
     match action {
+        Action::RollCommit {
+            spec: RollSpec::Mission,
+            ..
+        } => {
+            if actor != PlayerId::Host {
+                return Err(RuleError::HostOnly);
+            }
+            if state.phase != Phase::Setup {
+                return Err(RuleError::WrongPhase);
+            }
+            if state.first_player.is_some()
+                || state.first_player_roll().is_some()
+                || state.obstacles.started()
+                || !state.mission.markers.placed.is_empty()
+            {
+                return Err(RuleError::FirstPlayerDecided);
+            }
+            Ok(())
+        }
         Action::SetScenario { .. } if state.phase != Phase::Setup => Err(RuleError::WrongPhase),
         Action::SetScenario { .. } if actor != PlayerId::Host => Err(RuleError::HostOnly),
         Action::SetPhase { phase, .. } if *phase != Phase::Setup && !state.mission.ready() => {
@@ -844,6 +891,14 @@ pub(crate) fn end(state: &mut GameState, result: ResultOfGame, mut pre: Effects)
 
 pub(crate) fn undo(state: &mut GameState, op: &UndoOp) -> Option<()> {
     match op {
+        UndoOp::MissionOverride { roll } => {
+            let RollOutcome::Mission { active, .. } =
+                &mut state.roll_results.get_mut(roll)?.outcome
+            else {
+                return None;
+            };
+            *active = true;
+        }
         UndoOp::MissionPoint {
             player,
             before,

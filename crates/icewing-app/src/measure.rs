@@ -42,6 +42,7 @@ use crate::coords::{MAT_SIZE_MM, core_mm_to_bevy, pose_to_transform};
 use crate::game::{Game, GameCmd, GameInbox, GameSet, Toast};
 use crate::text as t;
 use crate::ui2::console::{self, ConsoleExt, ConsoleState, Pick, Section, SectionCx, Tab};
+use crate::ui2::hotkeys;
 use crate::ui2::theme;
 use crate::ui2::widgets::{self as w, Kind};
 
@@ -1133,7 +1134,7 @@ impl Plugin for MeasurePlugin {
             .add_systems(
                 Update,
                 (
-                    measure_clicks.in_set(ToolInput),
+                    measure_clicks.in_set(ToolInput).before(hotkeys::apply_cmds),
                     placement::sync,
                     obstacles::sync,
                     obstacles::outlines,
@@ -1524,6 +1525,7 @@ fn rotate_placement(tool: &mut Tool, keys: &ButtonInput<KeyCode>) {
 fn measure_clicks(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
+    mut cmds: ResMut<hotkeys::UiCmds>,
     egui_input: Res<EguiWantsInput>,
     window: Single<&Window>,
     camera: Single<(&Camera, &GlobalTransform), With<crate::camera::OrbitCamera>>,
@@ -1562,7 +1564,9 @@ fn measure_clicks(
     {
         rotate_placement(&mut m.tool, &keys);
     }
-    if let Tool::Obstacle(grab) = m.tool {
+    if let Tool::Obstacle(grab) = &mut m.tool {
+        cmds.obstacle_keys(grab);
+        let grab = *grab;
         let Some(s) = &game.session else {
             m.tool = Tool::None;
             return;
@@ -2020,6 +2024,38 @@ mod tests {
             apply(&mut s, p, &a).unwrap();
         }
         s
+    }
+
+    #[test]
+    fn obstacle_flip_consumes_focus_before_placement_and_drag_release() {
+        let mut st = GameState::new(GameId([7; 16]));
+        let host = PlayerId::Host;
+        for player in PlayerId::ALL {
+            let xws = ["coreasteroid5", "yt2400debris0", "gascloud5"]
+                .map(String::from)
+                .to_vec();
+            apply(&mut st, player, &Action::SelectObstacles { xws }).unwrap();
+        }
+        st.first_player = Some(host);
+        let mut grab = obstacles::Grab::new(&st, &st.obstacles.tokens[0]).unwrap();
+        let focus = hotkeys::cmd_for_name("F").unwrap();
+        let other = hotkeys::UiCmd::Help;
+        let mut cmds = hotkeys::UiCmds(vec![focus, other]);
+        cmds.obstacle_keys(&mut grab);
+        assert_eq!(cmds.0, [other]);
+        assert!(grab.flipped());
+        let center = Point { x: 0, y: 0 };
+        let action = grab.finish(&st, host, center).unwrap().unwrap();
+        apply(&mut st, host, &action).unwrap();
+        let mut drag = obstacles::pickup(&st, host, center).unwrap();
+        assert!(drag.dragging() && drag.flipped());
+        cmds.0.push(focus);
+        cmds.obstacle_keys(&mut drag);
+        assert_eq!(cmds.0, [other]);
+        assert!(!drag.flipped());
+        let action = drag.finish(&st, host, center).unwrap().unwrap();
+        apply(&mut st, host, &action).unwrap();
+        assert!(!st.obstacles.tokens[0].flipped());
     }
 
     #[test]

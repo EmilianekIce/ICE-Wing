@@ -1,0 +1,7 @@
+(steps: [
+    LiveRules(true),
+    Squad("yasb-empire.txt"),
+    WaitShips(10), WaitSeq(10),
+    UiOpen("mission"),
+    Sleep(250), PrintHash, Sleep(1000),
+])

@@ -1,4 +1,4 @@
-//! Warstwa transportu w runtime tokio: endpoint iroh, jedno aktywne połączenie, ponowne
+//! Warstwa transportu: endpoint iroh, jedno aktywne połączenie, ponowne
 //! łączenie gościa, puls `Ping/Pong` i wykrywanie zerwania bez zamknięcia.
 //!
 //! Transport nie zna gry: przenosi ramki, sprawdza w `Hello` tylko `proto` i pilnuje, żeby
@@ -12,9 +12,10 @@ use iroh::endpoint::{
     Connection, ConnectionError, Incoming, RecvStream, SendStream, VarInt, presets,
 };
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, SecretKey};
+use n0_future::task::spawn;
+use n0_future::time::{self, Instant, MissedTickBehavior, sleep_until, timeout};
 use tokio::io::AsyncRead;
 use tokio::sync::mpsc as tmpsc;
-use tokio::time::{Instant, MissedTickBehavior, sleep_until, timeout};
 use tracing::{debug, warn};
 
 use crate::frame::{Frame, Hello, read_frame, write_frame};
@@ -22,8 +23,13 @@ use crate::{ALPN, NetCommand, NetConfig, NetEvent, PeerInfo, RelayChoice, Role, 
 
 /// Limit na zestawienie połączenia i wymianę `Hello`.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
-/// Ile host czeka na relay przed wystawieniem ticketu (potem ticket ma tylko adresy IP).
+/// Natywny host może po tym czasie wystawić ticket z samymi adresami IP.
+#[cfg(not(target_arch = "wasm32"))]
 const ONLINE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Przeglądarka potrzebuje relay. Daj iroh jeszcze jedną próbę wykrycia
+/// dostępnego relay (w 1.5 kolejna próba po 20–26 s, raport trwa do 5 s).
+#[cfg(target_arch = "wasm32")]
+const ONLINE_TIMEOUT: Duration = Duration::from_secs(35);
 /// Ile host czeka na pierwszy adres IP przy wyłączonym relay.
 const ADDR_TIMEOUT: Duration = Duration::from_secs(5);
 /// Pierwszy odstęp ponownego łączenia; potem x2 do `BACKOFF_MAX`.
@@ -102,6 +108,31 @@ impl<E: std::fmt::Display> From<E> for HandshakeError {
     }
 }
 
+/// Przeglądarka korzysta z WebSocketu do relay. Nie otworzy gniazda UDP,
+/// także do natywnego hosta w tej samej sieci lokalnej.
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) fn check_browser_route(config: &NetConfig) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind};
+    if config.bind.is_some()
+        || matches!(config.relay, RelayChoice::Disabled)
+        || matches!(&config.relay, RelayChoice::Custom(urls) if urls.is_empty())
+    {
+        return Err(Error::new(
+            ErrorKind::Unsupported,
+            "Browser play requires a relay. Turn off LAN only.",
+        ));
+    }
+    if let Role::Join(ticket) = &config.role
+        && ticket.addr.relay_urls().next().is_none()
+    {
+        return Err(Error::new(
+            ErrorKind::InvalidInput,
+            "This invitation has no relay. Ask the host for an online invitation.",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) async fn run(
     config: NetConfig,
     mut cmd_rx: tmpsc::UnboundedReceiver<NetCommand>,
@@ -129,6 +160,14 @@ pub(crate) async fn run(
     let dial_addr: Option<EndpointAddr> = match &config.role {
         Role::Host => {
             let ticket = Ticket::new(host_addr(&endpoint, &config.relay).await);
+            #[cfg(target_arch = "wasm32")]
+            if ticket.addr.relay_urls().next().is_none() {
+                emit(NetEvent::Fatal(
+                    "Could not reach a relay. Check your internet connection and try again.".into(),
+                ));
+                let _ = timeout(CLOSE_TIMEOUT, endpoint.close()).await;
+                return;
+            }
             emit(NetEvent::Listening { ticket });
             None
         }
@@ -146,7 +185,6 @@ pub(crate) async fn run(
     let mut next_dial: Option<Instant> = dial_addr.as_ref().map(|_| Instant::now());
     let mut dialing = false;
     let mut attempt: u32 = 0;
-    let far_future = Instant::now() + Duration::from_secs(365 * 24 * 3600);
 
     loop {
         tokio::select! {
@@ -206,17 +244,20 @@ pub(crate) async fn run(
                     continue;
                 }
                 next_gen += 1;
-                tokio::spawn(handshake_host(incoming, my_hello.clone(), locked, next_gen, int_tx.clone()));
+                spawn(handshake_host(incoming, my_hello.clone(), locked, next_gen, int_tx.clone()));
             },
 
-            _ = sleep_until(next_dial.unwrap_or(far_future)), if next_dial.is_some() && !dialing && active.is_none() => {
+            // select! oblicza wyrażenia także dla wyłączonych gałęzi.
+            // Utwórz timer JS dopiero gdy gość ma zaplanowane połączenie.
+            _ = async { sleep_until(next_dial.expect("zaplanowane połączenie")).await },
+                if next_dial.is_some() && !dialing && active.is_none() => {
                 next_dial = None;
                 dialing = true;
                 attempt += 1;
                 next_gen += 1;
                 emit(NetEvent::Connecting { attempt });
                 let addr = dial_addr.clone().expect("tylko gość planuje połączenia");
-                tokio::spawn(handshake_guest(endpoint.clone(), addr, my_hello.clone(), next_gen, int_tx.clone()));
+                spawn(handshake_guest(endpoint.clone(), addr, my_hello.clone(), next_gen, int_tx.clone()));
             },
 
             Some(msg) = int_rx.recv() => match msg {
@@ -251,9 +292,9 @@ pub(crate) async fn run(
                         emit(NetEvent::Disconnected { reason: "zastąpione nowym połączeniem".into() });
                     }
                     let (out_tx, out_rx) = tmpsc::unbounded_channel();
-                    tokio::spawn(writer(gen_id, send, out_rx, int_tx.clone()));
-                    tokio::spawn(reader(gen_id, recv, out_tx.clone(), int_tx.clone(), DEAD_AFTER, clock));
-                    tokio::spawn(pinger(out_tx.clone(), clock));
+                    spawn(writer(gen_id, send, out_rx, int_tx.clone()));
+                    spawn(reader(gen_id, recv, out_tx.clone(), int_tx.clone(), DEAD_AFTER, clock));
+                    spawn(pinger(out_tx.clone(), clock));
                     emit(NetEvent::Connected {
                         conn: gen_id,
                         peer: PeerInfo {
@@ -354,6 +395,7 @@ async fn bind(config: &NetConfig, is_host: bool) -> Result<Endpoint, String> {
     if let Some(key) = &config.secret_key {
         builder = builder.secret_key(SecretKey::from_bytes(key));
     }
+    #[cfg(not(target_arch = "wasm32"))]
     if let Some(addr) = config.bind {
         builder = builder
             .clear_ip_transports()
@@ -373,12 +415,12 @@ async fn host_addr(endpoint: &Endpoint, relay: &RelayChoice) -> EndpointAddr {
                 if addr.ip_addrs().next().is_some() || Instant::now() >= deadline {
                     return addr;
                 }
-                tokio::time::sleep(Duration::from_millis(20)).await;
+                time::sleep(Duration::from_millis(20)).await;
             }
         }
         RelayChoice::Default | RelayChoice::Custom(_) => {
             if timeout(ONLINE_TIMEOUT, endpoint.online()).await.is_err() {
-                warn!("brak relay po {ONLINE_TIMEOUT:?}; ticket bez relay");
+                warn!("brak relay po {ONLINE_TIMEOUT:?}");
             }
             endpoint.addr()
         }
@@ -505,7 +547,7 @@ type HandshakeOk = (Connection, SendStream, RecvStream, Hello, [u8; 32]);
 
 fn finish_handshake(
     gen_id: u64,
-    res: Result<Result<HandshakeOk, HandshakeError>, tokio::time::error::Elapsed>,
+    res: Result<Result<HandshakeOk, HandshakeError>, time::Elapsed>,
 ) -> Internal {
     match res {
         Ok(Ok((conn, send, recv, peer, sent_data))) => Internal::Established {
@@ -585,7 +627,7 @@ async fn reader<R: AsyncRead + Unpin>(
 
 /// Wysyła `Ping` co [`PING_INTERVAL`], dopóki pisarz połączenia działa.
 async fn pinger(out: tmpsc::UnboundedSender<Frame>, clock: Instant) {
-    let mut tick = tokio::time::interval(PING_INTERVAL);
+    let mut tick = time::interval(PING_INTERVAL);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         tokio::select! {
@@ -621,6 +663,37 @@ async fn writer(
 mod tests {
     use super::*;
     use crate::frame::write_frame;
+
+    #[test]
+    fn browser_requires_online_relay_and_accepts_desktop_and_browser_tickets() {
+        let mut cfg = NetConfig {
+            role: Role::Host,
+            relay: RelayChoice::Default,
+            bind: None,
+            secret_key: None,
+            hello: Hello::bare("web"),
+        };
+        check_browser_route(&cfg).unwrap();
+        let ip = "127.0.0.1:1234".parse().unwrap();
+        let relay = "https://relay.example.org".parse().unwrap();
+        let id = SecretKey::from_bytes(&[9; 32]).public();
+        let relay_only = EndpointAddr::new(id).with_relay_url(relay);
+        for addr in [relay_only.clone(), relay_only.with_ip_addr(ip)] {
+            let invitation = Ticket::new(addr).to_string();
+            cfg.role = Role::Join(invitation.parse().unwrap());
+            check_browser_route(&cfg).unwrap();
+        }
+        cfg.role = Role::Join(Ticket::new(EndpointAddr::new(id).with_ip_addr(ip)));
+        assert!(check_browser_route(&cfg).is_err());
+        cfg.role = Role::Host;
+        cfg.bind = Some(ip);
+        assert!(check_browser_route(&cfg).is_err());
+        cfg.bind = None;
+        for relay in [RelayChoice::Disabled, RelayChoice::Custom(vec![])] {
+            cfg.relay = relay;
+            assert!(check_browser_route(&cfg).is_err());
+        }
+    }
 
     #[test]
     fn backoff_grows_and_caps() {

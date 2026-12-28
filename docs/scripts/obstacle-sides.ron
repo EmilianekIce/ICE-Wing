@@ -1,0 +1,14 @@
+// Identical debris tokens, left side A and right side B, same heading.
+(host: true, bot: true, steps: [
+    Setting("graphics.preset", "high"),
+    Cards(own: false, opponent: false, panel: false),
+    Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 78.0, distance: 380.0),
+    SquadWithObstacles("yasb-empire.txt"),
+    Guest(SquadWithObstacles("yasb-empire.txt")),
+    WaitShips(12),
+    Act(SetScenario(scenario: ChanceEngagement)),
+    RollFirstPlayer,
+    PlaceObstacle(id: 10001, pose: (x: -94000, y: 0, heading: 0)),
+    PlaceObstacle(id: 10004, flipped: true, pose: (x: 94000, y: 0, heading: 0)),
+    Sleep(200), PrintHash,
+])

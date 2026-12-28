@@ -63,6 +63,8 @@ samples! {
     TieB => "tie-b" | "whine", TieC => "tie-c" | "whine",
     Interceptor => "interceptor" | "whine", Shadow => "shadow" | "whine",
     Bomber => "bomber" | "whine",
+    BruteFO => "ops-heavy" | "bomber", Marauder => "ops-omicron" | "hauler",
+    Courier => "ops-shuttle" | "droid", Ace => "ops-racer" | "racer",
     XWingB => "xwing-b" | "plasma", XWingC => "xwing-c" | "plasma",
     YWingB => "ywing-b" | "pulse",
     FalconA => "falcon-a" | "hauler", FalconB => "falcon-b" | "hauler",
@@ -150,11 +152,23 @@ impl Cue {
     }
 }
 
+/// Krótki, wznoszący się sygnał. Obie próbki podlegają głośności interfejsu.
+pub fn chat_notification() -> [Cue; 2] {
+    [
+        Cue::new(Clip::Select, 0.36, 1.12),
+        Cue::new(Clip::Confirm, 0.40, 1.33).after(0.12),
+    ]
+}
+
 /// Stała barwa i wysokość dla danego kadłuba, niezależnie od pilota.
 /// Dłuższy przelot frachtowca przyspieszamy, żeby szczyt ciągu
 /// wypadł jeszcze podczas ruchu.
 fn engine(xws: &str, base_mm: f32) -> (Clip, f32) {
     match xws {
+        "firstordertierbheavy" => (Clip::BruteFO, 0.99),
+        "omicronclassattackshuttle" => (Clip::Marauder, 0.94),
+        "sheathipedeiclassshuttle" => (Clip::Courier, 1.03),
+        "resistanceracer" => (Clip::Ace, 1.13),
         "t65xwing" => (Clip::Plasma, 1.07),
         "t70xwing" => (Clip::Plasma, 1.21),
         "ewing" => (Clip::Plasma, 1.30),
@@ -209,7 +223,14 @@ fn take(motor: Clip, number: usize) -> Clip {
 }
 
 pub fn flight(ship: &Ship, request: &AnimRequest, number: usize) -> impl Iterator<Item = Cue> {
-    let (motor, rate) = engine(ship.ship.as_deref().unwrap_or_default(), ship.base_mm);
+    let chassis = ship.ship.as_deref().unwrap_or_default();
+    let (motor, rate) = match table::racer_folder(chassis, ship.pilot.as_deref()) {
+        Some("resistanceracer/black") => (Clip::Ace, 0.90),
+        Some("resistanceracer/green") => (Clip::Ace, 1.03),
+        Some("resistanceracer/red") => (Clip::Ace, 1.20),
+        Some("resistanceracer/yellow") => (Clip::Ace, 1.26),
+        _ => engine(chassis, ship.base_mm),
+    };
     let timing = (1. / request.seconds.max(0.1)).clamp(0.86, 1.20);
     let accent = match request.flight {
         Flight::Cruise => None,
@@ -386,10 +407,18 @@ fn gunshot(shot: &Shot, chassis: &str, green: bool, index: usize) -> Cue {
         (Clip::Heavy, 0.38, 1.01)
     } else if shot.turret && chassis.contains("yt1300") {
         (Clip::Quad, 0.36, 1.)
+    } else if shot.turret && chassis == "firstordertierbheavy" {
+        (Clip::Heavy, 0.38, 0.93)
     } else if shot.turret {
         (Clip::Turret, 0.39, if green { 0.91 } else { 1. })
     } else if chassis == "firesprayclasspatrolcraft" {
         (Clip::Slave, 0.38, 1.)
+    } else if chassis == "omicronclassattackshuttle" {
+        (Clip::Laser, 0.38, 0.88)
+    } else if chassis == "sheathipedeiclassshuttle" {
+        (Clip::DroidGun, 0.36, 0.97)
+    } else if chassis == "resistanceracer" {
+        (Clip::Laser, 0.36, 1.21)
     } else if chassis.contains("droid") {
         (
             Clip::DroidGun,
@@ -673,6 +702,22 @@ mod tests {
     use icewing_core::geometry::Direction;
 
     #[test]
+    fn chat_obeys_interface_mute_and_is_a_single_two_part_signal() {
+        let settings = AppSettings {
+            ui_volume: 0,
+            ..default()
+        };
+        let signal = chat_notification();
+        assert_eq!(signal[0].delay, 0.);
+        assert!(signal[1].delay > 0.);
+        for cue in signal {
+            assert_eq!(cue.group, SoundGroup::Interface);
+            assert!(cue.volume(&AppSettings::default()) > 0.);
+            assert_eq!(cue.volume(&settings), 0.);
+        }
+    }
+
+    #[test]
     fn master_scales_every_group_and_zero_mutes_all() {
         let mut settings = AppSettings {
             ui_volume: 10,
@@ -915,6 +960,10 @@ mod tests {
             ("t70xwing", Clip::Plasma),
             ("rz1awing", Clip::Racer),
             ("rz2awing", Clip::Racer),
+            ("firstordertierbheavy", Clip::BruteFO),
+            ("omicronclassattackshuttle", Clip::Marauder),
+            ("sheathipedeiclassshuttle", Clip::Courier),
+            ("resistanceracer", Clip::Ace),
             ("tiefofighter", Clip::Whine),
             ("tieininterceptor", Clip::Interceptor),
             ("hyenaclassdroidbomber", Clip::Droid),

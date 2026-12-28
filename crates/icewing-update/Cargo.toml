@@ -9,6 +9,12 @@ rust-version.workspace = true
 icewing-data = { path = "../icewing-data" }
 serde.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+icewing-web-io = { path = "../icewing-web-io" }
+web-time = "1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ureq.workspace = true
 ed25519-dalek = "3"
 sha2 = "0.11"

@@ -934,12 +934,19 @@ pub fn card_click_for(st: &GameState, pack: &Pack, me: PlayerId, key: CardKey) -
             {
                 return CardClick::Attack(card);
             }
-            cv::card_click(&abilities_ui::dock_buttons(
-                st,
-                pack,
-                ship,
-                core_slot(key.slot),
-            ))
+            let mut buttons = abilities_ui::dock_buttons(st, pack, ship, core_slot(key.slot));
+            // Wybrana zmiana jest przełącznikiem. Kolejny klik usuwa ją
+            // zamiast dokładać ponownie tę samą premię.
+            for src in st.devices.adjustments(key.ship) {
+                if let Some(b) = buttons
+                    .iter_mut()
+                    .find(|b| b.program == Some((src.card, src.ability)))
+                {
+                    b.hint = format!("{} is active. Click to clear it.", b.label);
+                    b.label = format!("Clear · {}", b.label);
+                }
+            }
+            cv::card_click(&buttons)
         }
         Some(ship) if ship.card.is_some() => {
             use icewing_core::ability::{When, Window};

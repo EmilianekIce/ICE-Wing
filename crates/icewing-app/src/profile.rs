@@ -11,11 +11,21 @@
 //!   hosta wczytuje go, więc gość po restarcie dostaje tylko brakujące wpisy (`LogTail`).
 //! - `*.icesecret` obok każdego zapisu: własne nonce tarcz i ziarna rzutów.
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) use icewing_web_io::{exists, read};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use std::{fs::read, time::SystemTime};
+#[cfg(target_arch = "wasm32")]
+pub(crate) use web_time::SystemTime;
 
 use icewing_core::{save::SAVE_FORMAT, state::GameId};
 use icewing_net::random_bytes;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn exists(path: &Path) -> std::io::Result<bool> {
+    path.try_exists()
+}
 
 /// Rola, dla której trzymamy klucz endpointu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,6 +66,7 @@ pub fn parse_hex32(s: &str) -> Option<[u8; 32]> {
 
 impl Profile {
     /// `explicit` (z `--data-dir`) albo folder domyślny.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn new(explicit: Option<&Path>) -> Self {
         let dir = match explicit {
             Some(p) => p.to_path_buf(),
@@ -71,6 +82,13 @@ impl Profile {
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub fn new(_explicit: Option<&Path>) -> Self {
+        Self {
+            dir: "profile".into(),
+        }
+    }
+
     pub fn saves_dir(&self) -> PathBuf {
         self.dir.join("saves")
     }
@@ -81,15 +99,20 @@ impl Profile {
             KeyRole::Host => "host.key",
             KeyRole::Guest => "guest.key",
         });
-        match std::fs::read(&path) {
+        match read(&path) {
             Ok(b) => b
                 .try_into()
                 .map_err(|_| format!("{}: key must be 32 bytes", path.display())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                #[cfg(not(target_arch = "wasm32"))]
                 std::fs::create_dir_all(&self.dir)
                     .map_err(|e| format!("{}: {e}", self.dir.display()))?;
                 let key: [u8; 32] = random_bytes();
+                #[cfg(not(target_arch = "wasm32"))]
                 std::fs::write(&path, key).map_err(|e| format!("{}: {e}", path.display()))?;
+                #[cfg(target_arch = "wasm32")]
+                icewing_web_io::write(&path, key)
+                    .map_err(|e| format!("{}: {e}", path.display()))?;
                 Ok(key)
             }
             Err(e) => Err(format!("{}: {e}", path.display())),
@@ -107,7 +130,19 @@ impl Profile {
         self.guest_save_for(host_id, SAVE_FORMAT)
     }
 
-    pub fn guest_save_for(&self, host_id: &str, format: u16) -> PathBuf {
+    /// Starszy zapis i sekrety gościa muszą pochodzić z tej samej wersji.
+    /// Błąd dostępu do nowszej kopii przerywa migrację.
+    pub fn previous_guest_save(&self, host_id: &str) -> Result<Option<PathBuf>, String> {
+        for format in [26, 25] {
+            let path = self.guest_save_for(host_id, format);
+            if exists(&path).map_err(|e| format!("{}: {e}", path.display()))? {
+                return Ok(Some(path));
+            }
+        }
+        Ok(None)
+    }
+
+    fn guest_save_for(&self, host_id: &str, format: u16) -> PathBuf {
         let safe: String = host_id
             .chars()
             .filter(|c| c.is_ascii_alphanumeric())
@@ -121,22 +156,29 @@ impl Profile {
 
     /// Zapisy partii hosta, od najnowszego.
     pub fn host_saves(&self) -> Vec<SaveEntry> {
-        let Ok(rd) = std::fs::read_dir(self.saves_dir()) else {
-            return Vec::new();
+        let is_host_save = |p: &Path| {
+            p.extension().is_some_and(|x| x == "icesave")
+                && p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("host-"))
         };
-        let mut out: Vec<SaveEntry> = rd
+        #[cfg(not(target_arch = "wasm32"))]
+        let files = std::fs::read_dir(self.saves_dir())
+            .into_iter()
+            .flatten()
             .filter_map(Result::ok)
             .map(|e| e.path())
-            .filter(|p| {
-                p.extension().is_some_and(|x| x == "icesave")
-                    && p.file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|n| n.starts_with("host-"))
-            })
-            .map(|path| SaveEntry {
-                modified: std::fs::metadata(&path).and_then(|m| m.modified()).ok(),
-                path,
-            })
+            .filter(|path| is_host_save(path))
+            .map(|path| {
+                let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+                (path, modified)
+            });
+        #[cfg(target_arch = "wasm32")]
+        let files = icewing_web_io::files(&self.saves_dir(), is_host_save)
+            .unwrap_or_default()
+            .into_iter();
+        let mut out: Vec<SaveEntry> = files
+            .map(|(path, modified)| SaveEntry { path, modified })
             .collect();
         out.sort_by_key(|e| std::cmp::Reverse(e.modified));
         out
@@ -150,6 +192,7 @@ pub fn secrets_path(save: &Path) -> PathBuf {
 
 /// Opublikuj pełny plik bez zastępowania istniejącego zapisu. Dowiązanie
 /// dotyczy wyłącznie nowej kopii w tym samym katalogu, nigdy oryginału.
+#[cfg(not(target_arch = "wasm32"))]
 fn publish_copy(
     target: &Path,
     write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
@@ -165,9 +208,11 @@ fn publish_copy(
 }
 
 /// Kopiuj zapis i prywatne pliki razem. Oryginały mają pozostać dostępne
-/// dla 0.3.1, a nowa wersja musi móc odsłonić tarcze z poprzedniej.
+/// dla poprzedniego programu, a nowa wersja musi móc odsłonić stare tarcze.
 pub fn copy_save_set(source: &Path, target: &Path) -> std::io::Result<()> {
+    #[cfg(not(target_arch = "wasm32"))]
     use std::io::Write;
+    #[cfg(not(target_arch = "wasm32"))]
     if let Some(dir) = target.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -176,20 +221,23 @@ pub fn copy_save_set(source: &Path, target: &Path) -> std::io::Result<()> {
     let mut missing = Vec::new();
     for extension in ["icesecret", "iceplayers", "icesave"] {
         let from = source.with_extension(extension);
-        if extension != "icesave" && !from.try_exists()? {
+        if extension != "icesave" && !exists(&from)? {
             continue;
         }
         let to = target.with_extension(extension);
-        let data = std::fs::read(from)?;
-        if !to.try_exists()? {
+        let data = read(from)?;
+        if !exists(&to)? {
             missing.push((to, data));
-        } else if std::fs::read(&to)? != data {
+        } else if read(&to)? != data {
             return Err(std::io::ErrorKind::AlreadyExists.into());
         }
     }
     // Najpierw pliki towarzyszące. Zapis jest widoczny jako ostatni.
     for (to, data) in missing {
+        #[cfg(not(target_arch = "wasm32"))]
         publish_copy(&to, |file| file.write_all(&data))?;
+        #[cfg(target_arch = "wasm32")]
+        icewing_web_io::write(&to, data)?;
     }
     Ok(())
 }
@@ -249,12 +297,18 @@ mod tests {
             std::env::temp_dir().join(format!("icewing-migrate-{}", hex(&random_bytes::<8>())));
         let p = Profile::new(Some(&dir));
         std::fs::create_dir_all(p.saves_dir()).unwrap();
-        let old = p.guest_save_for("a1b2c3", 25);
+        assert_eq!(p.previous_guest_save("a1b2c3").unwrap(), None);
+        let oldest = p.guest_save_for("a1b2c3", 25);
+        std::fs::write(&oldest, b"v25").unwrap();
+        assert_eq!(p.previous_guest_save("a1b2c3").unwrap(), Some(oldest));
+        let old = p.guest_save_for("a1b2c3", 26);
         let new = p.guest_save("a1b2c3");
         for ext in ["icesave", "icesecret", "iceplayers"] {
             std::fs::write(old.with_extension(ext), ext).unwrap();
         }
-        copy_save_set(&old, &new).unwrap();
+        let source = p.previous_guest_save("a1b2c3").unwrap().unwrap();
+        assert_eq!(source, old);
+        copy_save_set(&source, &new).unwrap();
         for ext in ["icesave", "icesecret", "iceplayers"] {
             assert_eq!(
                 std::fs::read(new.with_extension(ext)).unwrap(),

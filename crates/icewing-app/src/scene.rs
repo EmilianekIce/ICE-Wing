@@ -30,6 +30,7 @@ use bevy::light::{
     ShadowFilteringMethod, Skybox,
 };
 use bevy::pbr::{ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel};
+use bevy::platform::time::Instant;
 use bevy::post_process::bloom::{Bloom, BloomCompositeMode, BloomPrefilter};
 use bevy::prelude::*;
 use bevy::render::render_resource::{
@@ -47,8 +48,12 @@ use crate::data_update::{
     AppSettings, FILL_PCT, GraphicsPreset, GraphicsSettings, LIGHT_PCT, MAT_STARS,
     SUN_AZIMUTH_DEFAULT, SUN_ELEVATION,
 };
+use crate::game::{Game, GameSet};
 use crate::media::{MediaLoads, add_mipmaps};
 use crate::pack::{MatEntry, Pack};
+
+#[cfg(target_arch = "wasm32")]
+mod web_ssao;
 
 /// Domyślna grafika maty z paczki (mod TTS, `textures\Mats`), gdy gracz nie wybrał innej:
 /// pierwsza istniejąca; bez nich mata z gwiazdami liczona tutaj. Średnio jasny granat
@@ -237,6 +242,8 @@ pub struct ScenePlugin {
 
 impl Plugin for ScenePlugin {
     fn build(&self, app: &mut App) {
+        #[cfg(target_arch = "wasm32")]
+        web_ssao::install(app);
         app.insert_resource(SceneHeadless(self.headless))
             .insert_resource(DirectionalLightShadowMap { size: 2048 })
             .init_resource::<Gfx>()
@@ -254,7 +261,13 @@ impl Plugin for ScenePlugin {
                 )
                     .chain(),
             )
-            .add_systems(Update, (select_mat, finish_mat).chain().after(resolve_gfx))
+            .add_systems(
+                Update,
+                (select_mat, finish_mat, share_mat)
+                    .chain()
+                    .after(resolve_gfx)
+                    .after(GameSet),
+            )
             .add_systems(Update, smooth_hull_normals);
         if std::env::var_os("ICEWING_BENCH").is_some() {
             app.add_systems(Update, bench);
@@ -386,6 +399,11 @@ const HULL_CLEARCOAT_ROUGHNESS: f32 = 0.2;
 struct SceneAssets {
     sky: Handle<Image>,
     env: Handle<Image>,
+    /// Przy niskim limicie tekstur magazynowych WebGPU Bevy nie uruchamia
+    /// filtra map otoczenia. Wtedy liczymy mapę światła rozproszonego na CPU.
+    fallback_diffuse: Option<Handle<Image>>,
+    #[cfg(target_arch = "wasm32")]
+    fallback_ssao: Option<web_ssao::ContactShadows>,
     mat_material: Handle<StandardMaterial>,
     /// Materiał blatu i mapy normalnych blatu i faktury maty (wyłączane w `Potato`).
     table_material: Handle<StandardMaterial>,
@@ -419,8 +437,11 @@ fn setup_scene(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    #[cfg(target_arch = "wasm32")] device: Res<bevy::render::renderer::RenderDevice>,
+    #[cfg(target_arch = "wasm32")] adapter: Res<bevy::render::renderer::RenderAdapter>,
+    #[cfg(target_arch = "wasm32")] mut shaders: ResMut<Assets<Shader>>,
 ) {
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     // Blat pod matą: deski z orzecha (kafel powtarzany, mapa normalnych), w oddali gaśnie do
     // czerni (łączy się z dołem tła). Wierzch blatu pod spodem maty (Y = -grubość maty).
     let (wood, wood_normal) = wood_images(TABLE_TEX);
@@ -446,7 +467,9 @@ fn setup_scene(
     // Mata: 914,4 x 914,4 mm, środek (0,0), wierzch na Y = 0; neopren grubości
     // `MAT_THICK_MM` z zaokrągloną górną krawędzią (grafika maty zachodzi na zaokrąglenie),
     // bok z ciemnej gumy (rzuca cień na blat) i przyciemnienie blatu przy macie (AO).
-    let mat_tex = images.add(bake_mat(None, MAT_TEX_MIN));
+    // Pierwsza klatka, zanim select_mat wczyta wybraną grafikę lub wygeneruje
+    // gwiazdy w docelowej jakości. Nie licz pełnej tekstury dwa razy na starcie.
+    let mat_tex = images.add(bake_mat(None, 256));
     let fabric_normal = images.add(fabric_normal_image(FABRIC_TEX));
     let mat_material = materials.add(StandardMaterial {
         base_color_texture: Some(mat_tex.clone()),
@@ -533,10 +556,18 @@ fn setup_scene(
         |d, (f, _, _, u, v)| env_radiance(d, nebula.at(f, u, v)),
         false,
     ));
+    #[cfg(target_arch = "wasm32")]
+    let fallback_diffuse = (device.limits().max_storage_textures_per_shader_stage < 6)
+        .then(|| images.add(diffuse_cube()));
+    #[cfg(not(target_arch = "wasm32"))]
+    let fallback_diffuse = None;
     commands.insert_resource(SceneEnv(env.clone()));
     commands.insert_resource(SceneAssets {
         sky,
         env,
+        fallback_diffuse,
+        #[cfg(target_arch = "wasm32")]
+        fallback_ssao: web_ssao::fallback(&device, &adapter, &mut shaders),
         mat_material,
         table_material,
         table_normal,
@@ -562,11 +593,23 @@ fn wanted_mat(choice: &str, mats: &[MatEntry]) -> Option<MatEntry> {
     find(choice).or_else(|| MAT_DEFAULTS.iter().find_map(|n| find(n)))
 }
 
-/// Zmienia matę po zmianie ustawienia albo jakości grafiki (bez restartu): wczytuje grafikę
-/// z paczki albo od razu liczy matę z gwiazdami.
+/// Wysyłamy nazwę rozwiązaną z lokalnej paczki, również gdy w profilu wybrano domyślną
+/// matę albo trzeba było zastąpić uszkodzony obraz gwiazdami. Sesja pomija duplikaty.
+fn share_mat(assets: Option<Res<SceneAssets>>, mut game: ResMut<Game>) {
+    if let Some((id, _)) = assets.as_ref().and_then(|a| a.mat_shown.as_ref())
+        && let Some(session) = game.session.as_mut()
+    {
+        session.set_host_mat(id);
+    }
+}
+
+/// Wybór hosta obowiązuje tylko w sesji. Zakończenie jej przywraca lokalne ustawienie.
+/// Ścieżka pochodzi wyłącznie z indeksu paczki. Jakość grafiki pozostaje lokalna.
 #[allow(clippy::too_many_arguments)] // parametry systemu Bevy
 fn select_mat(
     settings: Res<AppSettings>,
+    game: Res<Game>,
+    mut last_choice: Local<String>,
     gfx: Res<Gfx>,
     pack: Res<Pack>,
     server: Res<AssetServer>,
@@ -576,10 +619,16 @@ fn select_mat(
     mut loads: ResMut<MediaLoads>,
 ) {
     let Some(mut assets) = assets else { return };
-    if assets.mat_shown.is_some() && !settings.is_changed() && !gfx.is_changed() {
+    let choice = game
+        .session
+        .as_ref()
+        .and_then(|s| s.remote_mat())
+        .unwrap_or(&settings.mat);
+    if assets.mat_shown.is_some() && last_choice.as_str() == choice && !gfx.is_changed() {
         return;
     }
-    let want = wanted_mat(&settings.mat, &pack.mats());
+    choice.clone_into(&mut last_choice);
+    let want = wanted_mat(choice, &pack.mats());
     // Zmiana jakości wypieka matę od nowa tylko wtedy, gdy zmienia to rozmiar tekstury (bez
     // wymiarów w indeksie: zawsze).
     let key = match &want {
@@ -661,6 +710,7 @@ fn finish_mat(
     let job: Box<dyn FnOnce() -> Image + Send> =
         if matches!(server.load_state(&src), bevy::asset::LoadState::Failed(_)) {
             warn!("grafika maty nie wczytana: mata z gwiazdami");
+            assets.mat_shown = Some((MAT_STARS.into(), mat_side(None, g)));
             Box::new(move || bake_mat(None, mat_side(None, g)))
         } else {
             // Jeszcze się wczytuje: nic do zabrania.
@@ -675,7 +725,7 @@ fn finish_mat(
             );
             match img.data.filter(|d| ok_format && d.len() == w * h * 4) {
                 Some(d) => Box::new(move || {
-                    let started = std::time::Instant::now();
+                    let started = Instant::now();
                     let n = mat_side(Some(w.min(h)), g);
                     let out = bake_mat(Some((&d, w, h)), n);
                     info!(
@@ -686,6 +736,7 @@ fn finish_mat(
                 }),
                 None => {
                     warn!("grafika maty w nieobsługiwanym formacie: mata z gwiazdami");
+                    assets.mat_shown = Some((MAT_STARS.into(), mat_side(None, g)));
                     Box::new(move || bake_mat(None, mat_side(None, g)))
                 }
             }
@@ -839,16 +890,24 @@ fn apply_gfx(
         ..default()
     });
     if changed(|g| g.reflections) {
+        c.remove::<(GeneratedEnvironmentMapLight, EnvironmentMapLight)>();
         if g.reflections {
-            c.remove::<EnvironmentMapLight>()
-                .insert(GeneratedEnvironmentMapLight {
+            if let Some(diffuse) = &assets.fallback_diffuse {
+                c.insert(EnvironmentMapLight {
+                    diffuse_map: diffuse.clone(),
+                    specular_map: assets.env.clone(),
+                    intensity: rig.env_intensity,
+                    rotation: rig.env_rotation,
+                    ..default()
+                });
+            } else {
+                c.insert(GeneratedEnvironmentMapLight {
                     environment_map: assets.env.clone(),
                     intensity: rig.env_intensity,
                     rotation: rig.env_rotation,
                     ..default()
                 });
-        } else {
-            c.remove::<(GeneratedEnvironmentMapLight, EnvironmentMapLight)>();
+            }
         }
     }
     if changed(|g| g.bloom) {
@@ -859,7 +918,11 @@ fn apply_gfx(
         }
     }
     if changed(|g| g.ssao) {
-        if g.ssao {
+        #[cfg(target_arch = "wasm32")]
+        let fallback = assets.fallback_ssao.is_some();
+        #[cfg(not(target_arch = "wasm32"))]
+        let fallback = false;
+        if g.ssao && !fallback {
             c.insert(ScreenSpaceAmbientOcclusion {
                 quality_level: ScreenSpaceAmbientOcclusionQualityLevel::Medium,
                 // Jednostki widoku to mm: zasięg kilku centymetrów (styk podstawki, kadłub
@@ -869,6 +932,14 @@ fn apply_gfx(
             });
         } else {
             c.remove::<(ScreenSpaceAmbientOcclusion, DepthPrepass, NormalPrepass)>();
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(effect) = &assets.fallback_ssao {
+            if g.ssao {
+                c.insert((effect.clone(), DepthPrepass));
+            } else {
+                c.remove::<web_ssao::ContactShadows>();
+            }
         }
     }
     if changed(|g| g.ssao) || changed(|g| g.potato) {
@@ -1013,7 +1084,7 @@ fn throttle_env(
         *frames = 0;
         return;
     }
-    if env.is_none() {
+    if env.is_none() || assets.fallback_diffuse.is_some() {
         // Bevy jeszcze nie założył map docelowych.
         return;
     }
@@ -1404,6 +1475,30 @@ fn env_radiance(d: Vec3, nebula: Vec3) -> Vec3 {
         c = c.lerp(table, smooth((-d.y / 0.1).min(1.0)));
     }
     c
+}
+
+/// Rozproszone oświetlenie na urządzeniach bez filtra IBL. Całka po półkuli
+/// ważona cosinusem, próbki na spirali Fermata. Do odbić zostaje pełna mapa.
+#[cfg(any(test, target_arch = "wasm32"))]
+fn diffuse_cube() -> Image {
+    const SAMPLES: usize = 64;
+    let directions: [Vec3; SAMPLES] = std::array::from_fn(|i| {
+        let r2 = (i as f32 + 0.5) / SAMPLES as f32;
+        let (s, c) = (2.399_963_1 * i as f32).sin_cos();
+        Vec3::new(r2.sqrt() * c, r2.sqrt() * s, (1.0 - r2).sqrt())
+    });
+    cube_image(
+        16,
+        |n, _| {
+            let (a, b) = n.any_orthonormal_pair();
+            directions
+                .iter()
+                .map(|d| env_radiance(a * d.x + b * d.y + n * d.z, Vec3::ZERO))
+                .sum::<Vec3>()
+                / SAMPLES as f32
+        },
+        true,
+    )
 }
 
 /// f32 -> bity f16 (wartości nieujemne i skończone; większe niż 65504 obcinane).
@@ -2211,6 +2306,21 @@ mod tests {
         g.preset = Low;
         let r = Gfx::resolve(&g, High);
         assert!(!r.high && !r.shadows && !r.reflections && !r.bloom && r.ssao);
+    }
+
+    #[test]
+    fn web_diffuse_cubemap_lights_upper_surfaces_more_than_the_underside() {
+        let image = diffuse_cube();
+        let side = image.texture_descriptor.size.width as usize;
+        let data = image.data.unwrap();
+        assert_eq!(data.len(), side * side * 6 * 4);
+        let center = |face: usize| {
+            let start = ((face * side + side / 2) * side + side / 2) * 4;
+            let bits = u32::from_le_bytes(data[start..start + 4].try_into().unwrap());
+            (bits & 511) as f32 * 2f32.powi((bits >> 27) as i32 - 24)
+        };
+        assert!(center(2) > center(3));
+        assert!(center(3) > 0.0);
     }
 
     #[test]

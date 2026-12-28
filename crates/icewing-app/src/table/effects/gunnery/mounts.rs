@@ -1,9 +1,22 @@
-use super::{Mount, Vec3};
+use super::{Mount, Orientation, Vec3};
 
 /// Pomiary w mm w układzie kadłuba, dla dokładnie określonej topologii.
 /// W przekroju poczwórnym wystrzały idą naprzemiennie po przekątnej.
 pub(super) fn catalog(key: &str, n: usize) -> &'static [Mount] {
     match (key, n) {
+        ("firstordertierbheavy", 21524) => {
+            const {
+                &[Mount {
+                    indices: &[(17548, 21524)],
+                    pivot: Vec3::new(-15.6, 0., 0.),
+                    tips: &[
+                        Vec3::new(-15.6, -4.6, -15.19),
+                        Vec3::new(-15.6, 4.6, -15.19),
+                    ],
+                    orientation: Orientation::Pitch,
+                }]
+            }
+        }
         ("modifiedyt1300lightfreighter", 2601)
         | ("scavengedyt1300" | "scavengedyt1300lightfreighter", 2729) => {
             const {
@@ -17,7 +30,7 @@ pub(super) fn catalog(key: &str, n: usize) -> &'static [Mount] {
                             Vec3::new(1., 25.18, -14.41),
                             Vec3::new(-0.65, 23.83, -14.41),
                         ],
-                        backwards: false,
+                        orientation: Orientation::Forward,
                     },
                     Mount {
                         indices: &[(2160, 2357)],
@@ -28,7 +41,7 @@ pub(super) fn catalog(key: &str, n: usize) -> &'static [Mount] {
                             Vec3::new(1., -4.02, -14.41),
                             Vec3::new(-0.65, -2.67, -14.41),
                         ],
-                        backwards: false,
+                        orientation: Orientation::Forward,
                     },
                 ]
             }
@@ -40,13 +53,13 @@ pub(super) fn catalog(key: &str, n: usize) -> &'static [Mount] {
                         indices: &[(696, 885)],
                         pivot: Vec3::new(0., 20.69, 0.),
                         tips: &[Vec3::new(0., 20.69, -16.13)],
-                        backwards: false,
+                        orientation: Orientation::Forward,
                     },
                     Mount {
                         indices: &[(2907, 3096)],
                         pivot: Vec3::new(0., -1.32, 0.),
                         tips: &[Vec3::new(0., -1.32, -16.13)],
-                        backwards: false,
+                        orientation: Orientation::Forward,
                     },
                 ]
             }
@@ -61,7 +74,7 @@ pub(super) fn catalog(key: &str, n: usize) -> &'static [Mount] {
                             Vec3::new(-12.32, 24.13, -16.54),
                             Vec3::new(-10.12, 24.13, -16.54),
                         ],
-                        backwards: false,
+                        orientation: Orientation::Forward,
                     },
                     Mount {
                         indices: &[(2431, 2768)],
@@ -70,7 +83,7 @@ pub(super) fn catalog(key: &str, n: usize) -> &'static [Mount] {
                             Vec3::new(-12.38, -1.24, -16.54),
                             Vec3::new(-10.19, -1.24, -16.54),
                         ],
-                        backwards: false,
+                        orientation: Orientation::Forward,
                     },
                 ]
             }
@@ -81,7 +94,7 @@ pub(super) fn catalog(key: &str, n: usize) -> &'static [Mount] {
                     indices: &[(8511, 8885)],
                     pivot: Vec3::new(0.02, 6.45, -16.13),
                     tips: &[Vec3::new(-0.4, 6.48, -19.19), Vec3::new(0.46, 6.48, -19.19)],
-                    backwards: false,
+                    orientation: Orientation::Forward,
                 }]
             }
         }
@@ -94,7 +107,7 @@ pub(super) fn catalog(key: &str, n: usize) -> &'static [Mount] {
                         Vec3::new(-0.47, 4.91, -15.34),
                         Vec3::new(0.48, 4.91, -15.34),
                     ],
-                    backwards: true,
+                    orientation: Orientation::Reverse,
                 }]
             }
         }
@@ -107,7 +120,7 @@ pub(super) fn catalog(key: &str, n: usize) -> &'static [Mount] {
                         Vec3::new(-1.245, -1.42, -15.89),
                         Vec3::new(1.35, -1.42, -15.89),
                     ],
-                    backwards: false,
+                    orientation: Orientation::Forward,
                 }]
             }
         }
@@ -130,7 +143,7 @@ pub(super) fn catalog(key: &str, n: usize) -> &'static [Mount] {
                         Vec3::new(-0.81, 50.76, 12.62),
                         Vec3::new(0.81, 50.76, 12.62),
                     ],
-                    backwards: true,
+                    orientation: Orientation::Reverse,
                 }]
             }
         }
@@ -190,7 +203,7 @@ pub(super) fn catalog(key: &str, n: usize) -> &'static [Mount] {
                             Vec3::new(-0.46, 10.43, 47.21),
                             Vec3::new(0.58, 10.43, 47.21),
                         ],
-                        backwards: true,
+                        orientation: Orientation::Reverse,
                     },
                     Mount {
                         indices: &[
@@ -237,7 +250,7 @@ pub(super) fn catalog(key: &str, n: usize) -> &'static [Mount] {
                             Vec3::new(-0.38, -43.98, -6.04),
                             Vec3::new(0.50, -43.98, -6.04),
                         ],
-                        backwards: true,
+                        orientation: Orientation::Reverse,
                     },
                 ]
             }
@@ -251,7 +264,7 @@ pub(super) fn catalog(key: &str, n: usize) -> &'static [Mount] {
                         Vec3::new(-0.30, 5.30, -12.35),
                         Vec3::new(1.57, 5.31, -12.78),
                     ],
-                    backwards: true,
+                    orientation: Orientation::Reverse,
                 }]
             }
         }
@@ -277,7 +290,7 @@ pub(super) fn catalog(key: &str, n: usize) -> &'static [Mount] {
                         Vec3::new(-36.67, 12.49, 11.49),
                         Vec3::new(-33.38, 10.02, 11.49),
                     ],
-                    backwards: false,
+                    orientation: Orientation::Forward,
                 }]
             }
         }
@@ -305,7 +318,7 @@ pub(super) fn catalog(key: &str, n: usize) -> &'static [Mount] {
                             Vec3::new(-0.93, 12.78, 27.94),
                             Vec3::new(0.80, 12.07, 27.78),
                         ],
-                        backwards: false,
+                        orientation: Orientation::Forward,
                     },
                     Mount {
                         indices: &[
@@ -329,7 +342,7 @@ pub(super) fn catalog(key: &str, n: usize) -> &'static [Mount] {
                             Vec3::new(-0.93, -15.37, 13.73),
                             Vec3::new(0.80, -14.66, 13.56),
                         ],
-                        backwards: false,
+                        orientation: Orientation::Forward,
                     },
                 ]
             }
@@ -340,7 +353,7 @@ pub(super) fn catalog(key: &str, n: usize) -> &'static [Mount] {
                     indices: &[(96, 2884)],
                     pivot: Vec3::new(0.13, 9.42, 3.73),
                     tips: &[Vec3::new(-0.41, 11.11, 0.67), Vec3::new(0.72, 11.11, 0.67)],
-                    backwards: false,
+                    orientation: Orientation::Forward,
                 }]
             }
         }
@@ -350,7 +363,7 @@ pub(super) fn catalog(key: &str, n: usize) -> &'static [Mount] {
                     indices: &[(478, 502)],
                     pivot: Vec3::new(0., -1., 0.02),
                     tips: &[Vec3::new(0., -1., -1.42)],
-                    backwards: false,
+                    orientation: Orientation::Forward,
                 }]
             }
         }

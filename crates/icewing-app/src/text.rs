@@ -55,8 +55,7 @@ pub const PASTE: &str = "Paste";
 pub const CONTINUE: &str = "Continue";
 pub const SETTINGS: &str = "Settings";
 pub const LAN_ONLY: &str = "Local network only (no relay servers)";
-pub const BAD_INVITE: &str =
-    "This invite code is not valid. Ask your opponent to copy it again and paste the whole code.";
+pub const BAD_INVITE: &str = "Invalid code. Paste the full invitation.";
 pub const EMPTY_CLIPBOARD: &str = "The clipboard has no text.";
 pub const START_FAILED: &str = "Could not start the game";
 pub const JOIN_FAILED: &str = "Could not join the game";
@@ -79,7 +78,7 @@ pub const PREPARING_INVITE: &str = "Preparing the invite code...";
 pub const WAITING_FOR_OPPONENT: &str = "Waiting for your opponent...";
 pub const IMPORT_CARD_TITLE: &str = "Import your squad";
 pub const IMPORT_CARD_BODY: &str =
-    "Build your list in YASB or Launch Bay Next, export it as XWS and paste it here.";
+    "Paste a YASB squad link or an XWS export from YASB or Launch Bay Next.";
 pub const IMPORT_SQUAD_SHORT: &str = "Import squad";
 
 /// Wiersz zapisu na liście `Continue`: runda i frakcje (albo rozstawienie bez eskadr).
@@ -193,7 +192,7 @@ pub const SETTINGS_ADVANCED: &str = "Technical settings";
 pub const SET_NAME: &str = "Your name";
 pub const SET_NAME_HINT: &str = "Shown to your opponent; applies from the next game.";
 pub const SET_JOURNAL: &str = "Show journal";
-pub const SET_JOURNAL_HINT: &str = "Full game log and chat on the left (J).";
+pub const SET_JOURNAL_HINT: &str = "Add the game log next to Chat (J).";
 pub const SET_HOVER: &str = "Show cards on ship hover";
 pub const SET_HOVER_HINT: &str = "Hovering a ship on the table shows its cards (H).";
 pub const SET_ANIMATIONS: &str = "Animations";
@@ -259,7 +258,10 @@ pub fn dice_skin(skin: crate::data_update::DiceSkin, red: bool) -> &'static str 
     }
 }
 pub const SET_MAT: &str = "Mat";
-pub const SET_MAT_HINT: &str = "Only you see your choice.";
+pub const SET_HOST_MAT: &str = "Host's mat";
+pub const SET_MAT_HINT: &str =
+    "Both players see the host's mat. Joining a game keeps your own preference for later.";
+pub const MAT_MISSING_LABEL: &str = "Unavailable · using default";
 pub const MAT_STARS_LABEL: &str = "Plain stars";
 pub const MAT_DEFAULT_LABEL: &str = "Default";
 /// Grupy listy mat: grafika o boku co najmniej 2048 px i pozostałe.
@@ -303,9 +305,9 @@ pub const KEY_ATTACK: &str = "Attack, then click the target";
 pub const KEY_CANCEL: &str = "Cancel, deselect, menu";
 pub const KEY_UNDO: &str = "Undo";
 pub const KEY_CARDS: &str = "Show or hide the ship card";
-pub const KEY_JOURNAL: &str = "Journal and chat";
+pub const KEY_JOURNAL: &str = "Toggle the Journal tab";
 pub const KEY_HOVER: &str = "Toggle cards on ship hover";
-pub const KEY_FOCUS: &str = "Camera to the selected ship";
+pub const KEY_FOCUS: &str = "Flip a held obstacle or focus the selected ship";
 pub const KEY_HELP: &str = "This help";
 
 /// Czas obiegu w diagnostyce.
@@ -321,10 +323,9 @@ pub const REVEAL: &str = "Reveal";
 pub const EXECUTE: &str = "Execute";
 pub const FLIP: &str = "Flip";
 pub const NO_CARD_TEXT: &str = "(card text not in the card data in use)";
-pub const IMPORT_SQUAD: &str = "Import squad (XWS)...";
+pub const IMPORT_SQUAD: &str = "Import squad...";
 pub const IMPORT_TITLE: &str = "Import squad";
-pub const IMPORT_HELP: &str =
-    "Paste the XWS export of a list (YASB: Export > XWS, Launch Bay Next: Export > XWS).";
+pub const IMPORT_HELP: &str = IMPORT_CARD_BODY;
 pub const POINTS_SET: &str = "Points";
 pub const IMPORT_EMPTY: &str = "No list yet.";
 pub const NO_SQUAD_NAME: &str = "(no name)";
@@ -477,6 +478,7 @@ pub const ROLL_OVERLAP: &str = "Friendly overlap";
 pub const TRAY_ATTACK: &str = "Attack";
 pub const TRAY_DEFENSE: &str = "Defense";
 pub const JOURNAL: &str = "Journal";
+pub const CHAT: &str = "Chat";
 pub const SEND: &str = "Send";
 
 // --- Migawka --------------------------------------------------------------------------------
@@ -498,7 +500,9 @@ pub fn snapshot_body(seq: u64, local_seq: u64) -> String {
 
 // --- Wersja danych kart -------------------------------------------------------------------
 
+#[cfg(not(target_arch = "wasm32"))]
 pub const CHECK_UPDATES: &str = "Check for card data updates at startup";
+#[cfg(not(target_arch = "wasm32"))]
 pub const CHECK_UPDATES_HINT: &str = "Asks GitHub (YASB, raithos/xwing) for new card data at \
                                       every start. Images are never downloaded.";
 pub const VERSIONS: &str = "Versions in the store";
@@ -512,9 +516,13 @@ pub const CHECKING: &str = "Checking YASB for new card data...";
 pub const CHECK_SKIPPED: &str = "No update check this time (see the log for the reason).";
 pub const CHECK_OFFLINE: &str = "No connection to GitHub; using the stored card data.";
 pub const CHECK_DISABLED_SETTING: &str = "Update check is off (setting).";
+#[cfg(not(target_arch = "wasm32"))]
 pub const CHECK_DISABLED_OFFLINE: &str = "Update check is off (--offline).";
+#[cfg(not(target_arch = "wasm32"))]
 pub const CHECK_DISABLED_SCRIPT: &str = "Update check is off (script / screenshot mode).";
+#[cfg(not(target_arch = "wasm32"))]
 pub const CHECK_DISABLED_NO_PACK: &str = "Update check is off (no pack).";
+#[cfg(not(target_arch = "wasm32"))]
 pub const CHECK_DISABLED_NO_STORE: &str = "Update check is off (no card data store).";
 pub const UPDATE_AFTER_GAME: &str = "It will be used after this game.";
 pub const UPDATE_PINNED: &str = "Your pinned version stays in use.";
@@ -600,6 +608,7 @@ pub fn using_host_data(data_hash: &[u8; 32]) -> String {
     format!("Using host's card data {}.", short_hex(data_hash))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn downloading_host_data(yasb_sha: &[u8; 20]) -> String {
     format!(
         "Downloading the host's card data from YASB ({})...",
@@ -865,7 +874,7 @@ fn difficulty(d: Difficulty) -> &'static str {
 /// Obowiązkowy rzut lub wybór może dotyczyć kilku statków po kolei.
 pub fn ability_title(state: &GameState, ship: ObjectId, slot: CardSlot) -> String {
     let name = card_name(state, ship, slot);
-    if matches!(slot, CardSlot::Device(_)) {
+    if matches!(slot, CardSlot::Device(_) | CardSlot::Tractor) {
         format!("{name} · {}", ship_label(state, ship))
     } else {
         name
@@ -895,6 +904,7 @@ pub fn card_name(state: &GameState, ship: ObjectId, slot: CardSlot) -> String {
             ),
         CardSlot::ShipAbility => "ship ability".into(),
         CardSlot::Obstacle(kind) => obstacle_kind(kind).into(),
+        CardSlot::Tractor => "Tractor".into(),
         CardSlot::Device(kind) => kind.name().into(),
         CardSlot::Condition(id) => state
             .ship(ship)
@@ -992,6 +1002,7 @@ pub fn roll_spec(s: &RollSpec) -> String {
         RollSpec::Reroll { of, dice } => format!("reroll of {} dice from roll {of}", dice.len()),
         RollSpec::Index { n } => format!("a random index of {n}"),
         RollSpec::FirstPlayer => "for the first player".into(),
+        RollSpec::Mission => "for a random mission".into(),
         RollSpec::Damage { hits, crits, .. } => format!("damage: {hits} hit, {crits} crit"),
         RollSpec::ExposeDamage { .. } => "to expose a damage card".into(),
         RollSpec::FriendlyOverlap { .. } => "1 attack die for friendly overlap".into(),
@@ -1080,6 +1091,11 @@ pub fn describe(
             Event::ScenarioSet { scenario } => {
                 Some(format!("Mission · {}", scenario_name(*scenario)))
             }
+            Event::MissionDrawn { scenario, draw, .. } => Some(format!(
+                "{} #{draw} · {}",
+                mission_draw_title(*draw),
+                scenario_name(*scenario)
+            )),
             Event::SatellitePlaced { index, .. } => {
                 Some(format!("{who} placed objective #{index}"))
             }
@@ -1462,6 +1478,11 @@ pub fn describe(
                 ship_label(state, *ship),
                 maneuver(m)
             )),
+            // Jeden wpis na losowanie misji, dopiero po ujawnieniu wyniku.
+            Event::RollCommitted {
+                spec: RollSpec::Mission,
+                ..
+            } => None,
             Event::RollCommitted { owner, spec, .. } => Some(format!(
                 "{} rolls {}...",
                 names.get(*owner),
@@ -1877,7 +1898,7 @@ fn undo_op(names: &PlayerNames, state: &GameState, seq: u64, op: &UndoOp) -> Str
         UndoOp::Conditions { .. } => "condition card".into(),
         UndoOp::CardTokens { .. } => "tokens on a card".into(),
         UndoOp::Sealed => "card roll (sealed)".into(),
-        UndoOp::Scenario { .. } => "mission selection".into(),
+        UndoOp::Scenario { .. } | UndoOp::MissionOverride { .. } => "mission selection".into(),
         UndoOp::HalfPoints { .. } => "half points".into(),
         UndoOp::MissionPoint { .. } => "mission point on condition".into(),
         UndoOp::Objectives { round, .. } => format!("objective points in round {round}"),
@@ -1885,7 +1906,7 @@ fn undo_op(names: &PlayerNames, state: &GameState, seq: u64, op: &UndoOp) -> Str
         UndoOp::Activation { .. } => "activation step".into(),
         UndoOp::SatellitePlaced { index, .. } => format!("placement of objective #{index}"),
         UndoOp::ObstacleSelection { .. } => "obstacle selection".into(),
-        UndoOp::ObstaclePose { id, .. } => {
+        UndoOp::ObstaclePose { id, .. } | UndoOp::ObstacleFlipped { id, .. } => {
             format!("placement of {}", obstacle_name(names, state, *id))
         }
         UndoOp::Devices { .. } => "device effect".into(),
@@ -2157,11 +2178,11 @@ pub const NEXT_PHASE: &str = "Next phase";
 pub const OBSTACLES: &str = "Obstacles";
 pub const OBSTACLE_IMPORT: &str = "A valid set of three obstacles is added with your squad. You can change it before the setup roll.";
 pub const OBSTACLE_CHOOSE: &str = "Choose three different obstacles";
-pub const OBSTACLE_XWS: &str = "These three are from your XWS list.";
+pub const OBSTACLE_XWS: &str = "These three are from your squad list.";
 pub const OBSTACLE_TRAINING: &str =
     "For an empty training table, both players leave this selection unconfirmed.";
 pub const OBSTACLE_CONFIRM: &str = "Confirm selection";
-pub const OBSTACLE_USE_XWS: &str = "Use XWS";
+pub const OBSTACLE_USE_XWS: &str = "Use squad list";
 pub const OBSTACLE_EDIT: &str = "Change selection";
 pub const OBSTACLE_CLEAR: &str = "Clear selection";
 pub const OBSTACLE_WAIT: &str = "Waiting for the other player's selection";
@@ -2171,8 +2192,13 @@ pub const OBSTACLE_YOUR_TURN: &str = "Pick any remaining obstacle";
 pub const OBSTACLE_THEIR_TURN: &str = "Your opponent is placing an obstacle";
 pub const OBSTACLE_DONE: &str = "All obstacles placed";
 pub const OBSTACLE_DISTANCE: &str = "Stay beyond range 2 of the edges and beyond range 1 of other obstacles. Keep clear of objectives and ships.";
-pub const OBSTACLE_DRAG: &str = "Place the center in the teal area. Q / E rotate by 15°, Shift + Q / E by 1°. You can adjust your last token until the next placement.";
-pub const OBSTACLE_SETUP: &str = "Q / E rotate · Shift for 1° · Esc cancels";
+pub const OBSTACLE_DRAG: &str = "Place the center in the teal area. F flips the token. Q / E rotate by 15°, Shift + Q / E by 1°. Drag your last token to adjust it before the next placement.";
+pub const ROTATE_SETUP: &str = "Q / E rotate · Shift for 1° · Esc cancels";
+pub const OBSTACLE_SETUP: &str = "F flip · Q / E rotate · Shift for 1°";
+
+pub fn obstacle_side(flipped: bool) -> &'static str {
+    if flipped { "Side B" } else { "Side A" }
+}
 
 pub fn obstacle_kind(kind: ObstacleKind) -> &'static str {
     match kind {
@@ -2249,6 +2275,14 @@ pub fn device_choice(
     }
 }
 
+pub fn mission_draw_title(draw: u32) -> &'static str {
+    if draw > 1 {
+        "Mission rerolled"
+    } else {
+        "Random mission"
+    }
+}
+
 pub fn scenario_name(scenario: icewing_core::rules::mission::Scenario) -> &'static str {
     use icewing_core::rules::mission::Scenario;
     match scenario {
@@ -2310,7 +2344,7 @@ pub const QUEUE_TITLE: &str = "Initiative";
 pub const COLLAPSE: &str = "Collapse";
 pub const EXPAND: &str = "Expand";
 pub const HIDE_JOURNAL: &str = "Hide the journal (J)";
-pub const CHAT_HINT: &str = "chat";
+pub const CHAT_HINT: &str = "Message";
 pub const DICE_BUSY: &str = "Wait for your previous roll";
 
 /// Najechanie na plakietkę połączenia: stan sieci, czas obiegu i uwaga sieci.
@@ -2374,6 +2408,10 @@ fn action_plural(a: &Action) -> Option<&'static str> {
             spec: RollSpec::FirstPlayer,
             ..
         } => "first player rolls",
+        Action::RollCommit {
+            spec: RollSpec::Mission,
+            ..
+        } => "mission draws",
         _ => return None,
     })
 }

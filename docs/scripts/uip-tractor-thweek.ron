@@ -1,0 +1,16 @@
+// Thweek używa zwykłej prostej 1 przy ruchu z traktora, mimo Microthrusters.
+// Po cofnięciu na stole ma zostać dokładnie jeden wybór ruchu.
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, -50.0), heading: 0.0, pitch: 70.0, distance: 620.0),
+    Squad("uip-tractor-thweek.json"), Guest(Squad("uip-ability-guest.json")), WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: -60000, y: -120000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 40000, y: 180000, heading: 180000)))),
+    Act(SetPhase(phase: System, round: 1)),
+    OpenMenu(1),
+    ClickCard(ship: 1, slot: Pilot, pick: Some(0)),
+    ExpectToken(ship: 1, token: Tractor, count: 1),
+    Pick(Option(1)), Act(Undo),
+    Pick(Option(4)), Act(Undo),
+    ExpectToken(ship: 1, token: Tractor, count: 1),
+    PrintHash,
+])

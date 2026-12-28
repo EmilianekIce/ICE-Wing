@@ -27,6 +27,7 @@ use crate::camera::FocusRequest;
 use crate::data_update::AppSettings;
 use crate::game::{Game, GameCmd, GameInbox};
 use crate::hud::undo_state;
+use crate::measure::obstacles::Grab;
 use crate::table::SelectGameShip;
 
 /// Panel albo ustawienie przełączane klawiszem.
@@ -56,7 +57,7 @@ pub enum UiCmd {
     Cancel,
     Undo,
     Toggle(Panel),
-    /// Kamera na wybrany statek (UI.7).
+    /// Obrót trzymanej przeszkody na drugą stronę lub kamera na wybrany statek.
     FocusCamera,
     /// Ściąga sterowania (UI.6).
     Help,
@@ -150,6 +151,20 @@ pub fn cmd_for_name(name: &str) -> Option<UiCmd> {
 /// Polecenia z klawiszy i skryptu do wykonania w tej klatce.
 #[derive(Resource, Debug, Default)]
 pub struct UiCmds(pub Vec<UiCmd>);
+
+impl UiCmds {
+    /// Po chwyceniu żetonu i przed jego upuszczeniem, także w tej samej klatce.
+    /// Korzystamy z przefiltrowanych poleceń, więc pisanie na czacie nie odwróci żetonu.
+    pub fn obstacle_keys(&mut self, grab: &mut Grab) {
+        self.0.retain(|cmd| {
+            if *cmd == UiCmd::FocusCamera {
+                grab.flip();
+                return false;
+            }
+            true
+        });
+    }
+}
 
 /// Klawiatura -> polecenia.
 pub fn read_keys(

@@ -332,6 +332,83 @@ fn opponent_reply_locks_correction_and_undo_even_when_old_position_is_clear() {
 }
 
 #[test]
+fn obstacle_flip_is_one_edit_checked_against_the_current_side_with_undo_and_replay() {
+    let mut g = G::new();
+    for who in PlayerId::ALL {
+        g.ok(
+            who,
+            selection(&["yt2400debris2", "gascloud5", "coreasteroid1"]),
+        );
+    }
+    let p = g.first_player(HOST);
+    let id = 10001;
+    let pose = Pose::from_mm(-100., 25., 37.);
+    let action = |flipped| Action::place_obstacle(id, pose, flipped);
+    assert_eq!(g.rule(p.opponent(), action(true)), RuleError::ObstacleTurn);
+    g.ok(p, action(true));
+    let back = g.s.obstacles.clone();
+    assert!(back.token(id).unwrap().flipped());
+    assert_eq!(back.token(id).unwrap().placer(), Some(p));
+    assert!(g.undo(p));
+    let token = g.s.obstacles.token(id).unwrap();
+    assert!(!token.flipped() && token.pose.is_none() && token.placer().is_none());
+    g.ok(p, action(true));
+    assert_eq!(g.s.obstacles, back);
+    g.ok(p, action(false));
+    assert!(!g.s.obstacles.token(id).unwrap().flipped());
+    assert_eq!(g.s.obstacles.token(id).unwrap().pose, Some(pose));
+    assert!(g.undo(p));
+    assert_eq!(g.s.obstacles, back);
+    g.ok(
+        p,
+        Action::place_obstacle(id, Pose::from_mm(-145., 30., 91.), true),
+    );
+    assert!(g.undo(p));
+    assert_eq!(g.s.obstacles, back);
+    g.ok(p.opponent(), place(id + 1, 200, -120));
+    assert_eq!(g.rule(p, action(false)), RuleError::ObstacleTurn);
+    assert!(!g.undo(p));
+    assert!(g.undo(p.opponent()));
+    assert_eq!(g.s.obstacles, back);
+    verify(&g);
+    // Po wycofaniu odpowiedzi przeciwnika znów można poprawić ostatni żeton.
+    // Nieskuteczne Undo zużyło poprzedni wpis na stosie.
+    g.ok(p, action(false));
+    assert!(g.undo(p));
+    assert_eq!(g.s.obstacles, back);
+    verify(&g);
+}
+
+#[test]
+fn obstacle_cannot_flip_across_the_setup_boundary() {
+    let mut g = G::new();
+    for who in PlayerId::ALL {
+        g.ok(
+            who,
+            selection(&["yt2400debris2", "gascloud5", "coreasteroid1"]),
+        );
+    }
+    let p = g.first_player(HOST);
+    let def = lookup("yt2400debris2").unwrap();
+    let edge = |side| {
+        def.outline_on(Pose::default(), side)
+            .iter()
+            .map(|v| libm::round(v.x * 1000.) as i32)
+            .max()
+            .unwrap()
+    };
+    let (a, b) = (edge(false), edge(true));
+    assert_ne!(a, b);
+    let pose = Pose::new(257_200 - a.max(b), 0, 0);
+    g.ok(p, Action::place_obstacle(10001, pose, b < a));
+    assert_eq!(
+        g.rule(p, Action::place_obstacle(10001, pose, b > a)),
+        RuleError::ObstacleEdge
+    );
+    verify(&g);
+}
+
+#[test]
 fn xwa_setup_checks_rotated_vertices_strict_edge_and_stale_reposition() {
     let mut g = G::new();
     let keys = ["coreasteroid0", "coreasteroid1", "coreasteroid2"];
@@ -414,7 +491,7 @@ fn xwa_obstruction_adds_only_one_die_and_the_board_survives_round_transition() {
         .unwrap();
     assert_eq!(attack.obstructed_by, vec![id]);
     assert_eq!((attack.attack, attack.defense), (3, 3));
-    let p = g.s.obstacles.tokens[0].placed_by.unwrap();
+    let p = g.s.obstacles.tokens[0].placer().unwrap();
     g.next();
     assert_eq!(g.rule(p, place(id, 0, 0)), RuleError::WrongPhase);
     assert_eq!(g.rule(p, selection(&[])), RuleError::WrongPhase);
@@ -440,7 +517,7 @@ fn xwa_equal_attack_lines_allow_the_attacker_to_choose_obstruction() {
     // Pierwszy żeton jest na wysokości strzału, ale leży zupełnie z boku.
     // Nie wolno przedłużyć krawędzi podstawki do jego obrysu.
     let id = g.setup_obstacles("coreasteroid0", Pose::new(-200_000, 0, 0)) + 5;
-    let placer = g.s.obstacles.token(id).unwrap().placed_by.unwrap();
+    let placer = g.s.obstacles.token(id).unwrap().placer().unwrap();
     g.ok(placer, place(id, 0, 0));
     g.ok(
         HOST,

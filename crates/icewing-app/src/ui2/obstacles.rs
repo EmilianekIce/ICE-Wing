@@ -83,7 +83,7 @@ impl Setup {
     pub fn status(self, me: PlayerId, names: &t::PlayerNames) -> Option<String> {
         Some(match self {
             Self::Inactive | Self::Finished => return None,
-            Self::Import => "Import your XWS squad to begin setup".into(),
+            Self::Import => "Import your squad to begin setup".into(),
             Self::WaitingForSquad => format!("Waiting for {}’s squad", names.get(me.opponent())),
             Self::Mission => format!("{} chooses the mission", names.get(PlayerId::Host)),
             Self::Select => t::OBSTACLE_CHOOSE.into(),
@@ -200,7 +200,7 @@ impl Choices {
                 ui.spacing_mut().item_spacing.x = th.sp.xs;
                 for def in row {
                     let chosen = self.draft.iter().any(|s| s == def.xws);
-                    if tile(ui, def, chosen, chosen || self.draft.len() < 3) {
+                    if tile(ui, def, chosen, chosen || self.draft.len() < 3, None) {
                         self.toggle(def.xws);
                     }
                 }
@@ -248,6 +248,10 @@ impl Choices {
     ) -> Option<Tool> {
         let th = theme::of(ui);
         ui.set_width(6. * TILE_W + 5. * th.sp.xs);
+        if st.mission_rolling() {
+            ui.label(super::topbar::DRAWING_MISSION);
+            return None;
+        }
         if self.live && st.player(me).squad.is_none() {
             ui.label("Import your squad before selecting obstacles.");
             return None;
@@ -302,8 +306,9 @@ impl Choices {
                             let Some(def) = lookup(&token.xws) else {
                                 continue;
                             };
-                            let placed = token.pose.is_some();
-                            if tile(ui, def, false, !placed && placing == Some(me)) {
+                            let placed = token.pose.map(|_| token.flipped());
+                            let enabled = placed.is_none() && placing == Some(me);
+                            if tile(ui, def, false, enabled, placed) {
                                 tool = Grab::new(st, token).map(Tool::Obstacle);
                             }
                         }
@@ -341,7 +346,7 @@ impl Choices {
 const TILE_W: f32 = 72.;
 
 pub(super) fn covered(overlays: &Overlays) -> bool {
-    overlays.menu || overlays.settings || overlays.help || overlays.watch
+    overlays.menu || overlays.settings || overlays.help || overlays.watch || overlays.report
 }
 
 /// Jedna przewijana powierzchnia. Rozmiar wyznaczamy z aktualnej wysokości
@@ -370,7 +375,13 @@ pub(super) fn window(
 
 /// Miniatury mają ten sam przelicznik mm na piksele. Wypełnienie składamy
 /// z części wypukłych, bo cała przeszkoda może mieć głębokie wcięcia.
-fn tile(ui: &mut Ui, def: &ObstacleDef, selected: bool, enabled: bool) -> bool {
+fn tile(
+    ui: &mut Ui,
+    def: &ObstacleDef,
+    selected: bool,
+    enabled: bool,
+    placed_side: Option<bool>,
+) -> bool {
     let th = theme::of(ui);
     let (r, resp) = ui.allocate_exact_size(
         vec2(TILE_W, 64.),
@@ -411,7 +422,8 @@ fn tile(ui: &mut Ui, def: &ObstacleDef, selected: bool, enabled: bool) -> bool {
     };
     let ink = if enabled { icon } else { th.col.text_faint };
     let mut mesh = egui::Mesh::default();
-    for part in def.shape(Pose::default()).parts() {
+    let flipped = placed_side.unwrap_or(false);
+    for part in def.shape_on(Pose::default(), flipped).parts() {
         let start = mesh.vertices.len() as u32;
         for point in part.points() {
             mesh.colored_vertex(map(point), ink.gamma_multiply(0.65));
@@ -421,7 +433,7 @@ fn tile(ui: &mut Ui, def: &ObstacleDef, selected: bool, enabled: bool) -> bool {
         }
     }
     p.add(egui::Shape::mesh(mesh));
-    let poly = def.outline(Pose::default());
+    let poly = def.outline_on(Pose::default(), flipped);
     for (a, b) in poly.iter().zip(poly.iter().cycle().skip(1)) {
         p.line_segment([map(a), map(b)], Stroke::new(1., ink));
     }
@@ -438,7 +450,12 @@ fn tile(ui: &mut Ui, def: &ObstacleDef, selected: bool, enabled: bool) -> bool {
             th.col.text_faint
         },
     );
-    let resp = resp.on_hover_text(format!("{} · {}", t::obstacle_kind(def.kind), def.xws));
+    let mut hint = format!("{} · {}", t::obstacle_kind(def.kind), def.xws);
+    if let Some(side) = placed_side {
+        hint.push_str(" · ");
+        hint.push_str(t::obstacle_side(side));
+    }
+    let resp = resp.on_hover_text(hint);
     enabled
         && resp
             .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -662,6 +679,10 @@ mod tests {
         choices.follow(Setup::Place, me, &mut overlays);
         assert!(!overlays.obstacles);
         overlays.watch = false;
+        overlays.report = true;
+        choices.follow(Setup::Place, me, &mut overlays);
+        assert!(!overlays.obstacles);
+        overlays.report = false;
         choices.follow(Setup::Place, me, &mut overlays);
         assert!(overlays.obstacles);
         choices.follow(Setup::Finished, me, &mut overlays);

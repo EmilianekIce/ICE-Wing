@@ -1806,7 +1806,7 @@
                 Deny(Host, AbilityInput(input: Ships([3])), OutOfRange),
                 Do(Host, AbilityInput(input: Ships([2]))),
             ],
-            expect: [Tokens(1, Disarm, 1), Tokens(2, Tractor, 1)],
+            expect: [Tokens(1, Disarm, 1), Tokens(2, Tractor, 1), Waiting(Some(Host))],
         ),
     ],
     "pilots.guri": [
@@ -1885,7 +1885,7 @@
                 Deny(Host, AbilityInput(input: Ships([3])), OutOfRange),
                 Do(Host, AbilityInput(input: Ships([2]))),
             ],
-            expect: [Tokens(2, Tractor, 1)],
+            expect: [Tokens(2, Tractor, 1), Waiting(Some(Host))],
         ),
     ],
     "pilots.lattsrazzi": [
@@ -1902,7 +1902,7 @@
                 Deny(Host, AbilityInput(input: Ships([3])), BadTarget),
                 Do(Host, AbilityInput(input: Ships([2]))),
             ],
-            expect: [Tokens(1, Lock(target: 2), 0), Tokens(2, Tractor, 1)],
+            expect: [Tokens(1, Lock(target: 2), 0), Tokens(2, Tractor, 1), Waiting(Some(Host))],
         ),
     ],
     "pilots.leebo-swz103-sl-scumandvillainy": [
@@ -1990,16 +1990,46 @@
     ],
     "pilots.thweek-legendsandrelics": [
         (
-            name: "Thweek takes a single tractor",
+            name: "Thweek can boost with the tractor gained in the System Phase",
             ships: [
                 (owner: Host, at: (0, 0), pilot: Some("pilots.thweek-legendsandrelics")),
             ],
             phase: Some(System),
             steps: [
                 Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Waiting(Host),
+                Do(Host, AbilityInput(input: Option(1))),
                 Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Limit),
             ],
-            expect: [Tokens(1, Tractor, 1)],
+            expect: [Tokens(1, Tractor, 1), Position(1, 0, 80000), Waiting(None)],
+        ),
+        (
+            name: "Thweek may barrel roll while stressed without turning or spending the tractor",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.thweek-legendsandrelics"), tokens: [Stress]),
+            ],
+            phase: Some(System),
+            steps: [
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Waiting(Host),
+                Do(Host, AbilityInput(input: Option(4))),
+            ],
+            expect: [Tokens(1, Tractor, 1), Tokens(1, Stress, 1), Position(1, -80000, 0), Heading(1, 0), Waiting(None)],
+        ),
+        (
+            name: "Thweek cannot move again after declining the first tractor this round",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.thweek-legendsandrelics")),
+            ],
+            phase: Some(System),
+            steps: [
+                Do(Host, AddToken(ship: 1, token: Tractor)),
+                Waiting(Host),
+                Do(Host, AbilityInput(input: Option(0))),
+                Do(Host, RemoveToken(ship: 1, token: Tractor)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            ],
+            expect: [Tokens(1, Tractor, 1), Position(1, 0, 0), Waiting(None)],
         ),
         (
             name: "Thweek may exchange tractor for deplete",
@@ -2036,9 +2066,15 @@
             ],
             steps: [
                 Do(Host, SetPhase(phase: Engagement, round: 1)),
+                Waiting(Host),
+                Do(Host, AbilityInput(input: Option(0))),
+                Waiting(Host),
+                Do(Host, AbilityInput(input: Option(0))),
+                Waiting(Host),
+                Do(Host, AbilityInput(input: Option(0))),
                 Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Mandatory),
             ],
-            expect: [Tokens(1, Tractor, 1), Tokens(2, Tractor, 1), Tokens(3, Tractor, 1), Tokens(4, Tractor, 0)],
+            expect: [Tokens(1, Tractor, 1), Tokens(2, Tractor, 1), Tokens(3, Tractor, 1), Tokens(4, Tractor, 0), Waiting(None)],
         ),
         (
             name: "No other ship in contact",

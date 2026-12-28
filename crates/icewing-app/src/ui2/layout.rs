@@ -11,11 +11,12 @@
 //! | 240     | toasts                                         | 300       |
 //! | (44 zw.)|            center (wolny stół)                 | (wysuwany)|
 //! |         |      squad_tabs                                |           |
-//! | journal |      console (do 720 x 200, wysuwana)          |           |
+//! | chat /  |      console (do 720 x 200, wysuwana)          |           |
+//! | journal |                                                |           |
 //! +---------+------------------------------------------------+-----------+
 //! ```
 //!
-//! Region schowany (dziennik wyłączony, dok zamknięty, konsola bez statku) ma rozmiar zero
+//! Region schowany (dok zamknięty, konsola bez statku) ma rozmiar zero
 //! i stoi przy swojej krawędzi. Lewa kolumna ma szerokość kolejki, a przy widocznym dzienniku
 //! pełne 240 px. Konsola (P-D2) wysuwa się od dołu: przy schowanej zakładki eskadry leżą przy
 //! dolnej krawędzi, a w trakcie wysuwania jadą razem z nią ([`compute_open`] dostaje ułamek
@@ -49,12 +50,13 @@ pub const TOASTS_MAX_H: f32 = 200.0;
 const JOURNAL_FRAC: f32 = 0.45;
 const JOURNAL_MIN_H: f32 = 160.0;
 const JOURNAL_MAX_H: f32 = 320.0;
+const CHAT_H: f32 = 184.0;
 const QUEUE_MIN_H: f32 = 120.0;
 
 /// Co wpływa na układ poza rozmiarem okna.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct LayoutFlags {
-    /// Dziennik widoczny (ustawienie `show_journal`).
+    /// Pełny panel z dziennikiem lub ręcznie rozwinięty czat.
     pub journal: bool,
     /// Kolejka zwinięta przez gracza (przy wąskim oknie zawsze).
     pub queue_collapsed: bool,
@@ -156,7 +158,7 @@ pub fn compute_open(size: Vec2, flags: LayoutFlags, console_open: f32) -> Layout
     let y0 = top_bar.max.y + m;
     let y1 = (h - m).max(y0);
 
-    // Lewa kolumna: kolejka, pod nią dziennik.
+    // Lewa kolumna: kolejka, pod nią czat z opcjonalnym dziennikiem.
     let queue_collapsed = flags.queue_collapsed || w < NARROW_W;
     let queue_w = if queue_collapsed {
         QUEUE_COLLAPSED_W
@@ -173,16 +175,18 @@ pub fn compute_open(size: Vec2, flags: LayoutFlags, console_open: f32) -> Layout
     })
     .min((column_h - QUEUE_MIN_H - m).max(0.0));
     let dice = span(pos2(m, y0), pos2(m + column_w, y0 + dice_h));
-    let journal = if flags.journal {
-        let jh = (column_h * JOURNAL_FRAC)
-            .clamp(JOURNAL_MIN_H, JOURNAL_MAX_H)
-            .min(column_h - dice_h - 2.0 * m - QUEUE_MIN_H)
-            .max(0.0);
-        span(pos2(m, y1 - jh), pos2(m + QUEUE_W, y1))
+    let panel_h = if flags.journal {
+        (column_h * JOURNAL_FRAC).clamp(JOURNAL_MIN_H, JOURNAL_MAX_H)
+    } else if queue_collapsed {
+        // Zostaw przycisk czatu z liczbą nowych wiadomości nawet w wąskim oknie.
+        QUEUE_COLLAPSED_W
     } else {
-        span(pos2(m, y1), pos2(m + QUEUE_W, y1))
-    };
-    let queue_bottom = if flags.journal { journal.min.y - m } else { y1 };
+        CHAT_H
+    }
+    .min(column_h - dice_h - 2.0 * m - QUEUE_MIN_H)
+    .max(0.0);
+    let journal = span(pos2(m, y1 - panel_h), pos2(m + column_w, y1));
+    let queue_bottom = journal.min.y - m;
     let queue = span(pos2(m, dice.max.y + m), pos2(m + queue_w, queue_bottom));
 
     // Prawy dok.
@@ -253,6 +257,8 @@ pub fn compute_open(size: Vec2, flags: LayoutFlags, console_open: f32) -> Layout
 pub struct LayoutState {
     /// Kolejka zwinięta przyciskiem (UI.3).
     pub queue_collapsed: bool,
+    /// Czat rozwinięty z przycisku w wąskiej kolumnie.
+    pub chat_open: bool,
 }
 
 #[cfg(test)]
@@ -400,9 +406,10 @@ mod tests {
         // Przy 1280 konsola jest tylko trochę węższa niż 720.
         assert!(l.console.width() >= 700.0, "{:?}", l.console);
         assert!(l.console.max.y <= 720.0 && l.card_dock.max.x <= 1280.0);
-        // Dziennik schowany: lewa kolumna to cała kolejka.
-        assert_eq!(l.journal.area(), 0.0);
-        assert_eq!(l.queue.max.y, 712.0);
+        // Czat pozostaje dostępny po schowaniu dziennika.
+        assert_eq!(l.journal.height(), CHAT_H);
+        assert_eq!(l.journal.max.y, 712.0);
+        assert!(l.queue.max.y < l.journal.min.y);
         // Dok wysunięty, wolny stół między kolejką a dokiem.
         assert!(l.center.min.x >= l.queue.max.x && l.center.max.x <= l.card_dock.min.x);
     }
@@ -435,6 +442,7 @@ mod tests {
         );
         assert!(l.queue_collapsed);
         assert_eq!(l.queue.width(), QUEUE_COLLAPSED_W);
+        assert_eq!(l.journal.size(), Vec2::splat(QUEUE_COLLAPSED_W));
         assert!(l.console.width() > 500.0);
         assert!(l.console.max.y <= 700.0 && l.card_dock.max.x <= 1024.0);
         // Szeroko i bez zwinięcia przez gracza: rozwinięta.

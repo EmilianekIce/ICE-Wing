@@ -747,7 +747,7 @@ pub(super) fn measure_unit(
         // Przeszkody są obiektami namierzenia. Mierzymy do obrysu żetonu,
         // także gdy jego środek znajduje się poza łukiem.
         let token = state.obstacles.token(target)?;
-        crate::geometry::obstacle::lookup(&token.xws)?.outline(token.pose?)
+        crate::geometry::obstacle::lookup(&token.xws)?.outline_on(token.pose?, token.flipped())
     };
     let edges = poly
         .iter()

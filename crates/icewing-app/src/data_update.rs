@@ -14,23 +14,32 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, TryRecvError};
-use std::time::{Duration, Instant};
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 use bevy::prelude::*;
 use icewing_core::save::SaveFile;
 use icewing_core::state::Digest;
+#[cfg(not(target_arch = "wasm32"))]
 use icewing_data::PackData;
 use icewing_net::{DataVersion, Session};
-use icewing_update::{
-    Active, Store, StoreError, UpdateOutcome, VersionInfo, spawn_check, spawn_fetch_exact, to_hex,
-};
+use icewing_update::{Active, Store, StoreError, UpdateOutcome, VersionInfo, to_hex};
+#[cfg(not(target_arch = "wasm32"))]
+use icewing_update::{spawn_check, spawn_fetch_exact};
 use serde::{Deserialize, Serialize};
 
 use crate::game::{Game, TOAST_SECONDS, Toast, poll_sessions};
-use crate::pack::{Pack, active_from, no_data};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::pack::active_from;
+use crate::pack::{Pack, no_data};
 use crate::text::{self as t, LineKind};
 
 /// Limit czasu pobrania wersji hosta z YASB.
+#[cfg(not(target_arch = "wasm32"))]
 pub const FETCH_LIMIT: Duration = Duration::from_secs(10);
 /// Ustawienia w folderze profilu.
 const SETTINGS_FILE: &str = "settings.ron";
@@ -46,7 +55,7 @@ pub struct AppSettings {
     pub check_updates: bool,
     /// Nazwa gracza; pusta = zapytaj na ekranie startowym (do przeciwnika idzie `Player`).
     pub player_name: String,
-    /// Dziennik (pełny log i czat) widoczny; domyślnie schowany (U1).
+    /// Dodatkowa zakładka dziennika obok czatu, domyślnie schowana.
     pub show_journal: bool,
     /// `Diagnostics and network`: dane techniczne i sieć (D2).
     pub advanced: bool,
@@ -65,11 +74,11 @@ pub struct AppSettings {
     pub graphics: GraphicsSettings,
     /// Grafika maty (UI.7c): nazwa pliku z modu bez rozszerzenia (np.
     /// `standard-02-dark-blue-nebula`), [`MAT_STARS`] = mata z gwiazdami bez grafiki, pusty =
-    /// domyślna. Tylko lokalnie: każdy gracz widzi swoją matę, nic nie idzie przez sieć.
+    /// domyślna. Gość widzi matę hosta przez czas sesji, bez zapisu jej w swoim profilu.
     pub mat: String,
     /// Okno aplikacji przy następnym starcie (zapamiętywane samo, `ui2::settings::track_window`).
     pub window: WindowSettings,
-    /// Wygląd kości 3D (krok 12b.7): typ kości ataku i obrony z modu. Tylko lokalnie, jak mata.
+    /// Wygląd kości 3D (krok 12b.7): typ kości ataku i obrony z modu. Tylko lokalnie.
     pub dice: DiceSettings,
     pub card_view: CardView,
     /// Niezależnie od danych kart. Instalacja tylko w wydaniach z funkcją self-update.
@@ -209,7 +218,7 @@ pub const MAT_STARS: &str = "stars";
 impl Default for AppSettings {
     fn default() -> Self {
         AppSettings {
-            check_updates: true,
+            check_updates: !cfg!(target_arch = "wasm32"),
             player_name: String::new(),
             show_journal: false,
             advanced: false,
@@ -327,8 +336,8 @@ impl AppSettings {
     /// Brak pliku albo błąd odczytu: wartości domyślne (błąd idzie do logu).
     pub fn load(profile_dir: &Path) -> AppSettings {
         let path = profile_dir.join(SETTINGS_FILE);
-        match std::fs::read_to_string(&path) {
-            Ok(s) => ron::from_str(&s).unwrap_or_else(|e| {
+        match crate::profile::read(&path) {
+            Ok(s) => ron::de::from_bytes(&s).unwrap_or_else(|e| {
                 warn!("{}: {e}; ustawienia domyślne", path.display());
                 AppSettings::default()
             }),
@@ -340,13 +349,20 @@ impl AppSettings {
         let path = profile_dir.join(SETTINGS_FILE);
         let text = ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default())
             .map_err(|e| e.to_string())?;
-        std::fs::create_dir_all(profile_dir).map_err(|e| e.to_string())?;
-        let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
-        std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &path).map_err(|e| {
-            let _ = std::fs::remove_file(&tmp);
-            e.to_string()
-        })
+        #[cfg(target_arch = "wasm32")]
+        {
+            icewing_web_io::write(&path, text.as_bytes()).map_err(|e| e.to_string())
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            std::fs::create_dir_all(profile_dir).map_err(|e| e.to_string())?;
+            let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+            std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+            std::fs::rename(&tmp, &path).map_err(|e| {
+                let _ = std::fs::remove_file(&tmp);
+                e.to_string()
+            })
+        }
     }
 }
 
@@ -390,6 +406,9 @@ pub fn guest_plan(
         return GuestPlan::Store;
     }
     if !have_store {
+        #[cfg(target_arch = "wasm32")]
+        return GuestPlan::Unavailable("The host is using a different card version. Use the same build of ICE-Wing or select the bundled cards on the host.".into());
+        #[cfg(not(target_arch = "wasm32"))]
         return GuestPlan::Unavailable(t::REASON_NO_STORE.into());
     }
     if is_zero(&need.yasb_sha) {
@@ -422,6 +441,7 @@ pub struct CardData {
     session_version: bool,
     offline: bool,
     /// Ustawienie `check_updates` z chwili startu (samo ustawienie żyje w [`AppSettings`]).
+    #[cfg(not(target_arch = "wasm32"))]
     check_updates: bool,
     pub check: CheckState,
     check_rx: Option<Mutex<Receiver<UpdateOutcome>>>,
@@ -436,8 +456,11 @@ pub struct CardData {
 
 /// Skąd bierzemy magazyn i co wyłącza sprawdzanie.
 pub struct DataOptions<'a> {
+    // Both clients share the startup arguments. The browser has no writable card store.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub profile_dir: &'a Path,
     /// Podano `--data-dir`: magazyn w `<profil>\data`, bez `ICEWING_DATA_DIR`.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub explicit_dir: bool,
     pub pack_dir: Option<&'a Path>,
     pub no_pack: bool,
@@ -445,18 +468,19 @@ pub struct DataOptions<'a> {
     /// `--script` albo `--screenshot`: wynik ma nie zależeć od sieci.
     pub headless: bool,
     /// Ustawienie "Check for card data updates at startup".
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub check_updates: bool,
 }
 
 impl CardData {
-    /// Magazyn, wersja własna (bez sieci) i ewentualnie sprawdzanie w tle.
-    pub fn init(o: &DataOptions) -> CardData {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn open_store(o: &DataOptions) -> (Option<Store>, Option<PathBuf>) {
         let store_dir = if o.explicit_dir {
             Some(o.profile_dir.join("data"))
         } else {
             icewing_update::default_dir()
         };
-        let mut store = match &store_dir {
+        let store = match &store_dir {
             Some(d) => match Store::open(d) {
                 Ok(s) => Some(s),
                 Err(e) => {
@@ -469,8 +493,18 @@ impl CardData {
                 None
             }
         };
+        (store, store_dir)
+    }
+
+    /// Magazyn, wersja własna (bez sieci) i ewentualnie sprawdzanie w tle.
+    pub fn init(o: &DataOptions) -> CardData {
+        #[cfg(not(target_arch = "wasm32"))]
+        let (mut store, store_dir) = Self::open_store(o);
+        #[cfg(target_arch = "wasm32")]
+        let (store, store_dir) = (None, None);
         let pack_dir = if o.no_pack { None } else { o.pack_dir };
         let started = Instant::now();
+        #[cfg(not(target_arch = "wasm32"))]
         let own = match (&mut store, pack_dir) {
             // `--no-pack`: bez danych kart, ale magazyn zostaje do wersji hosta.
             _ if o.no_pack => no_data(),
@@ -484,6 +518,13 @@ impl CardData {
             },
             (None, None) => no_data(),
         };
+        #[cfg(target_arch = "wasm32")]
+        let own = pack_dir.map_or_else(no_data, |root| {
+            Store::from_bundle(root).unwrap_or_else(|e| {
+                warn!("paczka {}: {e}; dane kart niedostępne", root.display());
+                no_data()
+            })
+        });
         for w in &own.warnings {
             warn!("dane kart: {w}");
         }
@@ -500,6 +541,7 @@ impl CardData {
             own,
             session_version: false,
             offline: o.offline,
+            #[cfg(not(target_arch = "wasm32"))]
             check_updates: o.check_updates,
             check: CheckState::Disabled(t::CHECK_DISABLED_SETTING),
             check_rx: None,
@@ -512,6 +554,12 @@ impl CardData {
         card
     }
 
+    #[cfg(target_arch = "wasm32")]
+    fn start_check(&mut self, _headless: bool) -> CheckState {
+        CheckState::Disabled("This web version uses the bundled card data.")
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn start_check(&mut self, headless: bool) -> CheckState {
         if self.offline {
             return CheckState::Disabled(t::CHECK_DISABLED_OFFLINE);
@@ -536,6 +584,10 @@ impl CardData {
     /// Wersja własna (do zasobu [`Pack`] przy starcie).
     pub fn own(&self) -> &Active {
         &self.own
+    }
+
+    pub fn store_dir(&self) -> Option<&Path> {
+        self.store_dir.as_deref()
     }
 
     /// Gość pobiera właśnie wersję hosta z YASB.
@@ -616,7 +668,7 @@ impl CardData {
     }
 
     fn save_version(&mut self, pack: &mut Pack, path: &Path) -> Option<(LineKind, String)> {
-        let bytes = std::fs::read(path).ok()?;
+        let bytes = crate::profile::read(path).ok()?;
         // Błąd formatu zgłosi start sesji.
         let hash = SaveFile::peek_data_hash(&bytes).ok()?;
         if hash == pack.active.data_hash {
@@ -777,6 +829,9 @@ fn guest_data(mut game: ResMut<Game>, mut card: ResMut<CardData>, mut pack: ResM
                     session.data_unavailable(t::store_error(&e));
                 }
             },
+            #[cfg(target_arch = "wasm32")]
+            GuestPlan::Fetch => session.data_unavailable(t::REASON_NO_STORE),
+            #[cfg(not(target_arch = "wasm32"))]
             GuestPlan::Fetch => match (card.store_dir.clone(), card.pack_dir.clone()) {
                 (Some(dir), Some(p)) => {
                     let rx = spawn_fetch_exact(dir, p, to_hex(&need.yasb_sha), hex, FETCH_LIMIT);

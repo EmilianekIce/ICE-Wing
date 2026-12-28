@@ -1,0 +1,15 @@
+// The Rebels and the Empire bring their usual three tokens.
+// Place a reversed debris cloud, then use the actual F shortcut for a second preview.
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, 20.0), heading: 0.0, pitch: 87.0, distance: 1340.0),
+    SquadWithObstacles("yasb-rebels.txt"),
+    Guest(SquadWithObstacles("yasb-empire.txt")),
+    WaitShips(10),
+    Act(SetScenario(scenario: ChanceEngagement)),
+    RollFirstPlayer,
+    PlaceObstacle(id: 10001, pose: (x: -187000, y: -193000, heading: 35000)),
+    PlaceObstacle(id: 10004, flipped: true, pose: (x: -21000, y: -119000, heading: 310000)),
+    Guest(PlaceIfTurn(PlaceObstacle(id: 10002, pose: (x: 168000, y: -160000, heading: 0)))),
+    PreviewPlacement(obstacle: Some(10005), degrees: 74),
+    Key("F"), Sleep(200), PrintHash,
+])

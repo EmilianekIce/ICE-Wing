@@ -47,9 +47,8 @@
 //! `Pass(1)`; `ExpectRejected(krok)` (także `Guest(ExpectRejected(..))`) wymaga, żeby zasady
 //! odrzuciły akcję kroku: skrypt idzie dalej, a w grze zostaje toast z regułą.
 //!
-//! `Squad("lista.json")` importuje listę XWS (ścieżka względem pliku skryptu) na danych kart
-//! w użyciu i wystawia ją akcją `SpawnSquad`; `ImportWindow("lista.json")` otwiera okno importu
-//! z tą listą (do zrzutu podglądu).
+//! `Squad("lista.json")` czyta XWS lub link YASB z pliku względem skryptu i wystawia
+//! eskadrę akcją `SpawnSquad`. `ImportWindow("lista.json")` otwiera podgląd tej listy.
 //!
 //! Karty (UI.5): `Cards(own: true, opponent: false, panel: true)` wysuwa albo chowa dok karty
 //! wybranego statku (`panel`; `own`/`opponent` = zakładki eskadry i żetony przeciwnika, UI.4),
@@ -215,12 +214,14 @@ pub enum Step {
     },
     /// Rzut o pierwszego gracza rundy (krok 10c.1).
     FirstPlayer,
+    /// Losowanie lub ponowienie losowania scenariusza przez obu graczy.
+    Mission,
     Chat(String),
     /// Własny statek testowy z katalogu (`testships::CATALOG`), ze startowymi licznikami.
     TestShip(usize),
-    /// Import listy XWS z pliku i wystawienie własnej eskadry (`SpawnSquad`).
+    /// Import XWS albo linku YASB z pliku i wystawienie eskadry (`SpawnSquad`).
     Squad(String),
-    /// Jak Squad, potem potwierdzenie trzech przeszkód z tej samej listy XWS.
+    /// Jak Squad, potem potwierdzenie trzech przeszkód z tej samej listy.
     SquadWithObstacles(String),
     /// Okno importu z listą z pliku (bez wystawiania).
     ImportWindow(String),
@@ -250,6 +251,8 @@ pub enum Step {
     WaitSeq(u64),
     /// Czekaj, aż na macie będzie co najmniej tyle statków.
     WaitShips(u32),
+    /// Identyfikator maty hosta z sesji (u gościa po odebraniu ramki).
+    WaitHostMat(String),
     /// Pauza w milisekundach.
     Sleep(u64),
     /// Ręczna pauza wspólnego zegara. Kolejny krok czeka na stan hosta.
@@ -296,6 +299,8 @@ pub enum Step {
     PlaceObstacle {
         id: ObjectId,
         pose: Pose,
+        #[serde(default)]
+        flipped: bool,
     },
     /// Do zrzutów po losowym rzucie. Bot wykonuje ten krok tylko w swojej kolejce.
     PlaceIfTurn(Action),
@@ -305,6 +310,8 @@ pub enum Step {
         obstacle: Option<ObjectId>,
         #[serde(default)]
         degrees: i32,
+        #[serde(default)]
+        flipped: bool,
     },
     /// Każdy statek umieszcza właściciel w kolejności wynikającej ze stanu.
     /// W trybie bota wspólna lista, przy dwóch oknach osobna lista na gracza.
@@ -707,6 +714,13 @@ fn exec(
                 Outcome::Wait
             });
         }
+        Step::WaitHostMat(id) => {
+            return Ok(if s.host_mat() == Some(id.as_str()) {
+                Outcome::Done
+            } else {
+                Outcome::Wait
+            });
+        }
         Step::WaitClockPaused(paused) => {
             return Ok(if s.clock_paused() == *paused {
                 Outcome::Done
@@ -1069,7 +1083,9 @@ fn exec(
         Step::Act(a) => s.propose(a.clone()),
         Step::PlaceIfTurn(action) => {
             let actor = match action {
-                Action::PlaceObstacle { .. } => rules::obstacle::placing(s.state()),
+                Action::PlaceObstacle { .. } | Action::PlaceObstacleFlipped { .. } => {
+                    rules::obstacle::placing(s.state())
+                }
                 Action::PlaceSatellite { .. } => rules::mission::placing(s.state()),
                 _ => return Err("PlaceIfTurn expects PlaceObstacle or PlaceSatellite".into()),
             };
@@ -1077,7 +1093,11 @@ fn exec(
                 s.propose(action.clone());
             }
         }
-        Step::PreviewPlacement { obstacle, degrees } => {
+        Step::PreviewPlacement {
+            obstacle,
+            degrees,
+            flipped,
+        } => {
             use crate::measure::{Tool, obstacles::Grab};
             let st = s.state();
             if !cx.echo {
@@ -1092,6 +1112,9 @@ fn exec(
                     .filter(|grab| grab.active(st, s.me()))
                     .ok_or_else(|| format!("Cannot pick up obstacle {id}"))?;
                 grab.rotate(degrees);
+                if grab.flipped() != *flipped {
+                    grab.flip();
+                }
                 Tool::Obstacle(grab)
             } else if rules::mission::placing(st) == Some(s.me()) {
                 Tool::Satellite {
@@ -1133,19 +1156,16 @@ fn exec(
                 Outcome::Done
             });
         }
-        Step::PlaceObstacle { id, pose } => {
-            if let Some(already) = s
-                .state()
-                .obstacles
-                .tokens
-                .iter()
-                .find(|token| token.id == *id)
-                .and_then(|token| token.pose)
+        Step::PlaceObstacle { id, pose, flipped } => {
+            if let Some(token) = s.state().obstacles.token(*id)
+                && let Some(already) = token.pose
             {
-                if already == *pose {
+                if already == *pose && token.flipped() == *flipped {
                     return Ok(Outcome::Done);
                 }
-                return Err(format!("PlaceObstacle: {id} has a different position"));
+                return Err(format!(
+                    "PlaceObstacle: {id} has a different position or side"
+                ));
             }
             let Some(actor) = rules::obstacle::placing(s.state()) else {
                 return Err(
@@ -1156,10 +1176,7 @@ fn exec(
             if actor != s.me() {
                 return Ok(Outcome::Wait);
             }
-            s.propose(Action::PlaceObstacle {
-                id: *id,
-                pose: *pose,
-            });
+            s.propose(Action::place_obstacle(*id, *pose, *flipped));
         }
         Step::PlaceSatellite {
             host,
@@ -1206,12 +1223,15 @@ fn exec(
         }
         Step::Index { n } => s.roll(RollSpec::Index { n: *n }),
         Step::FirstPlayer => s.roll(RollSpec::FirstPlayer),
+        Step::Mission => s.roll(RollSpec::Mission),
         Step::Chat(t) => s.propose(Action::Chat { text: t.clone() }),
         Step::TestShip(i) => place_test_ship(s, *i),
         Step::Squad(file) | Step::SquadWithObstacles(file) => {
             let text = read_list(cx.dir, file)?;
-            let data = cx.pack.data().ok_or("Squad: no card data")?;
-            let (list, r) = icewing_data::squad::import(&text, data, None)
+            let (list, r) = cx
+                .import
+                .links
+                .import(&text, cx.pack, None)
                 .map_err(|e| format!("Squad {file}: {e}"))?;
             for w in &r.warnings {
                 info!("script: squad {file}: {w}");
@@ -1342,7 +1362,8 @@ fn exec(
                     | CardSlot::Condition(_)
                     | CardSlot::Damage(_)
                     | CardSlot::Obstacle(_)
-                    | CardSlot::Device(_) => {
+                    | CardSlot::Device(_)
+                    | CardSlot::Tractor => {
                         return Err(format!(
                             "ClickCard: {slot:?} has no separate card in the dock"
                         ));
@@ -1583,6 +1604,7 @@ fn run_game_steps(
         let is_wait = matches!(
             inner,
             Step::WaitSeq(_)
+                | Step::WaitHostMat(_)
                 | Step::WaitClockPaused(_)
                 | Step::WaitShips(_)
                 | Step::Sleep(_)

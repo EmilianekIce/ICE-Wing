@@ -1346,8 +1346,13 @@
                 Deny(Host, AbilityInput(input: Ships([3])), OutOfRange),
                 Deny(Host, AbilityInput(input: Ships([4])), OutOfRange),
                 Do(Host, AbilityInput(input: Ships([2]))),
+                Waiting(Host),
+                Do(Host, AbilityInput(input: Option(4))),
+                Waiting(Guest),
+                Do(Guest, AbilityInput(input: Option(1))),
             ],
-            expect: [Tokens(2, Tractor, 2), Tokens(3, Tractor, 0), Waiting(None)],
+            expect: [Tokens(2, Tractor, 2), Tokens(3, Tractor, 0), Position(2, 80000, 100000),
+                     Heading(2, 90), Tokens(2, Stress, 1), Waiting(None)],
         ),
         (
             name: "Spacetug Tractor Array gives one tractor token to an off-center friendly",
@@ -1359,8 +1364,23 @@
             steps: [
                 Do(Host, UseCardAbility(ship: 1, card: ShipAbility, ability: 0)),
                 Do(Host, AbilityInput(input: Ships([2]))),
+                Waiting(Host),
+                Do(Host, AbilityInput(input: Option(0))),
             ],
-            expect: [Tokens(2, Tractor, 1), Waiting(None)],
+            expect: [Tokens(2, Tractor, 1), Position(2, 60000, 100000), Waiting(None)],
+        ),
+        (
+            name: "Two Spacetug tokens do not tractor a large enemy",
+            ships: [
+                (owner: Host, at: (0, 0), ship_ability: Some("ship_abilities.spacetugtractorarray")),
+                (owner: Guest, at: (0, 100), size: Large),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, UseCardAbility(ship: 1, card: ShipAbility, ability: 0)),
+                Do(Host, AbilityInput(input: Ships([2]))),
+            ],
+            expect: [Tokens(2, Tractor, 2), Waiting(None)],
         ),
     ],
     "ship_abilities.notchedstabilizers": [

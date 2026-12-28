@@ -1,0 +1,14 @@
+// ICEWING_TABLE_FRAME=turret:0.5
+(host: true, bot: true, steps: [
+    Setting("graphics.preset","high"),
+    Cards(own: false, opponent: false, panel: false),
+    Setting("mat","standard-02-dark-blue-nebula"),
+    Camera(focus: (-5.0, 76.0), heading: 0.0, pitch: 40.0, distance: 205.0),
+    Squad("ops-tormentor.json"),
+    Guest(Squad("ops-hunter.json")),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: 0, heading: 207000))),
+    Guest(Act(SetPose(object: 2, pose: (x: 300000, y: 250000, heading: 0)))),
+    Act(RotateTurret(ship: 1, facing: Rear)),
+    Sleep(200), PrintHash,
+])

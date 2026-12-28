@@ -266,6 +266,7 @@ pub struct ConsoleState {
     /// Ostatni własny wybór na tarczy, zanim host go potwierdzi (u gościa wybór nie miga).
     pub picked: Option<(ObjectId, Maneuver)>,
     pub detail: Option<(ObjectId, Detail)>,
+    pub(super) action_menu: Option<std::sync::Arc<super::action_bar::ActionMenu>>,
     /// Klawisze konsoli z tej klatki (`Space`, `A`, `Esc`).
     pub keys: Vec<UiCmd>,
     pub(crate) ability: super::ability::Picking,
@@ -372,13 +373,14 @@ impl ConsoleState {
         if clicks.len() == 1 {
             self.target_clicks.extend(clicks);
         } else if clicks.len() > 1 && self.can_choose_overlap(st) {
-            self.target_overlap = Some((st.seq, self.pick, clicks.collect()));
+            self.target_overlap =
+                Some((crate::game::table_revision(st), self.pick, clicks.collect()));
         }
     }
 
     fn overlap_choices(&mut self, st: &GameState) -> Option<&[TargetClick]> {
-        let (seq, pick, _) = self.target_overlap.as_ref()?;
-        if *seq != st.seq
+        let (revision, pick, _) = self.target_overlap.as_ref()?;
+        if *revision != crate::game::table_revision(st)
             || *pick != self.pick
             || !self.can_choose_overlap(st)
             || self.keys.contains(&UiCmd::Cancel)
@@ -1190,7 +1192,7 @@ mod tests {
         st.obstacles.tokens.push(rules::obstacle::Token {
             id: 10_001,
             owner: PlayerId::Guest,
-            placed_by: Some(PlayerId::Host),
+            placed_by: Some(PlayerId::Host.into()),
             pose: Some(Pose::default()),
             xws: "coreasteroid0".into(),
         });
@@ -1309,6 +1311,15 @@ mod tests {
         let choices = cs.overlap_choices(&st).unwrap();
         assert_eq!(choices[2].target, 3);
         assert!(!choices[2].shift);
+        icewing_core::apply(
+            &mut st,
+            PlayerId::Guest,
+            &Action::Chat {
+                text: "Good luck!".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(cs.overlap_choices(&st).unwrap().len(), 3);
         st.seq += 1;
         assert!(cs.overlap_choices(&st).is_none());
     }

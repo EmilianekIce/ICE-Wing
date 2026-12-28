@@ -6,7 +6,10 @@ use super::{
     theme,
     widgets::{self as w, Kind, button},
 };
-use crate::{game::GameCmd, text as t};
+use crate::{
+    game::{GameCmd, table_revision},
+    text as t,
+};
 use bevy_egui::egui;
 use icewing_core::ability::{LockOp, RepairSel, ShipRef, Step};
 use icewing_core::action::{AbilityInput as Input, Action};
@@ -46,7 +49,7 @@ pub(crate) fn lock_offer(st: &GameState, me: PlayerId) -> Option<(ObjectId, Obje
 pub(crate) struct Picking {
     pub active: bool,
     pub objects: bool,
-    seq: u64,
+    revision: u64,
     ships: Vec<ObjectId>,
     number: u8,
     placing: bool,
@@ -55,6 +58,17 @@ pub(crate) struct Picking {
 }
 
 impl Picking {
+    fn sync(&mut self, st: &GameState, clicks: &mut Vec<TargetClick>) {
+        let revision = table_revision(st);
+        if self.revision != revision {
+            clicks.clear();
+            *self = Self {
+                revision,
+                ..Default::default()
+            };
+        }
+    }
+
     pub(crate) fn device_click(&mut self, x: f64, y: f64) -> bool {
         if !self.active || !self.placing {
             return false;
@@ -175,6 +189,22 @@ fn choice_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     } else {
         r
     }
+}
+
+fn can_cancel_click(
+    st: &GameState,
+    log: &[icewing_core::log::LogEntry],
+    who: PlayerId,
+    click: &Action,
+) -> bool {
+    log.iter()
+        .rev()
+        .find(|e| !matches!(e.action, Action::Chat { .. }))
+        .is_some_and(|e| {
+            e.actor == who
+                && &e.action == click
+                && st.player(who).undo.last().is_some_and(|u| u.seq == e.seq)
+        })
 }
 
 pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) {
@@ -301,12 +331,12 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
                 }
                 return;
             }
-            if pick.seq != st.seq {
+            if pick.revision != table_revision(st) {
                 clicks.clear();
             }
             *pick = Picking {
                 active: true,
-                seq: st.seq,
+                revision: table_revision(st),
                 ..Default::default()
             };
             if let Some(click) = clicks.first() {
@@ -329,11 +359,7 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
         card: f.src.card,
         ability: f.src.ability,
     };
-    let can_cancel =
-        cx.s.log()
-            .last()
-            .is_some_and(|e| e.actor == *who && e.action == own_click)
-            && st.player(*who).undo.last().is_some_and(|u| u.seq == st.seq);
+    let can_cancel = can_cancel_click(st, cx.s.log(), *who, &own_click);
     if can_cancel && cx.cs.keys.contains(&UiCmd::Cancel) {
         cx.cs.keys.clear();
         cx.out.push(GameCmd::Propose(Action::Undo));
@@ -358,13 +384,7 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
     let mut dice_error = None;
     let mut grant_action = None;
     let mut confirm_targets = false;
-    if pick.seq != st.seq {
-        clicks.clear();
-        *pick = Picking {
-            seq: st.seq,
-            ..Default::default()
-        };
-    }
+    pick.sync(st, &mut clicks);
     let th = theme::get();
     let max_height = if matches!(wait, Wait::Illicit { .. }) {
         260.
@@ -409,7 +429,7 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
                 });
                 w::divider_h(ui);
                 egui::ScrollArea::vertical()
-                    .id_salt(("ability_input", st.seq))
+                    .id_salt(("ability_input", pick.revision))
                     .auto_shrink([false, true])
                     .min_scrolled_height(visible_h)
                     .max_height(visible_h)
@@ -538,9 +558,7 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
                                     cx.out.push(GameCmd::Reveal(*ship));
                                 }
                             }
-                            Wait::Option(opts)
-                                if f.steps
-                                    == [icewing_core::ability::Step::PinpointTractorArray] =>
+                            Wait::Option(opts) if f.tractor_move() =>
                             {
                                 ui.label("Tractor move");
                                 for (row, pair) in opts.chunks(2).enumerate() {
@@ -559,6 +577,9 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
                                 }
                             }
                             Wait::Option(opts) => {
+                                if f.src.card == CardSlot::Tractor {
+                                    ui.label("Rotate after the tractor move?");
+                                }
                                 for (i, o) in opts.iter().enumerate() {
                                     choose(ui, &o.label, Input::Option(i as u8));
                                 }
@@ -829,6 +850,69 @@ pub fn reroll(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chat_keeps_cancel_for_the_same_undoable_click_only() {
+        use icewing_core::{log::LogEntry, state::UndoEntry};
+        let mut st = GameState::new(icewing_core::GameId([1; 16]));
+        let me = PlayerId::Host;
+        let click = Action::UseCardAbility {
+            ship: 1,
+            card: CardSlot::Pilot,
+            ability: 0,
+        };
+        let mut log = vec![LogEntry {
+            seq: 1,
+            actor: me,
+            action: click.clone(),
+            hash_after: [0; 32],
+        }];
+        st.seq = 1;
+        st.players[0].undo.push(UndoEntry {
+            seq: 1,
+            ops: vec![],
+        });
+        for actor in PlayerId::ALL {
+            log.push(
+                icewing_core::log::execute(&mut st, actor, Action::Chat { text: "OK".into() })
+                    .unwrap()
+                    .0,
+            );
+            assert!(can_cancel_click(&st, &log, me, &click));
+        }
+        assert!(!can_cancel_click(&st, &log, PlayerId::Guest, &click));
+        log.push(LogEntry {
+            seq: 4,
+            actor: me,
+            action: Action::Undo,
+            hash_after: [0; 32],
+        });
+        assert!(!can_cancel_click(&st, &log, me, &click));
+    }
+
+    #[test]
+    fn chat_preserves_card_input_until_the_table_changes() {
+        let mut st = GameState::new(icewing_core::GameId([2; 16]));
+        let mut pick = Picking::default();
+        pick.select(3, 2);
+        pick.placing = true;
+        pick.position = Some((1., 2.));
+        let mut clicks = vec![TargetClick {
+            target: 4,
+            shift: false,
+        }];
+        for actor in PlayerId::ALL {
+            icewing_core::apply(&mut st, actor, &Action::Chat { text: "OK".into() }).unwrap();
+            pick.sync(&st, &mut clicks);
+            assert_eq!(pick.ships, [3]);
+            assert_eq!(pick.position, Some((1., 2.)));
+            assert_eq!(clicks.len(), 1);
+        }
+        st.seq += 1;
+        pick.sync(&st, &mut clicks);
+        assert!(pick.ships.is_empty() && pick.position.is_none() && clicks.is_empty());
+    }
+
     #[test]
     fn tracers_identifies_each_ship_separately_and_keeps_the_defender() {
         use icewing_core::rules::ability::{AbilityRef, Frame, RunCtx};

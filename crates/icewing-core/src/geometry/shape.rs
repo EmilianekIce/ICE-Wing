@@ -230,20 +230,46 @@ pub(super) struct TokenGeometry {
 }
 
 impl TokenGeometry {
-    pub fn outline(&self, pose: Pose) -> Vec<Vec2> {
+    /// Odbicie przed obrotem zachowuje osie lokalne żetonu. Kolejność indeksów
+    /// pozostaje tu bez zmian, żeby części wypukłe sięgały do tych samych punktów.
+    fn world_vertices(&self, pose: Pose, flipped: bool) -> Vec<Vec2> {
         let frame = pose.frame();
+        let x_divisor = if flipped { -1000. } else { 1000. };
         self.vertices
             .iter()
-            .map(|&(x, y)| frame.to_world(f64::from(x) / 1000., f64::from(y) / 1000.))
+            .map(|&(x, y)| frame.to_world(f64::from(x) / x_divisor, f64::from(y) / 1000.))
             .collect()
     }
 
+    pub fn outline(&self, pose: Pose) -> Vec<Vec2> {
+        self.outline_on(pose, false)
+    }
+
+    pub fn outline_on(&self, pose: Pose, flipped: bool) -> Vec<Vec2> {
+        let mut points = self.world_vertices(pose, flipped);
+        if flipped {
+            points.reverse();
+        }
+        points
+    }
+
     pub fn shape(&self, pose: Pose) -> Shape {
-        let points = self.outline(pose);
+        self.shape_on(pose, false)
+    }
+
+    pub fn shape_on(&self, pose: Pose, flipped: bool) -> Shape {
+        let points = self.world_vertices(pose, flipped);
         Shape::new(
             self.parts
                 .iter()
-                .map(|part| Convex::new(part.iter().map(|&i| points[usize::from(i)]).collect()))
+                .map(|part| {
+                    let vertices = part.iter().map(|&i| points[usize::from(i)]);
+                    Convex::new(if flipped {
+                        vertices.rev().collect()
+                    } else {
+                        vertices.collect()
+                    })
+                })
                 .collect(),
         )
     }

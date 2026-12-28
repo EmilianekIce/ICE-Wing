@@ -543,6 +543,54 @@ fn adjustment(st: &GameState, src: AbilityRef, second: bool) -> Option<DeviceCha
     }
 }
 
+// Dwa modyfikatory Trajectory Simulator dotyczą tylko pary detonatorów.
+// Pojedynczą bombę wystawia osobny krok LaunchBomb.
+fn suitable_adjustment(state: &GameState, ship: &Ship, change: DeviceChange, second: bool) -> bool {
+    let required = if second || change == DeviceChange::LaunchFive {
+        2
+    } else {
+        1
+    };
+    ship.card
+        .iter()
+        .flat_map(|c| &c.upgrades)
+        .enumerate()
+        .any(|(i, _)| {
+            let i = i as u8;
+            ship.counter(Counter::UpgradeCharges(i)) >= required
+                && super::ability::program(state, ship, CardSlot::Upgrade(i)).is_some_and(|p| {
+                    p.abilities.iter().any(|a| {
+                        a.steps
+                            .iter()
+                            .filter(|s| match change {
+                                DeviceChange::LaunchFive => matches!(
+                                    s,
+                                    Step::Drop {
+                                        kind: DeviceKind::ThermalDetonator,
+                                        ..
+                                    }
+                                ),
+                                DeviceChange::TouchBomb => {
+                                    matches!(s, Step::Drop { kind, .. } if kind.is_bomb())
+                                }
+                                _ => matches!(
+                                    s,
+                                    Step::DropCommando { .. }
+                                        | Step::Drop { .. }
+                                        | Step::Launch { .. }
+                                        | Step::PlaceObstacle {
+                                            kind: DeviceKind::ElectroChaff,
+                                            ..
+                                        }
+                                ),
+                            })
+                            .count()
+                            >= usize::from(required)
+                    })
+                })
+        })
+}
+
 fn adjusted(
     st: &GameState,
     ship: ObjectId,
@@ -551,6 +599,10 @@ fn adjusted(
     second: bool,
 ) -> Result<Placement, ActionError> {
     use DeviceChange::*;
+    // Najpierw ustalamy szablon i prowadnice. Skilled Bombardier zmienia
+    // długość wynikowego szablonu, także po zastąpieniu zrzutu przez
+    // Trajectory Simulator. Kolejność zaznaczenia kart nie zmienia wyniku.
+    let mut speed_change = 0i16;
     for &(src, n) in &st.devices.adjustments {
         if src.ship != ship || n != second {
             continue;
@@ -581,8 +633,8 @@ fn adjusted(
             TurnOne(dir) if one => p.template = Maneuver::turn(dir, 1),
             TurnThree(dir) if one => p.template = Maneuver::turn(dir, 3),
             StraightThree if one => p.template = Maneuver::straight(3),
-            Faster => p.template.speed += 1,
-            Slower => p.template.speed -= 1,
+            Faster => speed_change += 1,
+            Slower => speed_change -= 1,
             Launch if p.guides == Guides::Rear => p.guides = Guides::Front,
             LaunchOne if p.guides == Guides::Rear => p = Placement::straight(1, true),
             LaunchFive if kind == DeviceKind::ThermalDetonator && p.guides == Guides::Rear => {
@@ -594,6 +646,11 @@ fn adjusted(
         if !p.valid() {
             return Err(RuleError::DeviceTemplate.into());
         }
+    }
+    p.template.speed = u8::try_from(i16::from(p.template.speed) + speed_change)
+        .map_err(|_| RuleError::DeviceTemplate)?;
+    if !p.valid() {
+        return Err(RuleError::DeviceTemplate.into());
     }
     Ok(p)
 }
@@ -783,47 +840,16 @@ pub(crate) fn check_steps(
                 } else {
                     return Err(denied(AbilityDeny::NotNow));
                 };
-                let suitable =
-                    ship.card
-                        .iter()
-                        .flat_map(|c| &c.upgrades)
-                        .enumerate()
-                        .any(|(i, _)| {
-                            ship.counter(Counter::UpgradeCharges(i as u8)) > u16::from(second)
-                                && super::ability::program(state, ship, CardSlot::Upgrade(i as u8))
-                                    .is_some_and(|p| {
-                                        p.abilities.iter().any(|a| {
-                                            a.steps
-                                                .iter()
-                                                .filter(|s| {
-                                                    if change==DeviceChange::TouchBomb {
-                                                        return matches!(s,Step::Drop{kind,..} if kind.is_bomb());
-                                                    }
-                                                    matches!(
-                                                        s,
-                                                        Step::DropCommando { .. }
-                                                            | Step::Drop { .. }
-                                                            | Step::Launch { .. }
-                                                            | Step::PlaceObstacle {
-                                                                kind: DeviceKind::ElectroChaff,
-                                                                ..
-                                                            }
-                                                    )
-                                                })
-                                                .count()
-                                                > usize::from(second)
-                                        })
-                                    })
-                        });
-                if !suitable && !state.devices.adjustments.contains(&(src, second)) {
+                if !state.devices.adjustments.contains(&(src, second))
+                    && !suitable_adjustment(state, ship, change, second)
+                {
                     return Err(denied(AbilityDeny::CannotPay));
                 }
                 if state.devices.adjustments.len() >= MAX_DEVICES
-                    && !state
-                        .devices
-                        .adjustments
-                        .iter()
-                        .any(|&(r, b)| (r.ship, r.card, b) == (src.ship, src.card, second))
+                    && !state.devices.adjustments.iter().any(|&(r, b)| {
+                        (r.ship, r.card) == (src.ship, src.card)
+                            && (b == second || change == DeviceChange::LaunchFive)
+                    })
                 {
                     return Err(ActionError::TooManyChanges);
                 }
@@ -1103,10 +1129,15 @@ pub(crate) fn exec(st: &mut GameState, fx: &mut Effects, f: &Frame, step: &Step)
                 return Flow::Abort;
             }
         }
-        Step::AdjustDevice { second, .. } => {
+        Step::AdjustDevice { change, second } => {
             let list = &mut st.devices.adjustments;
             let clear = list.contains(&(f.src, second));
-            list.retain(|&(r, b)| (r.ship, r.card, b) != (id, f.src.card, second));
+            // Jedną kartą Trajectory Simulator można zastąpić tylko jeden
+            // szablon pary. Zmiana kolejności przenosi zaznaczenie.
+            list.retain(|&(r, b)| {
+                (r.ship, r.card) != (id, f.src.card)
+                    || (b != second && change != DeviceChange::LaunchFive)
+            });
             if !clear {
                 list.push((f.src, second));
             }

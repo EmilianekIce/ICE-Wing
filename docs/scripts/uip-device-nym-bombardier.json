@@ -1,0 +1,19 @@
+{
+  "name": "Captain Nym",
+  "faction": "scumandvillainy",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {
+      "id": "captainnym",
+      "ship": "scurrgh6bomber",
+      "upgrades": {
+        "astromech": ["genius"],
+        "device": ["thermaldetonators"],
+        "gunner": ["skilledbombardier"],
+        "sensor": ["trajectorysimulator"],
+        "title": ["havoc"]
+      }
+    }
+  ]
+}

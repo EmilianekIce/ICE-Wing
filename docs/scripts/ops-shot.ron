@@ -1,0 +1,23 @@
+// ICEWING_TABLE_FRAME=shot:0.40, rear fire from the actual TIE/rb turret.
+(host: true, bot: true, steps: [
+    Setting("graphics.preset","high"),
+    Setting("mat","standard-02-dark-blue-nebula"),
+    Cards(own: false, opponent: false, panel: false),
+    Camera(focus: (-48.0, -34.0), heading: 292.0, pitch: 44.0, distance: 417.0),
+    Squad("ops-tormentor.json"),
+    Guest(Squad("ops-hunter.json")),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: 111000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 0, y: -111000, heading: 0)))),
+    Act(RotateTurret(ship: 1, facing: Rear)),
+    Act(SetPhase(phase: Engagement, round: 1)),
+    OpenMenu(1), Engage(ship: 1, target: 2), CombatNext,
+    ExpectAttackDice(2),
+    SetFace(die: 0, face: Hit), SetFace(die: 1, face: Hit),
+    Guest(CombatNext), CombatNext, Guest(CombatNext),
+    Guest(SetFace(die: 0, face: Blank)),
+    CombatNext, Guest(CombatNext), CombatNext,
+    Guest(CombatNext), CombatNext, Guest(CombatNext),
+    WaitSeq(26), CloseMenu, ExpectCounter(ship: 2, counter: Shields, value: 2),
+    Sleep(200), PrintHash,
+])

@@ -6,6 +6,8 @@ mod abilities_ui;
 mod app_icon;
 #[cfg(feature = "self-update")]
 mod app_update;
+// Browsers use Args as launch settings but don't have a command line.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 mod args;
 mod camera;
 mod capture;
@@ -43,6 +45,8 @@ mod dice_sim;
 // Etap UI (do UI.8 jako `ui2`).
 mod observer;
 mod ui2;
+#[cfg(target_arch = "wasm32")]
+mod web;
 
 use std::process::ExitCode;
 
@@ -57,6 +61,7 @@ use bevy::window::{WindowPosition, WindowResolution};
 use bevy_egui::EguiPlugin;
 use icewing_net::RelayChoice;
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::args::{Args, USAGE};
 use crate::capture::{CaptureConfig, CapturePlugin};
 use crate::data_update::AppSettings;
@@ -65,6 +70,9 @@ use crate::profile::Profile;
 use crate::script::{LoadedScript, Script, ScriptPlugin, ScriptRunner};
 
 fn main() -> ExitCode {
+    #[cfg(target_arch = "wasm32")]
+    let args = web::args();
+    #[cfg(not(target_arch = "wasm32"))]
     let args = match Args::parse(std::env::args().skip(1)) {
         Ok(a) => a,
         Err(e) => {
@@ -72,10 +80,12 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    #[cfg(not(target_arch = "wasm32"))]
     if args.help {
         println!("{USAGE}");
         return ExitCode::SUCCESS;
     }
+    #[cfg(not(target_arch = "wasm32"))]
     if args.check_update {
         println!("ICE-Wing {}", env!("CARGO_PKG_VERSION"));
         match icewing_update::release::check_latest() {
@@ -97,6 +107,9 @@ fn main() -> ExitCode {
     };
 
     let profile = Profile::new(args.data_dir.as_deref());
+    #[cfg(target_arch = "wasm32")]
+    let pack_dir = Some(std::path::PathBuf::from("pack"));
+    #[cfg(not(target_arch = "wasm32"))]
     let pack_dir = match args.no_pack {
         true => None,
         #[cfg(feature = "portable")]
@@ -116,6 +129,9 @@ fn main() -> ExitCode {
         },
     };
     // Folder paczki jest katalogiem assetów: ścieżki z `media/index.json` ładują się wprost.
+    #[cfg(target_arch = "wasm32")]
+    let asset_root = web::asset_root();
+    #[cfg(not(target_arch = "wasm32"))]
     let asset_root = pack_dir
         .as_ref()
         .map(|d| d.to_string_lossy().into_owned())
@@ -169,6 +185,14 @@ fn main() -> ExitCode {
             ..default()
         }
     };
+    #[cfg(target_arch = "wasm32")]
+    let window = Window {
+        canvas: Some("#icewing".into()),
+        fit_canvas_to_parent: true,
+        prevent_default_event_handling: true,
+        resolution: web::resolution(),
+        ..window
+    };
     #[cfg(target_os = "linux")]
     let window = Window {
         name: Some(app_icon::APP_ID.into()),
@@ -202,6 +226,8 @@ fn main() -> ExitCode {
         });
 
     let mut app = App::new();
+    #[cfg(target_arch = "wasm32")]
+    app.add_systems(Last, web::ready);
     #[cfg(any(windows, target_os = "linux"))]
     app.add_systems(PreUpdate, app_icon::set_window_icon);
     if args.view_only() {
@@ -209,6 +235,11 @@ fn main() -> ExitCode {
         return observer::run(app, &args, pack_dir, profile);
     }
     app.insert_resource(observer::WindowFeed::new(args.observer));
+    #[cfg(target_arch = "wasm32")]
+    app.add_systems(
+        PreUpdate,
+        web::selection_shortcut.before(bevy_egui::EguiPreUpdateSet::ProcessInput),
+    );
     app.add_plugins((
         default_plugins,
         EguiPlugin::default(),
@@ -259,7 +290,8 @@ fn main() -> ExitCode {
         headless: scripted,
         check_updates: app_settings.check_updates,
     });
-    let pack = pack::Pack::new(pack_dir, card.own().clone());
+    let mut pack = pack::Pack::new(pack_dir, card.own().clone());
+    pack.store_dir = card.store_dir().map(ToOwned::to_owned);
     app.insert_resource(pack);
     app.insert_resource(card);
 
@@ -335,6 +367,7 @@ fn main() -> ExitCode {
 
 /// Wersja bez osadzonej paczki może użyć danych już rozpakowanych przez portable.
 /// Kilka paczek wymaga jawnego --pack, bo różne wersje mogą mieć niezgodne dane.
+#[cfg(not(target_arch = "wasm32"))]
 fn cached_portable_pack(profile: &std::path::Path) -> Option<std::path::PathBuf> {
     let mut found = None;
     for entry in std::fs::read_dir(profile.join("bundles")).ok()? {
@@ -360,6 +393,7 @@ fn default_name() -> String {
     "Player".into()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn cached_pack_requires_one_unambiguous_bundle() {
     let id = u64::from_le_bytes(icewing_net::random_bytes());

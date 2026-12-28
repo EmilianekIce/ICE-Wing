@@ -350,7 +350,6 @@ pub(super) fn sync(
                     image,
                     material: material.clone(),
                     fallback_color: fallback,
-                    done: false,
                 });
             }
             (meshes.add(mesh(d.kind)), material)

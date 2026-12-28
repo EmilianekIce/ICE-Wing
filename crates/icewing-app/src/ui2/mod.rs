@@ -102,6 +102,7 @@ impl Plugin for UiPlugin {
                 ),
             )
             .add_systems(PostUpdate, selection::mirror_selection);
+        #[cfg(not(target_arch = "wasm32"))]
         if !self.frozen {
             app.add_systems(Update, (settings::restore_window, settings::track_window));
         }
@@ -192,7 +193,9 @@ fn compute_layout(world: &mut World) {
     let in_game = world.resource::<Game>().session.is_some();
     let selected = world.resource::<Selected>().ship();
     let flags = LayoutFlags {
-        journal: in_game && world.resource::<AppSettings>().show_journal,
+        journal: in_game
+            && (world.resource::<AppSettings>().show_journal
+                || world.resource::<LayoutState>().chat_open),
         queue_collapsed: world.resource::<LayoutState>().queue_collapsed,
         dock: in_game && world.resource::<CardsUi>().panel_open && selected.is_some(),
         console: in_game && console::shown(world),

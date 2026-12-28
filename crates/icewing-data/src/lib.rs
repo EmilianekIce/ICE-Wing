@@ -68,7 +68,18 @@ impl std::error::Error for LoadError {}
 /// Pliki warstwy danych w pamięci: ścieżka względem `data\` (separator `/`) -> treść.
 pub type DataFiles = BTreeMap<String, Vec<u8>>;
 
+#[cfg(target_arch = "wasm32")]
+use icewing_web_io::read;
+#[cfg(not(target_arch = "wasm32"))]
+use std::fs::read;
+
+#[cfg(target_arch = "wasm32")]
+pub fn data_files(data_dir: &Path) -> Result<Vec<String>, LoadError> {
+    icewing_web_io::pack_entries(data_dir).map_err(|e| LoadError::Io(data_dir.to_owned(), e))
+}
+
 /// Lista plików `data\` (ścieżki względne z `/`), posortowana bajtowo.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn data_files(data_dir: &Path) -> Result<Vec<String>, LoadError> {
     fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), LoadError> {
         let rd = std::fs::read_dir(dir).map_err(|e| LoadError::Io(dir.to_path_buf(), e))?;
@@ -104,7 +115,7 @@ pub fn read_data_files(data_dir: &Path) -> Result<DataFiles, LoadError> {
     let mut out = DataFiles::new();
     for rel in data_files(data_dir)? {
         let path = data_dir.join(&rel);
-        let bytes = std::fs::read(&path).map_err(|e| LoadError::Io(path.clone(), e))?;
+        let bytes = read(&path).map_err(|e| LoadError::Io(path.clone(), e))?;
         out.insert(rel, bytes);
     }
     Ok(out)
@@ -212,7 +223,7 @@ pub struct PackData {
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, LoadError> {
-    let bytes = std::fs::read(path).map_err(|e| LoadError::Io(path.to_path_buf(), e))?;
+    let bytes = read(path).map_err(|e| LoadError::Io(path.to_path_buf(), e))?;
     serde_json::from_slice(&bytes).map_err(|e| LoadError::Json(path.to_path_buf(), e))
 }
 
@@ -331,7 +342,11 @@ impl MediaIndex {
     /// Wczytuje `media/index.json`; `Ok(None)`, gdy paczka nie ma warstwy grafiki.
     pub fn load(pack_dir: &Path) -> Result<Option<MediaIndex>, LoadError> {
         let path = pack_dir.join(MEDIA_INDEX_FILE);
-        if !path.is_file() {
+        #[cfg(not(target_arch = "wasm32"))]
+        let present = path.is_file();
+        #[cfg(target_arch = "wasm32")]
+        let present = icewing_web_io::exists(&path).map_err(|e| LoadError::Io(path.clone(), e))?;
+        if !present {
             return Ok(None);
         }
         let index: MediaIndex = read_json(&path)?;

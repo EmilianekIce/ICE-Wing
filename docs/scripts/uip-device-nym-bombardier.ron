@@ -1,0 +1,18 @@
+// Najpierw -1 do pierwszej bomby, później wystrzelenie jej przez Trajectory Simulator.
+// Skracamy prostą 5 do 4, a nie prostą 1 do 0. Drugi detonator trafia za statek.
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, -20.0), heading: 0.0, pitch: 78.0, distance: 620.0),
+    Squad("uip-device-nym-bombardier.json"), Guest(Squad("uip-ability-guest.json")), WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: -80000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 170000, y: 260000, heading: 180000)))),
+    Act(SetPhase(phase: System, round: 1)),
+    OpenMenu(1),
+    ClickCard(ship: 1, slot: Upgrade(2), pick: Some(1)),
+    ClickCard(ship: 1, slot: Upgrade(3), pick: Some(1)),
+    ClickCard(ship: 1, slot: Upgrade(1), pick: Some(2)),
+    ExpectDevices([(ThermalDetonator, 0)]),
+    Act(ResolveDevice(target: 1)),
+    ExpectDevices([(ThermalDetonator, 0), (ThermalDetonator, 0)]),
+    ExpectCounter(ship: 1, counter: UpgradeCharges(1), value: 2),
+    CloseMenu, PrintHash,
+])

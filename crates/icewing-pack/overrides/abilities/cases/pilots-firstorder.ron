@@ -1118,7 +1118,7 @@
                 Do(Guest, AddToken(ship: 2, token: Stress)),
                 Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
             ],
-            expect: [Tokens(2, Tractor, 1), Counter(1, Charges, 0)],
+            expect: [Tokens(2, Tractor, 1), Counter(1, Charges, 0), Waiting(Some(Host))],
         ),
         (
             name: "Thanisson is inactive in System",

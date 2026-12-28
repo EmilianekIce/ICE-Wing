@@ -1743,8 +1743,10 @@
             Fail(Host, AbilityInput(input: Ships([3]))),
             Fail(Host, AbilityInput(input: Ships([4]))),
             Do(Host, AbilityInput(input: Ships([2]))),
+            Waiting(Host),
+            Do(Host, AbilityInput(input: Option(1))),
         ],
-        expect: [Tokens(1, Disarm, 1), Tokens(2, Tractor, 1), Waiting(None)],
+        expect: [Tokens(1, Disarm, 1), Tokens(2, Tractor, 1), Position(2, 0, 260000), Waiting(None)],
     ), (
         name: "Gorgol repairs an ally's chosen faceup Ship damage",
         ships: [
@@ -1758,6 +1760,8 @@
             Do(Host, AbilityInput(input: Ships([2]))),
             Waiting(Host),
             Do(Host, AbilityInput(input: Card(Damage(1)))),
+            Waiting(Host),
+            Do(Host, AbilityInput(input: Option(0))),
             Do(Host, RepairDamage(ship: 2, card: 1)),
         ],
         expect: [Tokens(1, Disarm, 1), Tokens(2, Tractor, 1), Counter(2, Hull, 2), Waiting(None)],

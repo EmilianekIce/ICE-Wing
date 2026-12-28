@@ -80,7 +80,11 @@ impl Weapon {
             Self::Laser if turret && chassis.contains("yt1300") => {
                 &[0., 0.10, 0.20, 0.30, 0.53, 0.63]
             }
+            Self::Laser if turret && chassis == "firstordertierbheavy" => &[0., 0.085, 0.36, 0.445],
             Self::Laser if turret => &[0., 0.114, 0.32, 0.434],
+            Self::Laser if chassis == "resistanceracer" => &[0., 0.081, 0.207, 0.288],
+            Self::Laser if chassis == "omicronclassattackshuttle" => &[0., 0.111, 0.307, 0.418],
+            Self::Laser if chassis == "sheathipedeiclassshuttle" => &[0., 0.146, 0.327],
             Self::Laser if chassis.ends_with("xwing") => &[0., 0.108, 0.275, 0.383],
             Self::Laser if chassis.starts_with("tie") => &[0., 0.097, 0.194, 0.38, 0.477],
             Self::Laser => &[0., 0.117, 0.265],

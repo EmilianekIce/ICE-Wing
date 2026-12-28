@@ -436,17 +436,6 @@ fn ship_labels(
             .collect();
         paint_shot(&painter, &labels, a, &badges);
     }
-    for (l, (rect, at)) in labels.iter().zip(wanted.iter().zip(&places)) {
-        if let Some(at) = at
-            && *at != rect.min
-        {
-            let color = th.player(l.player);
-            let to = Rect::from_min_size(*at, rect.size());
-            let a = l.body.clamp(to.center());
-            painter.line_segment([a, to.clamp(a)], Stroke::new(1.25, color));
-            painter.circle_filled(a, 2., color);
-        }
-    }
     for ((l, (rect, health, mark)), at) in labels.iter().zip(built).zip(places) {
         let Some(at) = at else { continue };
         let r = rect.translate(at - rect.min);

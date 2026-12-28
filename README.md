@@ -2,9 +2,11 @@
 
 **Play X-Wing 2.5 online with a friend.** Set your dials in secret and watch your squad fly across a shared 3D table.
 
-### [⬇&nbsp;Download for Windows](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-windows-x86_64.exe) &emsp; [⬇&nbsp;Download for Linux](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-linux-x86_64)
+### [Play in browser](https://emilianekice.github.io/ICE-Wing/) &emsp; [⬇&nbsp;Download for Windows](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-windows-x86_64.exe) &emsp; [⬇&nbsp;Download for Linux](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-linux-x86_64)
 
 **Latest 64-bit release** · One file with all game assets · No account required · [Start a match](#start-a-match) · [Linux setup](#launch-on-linux)
+
+**Playing in a browser?** Use a computer or Chromebook with WebGPU, a keyboard and a mouse or trackpad. Press **Enter** to start. You can play against a friend on Windows, Linux or another browser. [Browser guide](docs/web.md)
 
 ![Wedge Antilles fires past the Millennium Falcon as violet lightning spreads across a TIE Defender’s shields.](docs/screenshots/dogfight.jpg)
 
@@ -24,7 +26,7 @@ Ships bank into turns, turrets track their firing arcs and wingtip cannons fire 
 
 **Sound is independent.** Keep the clatter of dice and the click of a target lock even with animations off. In **Settings → Sound**, five sliders let you balance ships and combat, bombs and mines, dice rolls, tokens and locks, and interface sounds. Use **Test** to hear each group or set **Master volume** to zero to mute the game.
 
-Pick your own playmat, lighting, dice styles and interface scale. Right-drag to orbit the table, scroll to zoom, press **F** to focus on a selected ship or **T** for a top-down view. Your opponent keeps their own view.
+Both players use the host's playmat. Joining a game keeps your own mat preference for the next time you host. Lighting, dice styles and interface scale are personal. Right-drag to orbit the table, scroll to zoom, press **F** to focus on a selected ship or **T** for a top-down view.
 
 ## Choose your shot
 
@@ -40,10 +42,18 @@ ICE-Wing checks your actions, explains why a move is illegal and resolves mandat
 
 ## Start a match
 
-1. **Get the game.** Each player downloads one file above and saves it in a writable folder. It includes the cards, ship models and playmats. On Windows, double-click the downloaded `.exe`. On Linux, [run these two commands](#launch-on-linux). Allow about 600 MB of extra space for the first launch, plus room for updates. Windows and Linux players can play together. Use the same game version and card data.
+1. **Get the game.** [Open the game in a desktop browser](https://emilianekice.github.io/ICE-Wing/) or download one file above and save it in a writable folder. The download includes the cards, ship models and playmats. On Windows, double-click the downloaded `.exe`. On Linux, [run these two commands](#launch-on-linux). Allow about 600 MB of extra space for the first launch, plus room for updates. Windows and Linux players can play together. Use the same game version and card data.
 2. **Invite a friend.** Enter your names. One player selects **Host a game → Copy invite code** and sends the code privately. The other opens **Join a game** and pastes it. Keep the default settings so the peer-to-peer connection can fall back to a relay if needed.
-3. **Bring your squad.** In YASB or Launch Bay Next, choose **Export → XWS**. Paste the result into **Import squad**, check the cards and click **Place squad**. Both lists stay hidden until both players confirm. For a first game, try the [Rebel patrol](docs/scripts/training-rebels.json) and [Imperial patrol](docs/scripts/training-empire.json). Copy the full JSON from each file, one per player.
+3. **Bring your squad.** Copy the full squad URL from [YASB](https://yasb.app/) and paste it into **Import squad**. The game also accepts **Export → XWS** from YASB or Launch Bay Next in the same field. Check the preview and click **Place squad**. Both lists stay hidden until both players confirm. For a first game, try the [Rebel patrol](docs/scripts/training-rebels.json) and [Imperial patrol](docs/scripts/training-empire.json).
 4. **Pick the mission.** The host chooses one of five XWA 50-point missions or clicks **Random mission**. Roll for first player, place the objectives and obstacles, then deploy your ships. [See the setup walkthrough](docs/playtest.md#set-up-a-mission-with-obstacles).
+
+ICE-Wing reads YASB links offline using the card data selected for the match. If an ID is missing or the matching card sources are unavailable, paste the XWS export instead.
+
+**Flip an obstacle during setup.** Pick a token and press **F** or click **Flip** in the top bar. **Side A** and **Side B** have mirror-image outlines. Rotate with **Q/E** and click to place. To correct your last obstacle before the next placement, hold the left mouse button on it, press **F** and release. **Esc** cancels the change.
+
+### Report a bug
+
+Open **☰ → Report a bug** during a match. Describe what happened and select **Review on GitHub**. Sign in if needed, review the public issue and submit it in your browser. For long reports, the game copies the description for you to paste. Keep invite codes and personal details out of the report. You can [browse open and closed issues](https://github.com/EmilianekIce/ICE-Wing/issues) to check progress.
 
 ### Launch on Linux
 
@@ -62,7 +72,8 @@ You can also drop bombs, lay mines, launch probe droids, attach buzz droid swarm
 
 ### Chat, pause and resume
 
-- **Talk through a play.** Press **J** for chat and the game log. Hold **Alt** and click a ship, card or spot on the mat to point it out. Drag from ship to ship with **Alt** held to draw an arrow.
+- **Talk through a play.** **Chat** stays below the queue. Press **J** to add or hide **Journal**. A chime and an unread count on **Chat** let you know when your opponent writes while you're reading the log.
+- **Point something out.** Hold **Alt** and click a ship, card or spot on the mat. Drag from ship to ship with **Alt** held to draw an arrow.
 - **Pause or take back a move.** Click the shared 75-minute clock to pause or resume for both players. Use **Ctrl+Z** to request an undo. Press **F1** for the full controls.
 - **Finish another night.** The game saves automatically. A disconnect pauses the clock. If the host restarts, select the save under **Continue** and send a fresh invitation. The guest should rejoin from the same profile. [How to reconnect](docs/playtest.md#reconnect-and-resume).
 
@@ -101,7 +112,9 @@ The **FIRST** marker identifies the first player. At equal initiative, that play
 <details>
 <summary>Mission objectives and scoring</summary>
 
-The host chooses **Mission** during setup. **Random mission** draws from the five scenarios below with equal probability. Each scores objectives from round two. For multiple objectives, alternate placement starting with the first player. Marker 0 is the center.
+The host chooses **Mission** during setup. **Random mission** gives each of the five scenarios below an equal chance when none is selected. Both players see **Mission · Random**, the result and the draw number. Until the first-player roll starts, the host can click **Reroll mission**. Each new draw excludes the current scenario. Choosing a different mission by hand clears the random label.
+
+Each mission scores objectives from round two. For multiple objectives, alternate placement starting with the first player. Marker 0 is the center.
 
 | Scenario | Objective |
 | --- | --- |
@@ -162,26 +175,29 @@ Add `-Capture` to verify the starting state and both replays without opening int
 
 [All releases](https://github.com/EmilianekIce/ICE-Wing/releases) · [Latest release notes](https://github.com/EmilianekIce/ICE-Wing/releases/latest)
 
-Both players need the same protocol and card data. Version 0.4.0 introduced simultaneous squad reveals, mission selection after import, a shared pause and the attack target list. It can resume games from 0.3.0 and 0.3.1. Older versions cannot open format 26 saves.
+Both players need the same protocol and card data. Use 0.5.0 on both sides for browser and desktop play. This version can resume games from 0.3.0, 0.3.1 and 0.4.0. Older versions cannot open format 27 saves.
 
 <details>
 <summary>Check compatibility by version</summary>
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Browser and portable release 0.5.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.5.0) | `icewing/32` | 27, reads 25 and 26 | Yes |
 | [Portable release 0.4.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.4.0) | `icewing/29` | 26, reads 25 | Yes |
 | [Portable release 0.3.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.3.1) | `icewing/28` | 25 | Yes |
 | [Portable release 0.3.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.3.0) | `icewing/28` | 25 | Yes |
 | [Portable release 0.2.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.1) | `icewing/27` | 24 | Yes |
 | [Portable release 0.2.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.0) | `icewing/27` | 24 | Yes |
 | [Portable release 0.1.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.1.0) | `icewing/26` | 23 | No |
-| [Build from source](#build-from-source) (development) | `icewing/29` | 26, reads 25 | Yes |
+| [Build from source](#build-from-source) (development) | `icewing/32` | 27, reads 25 and 26 | Yes |
 
 For earlier saves and replays, open the matching version with `--offline`. Multiplayer still works with that flag. The updater keeps the old executable next to the new one in a folder ending in the previous version number.
 
 </details>
 
 ## Updates and privacy
+
+Reload the browser game after an update. Your browser stores saves, settings and reconnection keys in the current site profile. Clearing its storage can erase those files. Keep **Local network only** off when inviting a browser player.
 
 Portable builds check for signed application updates before a match can start. Keep the game open while the progress dialog is visible. The updater verifies the signature, size and SHA-256 digest before installing. **When updating from 0.3.1, restart the game yourself.** Starting with 0.4.0, ICE-Wing automatically restarts after installing an update, using the same profile and launch options. The previous executable stays in a folder ending in `.previous-<version>`.
 
@@ -206,6 +222,8 @@ cargo run --locked -p icewing-pack -- check-pack pack
 cargo run --locked -p icewing-app -- --pack pack
 cargo test --locked --workspace
 ```
+
+For the [eight Special Operatives models](docs/tts-audit.md#special-operatives), run `python docs/scripts/special_ops/build.py --out pack` after building the base media. The script generates the hulls, paint, base silhouettes and engine and weapon positions for all 20 pilots.
 
 For a local network and replay check on Windows, build `icewing-cli` and run `./docs/scripts/test-session.ps1` in PowerShell. It compares both players' state hashes with the replay of each save.
 

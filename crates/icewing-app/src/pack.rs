@@ -9,7 +9,9 @@
 //! Grafiki i modele są w indeksie paczki pod kluczem bazowym rekordu (`xws` z danych), a listy
 //! i skrypty mogą podać klucz YASB (alias): wyszukiwanie idzie przez dane.
 
-use std::path::{Path, PathBuf};
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::Path;
+use std::path::PathBuf;
 
 use bevy::prelude::*;
 use icewing_data::{BaseSize, CardCrop, Manifest, MediaIndex, PackData, Pilot};
@@ -25,6 +27,8 @@ const DEFAULT_SHIP_HEIGHT_MM: f32 = 63.0;
 pub struct Pack {
     /// Folder paczki (bezwzględny); jest też katalogiem głównym assetów Bevy.
     pub dir: Option<PathBuf>,
+    /// Magazyn migawek YASB pobranych po wydaniu paczki.
+    pub store_dir: Option<PathBuf>,
     /// Dane kart obowiązujące teraz (dane efektywne). Zmieniają się tylko między sesjami.
     pub active: Active,
     pub media: Option<MediaIndex>,
@@ -40,6 +44,7 @@ impl Default for Pack {
     fn default() -> Self {
         Pack {
             dir: None,
+            store_dir: None,
             active: no_data(),
             media: None,
             model_scale: DEFAULT_MODEL_SCALE,
@@ -82,6 +87,7 @@ pub fn no_data() -> Active {
 }
 
 /// Dane prosto z paczki, bez magazynu (gdy magazynu nie da się otworzyć).
+#[cfg(any(not(target_arch = "wasm32"), test))]
 pub fn active_from(data: PackData) -> Active {
     let m = &data.manifest;
     let data_hash = hex_to_bytes(&m.data_hash).unwrap_or([0; 32]);
@@ -101,11 +107,13 @@ pub fn active_from(data: PackData) -> Active {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn has_manifest(dir: &Path) -> bool {
     dir.join("manifest.json").is_file()
 }
 
 /// Folder paczki według kolejności z dokumentacji.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn locate(explicit: Option<&Path>) -> Result<Option<PathBuf>, String> {
     if let Some(p) = explicit {
         return if has_manifest(p) {
@@ -131,6 +139,7 @@ pub fn locate(explicit: Option<&Path>) -> Result<Option<PathBuf>, String> {
         .map(|c| absolute(&c)))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn absolute(p: &Path) -> PathBuf {
     std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf())
 }
@@ -148,7 +157,11 @@ impl Pack {
             return pack;
         };
         // Parametry modeli z manifestu tej paczki (dane efektywne mogą pochodzić od hosta).
-        match std::fs::read(dir.join("manifest.json"))
+        #[cfg(target_arch = "wasm32")]
+        use crate::web::read;
+        #[cfg(not(target_arch = "wasm32"))]
+        use std::fs::read;
+        match read(dir.join("manifest.json"))
             .map_err(|e| e.to_string())
             .and_then(|b| serde_json::from_slice::<Manifest>(&b).map_err(|e| e.to_string()))
         {
@@ -194,6 +207,12 @@ impl Pack {
 
     /// Czy plik paczki (ścieżka względna z indeksu) istnieje.
     pub fn file_exists(&self, rel: &str) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        return self
+            .dir
+            .as_ref()
+            .is_some_and(|d| icewing_web_io::exists(d.join(rel)).unwrap_or(false));
+        #[cfg(not(target_arch = "wasm32"))]
         self.dir.as_ref().is_some_and(|d| d.join(rel).is_file())
     }
 

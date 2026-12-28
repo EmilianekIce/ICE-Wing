@@ -79,11 +79,14 @@ use crate::reducer::reduce;
 use crate::squad::AttackReq;
 use crate::state::{GameState, Phase, PlayerId, RollSpec};
 
+pub use ability::steps_move::action_template_allowed;
 pub use ability::{supported as ability_supported, usable};
 pub(crate) use actions::give as give_token;
 pub(crate) use actions::granted_move;
 pub(crate) use actions::perform as perform_action;
-pub use actions::{ActionRange, action_bar, action_difficulty, action_range, printed_bar};
+pub use actions::{
+    ActionRange, action_bar, action_difficulty, action_range, available_actions, printed_bar,
+};
 pub use activation::action_required;
 pub use combat::{
     ModDenied, attack_dice, can_modify, defense_dice, dice_target, may_modify, mod_reroll_target,

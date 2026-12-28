@@ -107,7 +107,6 @@ pub(super) fn setup(
             image,
             material: material.clone(),
             fallback_color: Color::srgb_u8(r, g, b),
-            done: false,
         });
         material
     });

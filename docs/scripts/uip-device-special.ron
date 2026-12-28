@@ -5,7 +5,7 @@
     Act(SetPose(object: 1, pose: (x: -85000, y: -140000, heading: 0))),
     Act(SetPose(object: 2, pose: (x: 15000, y: -140000, heading: 0))),
     Act(SetPhase(phase: System, round: 1)),
-    ClickCard(ship: 1, slot: Upgrade(1), pick: Some(0)),
+    ClickCard(ship: 1, slot: Upgrade(1)),
     ClickCard(ship: 2, slot: Upgrade(0), pick: Some(2)),
     ExpectDevices([(BlazerBomb, 0), (ElectroChaff, 1)]),
     NextPhase, Pass(1), Pass(2), Guest(Pass(3)), NextPhase,

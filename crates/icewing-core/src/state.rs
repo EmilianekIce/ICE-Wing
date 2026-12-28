@@ -643,6 +643,18 @@ pub enum UndoOp {
         before: u16,
         after: u16,
     },
+    /// Zmiana strony i ewentualne przesunięcie to jeden krok cofania.
+    ObstacleFlipped {
+        relocated: bool,
+        id: ObjectId,
+        from: Option<Pose>,
+        to: Pose,
+        flipped: bool,
+    },
+    /// Przy cofnięciu ręcznego wyboru przywróć oznaczenie wyniku losowania.
+    MissionOverride {
+        roll: RollId,
+    },
 }
 
 /// Krok bieżącego ataku (krok 12b.2; PLAN.md 12b R2 z decyzją użytkownika 12b-1: okna
@@ -965,6 +977,8 @@ pub enum RollSpec {
     Ability { color: DieColor, count: u8 },
     /// Najechanie na własny statek. Jedna czerwona kość.
     FriendlyOverlap { ship: ObjectId },
+    /// Wspólne losowanie scenariusza podczas rozstawienia.
+    Mission,
 }
 
 /// Źródło modyfikacji kości w ataku (krok 12b.3, PLAN.md 12b R3): klik w żeton albo plakietkę
@@ -1034,6 +1048,12 @@ pub enum RollOutcome {
         card: Option<u8>,
         kind: Option<DamageKind>,
     },
+    Mission {
+        scenario: crate::rules::mission::Scenario,
+        draw: u32,
+        /// Ręczny wybór lub następne losowanie pozostawia poprzedni wynik w historii.
+        active: bool,
+    },
 }
 
 /// Ujawniony rzut (przerzut nie ma własnego wpisu: zmienia wpis rzutu, który przerzuca).
@@ -1099,6 +1119,23 @@ pub struct GameState {
 }
 
 impl GameState {
+    pub fn mission_rolling(&self) -> bool {
+        self.rolls.values().any(|r| r.spec == RollSpec::Mission)
+    }
+
+    /// Numer wspólnego losowania. Wybór ręczny nie ma numeru.
+    pub fn mission_draw(&self) -> Option<u32> {
+        self.roll_results
+            .values()
+            .rev()
+            .find_map(|r| match r.outcome {
+                RollOutcome::Mission {
+                    draw, active: true, ..
+                } => Some(draw),
+                _ => None,
+            })
+    }
+
     /// Pusta partia w fazie rozstawienia.
     pub fn new(game_id: GameId) -> Self {
         Self {
@@ -1410,10 +1447,13 @@ impl GameState {
                     UndoOp::ObstacleSelection { before, after } => [before, after]
                         .into_iter()
                         .all(|xs| xs.is_empty() || crate::rules::obstacle::valid_selection(xs)),
-                    UndoOp::ObstaclePose { id, from, to, .. } => {
+                    UndoOp::ObstaclePose { id, from, to, .. }
+                    | UndoOp::ObstacleFlipped { id, from, to, .. } => {
                         crate::rules::obstacle::reserved(*id)
                             && from.is_none_or(pose_ok)
                             && pose_ok(*to)
+                            && !(from.is_none()
+                                && matches!(op, UndoOp::ObstacleFlipped { flipped: false, .. }))
                     }
                     UndoOp::SatellitePlaced { index, seq } => {
                         (1..=4).contains(index) && *seq == entry.seq
@@ -1454,12 +1494,25 @@ impl GameState {
             }
         }
         let id_ok = |id: RollId| id != 0 && id < self.next_roll;
+        let mut active_mission = false;
         for (&id, r) in &self.roll_results {
             if !id_ok(id) {
                 return bad(format!("wynik rzutu {id} poza zakresem"));
             }
             if !outcome_ok(&r.outcome, self.next_id) {
                 return bad(format!("wynik rzutu {id}: zły wynik"));
+            }
+            if let RollOutcome::Mission {
+                scenario, active, ..
+            } = r.outcome
+            {
+                if r.owner != PlayerId::Host
+                    || active_mission
+                    || (active && scenario != self.mission.scenario)
+                {
+                    return bad(format!("niespójne losowanie misji {id}"));
+                }
+                active_mission = active;
             }
         }
         if let Some(a) = &self.attack
@@ -1497,6 +1550,13 @@ impl GameState {
                 }
                 RollSpec::Index { n } => *n >= 1,
                 RollSpec::FirstPlayer => true,
+                RollSpec::Mission => {
+                    p.owner == PlayerId::Host
+                        && self.phase == Phase::Setup
+                        && self.first_player.is_none()
+                        && self.rolls.len() == 1
+                        && !self.obstacles.started()
+                }
                 RollSpec::Attack { count } | RollSpec::Defense { count } => {
                     (1..=crate::rules::MAX_ATTACK_DICE).contains(count)
                 }
@@ -1704,6 +1764,9 @@ fn outcome_ok(outcome: &RollOutcome, next_id: ObjectId) -> bool {
             faces.len() <= usize::from(MAX_DICE) && faces.iter().all(|f| color.has_face(*f))
         }
         RollOutcome::Index { n, value } => *n != 0 && value < n,
+        RollOutcome::Mission { scenario, draw, .. } => {
+            *draw > 0 && crate::rules::mission::XWA_MISSIONS.contains(scenario)
+        }
         RollOutcome::FirstPlayer { host, guest, .. } => first_player_faces_ok(host, guest),
         RollOutcome::Damage { ship, cards, .. } => {
             ship_id_ok(*ship, next_id) && damage_cards_ok(cards)

@@ -539,15 +539,14 @@ pub(crate) fn exec(state: &mut GameState, fx: &mut Effects, i: usize, s: &Step) 
         }
         Step::PinpointTractorArray => {
             let id = f.src.ship;
-            let first = !state.abilities.tractored_this_round.contains(&id)
-                && state
-                    .ship(id)
-                    .is_some_and(|s| !super::super::tokens::tractored(s));
-            give(state, f.owner, id, Token::Tractor, fx);
+            // Koszt Pinpoint ma własną kontynuację po obrocie wieżyczki.
+            // Zwykłe gained dodałoby drugą decyzję do kolejki.
+            let gained = state
+                .ships
+                .get_mut(&id)
+                .is_some_and(|ship| gain(ship, id, Token::Tractor, fx));
             // Holowanie w Salvage wyklucza beczkę i dopalacz, ale nie obrót.
-            let move_after = first
-                && state.ship(id).is_some_and(super::super::tokens::tractored)
-                && state.mission.towing(id).is_none();
+            let move_after = gained && super::steps_move::first_tractor(state, id, 1);
             Flow::Wait(
                 f.owner,
                 Wait::Action {

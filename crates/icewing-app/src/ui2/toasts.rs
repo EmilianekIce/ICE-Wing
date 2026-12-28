@@ -1,8 +1,8 @@
 //! Komunikaty (D3, D7, krok UI.3) w regionie `Layout::toasts` (P-D4: lewy górny róg wolnego
 //! stołu, pod eskadrą przeciwnika, przy kolejce; tam w widoku gry jest blat, nie mata).
 //! Źródła: `Game::toasts` (odrzucenia zasad, kolizje, sieć; jak dawniej w `hud.rs::toasts`)
-//! oraz, **gdy dziennik jest schowany**, akcje przeciwnika z dziennika jako krótkie zdarzenia
-//! i jego wiadomości czatu z nazwą gracza, żeby gracz bez dziennika widział, co zrobił
+//! oraz, **gdy dziennik jest schowany**, akcje przeciwnika z dziennika jako krótkie zdarzenia,
+//! żeby gracz bez dziennika widział, co zrobił
 //! przeciwnik; rzut kośćmi skrócony do "<kto> rolls N <kolor>" (wynik jest w tacce). Najwyżej
 //! [`MAX_SHOWN`] naraz, tekst zawijany do 2 linii, każdy [`LIFE_SECS`] s (dłużej, gdy źródło
 //! tak chce). Nowy wjeżdża z góry, stare zjeżdżają w dół i gasną.
@@ -84,13 +84,12 @@ impl ToastFeed {
 /// Zdarzenie przeciwnika z wpisu logu do toastu (tytuł, treść).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Opponent {
-    Chat(String),
     Event(String, String),
     /// Rzut kośćmi: liczba i kolor (toast "<kto> rolls N <kolor>").
     Roll(usize, DieColor),
 }
 
-/// Toasty z wpisów logu przeciwnika o `seq` w `(from, to]`. Czat: tekst wiadomości;
+/// Toasty z wpisów logu przeciwnika o `seq` w `(from, to]`. Czat ma własny panel.
 /// ujawnienie rzutu kośćmi: liczba i kolor kości (wynik z `st.roll_results`); pozostałe:
 /// wiersze dziennika tego wpisu (akcje i alerty) bez przedrostka gracza, pierwszy jako tytuł,
 /// drugi jako treść. Wpisy bez wierszy (kroki techniczne rzutu) i zapowiedź rzutu nic nie dają
@@ -110,20 +109,18 @@ pub fn opponent_events(
             continue;
         }
         match action {
-            Action::Chat { text } => {
-                out.push(Opponent::Chat(text.clone()));
-                continue;
-            }
+            Action::Chat { .. } => continue,
             // Zapowiedź rzutu ("rolls 3 green dice..."): wynik przychodzi osobnym wpisem.
             Action::RollCommit { .. } => continue,
-            // Wynik rzutu kośćmi: sama liczba i kolor (ścianki są w tacce). Przerzut, losowanie
-            // i rzut o pierwszego gracza idą zwykłą drogą (wiersz dziennika).
             Action::RollReveal { roll, .. } => {
-                if let Some(RollOutcome::Dice { color, faces }) =
-                    st.roll_results.get(roll).map(|r| &r.outcome)
-                {
-                    out.push(Opponent::Roll(faces.len(), *color));
-                    continue;
+                match st.roll_results.get(roll).map(|r| &r.outcome) {
+                    // Wynik losowania misji dostają obaj gracze także przy otwartym dzienniku.
+                    Some(RollOutcome::Mission { .. }) => continue,
+                    Some(RollOutcome::Dice { color, faces }) => {
+                        out.push(Opponent::Roll(faces.len(), *color));
+                        continue;
+                    }
+                    _ => {}
                 }
             }
             _ => {}
@@ -169,7 +166,6 @@ fn collect_opponent(feed: &mut ToastFeed, s: &Session, game: &Game, journal_show
         .unwrap_or_else(|| t::player(s.me().opponent()));
     for ev in opponent_events(st, &log, &game.journal, &who, s.me(), from, st.seq) {
         match ev {
-            Opponent::Chat(text) => feed.push(ToastKind::Chat, who.clone(), text, LIFE_SECS),
             Opponent::Event(title, body) => feed.push(ToastKind::Event, title, body, LIFE_SECS),
             Opponent::Roll(n, color) => feed.push(
                 ToastKind::Event,
@@ -340,13 +336,10 @@ mod tests {
         let out = opponent_events(&st, &log, &journal, "P2", PlayerId::Host, 1, 6);
         assert_eq!(
             out,
-            vec![
-                Opponent::Chat("gl hf".into()),
-                Opponent::Event(
-                    "#5 Vader revealed 3 bank right".into(),
-                    "#5 Vader: stressed: red maneuver replaced".into()
-                ),
-            ]
+            vec![Opponent::Event(
+                "#5 Vader revealed 3 bank right".into(),
+                "#5 Vader: stressed: red maneuver replaced".into()
+            ),]
         );
         // Gość widzi akcje hosta, nie swoje.
         let guest = opponent_events(&st, &log, &journal, "P1", PlayerId::Guest, 0, 5);

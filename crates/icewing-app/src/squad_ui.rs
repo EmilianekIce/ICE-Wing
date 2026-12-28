@@ -1,4 +1,4 @@
-//! Eskadry: stan importu listy XWS (okno: `ui2\import.rs`, krok UI.6).
+//! Stan importu eskadry z linku YASB albo listy XWS (okno w `ui2/import.rs`).
 //! Karty statków (pilot, ulepszenia, liczniki, obracanie) są w `ui2\card_dock.rs`.
 
 use bevy::prelude::*;
@@ -6,6 +6,8 @@ use bevy_egui::egui;
 use icewing_core::squad::Difficulty;
 use icewing_core::state::GameId;
 use icewing_core::xws::{Resolved, SquadList};
+use icewing_data::yasb::links::{LinkIndex, looks_like_link};
+use icewing_update::Store;
 
 use crate::pack::Pack;
 use crate::text as t;
@@ -28,14 +30,58 @@ pub struct ImportState {
     pub set: Option<String>,
     /// Ostatnia wystawiona lista gracza w tej partii, do potwierdzenia w Obstacles.
     pub obstacles: Option<(GameId, Vec<String>)>,
-    key: Option<(String, Option<String>, [u8; 32])>,
+    key: Option<ImportKey>,
+    pub links: LinkCache,
     result: Option<Result<(SquadList, Resolved), String>>,
+}
+
+#[derive(PartialEq)]
+struct ImportKey {
+    text: String,
+    set: Option<String>,
+    data_hash: [u8; 32],
+    yasb_sha: [u8; 20],
+}
+
+/// Indeks powstaje przy pierwszym linku, również gdy wersję kart narzucił host.
+#[derive(Default)]
+pub struct LinkCache {
+    index: Option<([u8; 20], LinkIndex)>,
+}
+
+impl LinkCache {
+    pub fn import(
+        &mut self,
+        text: &str,
+        pack: &Pack,
+        set: Option<&str>,
+    ) -> Result<(SquadList, Resolved), String> {
+        let data = pack.data().ok_or(t::NO_DATA_FOR_IMPORT)?;
+        if !looks_like_link(text) {
+            return icewing_data::squad::import(text, data, set).map_err(|e| e.to_string());
+        }
+        let sha = pack.active.yasb_sha;
+        if let Some((cached, index)) = &self.index
+            && *cached == sha
+        {
+            return index.import(text, data, set);
+        }
+        let index = Store::yasb_links(data, pack.store_dir.as_deref(), pack.dir.as_deref())?;
+        let result = index.import(text, data, set);
+        self.index = Some((sha, index));
+        result
+    }
 }
 
 impl ImportState {
     /// Rozwiązuje listę ponownie, gdy zmienił się tekst, zestaw punktów albo dane.
     pub fn refresh(&mut self, pack: &Pack) {
-        let key = (self.text.clone(), self.set.clone(), pack.active.data_hash);
+        let key = ImportKey {
+            text: self.text.clone(),
+            set: self.set.clone(),
+            data_hash: pack.active.data_hash,
+            yasb_sha: pack.active.yasb_sha,
+        };
         if self.key.as_ref() == Some(&key) {
             return;
         }
@@ -43,11 +89,7 @@ impl ImportState {
         self.result = if self.text.trim().is_empty() {
             None
         } else {
-            Some(match pack.data() {
-                Some(d) => icewing_data::squad::import(&self.text, d, self.set.as_deref())
-                    .map_err(|e| e.to_string()),
-                None => Err(t::NO_DATA_FOR_IMPORT.into()),
-            })
+            Some(self.links.import(&self.text, pack, self.set.as_deref()))
         };
     }
 

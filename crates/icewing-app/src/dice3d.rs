@@ -1381,13 +1381,18 @@ pub struct DicePlugin {
 
 impl Plugin for DicePlugin {
     fn build(&self, app: &mut App) {
+        #[cfg(not(target_arch = "wasm32"))]
+        use std::time::SystemTime;
+        #[cfg(target_arch = "wasm32")]
+        use web_time::SystemTime;
+
         app.insert_resource(DiceTable {
             freeze_at: self.freeze_at,
             seed: if self.freeze_at.is_some() {
                 0
             } else {
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
+                SystemTime::now()
+                    .duration_since(SystemTime::UNIX_EPOCH)
                     .map_or(0, |d| d.as_nanos() as u64)
             },
             ..default()
@@ -1415,7 +1420,7 @@ type FaceUvs = dyn Fn(usize) -> [[f32; 2]; 3];
 /// Plik paczki do odczytu wprost (modele kości są potrzebne od pierwszej klatki).
 fn read_pack_file(pack: &Pack, key: &str) -> Option<Vec<u8>> {
     let rel = pack.media_file(key)?;
-    std::fs::read(pack.dir.as_ref()?.join(rel)).ok()
+    crate::media::read_file(pack.dir.as_ref()?.join(rel)).ok()
 }
 
 fn load_model<T>(
@@ -1488,7 +1493,6 @@ fn setup_dice(
                 image,
                 material: mat.clone(),
                 fallback_color,
-                done: false,
             });
         }
         fallback.push(Look {
@@ -1609,7 +1613,6 @@ fn make_look(
             image,
             material: mat.clone(),
             fallback_color: Color::srgb_u8(base[0], base[1], base[2]),
-            done: false,
         });
         Look {
             kind: ModelKind::Infinite,

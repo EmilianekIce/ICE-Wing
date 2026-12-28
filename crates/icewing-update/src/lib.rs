@@ -14,21 +14,23 @@
 #![forbid(unsafe_code)]
 
 mod fetch;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod release;
 mod state;
 mod store;
 mod update;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use fetch::GithubFetcher;
 pub use fetch::{
-    API_URL, Endpoints, FetchError, Fetcher, GithubFetcher, MAX_FILE, MAX_REFS, RAW_BASE, REFS_URL,
-    USER_AGENT, YASB_BRANCH, YASB_DIR, YASB_REPO, find_master_sha,
+    API_URL, Endpoints, FetchError, Fetcher, MAX_FILE, MAX_REFS, RAW_BASE, REFS_URL, USER_AGENT,
+    YASB_BRANCH, YASB_DIR, YASB_REPO, find_master_sha,
 };
 pub use state::{Counts, Origin, STATE_FILE, STATE_SCHEMA, State, VersionInfo};
 pub use store::{Active, KEEP_RECENT, MIN_CHECK_INTERVAL, Store, StoreError};
-pub use update::{
-    UpdateOutcome, check_now, fetch_exact, spawn_check, spawn_check_with, spawn_fetch_exact,
-    spawn_fetch_exact_with,
-};
+pub use update::{UpdateOutcome, check_now, fetch_exact};
+#[cfg(not(target_arch = "wasm32"))]
+pub use update::{spawn_check, spawn_check_with, spawn_fetch_exact, spawn_fetch_exact_with};
 
 use std::path::PathBuf;
 
@@ -106,8 +108,12 @@ pub fn format_time(secs: u64) -> String {
 }
 
 pub(crate) fn system_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    #[cfg(not(target_arch = "wasm32"))]
+    use std::time as clock;
+    #[cfg(target_arch = "wasm32")]
+    use web_time as clock;
+    clock::SystemTime::now()
+        .duration_since(clock::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
 }

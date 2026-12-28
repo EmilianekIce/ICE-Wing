@@ -10,7 +10,9 @@ use std::collections::VecDeque;
 use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::{Arc, Mutex, mpsc};
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::Mutex;
+use std::sync::{Arc, mpsc};
 
 use crate::{
     args::Args,
@@ -89,15 +91,23 @@ impl Lens {
 #[derive(Component)]
 pub struct ObserverCamera;
 
-/// Wall-clock time is live metadata and must not create replay steps.
+/// The clock and mat are live metadata and must not create replay steps.
 #[derive(serde::Serialize, serde::Deserialize)]
 enum LiveUpdate {
     Frames(Vec<Packet>),
     Clock(MatchClock),
+    Mat(String),
+    #[cfg(target_arch = "wasm32")]
+    #[serde(skip)]
+    Reset(Vec<Packet>),
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Resource)]
 struct InputPipe(Mutex<mpsc::Receiver<LiveUpdate>>);
+#[cfg(target_arch = "wasm32")]
+#[derive(Resource)]
+struct InputPipe;
 
 #[derive(Resource, Default)]
 struct Director {
@@ -296,7 +306,11 @@ pub fn record_names(path: &std::path::Path, state: &icewing_core::GameState, nam
         players: PlayerId::ALL.map(|id| names.get(id).to_owned()),
     };
     if let Ok(bytes) = serde_json::to_vec(&data) {
-        let _ = std::fs::write(path.with_extension("iceplayers"), bytes);
+        #[cfg(target_arch = "wasm32")]
+        use icewing_web_io::write;
+        #[cfg(not(target_arch = "wasm32"))]
+        use std::fs::write;
+        let _ = write(path.with_extension("iceplayers"), bytes);
     }
 }
 
@@ -305,7 +319,7 @@ fn replay_names(
     id: icewing_core::state::GameId,
     alias: Option<&str>,
 ) -> PlayerNames {
-    let stored = std::fs::read(path.with_extension("iceplayers"))
+    let stored = crate::profile::read(path.with_extension("iceplayers"))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<MatchNames>(&bytes).ok())
         .filter(|data| data.id == id);
@@ -323,8 +337,18 @@ fn replay_names(
     names
 }
 
+#[cfg(any(test, target_arch = "wasm32"))]
+fn valid_archive_path(path: &std::path::Path) -> bool {
+    path.parent() == Some(std::path::Path::new("profile/saves"))
+        && path.extension().is_some_and(|ext| ext == "icesave")
+}
+
 fn archive(path: &std::path::Path, viewer: &mut Director, args: &Args) -> io::Result<()> {
-    let save = SaveFile::from_bytes(&std::fs::read(path)?).map_err(io::Error::other)?;
+    #[cfg(target_arch = "wasm32")]
+    if !valid_archive_path(path) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let save = SaveFile::from_bytes(&crate::profile::read(path)?).map_err(io::Error::other)?;
     let names = replay_names(path, save.snapshot.game_id, args.name.as_deref());
     let (_, frames) = bridge::Projection::history(save, &names, usize::MAX)?;
     viewer.replay = true;
@@ -422,9 +446,10 @@ fn controls(keys: Res<ButtonInput<KeyCode>>, mut d: ResMut<Director>, mut lens: 
 fn ingest(
     pipe: Option<Res<InputPipe>>,
     mut viewer: ResMut<Director>,
+    mut settings: ResMut<crate::data_update::AppSettings>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let Some(pipe) = pipe else {
+    let Some(_pipe) = pipe else {
         return;
     };
     // Keep confirmed maneuvers and their immediate follow-up actions legible
@@ -445,11 +470,28 @@ fn ingest(
     {
         return;
     }
-    let rx = pipe.0.lock().unwrap();
+    #[cfg(not(target_arch = "wasm32"))]
+    let rx = _pipe.0.lock().unwrap();
+    #[cfg(not(target_arch = "wasm32"))]
+    let next_update = || rx.try_recv();
+    #[cfg(target_arch = "wasm32")]
+    let next_update = bridge::next_update;
     // Give each confirmed action a chance to appear, even in a short burst.
     for _ in 0..8 {
-        match rx.try_recv() {
+        match next_update() {
+            #[cfg(target_arch = "wasm32")]
+            Ok(LiveUpdate::Reset(frames)) => {
+                viewer.history.clear();
+                viewer.shown = None;
+                viewer.clock = None;
+                for frame in frames {
+                    viewer.push(frame);
+                }
+                viewer.live();
+            }
             Ok(LiveUpdate::Clock(clock)) => viewer.clock = Some(clock),
+            // This process has its own in-memory settings, without profile persistence.
+            Ok(LiveUpdate::Mat(id)) => settings.mat = id,
             Ok(LiveUpdate::Frames(updates)) => {
                 let highlight = updates.len() > 1
                     || updates
@@ -463,6 +505,10 @@ fn ingest(
                 }
             }
             Err(mpsc::TryRecvError::Disconnected) => {
+                #[cfg(target_arch = "wasm32")]
+                bridge::observer_error(
+                    "Could not read the public game feed. Reopen the observer from the game menu.",
+                );
                 exit.write(AppExit::Success);
                 return;
             }
@@ -492,26 +538,44 @@ pub fn run(mut app: App, args: &Args, pack_dir: Option<PathBuf>, profile: Profil
     };
     if let Some(file) = args.observe_save.as_ref() {
         if let Err(e) = archive(file, &mut viewer, args) {
+            #[cfg(not(target_arch = "wasm32"))]
             eprintln!("Observer: {e}");
+            #[cfg(target_arch = "wasm32")]
+            bridge::observer_error(match e.kind() {
+                io::ErrorKind::NotFound => {
+                    "This save is no longer available. Open another replay from the game."
+                }
+                io::ErrorKind::PermissionDenied => {
+                    "Enable storage for this site and reopen the replay from the game."
+                }
+                _ => {
+                    "This replay could not be opened. The save may be damaged or from an incompatible version."
+                }
+            });
             return ExitCode::FAILURE;
         }
     } else {
-        let (tx, rx) = mpsc::sync_channel(32);
-        app.insert_resource(InputPipe(Mutex::new(rx)));
-        std::thread::spawn(move || {
-            let mut input = io::stdin().lock();
-            let Ok(initial) = bridge::read_initial(&mut input) else {
-                return;
-            };
-            if tx.send(LiveUpdate::Frames(initial)).is_err() {
-                return;
-            }
-            while let Ok(update) = bridge::read_live(&mut input) {
-                if tx.send(update).is_err() {
-                    break;
+        #[cfg(target_arch = "wasm32")]
+        app.insert_resource(InputPipe);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let (tx, rx) = mpsc::sync_channel(32);
+            app.insert_resource(InputPipe(Mutex::new(rx)));
+            std::thread::spawn(move || {
+                let mut input = io::stdin().lock();
+                let Ok(initial) = bridge::read_initial(&mut input) else {
+                    return;
+                };
+                if tx.send(LiveUpdate::Frames(initial)).is_err() {
+                    return;
                 }
-            }
-        });
+                while let Ok(update) = bridge::read_live(&mut input) {
+                    if tx.send(update).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
     }
     let cards = crate::data_update::CardData::init(&crate::data_update::DataOptions {
         profile_dir: &profile.dir,
@@ -574,6 +638,23 @@ pub fn run(mut app: App, args: &Args, pack_dir: Option<PathBuf>, profile: Profil
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_replay_only_accepts_local_public_saves() {
+        use std::path::Path;
+        assert!(valid_archive_path(Path::new(
+            "profile/saves/host-123.icesave"
+        )));
+        for path in [
+            "profile/host.key",
+            "profile/saves/host-123.icesecret",
+            "profile/saves/../host.icesave",
+            "pack/data/file.icesave",
+            "/profile/saves/file.icesave",
+        ] {
+            assert!(!valid_archive_path(Path::new(path)));
+        }
+    }
     fn packet(round: u16) -> Packet {
         let mut state = icewing_core::GameState::new(Default::default());
         state.round = round;

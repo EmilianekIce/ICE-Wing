@@ -1,6 +1,6 @@
 # Third-party assets in ICE-Wing
 
-ICE-Wing is an unofficial fan project. The pack for ICE-Wing 0.3.0 (protocol 28) includes card images, ship models, playmats, tokens and other materials from the projects listed below. The portable edition embeds the pack in the game executable. After launching the game, players can find the asset index in `pack/media/index.json` and the data source versions in `pack/manifest.json`.
+ICE-Wing is an unofficial fan project. The pack for ICE-Wing 0.5.0 (protocol 32) includes card images, ship models, playmats, tokens and other materials from the projects listed below. The portable edition embeds the pack in the game executable. The web edition downloads assets from the same pack as needed. The source manifest and media index in the extracted desktop bundle are `pack/manifest.json` and `pack/media/index.json`.
 
 **License scope.** [GPL-3.0-only](../LICENSE) covers the ICE-Wing code. The rights to the Star Wars brand, the X-Wing game, illustrations, card text, symbols, ship designs and models remain with their respective owners, including Lucasfilm Ltd., Disney, Fantasy Flight Games, Atomic Mass Games and the individual creators. This project operates independently of those parties.
 
@@ -8,7 +8,7 @@ ICE-Wing is an unofficial fan project. The pack for ICE-Wing 0.3.0 (protocol 28)
 
 ## Artwork and models
 
-The pack's `media` directory contains 2707 asset files and one index. The counts below refer to files, including alternate artwork, card backs and textures. A single card or ship may have several files.
+The pack's `media` directory contains 2,740 asset files and one index. The counts below refer to files, including alternate artwork, card backs and textures. A single card or ship may have several files.
 
 | Source | Materials used | Files |
 |---|---|---:|
@@ -16,6 +16,7 @@ The pack's `media` directory contains 2707 asset files and one index. The counts
 | [Project Goldenrod, SogeMoge, branch 2.0-legacy](https://github.com/SogeMoge/x-wing2.0-project-goldenrod/tree/2.0-legacy/src/images/En) | 89 pilot images and 11 upgrade images | 100 |
 | [X-Wing mod for Tabletop Simulator, JohnnyCheese and contributors](https://github.com/JohnnyCheese/TTS_X-Wing2.0/tree/8a0fccbc6a804ae700951b9fcce958cf5926e290/assets) | Ships, textures and silhouette icons (562), dials and maneuvers (311), obstacles (167), tokens (141), bases and pegs (94), dice (31), playmats and tiles (29), bombs (12) | 1347 |
 | [X-Wing Miniatures Font](https://github.com/geordanr/xwing-miniatures-font) via the mod | Fonts for symbols and ship silhouettes | 2 |
+| [ICE-Wing Special Operatives scripts](scripts/special_ops/build.py) | 8 ship models, 8 textures, 8 files locating engines and weapons, 9 silhouettes | 33 |
 
 We attributed the Goldenrod images by comparing the filenames in both sources with this pack's index. The manifest lists the Goldenrod branches without revision numbers. We saved 760 card images as PNG and 598 as JPEG. We reduced the size of some images. Conversion to JPEG gave transparent corners a dark background. Legacy images supplement the artwork. XWA remains the active points set.
 
@@ -36,9 +37,19 @@ The protocol 26 pack contained 2626 media assets. Version 0.2.0 retains them and
 
 The [tabletop model audit](tts-audit.md) describes the source models, conversion checks and remaining gaps. The additional icons and models come from the same `assets` directory for which we could not confirm license coverage. The card images, fonts, base data and bundled YASB snapshot are unchanged.
 
+<a id="special-operatives-in-the-development-build"></a>
+
+## Special Operatives in 0.5.0
+
+The 0.5.0 pack retains all 2,707 media assets from 0.4.0 and adds 33 files for Special Operatives. The Resistance Racer has five pilot-specific silhouettes and one common icon. The card images, points tables and YASB snapshot are unchanged. The card programs now let Skilled Bombardier adjust a drop granted by another card outside the System Phase.
+
+The eight additional meshes, paint atlases and base silhouettes are generated from the [ICE-Wing model scripts](scripts/special_ops/build.py). Visual references include the [XWA Special Operatives cards](https://www.xwing.life/content/pnp-special-ops.pdf), the [First Order and Resistance preview](https://oab7cmlczg0okrdz.public.blob.vercel-storage.com/news/SPECIAL%20OPS%20Nov%206%20Preview%20Article.pdf), [the Marauder](https://www.starwars.com/news/ships-of-the-galaxy-the-marauder), the [Sheathipede](https://www.starwars.com/databank/sheathipede-class-shuttle), [TIE Brute](https://www.starwars.com/databank/tie-brute) and the [Black](https://www.starwars.com/databank/black-ace), [Blue](https://www.starwars.com/databank/blue-ace), [Green](https://www.starwars.com/databank/green-ace), [Red](https://www.starwars.com/databank/red-ace) and [Yellow](https://www.starwars.com/databank/yellow-ace) Ace entries. The reference images are not distributed with the models. Details out of view and some dimensions are estimates.
+
+The four new engine cues combine original OpenAI Sound flybys with the project's existing bomber, hauler, droid and racer effects. The in-game files are mono Ogg Vorbis at 48 kHz. All five racers share the racer cue at different playback speeds.
+
 ## Card data and rules
 
-| Source | Use in ICE-Wing 0.2.0 | Licensing information |
+| Source | Use in ICE-Wing 0.5.0 | Licensing information |
 |---|---|---|
 | [xwing-data2 3.9.1](https://github.com/xwingtmg/xwing-data2/tree/0dc446f936e8a3f586195e372e5c31d6a62b78d4) | Base data for ships, pilots, upgrades, conditions, factions and the damage deck | © 2018 Guido Kessels, [MIT](../LICENSES/xwing-data2-MIT.txt). The project's README separately identifies the rights holders for the game's text and images. |
 | [YASB 2.5](https://github.com/raithos/xwing/tree/59e296d4ebb67c1b3cd5425c896dbac9e23f0f7b) | A snapshot of `cards-common.coffee` and `cards-en.coffee` that updates the base data | © 2012 Geordan Rosario, [MIT](../LICENSES/YASB-MIT.txt). The original `LICENSE` file is also included alongside the snapshot. |
@@ -46,6 +57,10 @@ The [tabletop model audit](tts-audit.md) describes the source models, conversion
 | [FlyCasual](https://github.com/Sandrem/FlyCasual/tree/c5ed93ae) | Logic for some rules rewritten in Rust. [Scope and differences](flycasual-port.md) | © 2018 Sandrem, [MIT](../LICENSES/FlyCasual-MIT.txt). |
 
 This description covers the data supplied in the pack. After a card data update, players may be using a newer YASB snapshot. See [data sources](sources.md) and [pack format](pack-format.md) for details.
+
+## Rust dependencies
+
+The release includes `LICENSES/Rust-dependencies.txt` for desktop and web builds. The [inventory script](scripts/rust-licenses.py) found 624 distinct external package versions across the three builds, including 546 for Windows, 573 for Linux and 487 for WebAssembly. A package can appear on multiple platforms. The desktop dependency lists match 0.4.0. The web build adds 22 package versions. The inventory includes 538 distinct texts and notices. For 35 packages without a root license file it uses standard license texts based on the Cargo metadata.
 
 ## Fonts
 

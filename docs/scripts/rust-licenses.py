@@ -2,7 +2,7 @@
 
 Run from the root of ICE-Wing with Python 3.11+, fontTools, Cargo and
 ripgrep (rg). Use --check to verify an existing inventory without writing.
-Run after fetching the locked dependencies for both release targets.
+Run after fetching the locked dependencies for all release targets.
 Review notices and bundled third-party content whenever dependencies change.
 """
 import argparse
@@ -17,7 +17,11 @@ import xml.etree.ElementTree as ET
 from fontTools.ttLib import TTFont
 
 
-TARGETS = {"x86_64-pc-windows-msvc": "Windows", "x86_64-unknown-linux-gnu": "Linux"}
+TARGETS = {
+    "x86_64-pc-windows-msvc": "Windows",
+    "x86_64-unknown-linux-gnu": "Linux",
+    "wasm32-unknown-unknown": "Web",
+}
 ROOT_FILE = re.compile(
     r"^(?:licen[sc]e|copying|unlicen[sc]e|notice|copyright|patents|ofl|authors|credits|"
     r"third.party|thirdparty|mit-license|apache-license)([. _-]|$)", re.I
@@ -39,9 +43,10 @@ EXTRA = {
 }
 HEADER = """ICE-Wing - Rust dependency licenses and third-party notices
 
-Build features: portable, self-update
+Desktop features: portable, self-update
 Windows: x86_64-pc-windows-msvc
 Linux: x86_64-unknown-linux-gnu
+Web: wasm32-unknown-unknown (default features)
 
 This inventory follows the locked normal dependency graph for icewing-app.
 It includes transitive dependencies and some compile-time components.
@@ -60,10 +65,12 @@ def packages():
     result = defaultdict(list)
     for target, label in TARGETS.items():
         cmd = [
-            "cargo", "tree", "-p", "icewing-app", "--features", "portable,self-update",
+            "cargo", "tree", "-p", "icewing-app",
             "--target", target, "--locked", "--offline", "--prefix", "none",
             "-e", "normal", "-f", "{p}",
         ]
+        if label != "Web":
+            cmd.extend(["--features", "portable,self-update"])
         for line in subprocess.check_output(cmd, encoding="utf-8").splitlines():
             match = re.match(r"([a-zA-Z0-9_-]+) v([^ ]+)", line)
             if not match:
@@ -124,6 +131,7 @@ def render(graph):
         "MIT-0": read("encase", "LICENSE"),
         "MIT": read("bevy", "LICENSE-MIT"),
         "BSL-1.0": read("error-code", "LICENSE"),
+        "Unlicense": read("aho-corasick", "UNLICENSE"),
     }
     ofl = read("epaint_default_fonts", "fonts/OFL.txt")
     chromium = read("ring", "LICENSE-BoringSSL").split(

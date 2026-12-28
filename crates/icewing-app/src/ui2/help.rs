@@ -151,6 +151,7 @@ mod tests {
                 .any(|r| r.0 == "Shift+Tab" && r.1 == t::KEY_PREV_SHIP)
         );
         assert!(rows.iter().any(|r| r.0 == "F1" && r.1 == t::KEY_HELP));
+        assert!(rows.iter().any(|r| r.0 == "F" && r.1 == t::KEY_FOCUS));
         assert!(!rows.iter().any(|r| r.0 == "NumpadEnter"));
         // Każde polecenie z tabeli ma wiersz.
         for b in hotkeys::BINDINGS {

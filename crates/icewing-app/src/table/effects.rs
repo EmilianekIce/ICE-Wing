@@ -24,6 +24,70 @@ use crate::ui2::anim::UiClock;
 #[derive(Component)]
 pub(super) struct HullPivot;
 
+/// Punkty zapisane przez generator modeli w milimetrach lokalnych. Starsza
+/// paczka lub samodzielnie dołączona siatka nadal korzysta z pomiaru kadłuba.
+#[derive(Component, serde::Deserialize)]
+pub(super) struct Rig {
+    vertices: usize,
+    engines: Vec<Nozzle>,
+    guns: Vec<[f32; 3]>,
+    aft: Vec<[f32; 3]>,
+}
+
+#[derive(serde::Deserialize)]
+struct Nozzle {
+    position: [f32; 3],
+    radius: f32,
+    rgb: [u8; 3],
+}
+
+impl Rig {
+    pub(super) fn load(pack: &Pack, model: &str) -> Option<Self> {
+        let path = pack.dir.as_ref()?.join(model).with_file_name("mounts.json");
+        const MAX_BYTES: usize = 16_384;
+        #[cfg(not(target_arch = "wasm32"))]
+        if path.metadata().ok()?.len() > MAX_BYTES as u64 {
+            return None;
+        }
+        let bytes = crate::media::read_file(path).ok()?;
+        if bytes.len() > MAX_BYTES {
+            return None;
+        }
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    fn apply(&self, hull: &mut Hull, count: usize) -> bool {
+        let anchors = self
+            .engines
+            .iter()
+            .map(|e| &e.position)
+            .chain(&self.guns)
+            .chain(&self.aft);
+        if count != self.vertices
+            || !(1..=12).contains(&self.engines.len())
+            || self.guns.len() + self.aft.len() > 24
+            || self.engines.iter().any(|e| !(0.1..=6.).contains(&e.radius))
+            || !anchors.flatten().all(|v| v.abs() < 150.)
+        {
+            return false;
+        }
+        let point = |p: &[f32; 3]| hull.pose.transform_point(Vec3::from_array(*p) / 17.2945);
+        hull.motors = self.engines.iter().map(|e| point(&e.position)).collect();
+        hull.nozzles = self
+            .engines
+            .iter()
+            .map(|e| {
+                let rgb = Vec3::from_array(e.rgb.map(f32::from)) / 255.;
+                let light = rgb * rgb * 2.95;
+                (e.radius, Color::linear_rgb(light.x, light.y, light.z))
+            })
+            .collect();
+        hull.ports = self.guns.iter().map(point).collect();
+        hull.aft = self.aft.iter().map(point).collect();
+        true
+    }
+}
+
 /// Punkty w milimetrach układu kadłuba. Siatki konfiguracji mają własne
 /// wymiary, a rozpiętość skrzydeł bywa większa niż bok podstawki.
 #[derive(Component)]
@@ -34,8 +98,10 @@ pub(super) struct Hull {
     radius: f32,
     tips: [Vec3; 2],
     motors: Vec<Vec3>,
+    nozzles: Vec<(f32, Color)>,
     mounts: &'static [gunnery::Mount],
     ports: Vec<Vec3>,
+    aft: Vec<Vec3>,
 }
 
 impl Hull {
@@ -69,8 +135,10 @@ impl Hull {
             radius,
             tips,
             motors: Vec::new(),
+            nozzles: Vec::new(),
             mounts: &[],
             ports: Vec::new(),
+            aft: Vec::new(),
         })
     }
 
@@ -97,6 +165,7 @@ pub(super) fn measure_hulls(
     pivots: Query<&ChildOf, With<HullPivot>>,
     profiles: Query<(&Ship, Option<&Hull>)>,
     moving_parts: Query<(), Changed<super::configuration::Variant>>,
+    rigs: Query<&Rig>,
 ) {
     for (entity, model, pose, parent) in &models {
         let Ok(pivot) = pivots.get(parent.parent()) else {
@@ -115,16 +184,19 @@ pub(super) fn measure_hulls(
                 .and_then(|v| v.as_float3())
             && let Some(mut hull) = Hull::measure(model.0.id(), data, pose)
         {
-            hull.motors = engines::sockets(
-                spec.ship.as_deref().unwrap_or_default(),
-                data,
-                pose,
-                hull.center,
-            );
             let key = spec.ship.as_deref().unwrap_or_default();
             if pose.scale.x > 1. {
                 hull.mounts = gunnery::verified(key, mesh);
-                hull.ports = gunnery::muzzle_points(key, data, *pose, hull.center);
+            }
+            if !(pose.scale.x > 1.
+                && rigs
+                    .get(entity)
+                    .is_ok_and(|rig| rig.apply(&mut hull, data.len())))
+            {
+                hull.motors = engines::sockets(key, data, pose, hull.center);
+                if pose.scale.x > 1. {
+                    hull.ports = gunnery::muzzle_points(key, data, *pose, hull.center);
+                }
             }
             commands.entity(ship).insert(hull);
         }
@@ -606,11 +678,13 @@ impl Salvo {
                 // i pokazujemy ogień od strony celu nad kadłubem.
                 return center + rot * Vec3::Y * (0.39 * h.radius) + forward * 5.;
             }
-            if !self.weapon.ordnance()
-                && !h.ports.is_empty()
-                && (rot * Vec3::NEG_Z).dot(forward) > 0.
-            {
-                return world(h.ports[n % h.ports.len()]);
+            let ports = if (rot * Vec3::NEG_Z).dot(forward) > 0. {
+                &h.ports
+            } else {
+                &h.aft
+            };
+            if !self.weapon.ordnance() && !ports.is_empty() {
+                return world(ports[n % ports.len()]);
             }
         }
         let side = if n.is_multiple_of(2) { -1. } else { 1. };
@@ -1031,6 +1105,60 @@ pub(super) fn salvos(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "wymaga ICEWING_TEST_PACK z modelami Special Operatives"]
+    fn special_operatives_rigs_match_the_exported_meshes() {
+        use bevy::mesh::{Indices, PrimitiveTopology};
+        let pack = Pack {
+            dir: Some(std::env::var_os("ICEWING_TEST_PACK").unwrap().into()),
+            ..default()
+        };
+        let scale = Transform::from_scale(Vec3::splat(17.2945));
+        for (ship, engines, front, rear) in [
+            ("firstordertierbheavy", 2, 2, 0),
+            ("omicronclassattackshuttle", 2, 7, 2),
+            ("sheathipedeiclassshuttle", 2, 2, 2),
+            ("resistanceracer/black", 3, 4, 0),
+            ("resistanceracer/blue", 2, 4, 0),
+            ("resistanceracer/green", 2, 2, 0),
+            ("resistanceracer/red", 2, 4, 0),
+            ("resistanceracer/yellow", 2, 2, 0),
+        ] {
+            let model = format!("media/ships/{ship}/model.glb");
+            let bytes = std::fs::read(pack.dir.as_ref().unwrap().join(&model)).expect(ship);
+            let glb = crate::dice3d::read_glb(&bytes).unwrap();
+            let rig = Rig::load(&pack, &model).expect(ship);
+            let mut hull = Hull::measure(AssetId::default(), &glb.positions, &scale).unwrap();
+            assert!(!rig.apply(&mut hull, glb.positions.len() + 1));
+            assert!(rig.apply(&mut hull, glb.positions.len()), "{ship}");
+            assert_eq!(hull.motors.len(), engines);
+            assert_eq!(hull.nozzles.len(), engines);
+            assert_eq!(hull.ports.len(), front);
+            assert_eq!(hull.aft.len(), rear);
+            for point in hull.ports.iter().chain(&hull.aft).chain(&hull.motors) {
+                assert!(
+                    glb.positions
+                        .iter()
+                        .any(|&v| scale.transform_point(Vec3::from_array(v)).distance(*point) < 3.),
+                    "{ship} punkt poza bryłą {point:?}"
+                );
+            }
+            if ship == "firstordertierbheavy" {
+                let mesh = Mesh::new(PrimitiveTopology::TriangleList, default())
+                    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, glb.positions)
+                    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, glb.normals)
+                    .with_inserted_indices(Indices::U32(glb.indices));
+                let mounts = gunnery::verified(ship, &mesh);
+                assert_eq!(mounts.len(), 1);
+                for (i, p) in hull.ports.iter().enumerate() {
+                    assert!(
+                        gunnery::origin(mounts[0], Quat::IDENTITY, i, scale).distance(*p) < 0.001
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn hovering_is_independent_bounded_and_stops_on_a_maneuver() {

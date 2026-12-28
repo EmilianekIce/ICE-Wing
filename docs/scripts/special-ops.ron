@@ -1,0 +1,22 @@
+// Special Operatives. Use the current YASB overlay and the eight generated models.
+(host: true, bot: true, steps: [
+    Cards(own: false, opponent: false, panel: false),
+    Setting("graphics.preset","high"),
+    Setting("mat","standard-02-dark-blue-nebula"),
+    Camera(focus: (-20.0, 44.0), heading: 0.0, pitch: 51.0, distance: 413.0),
+    Ship(ship: "omicronclassattackshuttle", pilot: "hunter-specialoperatives", at: (-88.0, 52.0), heading: 202.0),
+    Ship(ship: "firstordertierbheavy", pilot: "tormentor-specialoperatives", at: (26.0, 52.0), heading: 200.0),
+    Ship(ship: "sheathipedeiclassshuttle", pilot: "nuvovindi-specialoperatives", at: (113.0, 52.0), heading: 213.0),
+    Ship(ship: "resistanceracer", pilot: "griffhalloran-specialoperatives", at: (-132.0, -53.0), heading: 211.0),
+    Ship(ship: "resistanceracer", pilot: "torradoza-specialoperatives", at: (-66.0, -53.0), heading: 211.0),
+    Ship(ship: "resistanceracer", pilot: "hypefazon-specialoperatives", at: (0.0, -53.0), heading: 211.0),
+    Ship(ship: "resistanceracer", pilot: "freyafenris-specialoperatives", at: (66.0, -53.0), heading: 211.0),
+    Ship(ship: "resistanceracer", pilot: "bokeevil-specialoperatives", at: (132.0, -53.0), heading: 211.0),
+    Squad("ops-tormentor.json"),
+    Guest(Squad("ops-hunter.json")),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 340000, y: -360000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: -350000, y: -370000, heading: 180000)))),
+    Act(SetPhase(phase: Activation, round: 1)),
+    Sleep(4000),
+])

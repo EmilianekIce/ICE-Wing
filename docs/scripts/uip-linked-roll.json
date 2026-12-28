@@ -1,0 +1,9 @@
+{
+  "name": "Linked action",
+  "faction": "galacticempire",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {"id": "baronoftheempire", "ship": "tieadvancedv1", "upgrades": {}}
+  ]
+}

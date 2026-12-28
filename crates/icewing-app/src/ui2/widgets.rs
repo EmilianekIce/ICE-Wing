@@ -14,6 +14,25 @@ use super::anim::{self, Flash};
 use super::icons::{Sym, UiTex};
 use super::theme::{self, Theme};
 
+/// Desktop reads immediately. The browser resolves its permission prompt
+/// asynchronously and returns the result only to the requesting field.
+pub fn pasted_text(
+    clipboard: &mut bevy_egui::EguiClipboard,
+    field: &str,
+    clicked: bool,
+) -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = clipboard;
+        crate::web::paste(field, clicked)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = field;
+        clicked.then(|| clipboard.get_text().unwrap_or_default())
+    }
+}
+
 // --- Stany i kolory ---------------------------------------------------------------------------
 
 /// Stan wymuszony w galerii.
@@ -1484,9 +1503,6 @@ pub enum ToastKind {
     Rule,
     /// Zdarzenie przeciwnika.
     Event,
-    /// Wiadomość czatu (przy schowanym dzienniku).
-    #[allow(dead_code)] // UI.3: czat przy schowanym dzienniku
-    Chat,
 }
 
 /// Najwięcej linii tytułu i treści toastu.
@@ -1506,7 +1522,6 @@ pub fn toast(
     let bar = match kind {
         ToastKind::Rule => th.col.warning,
         ToastKind::Event => th.col.info,
-        ToastKind::Chat => th.col.text_muted,
     };
     ui.scope(|ui| {
         ui.multiply_opacity(t.clamp(0.0, 1.0));

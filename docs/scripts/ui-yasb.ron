@@ -1,0 +1,5 @@
+// Preview a pasted YASB link without submitting the squad.
+(host: true, bot: true, steps: [
+    TopView,
+    ImportWindow("yasb-rebels.txt"),
+])

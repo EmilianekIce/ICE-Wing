@@ -1,0 +1,15 @@
+// ICEWING_TABLE_FRAME=move:0.55
+(host: true, bot: true, steps: [
+    Setting("graphics.preset","high"),
+    Cards(own: false, opponent: false, panel: false),
+    Camera(focus: (5.0, -17.0), heading: 338.0, pitch: 47.0, distance: 300.0),
+    Squad("ops-torradoza.json"),
+    Guest(Squad("ops-nuvovindi.json")),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: -40000, y: -125000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 220000, y: 210000, heading: 180000)))),
+    Act(SetPhase(phase: Activation, round: 1)),
+    Guest(Dial(ship: 2, code: "s1")), Guest(Reveal(ship: 2)), Guest(Move(ship: 2, code: "s1")),
+    Dial(ship: 1, code: "tr2"), Reveal(ship: 1),
+    Move(ship: 1, code: "tr2"), PrintHash,
+])

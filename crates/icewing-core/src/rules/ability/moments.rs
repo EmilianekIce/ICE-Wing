@@ -587,17 +587,6 @@ pub(crate) fn record(
         .collect();
     let mut ids = Vec::new();
     for e in events {
-        if let Event::TokenAdded {
-            ship,
-            token: Token::Tractor,
-            count,
-        } = e
-            && state
-                .ship(*ship)
-                .is_some_and(|s| *count >= super::super::tokens::ion_threshold(s.size))
-        {
-            state.abilities.tractored_this_round.insert(*ship);
-        }
         if let Event::DamageRepaired {
             ship,
             card,

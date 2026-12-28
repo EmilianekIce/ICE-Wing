@@ -1,6 +1,58 @@
 use super::*;
 use rules::mission::{self, ResultOfGame, Scenario};
 
+#[test]
+fn shared_mission_reroll_skips_current_and_manual_override_undo_restores_source() {
+    let mut g = G::new();
+    let commit = |n| Action::RollCommit {
+        spec: RollSpec::Mission,
+        commit: crate::fair::roll_commit(&secret(n)),
+    };
+    assert_eq!(g.rule(GUEST, commit(1)), RuleError::HostOnly);
+    for draw in 1..=7 {
+        let previous = g.s.mission.scenario;
+        let roll = g.s.next_roll;
+        let seed_a = secret(100 + draw);
+        g.ok(HOST, commit(100 + draw));
+        assert!(g.s.mission_rolling());
+        g.err(
+            HOST,
+            Action::SetScenario {
+                scenario: Scenario::Scramble,
+            },
+        );
+        g.err(
+            GUEST,
+            Action::RollCommit {
+                spec: RollSpec::FirstPlayer,
+                commit: [1; 32],
+            },
+        );
+        g.ok(GUEST, contribute(roll, secret(200 + draw)));
+        let events = g.ok(HOST, Action::RollReveal { roll, seed_a });
+        assert!(!g.s.mission_rolling());
+        assert_ne!(g.s.mission.scenario, previous);
+        assert!(mission::XWA_MISSIONS.contains(&g.s.mission.scenario));
+        assert_eq!(g.s.mission_draw(), Some(draw as u32));
+        assert!(
+            matches!(events.as_slice(), [Event::MissionDrawn { scenario, .. }] if *scenario == g.s.mission.scenario)
+        );
+    }
+    let drawn = g.s.mission.scenario;
+    let other = mission::XWA_MISSIONS
+        .into_iter()
+        .find(|s| *s != drawn)
+        .unwrap();
+    g.ok(HOST, Action::SetScenario { scenario: other });
+    assert_eq!(g.s.mission_draw(), None);
+    assert!(g.undo(HOST));
+    assert_eq!(g.s.mission.scenario, drawn);
+    assert_eq!(g.s.mission_draw(), Some(7));
+    g.first_player(GUEST);
+    assert_eq!(g.rule(HOST, commit(990)), RuleError::FirstPlayerDecided);
+    check_replay(&g);
+}
+
 fn satellite(x: i32, y: i32) -> Action {
     rotated(x, y, 0)
 }

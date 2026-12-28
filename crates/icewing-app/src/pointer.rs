@@ -119,7 +119,8 @@ pub fn signal_valid(state: &GameState, signal: &Signal) -> bool {
                 CardSlot::ShipAbility
                 | CardSlot::Damage(_)
                 | CardSlot::Obstacle(_)
-                | CardSlot::Device(_),
+                | CardSlot::Device(_)
+                | CardSlot::Tractor,
             ) => false,
         },
     }
@@ -189,6 +190,7 @@ fn card_key(ship: ObjectId, card: CardSlot) -> CardKey {
             | CardSlot::ShipAbility
             | CardSlot::Obstacle(_)
             | CardSlot::Device(_)
+            | CardSlot::Tractor
             | CardSlot::Damage(_) => CardSlotLocal::Pilot,
             CardSlot::Upgrade(i) => CardSlotLocal::Upgrade(i),
             CardSlot::Condition(id) => CardSlotLocal::Condition(id),

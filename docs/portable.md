@@ -27,7 +27,7 @@ cargo run --locked -p icewing-pack -- check-pack scratch/release-pack
 
 The cleanup script creates a separate copy and verifies that removing metadata leaves the image pixels unchanged.
 
-After fetching dependencies for both platforms, run `python docs/scripts/rust-licenses.py`. Use `--rust-notices` when packaging each executable to include the generated license notices from `scratch/Rust-dependencies.txt`.
+After fetching dependencies for Windows, Linux and wasm32-unknown-unknown, run `python docs/scripts/rust-licenses.py`. Use `--rust-notices` when packaging each executable to include the generated license notices from `scratch/Rust-dependencies.txt`.
 
 Review new assets, license files and build outputs for private information, including local paths embedded in native code. Use `--remap-path-prefix` for the working directories, toolchain paths and user profile when compiling release builds.
 

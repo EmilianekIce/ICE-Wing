@@ -3,13 +3,13 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 license = "GPL-3.0-only"
 rust-version = "1.99"
 
 [workspace.dependencies]
-bevy = "0.20.1"
+bevy = { version = "0.20.1", default-features = false }
 bevy_egui = "0.43.1"
 iroh = "1.5.0"
 postcard = { version = "1.2", default-features = false }
@@ -39,3 +39,9 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 3
+
+[profile.web]
+inherits = "release"
+opt-level = "s"
+strip = "debuginfo"
+panic = "abort"

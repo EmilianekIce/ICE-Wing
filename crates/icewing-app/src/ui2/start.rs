@@ -10,8 +10,8 @@
 //!   opponent" u hosta do połączenia (kod dalej w menu gry) i "Import your squad" w rozstawieniu
 //!   bez własnej eskadry. To stany puste (czego brakuje, żeby zacząć), nie podpowiedzi zasad.
 
+use crate::profile::SystemTime;
 use std::path::PathBuf;
-use std::time::SystemTime;
 
 use bevy::prelude::*;
 use bevy_egui::egui::{
@@ -98,7 +98,7 @@ pub fn note_start(inbox: Res<GameInbox>, mut st: ResMut<StartUi>) {
 
 /// Opis zapisu: runda i frakcje z odtworzonego stanu, wiek z daty pliku.
 fn save_row(path: PathBuf, modified: Option<SystemTime>) -> SaveRow {
-    let line = std::fs::read(&path)
+    let line = crate::profile::read(&path)
         .ok()
         .and_then(|b| SaveFile::from_bytes(&b).ok())
         .and_then(|s| s.checked_restore().ok())
@@ -636,21 +636,21 @@ pub fn start_screen(
                                         }
                                         enter = r.lost_focus()
                                             && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                                        if ui
+                                        let paste = ui
                                             .add(
                                                 button(Kind::Secondary, t::PASTE)
                                                     .min_width(paste_w)
                                                     .disabled(blocked),
                                             )
-                                            .clicked()
+                                            .clicked();
+                                        if let Some(text) =
+                                            w::pasted_text(&mut clipboard, "invite", paste)
                                         {
-                                            match clipboard.get_text().map(|s| s.trim().to_string())
-                                            {
-                                                Some(s) if !s.is_empty() => {
-                                                    st.code = s;
-                                                    st.code_error = None;
-                                                }
-                                                _ => st.code_error = Some(t::EMPTY_CLIPBOARD),
+                                            if text.trim().is_empty() {
+                                                st.code_error = Some(t::EMPTY_CLIPBOARD);
+                                            } else {
+                                                st.code = text.trim().to_owned();
+                                                st.code_error = None;
                                             }
                                         }
                                     });
@@ -731,7 +731,7 @@ pub fn start_screen(
                                     ui.colored_label(th.col.danger, error);
                                 }
                             }
-                            if settings.advanced {
+                            if settings.advanced && !cfg!(target_arch = "wasm32") {
                                 ui.add_space(th.sp.md);
                                 w::divider_h(ui);
                                 ui.add_space(th.sp.sm);
@@ -989,6 +989,12 @@ fn card_body(ui: &mut Ui, th: &Theme, text: &str) {
     ui.label(RichText::new(text).font(th.body()).color(th.col.text_muted));
 }
 
+/// Kod może jeszcze nie być gotowy albo zostać w pamięci po wyłączeniu sieci.
+/// O wyświetleniu kart połączenia decyduje tryb wybrany przez gracza.
+fn waiting_for_peer(game: &Game) -> bool {
+    !game.user_offline && game.peer_name.is_none()
+}
+
 /// Gość przed pierwszym połączeniem z hostem: łączenie albo błąd z `Back`.
 pub fn join_card(
     mut contexts: EguiContexts,
@@ -999,7 +1005,7 @@ pub fn join_card(
     let Some(s) = game.session.as_ref() else {
         return Ok(());
     };
-    if s.me() != PlayerId::Guest || game.peer_name.is_some() || s.state().seq > 0 {
+    if s.me() != PlayerId::Guest || !waiting_for_peer(&game) || s.state().seq > 0 {
         return Ok(());
     }
     let ctx = contexts.ctx_mut()?.clone();
@@ -1078,9 +1084,10 @@ pub fn empty_state_cards(
     }
     let st = s.state();
     let me = s.me();
-    let invite = me == PlayerId::Host && game.peer_name.is_none();
+    let waiting = waiting_for_peer(&game);
+    let invite = me == PlayerId::Host && waiting;
     // Gość przed połączeniem ma kartę dołączania.
-    let joining = me == PlayerId::Guest && game.peer_name.is_none() && st.seq == 0;
+    let joining = me == PlayerId::Guest && waiting && st.seq == 0;
     let squad = !joining
         && !import.open
         && st.phase == Phase::Setup
@@ -1257,6 +1264,21 @@ pub fn empty_state_cards(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn going_offline_hides_pending_and_ready_invites() {
+        let mut game = Game::default();
+        for ticket in [None, Some("invite".to_owned())] {
+            game.ticket = ticket;
+            assert!(waiting_for_peer(&game));
+            game.user_offline = true;
+            assert!(!waiting_for_peer(&game));
+            game.user_offline = false;
+            assert!(waiting_for_peer(&game));
+        }
+        game.peer_name = Some("Guest".into());
+        assert!(!waiting_for_peer(&game));
+    }
 
     #[cfg(feature = "self-update")]
     #[test]

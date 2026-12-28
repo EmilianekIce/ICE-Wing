@@ -222,17 +222,19 @@ fn spawn_plate(
 /// Stan gry (partia, `seq`) i podgląd widziane w poprzedniej klatce.
 type SeenPreview = (Option<(GameId, u64)>, AlignPreview);
 
-/// Podgląd gaśnie, gdy zmienił się stan gry (nowy wpis logu, inna partia) albo statku już nie
+/// Podgląd gaśnie, gdy zmienił się stół (akcja poza czatem, inna partia) albo statku już nie
 /// ma. Zdjęcie wyboru i wybór innego statku czyści go konsola statku (`ui2::console`).
 ///
 /// Liczy się zmiana stanu po ustawieniu podglądu: podgląd ustawiony w tej samej klatce co nowy
-/// wpis logu (kilka kroków skryptu w jednej klatce) przyjmuje bieżący `seq`.
+/// wpis logu (kilka kroków skryptu w jednej klatce) przyjmuje bieżący stan stołu.
 fn clear_stale_preview(
     game: Res<Game>,
     mut preview: ResMut<AlignPreview>,
     mut last: Local<Option<SeenPreview>>,
 ) {
-    let key = game.state().map(|s| (s.game_id, s.seq));
+    let key = game
+        .state()
+        .map(|s| (s.game_id, crate::game::table_revision(s)));
     let current = *preview;
     if current.0.is_some()
         && let Some((seen_key, seen)) = *last

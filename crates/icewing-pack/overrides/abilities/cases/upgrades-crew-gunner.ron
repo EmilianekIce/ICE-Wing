@@ -694,6 +694,20 @@
         ],
         expect: [Tokens(1, Stress, 1), Tokens(2, Strain, 2), Tokens(2, Stress, 1)],
     ), (
+        name: "Thanisson controls the move when his duplicate tractors a medium enemy",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 6, upgrades: [(key: "upgrades.pettyofficerthanisson", slot: "Crew")]),
+            (owner: Guest, at: (0, 100), size: Medium),
+        ],
+        phase: Some(Activation),
+        steps: [
+            Do(Guest, AddToken(ship: 2, token: Tractor)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Waiting(Host),
+            Do(Host, AbilityInput(input: Option(0))),
+        ],
+        expect: [Tokens(1, Stress, 1), Tokens(2, Tractor, 2), Waiting(None)],
+    ), (
         name: "Only red and orange tokens in arc",
         ships: [
             (owner: Host, at: (0, 0), initiative: 6, upgrades: [(key: "upgrades.pettyofficerthanisson", slot: "Crew")]),
@@ -1571,6 +1585,53 @@
             Fail(Host, UseCardAbility(ship: 1, card: Upgrade(1), ability: 0)),
         ],
         expect: [Devices([(ProtonBomb, 1, 0)]), DevicePosition(0, 0, -115500), Counter(1, UpgradeCharges(0), 1)],
+    ), (
+        name: "Nym launches one proton bomb with a shorter trajectory and cannot drop another via Genius",
+        ships: [(owner: Host, at: (0, 0), pilot: Some("pilots.captainnym"), charges: 1, upgrades: [
+            (key: "upgrades.protonbombs", slot: "Device", charges: 2),
+            (key: "upgrades.skilledbombardier", slot: "Gunner"),
+            (key: "upgrades.trajectorysimulator", slot: "Sensor"),
+            (key: "upgrades.genius", slot: "Astromech"),
+            (key: "upgrades.proximitymines", slot: "Device", charges: 2),
+        ])],
+        phase: Some(System),
+        steps: [
+            Fail(Host, UseCardAbility(ship: 1, card: Upgrade(1), ability: 2)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(1), ability: 0)),
+            Fail(Host, UseCardAbility(ship: 1, card: Upgrade(2), ability: 0)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(1), ability: 1)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(2), ability: 0)),
+            Do(Host, NextPhase),
+            Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+            Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+            Fail(Host, UseCardAbility(ship: 1, card: Upgrade(3), ability: 0)),
+            Fail(Host, UseCardAbility(ship: 1, card: Upgrade(1), ability: 0)),
+        ],
+        expect: [Devices([(ProtonBomb, 1, 0)]), DevicePosition(0, 0, 195500), Counter(1, Charges, 1),
+            Counter(1, UpgradeCharges(0), 1), Counter(1, UpgradeCharges(4), 2), Waiting(None)],
+    ), (
+        name: "Nym adjusts a Genius drop only at the full maneuver and spends just the bomb charge",
+        ships: [(owner: Host, at: (0, 0), pilot: Some("pilots.captainnym"), charges: 1, upgrades: [
+            (key: "upgrades.protonbombs", slot: "Device", charges: 2),
+            (key: "upgrades.skilledbombardier", slot: "Gunner"),
+            (key: "upgrades.trajectorysimulator", slot: "Sensor"),
+            (key: "upgrades.genius", slot: "Astromech"),
+            (key: "upgrades.proximitymines", slot: "Device", charges: 2),
+        ])],
+        phase: Some(Activation),
+        steps: [
+            Fail(Host, UseCardAbility(ship: 1, card: Upgrade(1), ability: 0)),
+            Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+            Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+            Fail(Guest, UseCardAbility(ship: 1, card: Upgrade(1), ability: 0)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(1), ability: 0)),
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(2), ability: 0), NotNow),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(3), ability: 0)),
+            Fail(Host, UseCardAbility(ship: 1, card: Upgrade(3), ability: 0)),
+            Fail(Host, UseCardAbility(ship: 1, card: Upgrade(1), ability: 0)),
+        ],
+        expect: [Devices([(ProtonBomb, 1, 0)]), DevicePosition(0, 0, -35500), Counter(1, Charges, 1),
+            Counter(1, UpgradeCharges(0), 1), Counter(1, UpgradeCharges(4), 2), Waiting(None)],
     )],
     "upgrades.bokatankryze": [
         (

@@ -1,0 +1,13 @@
+{
+  "name": "Special Operatives",
+  "faction": "separatistalliance",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {
+      "id": "nuvovindi-specialoperatives",
+      "ship": "sheathipedeiclassshuttle",
+      "upgrades": {}
+    }
+  ]
+}

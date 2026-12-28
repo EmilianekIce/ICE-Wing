@@ -1,6 +1,18 @@
-# Protokół sieci ICE-Wing (`icewing/29`)
+# Protokół sieci ICE-Wing (`icewing/32`)
 
-Obie strony używają protokołu 29 i formatu zapisu 26. Program otwiera też zapis 25 z protokołu 28. Wersja 27 wymaga zapisu 24. Wersja 26 wymaga zapisu 23. Wersja 25 wymaga zapisu 22. Wersja 24 wymaga zapisu 21. Wersja 23 wymaga zapisu 20. Wersja 22 wymaga zapisu 19. Wersja 21 wymaga zapisu 18. Wersja 20 z przeszkodami używała zapisu 17, a wersja 19 z misjami zapisu 16. Do odtworzenia starszej partii zachowaj odpowiadający jej program.
+Obie strony używają protokołu 32 i formatu zapisu 27. Program otwiera też zapis 26 z protokołów 29 i 30 oraz zapis 25 z protokołu 28. Wersja 27 wymaga zapisu 24. Wersja 26 wymaga zapisu 23. Wersja 25 wymaga zapisu 22. Wersja 24 wymaga zapisu 21. Wersja 23 wymaga zapisu 20. Wersja 22 wymaga zapisu 19. Wersja 21 wymaga zapisu 18. Wersja 20 z przeszkodami używała zapisu 17, a wersja 19 z misjami zapisu 16. Do odtworzenia starszej partii zachowaj odpowiadający jej program.
+
+## Ruch za traktor w protokole 32
+
+Na końcu `CardSlot` jest `Tractor`. Źródłem wyboru jest reguła gry, a identyfikator wskazuje przesuwany statek. Przy pierwszym osiągnięciu progu 1/2/3 w rundzie gracz, którego efekt przydzielił żeton, odpowiada przez `AbilityInput::Option`. Indeks 0 pozostawia statek, 1 oznacza boost 1 prosto, 2–7 to lewa i prawa beczka kolejno z wyrównaniem do przodu, do środka i do tyłu. Przy Pinpoint Tractor Array wybór następuje po obrocie wieżyczki. Po udanym przesunięciu przez przeciwnika właściciel statku wybiera brak obrotu (0), lewo (1) lub prawo (2). Obrót o 90° daje stres.
+
+Oba wybory są częścią wspólnego stanu, cofania i powtórek. Format zapisu pozostaje 27. Starsze klienty nie znają nowego źródła wyboru. W przypadku starych logów z traktorem bez wpisów decyzji użyj wersji, w której powstały.
+
+## Klient przeglądarkowy
+
+Kod zaproszenia i wersja protokołu pozostają wspólne z programem natywnym. Klient WASM używa przekaźnika iroh przez WebSocket. Może być hostem albo gościem. Dołączenie do gry wymaga kodu z adresem przekaźnika. Tryb lokalny bez przekaźników i wiązanie gniazda UDP są niedostępne w przeglądarce. Host czeka do 35 sekund na gotowość przekaźnika. Połączenie przebiega między klientami, bez pośrednictwa strony z plikami gry.
+
+Karty pochodzą z migawki strony. Gracze powinni mieć zgodne dane efektywne. Klucz gracza, zapis i lokalne sekrety są przechowywane w pamięci witryny. Do wznowienia użyj tej samej przeglądarki, profilu i adresu strony z tym samym portem. Obserwator dostaje przez `MessageChannel` wyłącznie publiczny widok partii. Odtworzenie własnego zapisu czyta go lokalnie. Więcej w [opisie wersji WWW](web.md).
 
 ## Prywatny import eskadr i wybór misji
 
@@ -9,7 +21,19 @@ W nowej partii każda lista najpierw przechodzi lokalną kontrolę danych i regu
 1. Host przesyła `SquadReady` z wynikiem `BLAKE3("icewing/squad/1" || game_id || postcard(Squad) || nonce32)`. Losowy nonce ujawni dopiero razem z listą. Po synchronizacji wysyła ponownie to samo zobowiązanie.
 2. Gość wysyła `SubmitSquad` dopiero wtedy, gdy zatwierdzi własną listę i zna zobowiązanie gospodarza. Odpowiedź jest przypisana do konkretnego zobowiązania. Zwykła ramka `Propose` z pierwszą eskadrą zostanie odrzucona.
 3. Host sprawdza obie akcje na kopii stanu. Po odmowie `SquadRejected` gracz może ponowić import. Po sukcesie host przekazuje nonce i oba wpisy w jednej ramce `Squads`. Gość porównuje zobowiązanie, własną listę, karty i oba hashe. Każda strona publikuje całą parę jednocześnie. W logu są dwa kolejne `SpawnSquad`, najpierw hosta, potem gościa. Numery statków są niezależne od kolejności importu.
-4. Od tej chwili host może wybrać misję lub wylosować jedną z pięciu misji XWA. Do logu trafia wynik jako `SetScenario`. Cofnięcie nie może wycofać odkrytej eskadry. Skryptowe pozycje testowe mogą używać ręcznych ustawień.
+4. Od tej chwili do rozpoczęcia rzutu o pierwszego gracza host może wybrać misję ręcznie (`SetScenario`) lub ją wylosować. Cofnięcie nie może wycofać odkrytej eskadry. Skryptowe pozycje testowe mogą używać ręcznych ustawień.
+
+### Losowanie misji
+
+Od protokołu 31 losowanie korzysta z `RollSpec::Mission`. Host rozpoczyna je przez `RollCommit`, gość dokłada swój wkład, a host ujawnia wynik przez `RollReveal`. Obaj gracze i odtworzenie logu obliczają indeks w tej samej kolejności misji XWA (`XWA_MISSIONS`). Na początku losowanie obejmuje pięć misji. Jeśli misja jest już wybrana, każde kolejne losowanie pomija bieżący scenariusz.
+
+Po ujawnieniu obie strony dostają `MissionDrawn` z numerem losowania i scenariuszem. `RollOutcome::Mission` zachowuje wynik. Tylko ostatni wynik może być aktywny. Ręczna zmiana misji kończy serię losowań, a jej cofnięcie przywraca oznaczenie i numer losowania. W starszych zapisach wybór zapisany przez `SetScenario` nie zawiera informacji o losowaniu.
+
+## Wspólna mata
+
+Po synchronizacji i każdej zmianie maty host wysyła `HostMat` z nazwą wybranej grafiki, również przy ponownym połączeniu. Dla opcji domyślnej host podaje nazwę konkretnej maty, a dla generowanego tła z gwiazdami wysyła `stars`. Nazwa ma od 1 do 96 bajtów i zawiera tylko litery ASCII, cyfry, `-` lub `_`. Gość wyszukuje ją we własnym katalogu mat. W razie braku pliku korzysta z domyślnej maty. Klient bez grafiki (CLI) może pominąć wysyłanie ramki.
+
+Gość zachowuje ostatnią matę w trakcie rozłączenia. Wyjście z sesji przywraca jego własny wybór. Jakość tekstury pozostaje lokalna. Ramka nie zmienia profilu gościa, numeru wpisu, hasha ani zapisu partii.
 
 ## Zgoda na zmianę fazy i zegar
 
@@ -69,7 +93,7 @@ Do odczytu zapisów z wersji 13 użyj starszego buildu. Rozwojowe wersje 11 prot
 ## Transport
 
 - Biblioteka: `iroh 1.5.0` (QUIC w implementacji `noq 1.5`, TLS przez `rustls` + `ring`).
-- ALPN: `icewing/29`. Niezgodna zmiana formatu ramek = nowy ALPN (etap 1 miał `icewing/1`,
+- ALPN: `icewing/32`. Niezgodna zmiana formatu ramek = nowy ALPN (etap 1 miał `icewing/1`,
   etap 6 `icewing/2`, krok 8b.4 `icewing/3`, 10b.2 `icewing/4`, 10c.1 `icewing/5`, 10c.1b `icewing/6`: zobowiązania w stanie, 10c.2 `icewing/7`: automaty manewrów, `UseAbility`, odnawianie, 10c.4 `icewing/8`: ładunki strony B kart dwustronnych, etap 11 `icewing/9`: broń w `Engage`, `RotateTurret`, wieżyczka w stanie, broń specjalna w kartach, razem z krokiem 12a: akcje statku `PerformAction`, zagłuszenie `ResolveJam`, 12b `icewing/10`: atak w stanie, nowe akcje i rzuty, patrz "Atak i rzuty 12b", P.13.1 `icewing/11`: silnik zdolności kart, patrz "Zdolności kart P.13.1"). Program z innym ALPN nie przejdzie TLS (iroh
   odrzuca połączenie przed `Hello`); kod zamknięcia 2 dostaje peer z tym samym ALPN i innym
   `Hello.proto`.
@@ -105,9 +129,10 @@ enum Frame {                                   // indeks wariantu = varint postc
     Squads { nonce: Secret32, entries: Box<[LogEntry; 2]> }, // 16 host -> gość
     SquadRejected(ActionError),                            // 17 host -> gość
     PauseClock { paused: bool },                           // 18 gość -> host
+    HostMat(String),                                       // 19 host -> gość
 }
 struct Hello {
-    proto: u32,            // PROTO_VERSION = 29 (29: prywatny import i pauza, 28: zgody, zegar, wybór kości, 27: obrót celów, 26: akcje kart i tarcze, 25: rezerwa, dokowanie i okna kart, 24: komandosi i decyzje z kart, 23: zdalne, naprawy i liczba skutków zdarzenia, 22: kolejność urządzeń i pola kart, 21: urządzenia, 20: przeszkody i rozstawienie, 19: misje XWA 50P, aktywacja i karty przed neutralizacją, 18: neutralizacja, 17: akcje warunkowe, 16: inicjatywa i tarcza, 15: reguły walki, 14: pasek akcji i OnBarOf, 13: reguły P.13.4, 12: integracja P.13, SAVE_FORMAT 13; 11: silnik zdolności kart P.13.1, SAVE_FORMAT 12; 10: atak, rzuty ataku i obrażeń, krok 12b, SAVE_FORMAT 11; 3: krok 8b.4; 4: ramka Signal, Action::Undo bez pól; 5: zasady 10c.1, SAVE_FORMAT 6; 6: zobowiązania 10c.1b; 7: automaty 10c.2, SAVE_FORMAT 8; 8: strona B kart 10c.4, SAVE_FORMAT 9; 9: łuki i broń, etap 11, oraz akcje statku 12a, SAVE_FORMAT 10)
+    proto: u32,            // PROTO_VERSION = 32 (32: ruch za traktor, 31: strona przeszkody, 30: mata hosta, 29: prywatny import i pauza, 28: zgody, zegar, wybór kości, 27: obrót celów, 26: akcje kart i tarcze, 25: rezerwa, dokowanie i okna kart, 24: komandosi i decyzje z kart, 23: zdalne, naprawy i liczba skutków zdarzenia, 22: kolejność urządzeń i pola kart, 21: urządzenia, 20: przeszkody i rozstawienie, 19: misje XWA 50P, aktywacja i karty przed neutralizacją, 18: neutralizacja, 17: akcje warunkowe, 16: inicjatywa i tarcza, 15: reguły walki, 14: pasek akcji i OnBarOf, 13: reguły P.13.4, 12: integracja P.13, SAVE_FORMAT 13; 11: silnik zdolności kart P.13.1, SAVE_FORMAT 12; 10: atak, rzuty ataku i obrażeń, krok 12b, SAVE_FORMAT 11; 3: krok 8b.4; 4: ramka Signal, Action::Undo bez pól; 5: zasady 10c.1, SAVE_FORMAT 6; 6: zobowiązania 10c.1b; 7: automaty 10c.2, SAVE_FORMAT 8; 8: strona B kart 10c.4, SAVE_FORMAT 9; 9: łuki i broń, etap 11, oraz akcje statku 12a, SAVE_FORMAT 10)
     app_version: String,
     data_hash: [u8; 32],   // skrót danych efektywnych kart; zera = bez paczki (statki testowe)
     base_hash: [u8; 32],   // skrót warstwy bazowej paczki (bez YASB); zera = brak
@@ -338,6 +363,12 @@ ALPN, protokół i zapis idą w górę razem.
   `Ship::attacks_round`, `UndoOp::AttackHistory`. Próba: `docs\scripts\p133-cli-host.ron` i
   `p133-cli-guest.ron` (modyfikacja i przerzut z karty, atak dodatkowy).
 
+### Wspólny stan w wersji 31
+
+`PlaceObstacle` oznacza awers, a `PlaceObstacleFlipped` rewers. Obie akcje przesyłają identyfikator i pozę. Rewers zmienia znak lokalnej współrzędnej X przed obrotem żetonu. Obie strony sesji i odtworzenie stosują ten sam obrys do kolizji i pomiarów.
+
+`Token.placed_by` przechowuje gracza i stronę żetonu. Warianty `Placement::Host` i `Placement::Guest` mają takie samo kodowanie jak poprzednie wartości `PlayerId`. Dzięki temu awers zachowuje wcześniejsze hashe stanu. Rewers używa `HostFlipped` lub `GuestFlipped`. Historia relokacji pamięta wcześniejszą stronę. Nowe warianty `Action::PlaceObstacleFlipped` i `UndoOp::ObstacleFlipped` są na końcu swoich wyliczeń.
+
 ### Wspólny stan w wersji 27
 
 Akcja `PlaceSatellite` i stan misji zapisują także kąt znacznika w milistopniach. Zmiana obejmuje format akcji, migawki, cofania, zapisu i hasha. Obaj gracze i odtwarzanie zapisu używają tego kąta do obrotu wspólnego obrysu celu z 20 wierzchołkami. Akcja `DropCache` zachowuje ustalony przy rozstawieniu kąt zasobnika.
@@ -369,8 +400,8 @@ Po każdym zastosowanym wpisie (u gościa po całym `LogTail` raz) sesja zapisuj
 (`SaveFile`: migawka + log od migawki) przez plik `.tmp` i zmianę nazwy.
 
 ```rust
-struct SaveFile {            // postcard, SAVE_FORMAT = 26
-    format: u16,             // wczytywane formaty 25 i 26
+struct SaveFile {            // postcard, SAVE_FORMAT = 27
+    format: u16,             // wczytywane formaty 25, 26 i 27
     data_hash: [u8; 32],
     snapshot: GameState,
     log_since_snapshot: Vec<LogEntry>,
@@ -382,7 +413,9 @@ struct SaveFile {            // postcard, SAVE_FORMAT = 26
 SaveFile::peek_data_hash(&bytes) -> Result<[u8; 32], SaveError>   // bez dekodowania stanu
 ```
 
-Wczytując format 25, program zachowuje stare reguły wyboru misji, cofania list i kolejności aktywacji do ostatniego przeniesionego wpisu (`legacy_setup_until`). Ta sama granica obowiązuje przy odtworzeniu dawnego zamykania okna koordynacji po akcji odbiorcy. Dziennik, obserwator i CLI stosują ją tak samo jak wznowiona gra. Po rozpoczęciu nowej partii pole ma wartość 0. Zegar zapisany przed pierwszą fazą System wraca do pełnych 75 minut. Aplikacja przed konwersją zapisu hosta kopiuje go z plikami obok do katalogu `backup-v25`. Gość przy pierwszym użyciu nowej nazwy przenosi kopię zapisu, sekretów i nazw graczy z `guest-v25-...` do `guest-v26-...`.
+Wczytując format 25, program zachowuje stare reguły wyboru misji, cofania list i kolejności aktywacji do ostatniego przeniesionego wpisu (`legacy_setup_until`). Ta sama granica obowiązuje przy odtworzeniu dawnego zamykania okna koordynacji po akcji odbiorcy. Dziennik, obserwator i CLI stosują ją tak samo jak wznowiona gra. Po rozpoczęciu nowej partii pole ma wartość 0. Zegar zapisany przed pierwszą fazą System wraca do pełnych 75 minut.
+
+Układ pól formatu 26 pozostaje taki sam w formacie 27. Odczyt zachowuje `legacy_setup_until`, zegar i `squad_nonce`. Aplikacja przed konwersją zapisu hosta kopiuje go z plikami towarzyszącymi do katalogu `backup-v25` lub `backup-v26`. Gdy gość nie ma jeszcze zapisu `guest-v27-...`, aplikacja kopiuje pod nową nazwę zapis, sekrety i nazwy graczy z `guest-v26-...`, a w razie jego braku z `guest-v25-...`.
 
 Jeżeli synchronizacja obejmuje pominięte odkrycie eskadr, host wysyła pełny `Snapshot` wraz z ujawnionym `squad_nonce`. Przed przyjęciem migawki gość sprawdza otrzymane listy względem swojej propozycji i zobowiązania hosta sprzed zerwania połączenia.
 
@@ -474,7 +507,7 @@ działania hosta.
   `host.key` i `guest.key` (osobne, żeby host i gość na jednym komputerze miały różne
   `EndpointId`); bez stałego `guest.key` host nie przyjąłby gościa po restarcie.
 - Autozapisy: `saves\host-<game_id 8 B hex>.icesave` (lista "Load" na ekranie startowym) i
-  `saves\guest-v26-<EndpointId hosta>.icesave`: dołączenie z ticketu tego samego hosta wczytuje
+  `saves\guest-v27-<EndpointId hosta>.icesave`: dołączenie z ticketu tego samego hosta wczytuje
   zapis gościa, więc po restarcie host odpowiada `LogTail`, a nie `Snapshot`. Obok `*.icesecret`.
 - Wersja danych w `Hello` (`data_hash`, `base_hash`, `yasb_sha`) pochodzi z wersji aktywnej
   magazynu (`icewing-update`; paczka z `manifest.json` jest wersją `bundled`); bez paczki

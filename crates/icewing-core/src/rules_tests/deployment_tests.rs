@@ -123,7 +123,7 @@ fn xwa_boba_crew_may_touch_gas_and_earlier_obstacles_remain_locked() {
     );
     g.ok(HOST, at(1, -245_011, -4_141));
     let token = &g.s.obstacles.tokens[0];
-    let actor = token.placed_by.unwrap();
+    let actor = token.placer().unwrap();
     let edit = Action::PlaceObstacle {
         id: token.id,
         pose: Pose::new(0, -195_000, 0),
@@ -336,11 +336,23 @@ fn xwa_beckett_relocates_opponents_obstacle_and_preserves_original_owner_on_undo
         id,
         pose: Pose::new(0, y, 0),
     };
-    assert_eq!(g.s.obstacles.token(id).unwrap().placed_by, Some(GUEST));
+    assert_eq!(g.s.obstacles.token(id).unwrap().placer(), Some(GUEST));
     g.err(HOST, place(-120000));
     g.ok(HOST, click.clone());
     g.err(HOST, place(-195000));
     let before = norm(&g.s);
+    g.ok(
+        HOST,
+        Action::PlaceObstacleFlipped {
+            id,
+            pose: Pose::new(0, -120000, 0),
+        },
+    );
+    let token = g.s.obstacles.token(id).unwrap();
+    assert!(token.flipped());
+    assert_eq!(token.placer(), Some(GUEST));
+    assert!(g.undo(HOST));
+    assert_eq!(before, norm(&g.s));
     g.ok(HOST, place(-120000));
     g.err(HOST, place(-140000));
     g.err(GUEST, place(-140000));

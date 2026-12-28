@@ -1,0 +1,13 @@
+{
+  "name": "Special Operatives",
+  "faction": "galacticrepublic",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {
+      "id": "hunter-specialoperatives",
+      "ship": "omicronclassattackshuttle",
+      "upgrades": {}
+    }
+  ]
+}

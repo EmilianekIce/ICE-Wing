@@ -626,14 +626,34 @@ const SUPPLEMENTAL_SHIPS: &[&str] = &[
     "resistanceracer",
 ];
 
+/// Pięć różnych konstrukcji pod wspólnym identyfikatorem w danych kart.
+/// Ścieżki są stałe, także dla identyfikatorów otrzymanych z sieci.
+pub(crate) fn racer_folder(ship: &str, pilot: Option<&str>) -> Option<&'static str> {
+    if ship != "resistanceracer" {
+        return None;
+    }
+    match pilot {
+        Some("griffhalloran-specialoperatives") => Some("resistanceracer/black"),
+        Some("torradoza-specialoperatives") | None => Some("resistanceracer/blue"),
+        Some("hypefazon-specialoperatives") => Some("resistanceracer/green"),
+        Some("freyafenris-specialoperatives") => Some("resistanceracer/red"),
+        Some("bokeevil-specialoperatives") => Some("resistanceracer/yellow"),
+        _ => None,
+    }
+}
+
 fn supplemental_model(
     ship: &str,
+    pilot: Option<&str>,
     exists: impl Fn(&str) -> bool,
 ) -> (Option<String>, Option<String>) {
     if !SUPPLEMENTAL_SHIPS.contains(&ship) {
         return (None, None);
     }
-    let dir = format!("media/ships/{ship}");
+    let folder = racer_folder(ship, pilot)
+        .filter(|f| exists(&format!("media/ships/{f}/model.glb")))
+        .unwrap_or(ship);
+    let dir = format!("media/ships/{folder}");
     let model = format!("{dir}/model.glb");
     if !exists(&model) {
         return (None, None);
@@ -679,13 +699,20 @@ fn spawn_pending(
         let base_mm = spec.base_mm.or(known).unwrap_or(SMALL_BASE_MM);
         // Statek gry z kluczem spoza danych w użyciu (inna wersja) dostaje model z indeksu
         // grafik po samym kluczu, jeśli jest.
+        let mut rig = None;
         let (model, texture) = match ship_xws {
             Some(s) if known.is_some() || spec.game.is_some() => {
                 let indexed = pack.ship_visual(s, spec.pilot.as_deref());
                 if indexed.0.is_some() {
                     indexed
                 } else {
-                    supplemental_model(pack.ship_key(s), |path| pack.file_exists(path))
+                    let pilot = spec.pilot.as_deref().map(|p| pack.pilot_key(p));
+                    let pair =
+                        supplemental_model(pack.ship_key(s), pilot, |path| pack.file_exists(path));
+                    if let Some(model) = &pair.0 {
+                        rig = effects::Rig::load(&pack, model);
+                    }
+                    pair
                 }
             }
             _ => (None, None),
@@ -751,7 +778,6 @@ fn spawn_pending(
                             image,
                             material: m.clone(),
                             fallback_color: color,
-                            done: false,
                         });
                         m
                     }
@@ -775,6 +801,9 @@ fn spawn_pending(
                 if let Some(variant) = variant {
                     loads.variants.push(variant.alternate.clone());
                     entity.insert(variant);
+                }
+                if let Some(rig) = rig {
+                    entity.insert(rig);
                 }
                 entity.id()
             }
@@ -1507,11 +1536,13 @@ mod tests {
     #[test]
     fn optional_models_require_the_exact_chassis_and_a_mesh() {
         for &ship in SUPPLEMENTAL_SHIPS {
-            let (model, texture) = supplemental_model(ship, |p| !p.ends_with(".png"));
+            let (model, texture) = supplemental_model(ship, None, |p| {
+                !p.ends_with(".png") && !p.contains("/blue/")
+            });
             assert_eq!(model.unwrap(), format!("media/ships/{ship}/model.glb"));
             assert_eq!(texture.unwrap(), format!("media/ships/{ship}/texture.jpg"));
             assert_eq!(
-                supplemental_model(ship, |p| p.ends_with(".png")),
+                supplemental_model(ship, None, |p| p.ends_with(".png")),
                 (None, None)
             );
         }
@@ -1520,8 +1551,27 @@ mod tests {
             "sheathipedeclassshuttle",
             "../resistanceracer",
         ] {
-            assert_eq!(supplemental_model(key, |_| true), (None, None));
+            assert_eq!(supplemental_model(key, None, |_| true), (None, None));
         }
+    }
+
+    #[test]
+    fn racers_match_each_pilots_airframe_and_paint() {
+        for (pilot, color) in [
+            ("griffhalloran", "black"),
+            ("torradoza", "blue"),
+            ("hypefazon", "green"),
+            ("freyafenris", "red"),
+            ("bokeevil", "yellow"),
+        ] {
+            let key = format!("{pilot}-specialoperatives");
+            let pair = supplemental_model("resistanceracer", Some(&key), |_| true);
+            let base = format!("media/ships/resistanceracer/{color}");
+            assert_eq!(pair.0.unwrap(), format!("{base}/model.glb"));
+            assert_eq!(pair.1.unwrap(), format!("{base}/texture.png"));
+        }
+        assert!(racer_folder("resistanceracer", Some("../red")).is_none());
+        assert!(racer_folder("tierbheavy", Some("bokeevil-specialoperatives")).is_none());
     }
 
     fn flight(start: i32, end: i32, undo: bool) -> AnimRequest {

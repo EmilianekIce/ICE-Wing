@@ -34,7 +34,7 @@ impl ObstacleDef {
         f64::from(self.um_per_unit) / 1000.
     }
 
-    /// Każda część wypukła wskazuje wierzchołki z `outline` w kolejności obiegu.
+    /// Każda część wypukła wskazuje wierzchołki z `outline` awersu w kolejności obiegu.
     pub fn part_indices(&self) -> &'static [&'static [u8]] {
         self.parts
     }
@@ -46,13 +46,24 @@ impl ObstacleDef {
         }
     }
 
-    /// Zewnętrzna krawędź żetonu w mm, bez powtórzenia pierwszego punktu.
+    /// Zewnętrzna krawędź awersu w mm, bez powtórzenia pierwszego punktu.
     pub fn outline(&self, pose: Pose) -> Vec<Vec2> {
-        self.geometry().outline(pose)
+        self.outline_on(pose, false)
+    }
+
+    /// Obrys obu stron biegnie przeciwnie do ruchu wskazówek zegara.
+    /// Rewers odbija lokalne X przed obrotem i przesunięciem żetonu.
+    pub fn outline_on(&self, pose: Pose, flipped: bool) -> Vec<Vec2> {
+        self.geometry().outline_on(pose, flipped)
     }
 
     pub fn shape(&self, pose: Pose) -> Shape {
-        self.geometry().shape(pose)
+        self.shape_on(pose, false)
+    }
+
+    /// Kształt kolizyjny tej samej strony żetonu co w [`Self::outline_on`].
+    pub fn shape_on(&self, pose: Pose, flipped: bool) -> Shape {
+        self.geometry().shape_on(pose, flipped)
     }
 }
 
@@ -87,26 +98,42 @@ mod tests {
             assert!(names.insert(def.xws));
             assert!(models.insert(def.model));
             let pose = Pose::from_mm(-81., 125., 37.5);
-            let shape = def.shape(pose);
-            let outer = area(&def.outline(pose));
-            assert!((500.0..4000.).contains(&outer), "{}", def.xws);
-            let mut covered = 0.;
-            for (i, part) in shape.parts().iter().enumerate() {
-                let p = part.points();
-                assert!(area(p) > 0.);
-                covered += area(p);
-                for j in 0..p.len() {
-                    let a = p[j];
-                    let b = p[(j + 1) % p.len()];
-                    let c = p[(j + 2) % p.len()];
-                    assert!(area(&[a, b, c]) >= -1e-8, "{}", def.xws);
-                }
-                for other in &shape.parts()[..i] {
-                    assert!(!part.overlaps(other), "{}", def.xws);
-                }
-            }
-            assert!((covered - outer).abs() < 1e-7, "{}", def.xws);
+            let frame = pose.frame();
+            let front = def.outline(pose);
+            let back = def.outline_on(pose, true);
+            let reflected: Vec<_> = def
+                .outline(Pose::default())
+                .iter()
+                .rev()
+                .map(|p| frame.to_world(-p.x, p.y))
+                .collect();
+            assert_eq!(back, reflected, "{}", def.xws);
+            assert!((area(&front) - area(&back)).abs() < 1e-7, "{}", def.xws);
+            check_parts(def, &front, &def.shape(pose));
+            check_parts(def, &back, &def.shape_on(pose, true));
         }
+    }
+
+    fn check_parts(def: &ObstacleDef, outline: &[Vec2], shape: &Shape) {
+        let outer = area(outline);
+        assert!((500.0..4000.).contains(&outer), "{}", def.xws);
+        let mut covered = 0.;
+        for (i, part) in shape.parts().iter().enumerate() {
+            let p = part.points();
+            assert!(area(p) > 0.);
+            covered += area(p);
+            for j in 0..p.len() {
+                let a = p[j];
+                let b = p[(j + 1) % p.len()];
+                let c = p[(j + 2) % p.len()];
+                assert!(outline.contains(&a), "{}", def.xws);
+                assert!(area(&[a, b, c]) >= -1e-8, "{}", def.xws);
+            }
+            for other in &shape.parts()[..i] {
+                assert!(!part.overlaps(other), "{}", def.xws);
+            }
+        }
+        assert!((covered - outer).abs() < 1e-7, "{}", def.xws);
     }
 
     #[test]
@@ -129,7 +156,7 @@ mod tests {
     }
 
     #[test]
-    fn debris_notch_remains_empty_after_rotation() {
+    fn rotated_debris_notch_changes_sides_when_flipped() {
         let token = lookup("yt2400debris2").unwrap();
         let probe = Shape::convex(vec![
             Vec2::new(13., 14.),
@@ -139,7 +166,13 @@ mod tests {
         ]);
         // Sonda leży wewnątrz otoczki wypukłej, ale między ramionami szczątków.
         assert!(!token.shape(Pose::default()).overlaps(&probe));
-        assert!(!token.shape(Pose::from_mm(-1., 30., 90.)).overlaps(&probe));
+        let pose = Pose::from_mm(-1., 30., 90.);
+        let front = token.shape_on(pose, false);
+        let back = token.shape_on(pose, true);
+        assert!(!front.overlaps(&probe));
+        assert_eq!(front.distance_um(&probe), 3103);
+        assert!(back.overlaps(&probe));
+        assert_eq!(back.distance_um(&probe), 0);
         assert!(token.shape(Pose::from_mm(14., 15., 90.)).overlaps(&probe));
     }
 

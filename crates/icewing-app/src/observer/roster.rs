@@ -87,7 +87,7 @@ fn install_ship_font(defs: &mut egui::FontDefinitions, pack: &Pack) {
     let Some(rel) = pack.media_file(bases::SHIP_FONT_KEY) else {
         return;
     };
-    let Ok(data) = std::fs::read(dir.join(rel)) else {
+    let Ok(data) = crate::media::read_file(dir.join(rel)) else {
         return;
     };
     if ttf_parser::Face::parse(&data, 0).is_err() {

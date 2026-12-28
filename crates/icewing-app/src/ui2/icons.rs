@@ -124,6 +124,12 @@ pub fn load_ui_images(
             d.address_mode_v = ImageAddressMode::ClampToEdge;
         }
         let s = img.size_f32();
+        // Obrazy kart pozostają dostępne do rysowania w egui bez drugiej
+        // kopii wszystkich pikseli po stronie WebAssembly.
+        #[cfg(target_arch = "wasm32")]
+        {
+            img.asset_usage = bevy::asset::RenderAssetUsages::RENDER_WORLD;
+        }
         slot.size = Some(egui::vec2(s.x, s.y));
     }
 }
@@ -177,7 +183,7 @@ impl SymbolFont {
             info!("paczka bez czcionki symboli: symbole tekstem");
             return Self(None);
         };
-        match std::fs::read(dir.join(rel)) {
+        match crate::media::read_file(dir.join(rel)) {
             Ok(b) => Self(Some(std::sync::Arc::new(b))),
             Err(e) => {
                 warn!("czcionka symboli {rel}: {e}; symbole tekstem");

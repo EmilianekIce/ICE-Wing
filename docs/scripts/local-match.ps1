@@ -8,12 +8,14 @@
 # -Detonations zaczyna od wyboru kolejnosci dwoch detonatorow i Blazer Bomb.
 # -Obstacles dodaje wybor z obu list XWS, rzut i rozstawienie szesciu przeszkod.
 # -FromSetup importuje obie listy ze zwyklymi zasadami i oddaje graczom rozstawienie.
+# -Chat sprawdza rozmowe i dwie maty hosta przy roznych ustawieniach graczy.
 param(
     [string]$Exe = (Join-Path $PSScriptRoot '../../target/debug/icewing.exe'),
     [string]$Pack = (Join-Path $PSScriptRoot '../../pack'),
     [string]$SessionRoot = (Join-Path $PSScriptRoot '../../scratch/training'),
     [switch]$Capture,
     [switch]$FromSetup,
+    [switch]$Chat,
     [switch]$Obstacles,
     [switch]$Devices,
     [switch]$Buoys,
@@ -24,8 +26,8 @@ param(
     [switch]$Detonations
 )
 $ErrorActionPreference = 'Stop'
-if (([int]$FromSetup.IsPresent + [int]$RazorCrest.IsPresent + [int]$Docking.IsPresent + [int]$Commandos.IsPresent + [int]$Buoys.IsPresent + [int]$Remotes.IsPresent + [int]$Devices.IsPresent + [int]$Obstacles.IsPresent + [int]$Detonations.IsPresent) -gt 1) {
-    throw 'Choose only one of -FromSetup, -RazorCrest, -Docking, -Commandos, -Buoys, -Remotes, -Devices, -Obstacles and -Detonations.'
+if (([int]$Chat.IsPresent + [int]$FromSetup.IsPresent + [int]$RazorCrest.IsPresent + [int]$Docking.IsPresent + [int]$Commandos.IsPresent + [int]$Buoys.IsPresent + [int]$Remotes.IsPresent + [int]$Devices.IsPresent + [int]$Obstacles.IsPresent + [int]$Detonations.IsPresent) -gt 1) {
+    throw 'Choose only one of -Chat, -FromSetup, -RazorCrest, -Docking, -Commandos, -Buoys, -Remotes, -Devices, -Obstacles and -Detonations.'
 }
 $app = (Resolve-Path -LiteralPath $Exe).Path
 $packDir = (Resolve-Path -LiteralPath $Pack).Path
@@ -39,6 +41,9 @@ $seq = if ($RazorCrest) { 7 } elseif ($Docking) { 6 } elseif ($Commandos) { 7 } 
 if ($FromSetup) {
     $scenario = 'training-live'
     $seq = 5
+} elseif ($Chat) {
+    $scenario = 'training-chat'
+    $seq = 8
 }
 foreach ($role in 'host','guest') {
     $scriptFile = Join-Path $PSScriptRoot "$scenario-$role.ron"
@@ -71,7 +76,9 @@ foreach ($role in 'host','guest') {
         # CapturePlugin czeka tez na koniec skryptu, grafiki i animacje.
         # Gosc potwierdza ostatni wpis jeszcze przy aktywnym hoscie.
         # Obie strony musza zdazyc z PrintHash takze przy kompilacji grafiki.
-        $frame = if ($role -eq 'host') { '1200' } else { '1400' }
+        # W -Chat oba skrypty czekaja po PrintHash. Zrzucamy oba stoly
+        # od razu po skryptach, dopoki obaj gracze sa polaczeni.
+        $frame = if ($Chat) { '90' } elseif ($role -eq 'host') { '1200' } else { '1400' }
         $options += @('--size','1280x720','--exit-after',$frame,'--screenshot',('"{0}.png"' -f $dir))
         $launch.WindowStyle = 'Hidden'
     } else {

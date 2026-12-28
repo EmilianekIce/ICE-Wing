@@ -1,0 +1,10 @@
+// Both players submit a YASB URL, including their three obstacles.
+(host: true, bot: true, steps: [
+    SquadWithObstacles("yasb-rebels.txt"),
+    Guest(SquadWithObstacles("yasb-empire.txt")),
+    WaitShips(10),
+    Act(SetScenario(scenario: ChanceEngagement)),
+    RollFirstPlayer,
+    Sleep(200),
+    PrintHash,
+])

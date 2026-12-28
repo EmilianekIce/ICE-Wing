@@ -2363,6 +2363,12 @@ fn xwa_first_flip_to_side_b_starts_its_charges() {
     assert_eq!(state_hash(&replayed), state_hash(&g.s));
 }
 
+fn tractor_choice(choice: u8) -> Action {
+    Action::AbilityInput {
+        input: crate::action::AbilityInput::Option(choice),
+    }
+}
+
 #[test]
 fn xwa_end_phase_cleanup_before_recover() {
     // PH-17 (XWA: sprzątanie przed odnawianiem), END-5, TOK-3, JAM-5 (zagłuszenie zostaje do
@@ -2402,6 +2408,9 @@ fn xwa_end_phase_cleanup_before_recover() {
     ];
     for t in gone.iter().chain(&stay) {
         g.give(h, *t, 2);
+        if *t == Token::Tractor {
+            g.ok(HOST, tractor_choice(0));
+        }
     }
     g.give(x, Token::Jam, 2);
     g.give(x, Token::Ion, 2);
@@ -2794,6 +2803,7 @@ mod obstacle_effect_tests;
 mod obstacle_tests;
 mod overlap_undo_tests;
 mod salvage_tests;
+mod tractor_tests;
 
 // Krok 12b.2: przebieg ataku, porównanie, ogień jednoczesny.
 mod combat_tests;

@@ -38,7 +38,7 @@ pub(super) fn after_action(st: &GameState, id: ObjectId) -> bool {
     coordinated(st, id) || last_action(st).is_some_and(|m| m.subject == id)
 }
 
-/// Widoczność całego paska, bez oceniania ani wyróżniania żadnej ikony.
+/// Okno paska. W tym oknie lista dostępnych ikon może być pusta.
 pub fn action_window(st: &GameState, id: ObjectId) -> bool {
     st.activation.is_some_and(|a| a.ship == id)
         || matches!(st.abilities.runs.last().and_then(|f| f.wait.as_ref()),
@@ -161,13 +161,14 @@ fn undo(st: &GameState, actor: PlayerId) -> Result<(), RuleError> {
 
 /// Akcja z paska wymaga także jej rzeczywistego koloru. Akcja z nagłówka
 /// karty ma własny, sprawdzany przez card_action_check koszt.
-fn action_source(
+/// Zwraca, czy uprawnienie pochodzi z drugiej części akcji łączonej.
+pub(super) fn action_source(
     st: &GameState,
     actor: PlayerId,
     ship: ObjectId,
     kind: ActionKind,
     difficulty: Option<Difficulty>,
-) -> Result<(), ActionError> {
+) -> Result<bool, ActionError> {
     owned(st, actor, ship)?;
     let granted = ability::grant_for(st, ship, Some(kind.into()));
     if granted.is_none() {
@@ -186,7 +187,7 @@ fn action_source(
         || coordinated(st, ship);
     let Some(d) = difficulty else {
         return if granted.is_some() || regular {
-            Ok(())
+            Ok(false)
         } else {
             Err(RuleError::ActionStepClosed { ship }.into())
         };
@@ -207,12 +208,12 @@ fn action_source(
         );
         let off_bar = !bar.iter().any(|e| !e.linked && e.kind == kind.into());
         if on_bar || (specific && off_bar && (forced.is_some() || d == Difficulty::White)) {
-            return Ok(());
+            return Ok(false);
         }
         return Err(RuleError::ActionSource { ship }.into());
     }
     if regular && on_bar {
-        return Ok(());
+        return Ok(false);
     }
     // Samego wpisu w Ship::actions nie wystarczy. Mógł pochodzić z
     // wcześniejszej fazy lub nieudanej próby. Wymagamy otwartego zdarzenia.
@@ -228,7 +229,7 @@ fn action_source(
                 && p[1].color == color
         })
     {
-        return Ok(());
+        return Ok(true);
     }
     Err(if regular {
         RuleError::ActionSource { ship }
@@ -264,6 +265,7 @@ fn roll_source(st: &GameState, actor: PlayerId, spec: &RollSpec) -> Result<(), R
         RollSpec::Attack { .. }
         | RollSpec::Defense { .. }
         | RollSpec::ModReroll { .. }
+        | RollSpec::Mission
         | RollSpec::FirstPlayer
         | RollSpec::Ability { .. }
         | RollSpec::FriendlyOverlap { .. } => true,

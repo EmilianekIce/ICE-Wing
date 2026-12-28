@@ -365,6 +365,15 @@ pub struct Frame {
     pub wait: Option<(PlayerId, Wait)>,
 }
 
+impl Frame {
+    /// Odróżnia ruch za żeton od obrotu właściciela oraz od zwykłej akcji.
+    pub fn tractor_move(&self) -> bool {
+        self.root
+            && (self.src.card == CardSlot::Tractor || self.steps == [Step::PinpointTractorArray])
+            && matches!(self.wait, Some((_, Wait::Option(_))))
+    }
+}
+
 /// Stan silnika zdolności w `GameState::abilities` (P-D14 pkt 4).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AbilityRuntime {
@@ -625,7 +634,7 @@ pub fn program<'a>(
             let c = ship.damage.get(usize::from(i)).filter(|c| c.faceup)?;
             Some(super::damage::program(c.kind?))
         }
-        CardSlot::Obstacle(_) | CardSlot::Device(_) => None,
+        CardSlot::Obstacle(_) | CardSlot::Device(_) | CardSlot::Tractor => None,
     }
 }
 
