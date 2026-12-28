@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer">
   <title>ICE-Wing</title>
   <link rel="icon" href="../icewing.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="../site-502dcc23d7c27940.css">
+  <link rel="stylesheet" href="../site-c833f22e0bbc407b.css">
 </head>
 <body>
   <main>
@@ -21,8 +21,12 @@
       <p class="subtitle">X-WING 2.5 &nbsp; / &nbsp; ONLINE PLAY</p>
       <div id="state" role="status" aria-live="polite">
         <p id="status">Open ICE-Wing over HTTPS or localhost with JavaScript enabled.</p>
-        <div id="key" hidden>Press <kbd>Enter ↵</kbd> to play</div>
+        <div id="key" hidden>
+          <p>We don’t recommend browser play because of the low graphics quality. <a href="../#download">Download for Windows or Linux</a></p>
+          Press <kbd>Enter ↵</kbd> to play in your browser
+        </div>
         <progress hidden id="progress" max="1" aria-label="Loading ICE-Wing"></progress>
+        <p id="software" hidden>Software rendering detected. Keep graphics on Auto for a simpler table and smoother play.</p>
         <button id="retry" hidden>Try again</button>
         <a id="renderer" href="?renderer=webgl2" hidden>Try WebGL 2 compatibility mode</a>
         <a id="desktop" href="../#download" hidden>Download for Windows or Linux</a>
@@ -30,6 +34,6 @@
     </div>
     <footer><span id="controls">Keyboard &amp; mouse or trackpad</span><a href="../">About &amp; downloads</a><a href="../NOTICE" target="_blank" rel="noopener">Credits</a></footer>
   </section>
-  <script type="module" src="../entry-8e055a8050c05e6a.js"></script>
+  <script type="module" src="../entry-228cbbfc8eba213d.js"></script>
 </body>
 </html>

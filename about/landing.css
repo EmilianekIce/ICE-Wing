@@ -93,6 +93,17 @@ h1 svg { width: 100%; height: auto; stroke: none }
 .lead { font-size: clamp(18px, 1.47vw, 24px); max-width: min(37vw, 565px); color: #d3deed; line-height: 1.58; letter-spacing: -.018em; text-wrap: pretty; text-shadow: 0 2px 6px #000 }
 .actions { gap: 32px; margin-top: 34px; font-size: 1.02rem; font-weight: 600 }
 .actions .primary { min-width: 192px }
+.browser-note {
+  max-width: min(100%, 29rem);
+  margin-top: 20px;
+  padding-left: 13px;
+  border-left: 2px solid var(--cyan);
+  color: #d3deed;
+  font-size: .92rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.browser-note strong, .platforms strong { color: var(--light) }
 .watch { gap: 13px }
 .play, .selector button, dialog button { display: grid; place-items: center; border: 1px solid #e6f4ff91; border-radius: 50%; width: 44px; height: 44px; transition: background .25s, border-color .25s, transform .25s }
 .play svg { width: 43%; margin-left: 4% }
@@ -243,6 +254,7 @@ dialog img, dialog video { max-height: 82dvh; width: min(94vw, 1480px); object-f
   .lead { max-width: 540px; font-size: clamp(16px, 3.9vw, 20px) }
   .actions { margin-top: 24px; gap: 24px; flex-wrap: wrap }
   .actions .primary { min-height: 49px; min-width: 154px }
+  .browser-note { margin-top: 15px; font-size: .85rem }
   .play { width: 36px; height: 36px }
   .meta { font-size: .76rem; margin-top: 16px; gap: 4px 10px }
   .meta span::before { margin-right: 10px }
@@ -300,6 +312,17 @@ dialog img, dialog video { max-height: 82dvh; width: min(94vw, 1480px); object-f
   .actions .watch { font-size: .77rem; gap: 6px }
   .meta span:last-child { display: none }
 }
+@media (max-width: 760px) and (orientation: portrait) and (max-height: 720px) {
+  .hero { --stage: min(78vw, 33svh) }
+  .hero h1 { margin-block: 12px }
+  .actions { margin-top: 16px }
+  .browser-note { margin-top: 12px }
+}
+@media (max-width: 365px) and (max-height: 600px) {
+  .hero { --stage: 28svh }
+  .actions .primary { font-size: .76rem; padding-inline: 7px }
+  .actions .watch { gap: 4px; font-size: .73rem }
+}
 @media (orientation: landscape) and (max-height: 520px) and (min-width: 540px) {
   :root { --nav: 56px }
   .bar, .wrap { width: 91% }
@@ -314,6 +337,7 @@ dialog img, dialog video { max-height: 82dvh; width: min(94vw, 1480px); object-f
   .actions { margin-top: 16px; font-size: .8rem; gap: 14px; flex-wrap: nowrap }
   .actions .primary { min-height: 44px; min-width: 0; padding-inline: 12px }
   .actions .watch { gap: 6px }
+  .browser-note { max-width: 48vw; margin-top: 10px; font-size: .77rem }
   .play { width: 30px; height: 30px }
   .meta { font-size: .69rem; margin-top: 10px }
   .instruments { position: absolute; bottom: 14px; padding: 0 }
