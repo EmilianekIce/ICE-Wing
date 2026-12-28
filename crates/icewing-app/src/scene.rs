@@ -55,6 +55,8 @@ use crate::pack::{MatEntry, Pack};
 
 #[cfg(target_arch = "wasm32")]
 mod web_mat;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod web_quality;
 #[cfg(target_arch = "wasm32")]
 mod web_ssao;
 
@@ -127,20 +129,11 @@ const TABLE_FADE_TO_MM: f32 = 1900.0;
 /// Drewno blatu (UI.7e): kafel powtarzany `TABLE_TILE_MM` x `TABLE_TILE_MM` z `TABLE_PLANKS`
 /// deskami wzdłuż X, tekstura `TABLE_TEX` px z mapą normalnych.
 const TABLE_TILE_MM: f32 = 1280.0;
-// W WASM tworzenie tła i blatu blokuje główny wątek przed pierwszą klatką.
-const TABLE_TEX: usize = if cfg!(target_arch = "wasm32") {
-    1024
-} else {
-    2048
-};
+const TABLE_TEX: usize = 2048;
 const TABLE_PLANKS: usize = 8;
 
 /// Niebo (tło) i źródło mapy otoczenia: bok ściany sześcianu (px).
-const SKY_FACE: usize = if cfg!(target_arch = "wasm32") {
-    512
-} else {
-    1024
-};
+const SKY_FACE: usize = 1024;
 const ENV_FACE: usize = 256;
 /// Mgławica liczona w niskiej rozdzielczości i rozciągana (jest gładka).
 const NEBULA_FACE: usize = 96;
@@ -258,6 +251,8 @@ pub struct ScenePlugin {
 impl Plugin for ScenePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(target_arch = "wasm32")]
+        web_quality::install(app);
+        #[cfg(target_arch = "wasm32")]
         if crate::web::software_renderer() {
             web_mat::install(app);
         }
@@ -374,6 +369,7 @@ impl GraphicsSupport {
     fn apply(self, gfx: Gfx) -> Gfx {
         Gfx {
             high: gfx.high && self.large_textures,
+            medium: gfx.medium || (gfx.high && !self.large_textures),
             ssao: gfx.ssao && self.ssao,
             bloom: gfx.bloom && self.bloom,
             ..gfx
@@ -533,7 +529,16 @@ fn setup_scene(
     let started = Instant::now();
     // Blat pod matą: deski z orzecha (kafel powtarzany, mapa normalnych), w oddali gaśnie do
     // czerni (łączy się z dołem tła). Wierzch blatu pod spodem maty (Y = -grubość maty).
-    let (wood, wood_normal) = wood_images(TABLE_TEX);
+    // On a GPU use the same procedural textures as the desktop client.
+    #[cfg(target_arch = "wasm32")]
+    let divisor = if crate::web::software_renderer() {
+        2
+    } else {
+        1
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let divisor = 1;
+    let (wood, wood_normal) = wood_images(TABLE_TEX / divisor);
     let table_normal = images.add(wood_normal);
     let table_material = materials.add(StandardMaterial {
         base_color_texture: Some(images.add(wood)),
@@ -641,7 +646,7 @@ fn setup_scene(
 
     let nebula = Nebula::new();
     let sky = images.add(cube_image(
-        SKY_FACE,
+        SKY_FACE / divisor,
         |d, n| sky_radiance(d, n, &nebula),
         true,
     ));
@@ -887,19 +892,28 @@ pub fn mat_label(name: &str) -> String {
 /// Rozstrzyga ustawienia grafiki (przy każdej zmianie ustawień albo po wykryciu sprzętu).
 fn resolve_gfx(
     settings: Res<AppSettings>,
+    #[cfg(target_arch = "wasm32")] quality: Res<web_quality::Current>,
     support: Res<GraphicsSupport>,
     adapter: Option<Res<RenderAdapterInfo>>,
     headless: Res<SceneHeadless>,
     mut gfx: ResMut<Gfx>,
     mut glow: ResMut<SceneGlow>,
 ) {
-    if !settings.is_changed() && !adapter.as_ref().is_some_and(|a| a.is_changed()) {
+    let changed = settings.is_changed() || adapter.as_ref().is_some_and(|a| a.is_changed());
+    #[cfg(target_arch = "wasm32")]
+    let changed = changed || quality.is_changed();
+    if !changed {
         return;
     }
     let device = adapter.map(|a| format!("{:?}", a.device_type));
-    // Typ urządzenia w przeglądarce zależy od backendu, nawet na tym samym GPU.
-    let conservative = headless.0 || cfg!(target_arch = "wasm32");
-    let auto = auto_preset(device.as_deref(), conservative);
+    let auto = auto_preset(device.as_deref(), headless.0);
+    // BrowserWebGpu reports Other even on a discrete GPU.
+    #[cfg(target_arch = "wasm32")]
+    let auto = if quality.0 == GraphicsPreset::Auto {
+        auto
+    } else {
+        quality.0
+    };
     let next = support.apply(Gfx::resolve(&settings.graphics, auto));
     if *gfx != next {
         info!("grafika: {next:?}");
@@ -934,13 +948,23 @@ fn apply_gfx(
     let (Ok(cam), Some(assets)) = (cams.single(), assets) else {
         return;
     };
-    let g = *gfx;
     // Nie rysuj stołu pod nieprzezroczystym ekranem startowym. Ta sama kamera
     // nadal obsługuje egui. Powtórki i obserwator nie mają własnej sesji.
     #[cfg(target_arch = "wasm32")]
     let lobby = game.session.is_none() && game.observer.is_none();
     #[cfg(not(target_arch = "wasm32"))]
     let lobby = false;
+    let g = if lobby {
+        Gfx {
+            shadows: false,
+            reflections: false,
+            bloom: false,
+            ssao: false,
+            ..*gfx
+        }
+    } else {
+        *gfx
+    };
     if *applied == Some((cam, g, lobby)) {
         return;
     }
@@ -949,8 +973,6 @@ fn apply_gfx(
         .filter(|(e, _, _)| *e == cam);
     let prev = previous.map(|(_, p, _)| p);
     let lobby_changed = previous.is_none_or(|(_, _, old)| old != lobby);
-    #[cfg(target_arch = "wasm32")]
-    crate::web::set_resolution(!g.table_detail(), g.potato, lobby);
     let rig = light_rig(&settings.graphics);
     for mut l in &mut lights {
         if l.shadow_maps_enabled != g.shadows {
@@ -2464,6 +2486,7 @@ mod tests {
             large_textures: false,
         };
         let limited = support.apply(requested);
+        assert!(limited.medium && limited.table_detail());
         assert!(limited.shadows && limited.reflections);
         assert!(!limited.ssao && !limited.bloom);
         assert_eq!(shadow_map_size(limited), 2048);

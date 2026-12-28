@@ -327,8 +327,7 @@ pub(super) fn bank_hulls(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut light: Local<field::LightLayer>,
 ) {
-    let mut plumes =
-        field::LightMesh::facing(camera.iter().next().map_or(Quat::IDENTITY, |t| t.rotation));
+    let mut plumes = light.begin(camera.iter().next().map_or(Quat::IDENTITY, |t| t.rotation));
     let height = Vec3::Y * pack.ship_height_mm;
     let hover_time = match *still {
         Still::Idle(t) if clock.ui.enabled => Some(6. * t),
@@ -1050,8 +1049,7 @@ pub(super) fn salvos(
     if sound_only {
         return;
     }
-    let mut frame =
-        field::LightMesh::facing(camera.iter().next().map_or(Quat::IDENTITY, |t| t.rotation));
+    let mut frame = light.begin(camera.iter().next().map_or(Quat::IDENTITY, |t| t.rotation));
     live.retain_mut(|fx| {
         let duration = fx.duration();
         fx.elapsed = match *still {

@@ -588,7 +588,16 @@ pub fn run(mut app: App, args: &Args, pack_dir: Option<PathBuf>, profile: Profil
     });
     let pack = Pack::new(pack_dir, cards.own().clone());
     let mut settings = crate::data_update::AppSettings::default();
-    settings.graphics.preset = crate::data_update::GraphicsPreset::Low;
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        settings.graphics.preset = crate::data_update::GraphicsPreset::Low;
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        // A replay uses the same local graphics as the table. The viewer never
+        // writes the player's settings or shares its adaptive quality state.
+        settings.graphics = crate::data_update::AppSettings::load(&profile.dir).graphics;
+    }
     let (w, h) = args.size.unwrap_or((1280, 720));
     let lens = Lens {
         rect: overlay::bounds(w as f32, h as f32, false),

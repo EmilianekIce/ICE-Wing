@@ -2,6 +2,15 @@
 const $ = id => document.getElementById(id);
 const launch = $("launch");
 const key = $("key");
+const quality = $("quality");
+quality.value = "";
+globalThis.icewingLaunchQuality = () => observer ? "" : quality.value;
+quality.onchange = () => {
+  $("quality-info").textContent = quality.value
+    ? "Starting with this preset resets resolution and effect overrides. Change them in Settings → Graphics."
+    : "Starts on Auto for new players. Change quality at any time in Settings → Graphics.";
+  $("play").focus();
+};
 const progress = $("progress");
 const status = $("status");
 const retry = $("retry");
@@ -32,20 +41,18 @@ const packets = [];
 function configureResolution(software) {
   const surface = canvas.parentElement;
   let budget;
+  let displayHeight;
   function resize() {
+    displayHeight = innerHeight * devicePixelRatio;
     const pixels = innerWidth * innerHeight * devicePixelRatio ** 2;
     const scale = pixels > budget ? Math.sqrt(budget / pixels) : 1;
     surface.style.width = surface.style.height = scale === 1 ? "" : scale * 100 + "%";
     surface.style.transform = scale === 1 ? "" : "scale(" + 1 / scale + ")";
   }
   globalThis.icewingSoftware = () => software;
-  globalThis.icewingResolution = (low, potato, lobby) => {
-    let next = Infinity;
-    if (low) {
-      next = potato || software ? 1280 * 720 : 1920 * 1080;
-      // Allow for a close-up with the mat filling the entire frame.
-      if (software && !lobby) next = 800 * 450;
-    }
+  globalThis.icewingDisplayHeight = () => displayHeight;
+  globalThis.icewingResolution = height => {
+    const next = height ? height * height * 16 / 9 : Infinity;
     if (budget === next) return;
     budget = next;
     resize();
@@ -59,7 +66,7 @@ function configureResolution(software) {
     }, { once: true });
   }
   watchDpr();
-  globalThis.icewingResolution(true, false, !observer);
+  globalThis.icewingResolution(software ? (observer ? 450 : 720) : 1080);
 }
 
 function fail(message) {
@@ -121,18 +128,30 @@ function probeWebGL2() {
   }
 }
 
+async function probeWebGPU() {
+  const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" });
+  if (!adapter) return;
+  const fallback = adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter;
+  // Some browsers can enumerate the GPU but cannot open the shader compiler
+  // or create a device. Catch that before committing to the WebGPU download.
+  if (!fallback) {
+    const device = await adapter.requestDevice();
+    device.destroy();
+  }
+  return { fallback };
+}
+
 async function selectClient() {
   if (!compat) {
     let timer;
     try {
       // Match Bevy's adapter preference. An enabled API can still return no adapter.
       const adapter = await Promise.race([
-        navigator.gpu?.requestAdapter({ powerPreference: "high-performance" }),
+        probeWebGPU(),
         new Promise(resolve => { timer = setTimeout(resolve, 8000); })
       ]);
       if (adapter) {
-        const fallback = adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter;
-        if (!fallback) return { client: release };
+        if (!adapter.fallback) return { client: release };
         // WebGL 2 can still have hardware acceleration. Even with both on
         // SwiftShader it has lower frame times during camera movement.
         const gl = probeWebGL2();
@@ -363,9 +382,10 @@ if (observer) {
   window.opener.postMessage("icewing:connect", origin);
 } else {
   prompt();
+  $("play").onclick = () => start().catch(problem);
   pointer.addEventListener("change", prompt);
   window.addEventListener("keydown", e => {
-    if (!e.isTrusted || starting || fatal || e.repeat || e.isComposing || e.target.closest("a, button")) return;
+    if (!e.isTrusted || starting || fatal || e.repeat || e.isComposing || e.target.closest("a, button, select")) return;
     if (e.key === "Enter" && !e.altKey && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       start().catch(problem);

@@ -281,7 +281,9 @@ pub(super) fn scenery(
         return;
     };
     let mut desired = pieces(st);
-    let mut fx = LightMesh::facing(camera.iter().next().map_or(Quat::IDENTITY, |t| t.rotation));
+    let mut fx = cache
+        .flashes
+        .begin(camera.iter().next().map_or(Quat::IDENTITY, |t| t.rotation));
     let mount = |id| landings.mount(id, pack.ship_height_mm).translation;
     if matches!(*still, Still::Drop(_) | Still::Blast(_)) {
         cache.playback.accept(st, &events, mount);

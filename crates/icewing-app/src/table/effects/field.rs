@@ -7,6 +7,19 @@ use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use std::sync::LazyLock;
+
+// Kierunki w lokalnej płaszczyźnie są wspólne dla wszystkich silników.
+// Zachowujemy osobne podziały okręgów dyszy i poświaty.
+fn ring<const N: usize>() -> [Vec3; N] {
+    std::array::from_fn(|i| {
+        let a = TAU * i as f32 / N as f32;
+        Vec3::new(a.cos(), a.sin(), 0.)
+    })
+}
+
+static JET_RING: LazyLock<[Vec3; 10]> = LazyLock::new(ring);
+static FLARE_RING: LazyLock<[Vec3; 20]> = LazyLock::new(ring);
 
 #[derive(Default)]
 pub(in crate::table) struct LightMesh {
@@ -17,10 +30,6 @@ pub(in crate::table) struct LightMesh {
 }
 
 impl LightMesh {
-    pub(in crate::table) fn facing(view: Quat) -> Self {
-        Self { view, ..default() }
-    }
-
     fn vertex(&mut self, p: Vec3, color: Color) -> u32 {
         let id = self.positions.len() as u32;
         self.positions.push(p.to_array());
@@ -40,6 +49,7 @@ impl LightMesh {
     ) {
         let axis = orientation * Vec3::Z;
         let hot = Color::linear_rgb(2.7, 2.35, 2.2);
+        let directions = JET_RING.map(|d| orientation * d * radius);
         for (r, reach, color, alpha) in [
             (1.72, 0.97, tint, 0.067),
             (1.34, 1.08, tint, 0.138),
@@ -48,11 +58,14 @@ impl LightMesh {
         ] {
             let cap = self.vertex(port + axis * 0.24, hot.with_alpha(alpha));
             let end = self.vertex(port + axis * length * reach, tint.with_alpha(0.));
-            for i in 0..10 {
-                let a = TAU * i as f32 / 10.;
-                let offset = orientation * Vec3::new(a.cos(), a.sin(), 0.) * radius * r;
+            for (i, &dir) in directions.iter().enumerate() {
+                let offset = dir * r;
                 let v = self.vertex(port + offset + axis * 0.19, color.with_alpha(alpha));
-                let next = if i == 9 { end + 1 } else { v + 1 };
+                let next = if i + 1 == directions.len() {
+                    end + 1
+                } else {
+                    v + 1
+                };
                 self.indices.extend([cap, v, next, end, next, v]);
             }
         }
@@ -164,12 +177,15 @@ impl LightMesh {
             q
         };
         let center = self.vertex(above(at), tint.with_alpha(power));
-        for i in 0..20 {
-            let a = TAU * i as f32 / 20.;
-            let ray = self.view * (radius * Vec3::new(a.cos(), a.sin(), 0.));
+        for (i, &dir) in FLARE_RING.iter().enumerate() {
+            let ray = self.view * (radius * dir);
             let j = self.vertex(above(at + 0.36 * ray), tint.with_alpha(power * 0.26));
             self.vertex(above(at + ray), tint.with_alpha(0.));
-            let k = if i == 19 { center + 1 } else { j + 2 };
+            let k = if i + 1 == FLARE_RING.len() {
+                center + 1
+            } else {
+                j + 2
+            };
             self.indices
                 .extend([center, j, k, j, j + 1, k, k, j + 1, k + 1]);
         }
@@ -298,10 +314,25 @@ pub(super) fn wave_angle(p: f32) -> f32 {
 pub(in crate::table) struct LightLayer {
     active: Option<(Entity, Handle<Mesh>)>,
     material: Option<Handle<StandardMaterial>>,
+    last_vertices: usize,
+    last_indices: usize,
 }
 
 impl LightLayer {
+    /// Siatka dysz zwykle zachowuje liczbę wierzchołków między klatkami.
+    /// Przy zmianie efektów bufory nadal mogą rosnąć.
+    pub(in crate::table) fn begin(&self, view: Quat) -> LightMesh {
+        LightMesh {
+            view,
+            positions: Vec::with_capacity(self.last_vertices),
+            colors: Vec::with_capacity(self.last_vertices),
+            indices: Vec::with_capacity(self.last_indices),
+        }
+    }
+
     pub(in crate::table) fn clear(&mut self, commands: &mut Commands) {
+        self.last_vertices = 0;
+        self.last_indices = 0;
         if let Some((entity, _)) = self.active.take() {
             commands.entity(entity).despawn();
         }
@@ -318,10 +349,14 @@ impl LightLayer {
             self.clear(commands);
             return;
         }
-        let normals = vec![[0., 1., 0.]; frame.positions.len()];
+        self.last_vertices = frame.positions.len();
+        self.last_indices = frame.indices.len();
+        let normals = vec![[0., 1., 0.]; self.last_vertices];
+        // Podmieniamy całą siatkę przed kolejnym renderem. Bevy może przejąć
+        // bufory zamiast kopiować je przy ekstrakcji każdej klatki.
         let mesh = Mesh::new(
             PrimitiveTopology::TriangleList,
-            RenderAssetUsages::default(),
+            RenderAssetUsages::RENDER_WORLD,
         )
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, frame.positions)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
@@ -361,9 +396,53 @@ mod tests {
     use super::*;
 
     #[test]
+    fn engine_mesh_can_be_replaced_after_extraction_without_growing_steady_frames() {
+        let mut world = World::new();
+        let mut meshes = Assets::<Mesh>::default();
+        let mut materials = Assets::<StandardMaterial>::default();
+        let mut layer = LightLayer::default();
+        let mut previous = None;
+        for frame in 0..3 {
+            let mut field = layer.begin(Quat::from_rotation_x(-0.74));
+            let port = vec3(frame as f32, 30., 5.);
+            if frame > 0 {
+                assert!(field.positions.capacity() >= 89);
+                assert!(field.colors.capacity() >= 89);
+                assert!(field.indices.capacity() >= 420);
+            }
+            field.jet(port, Quat::IDENTITY, 1., 6., Color::WHITE);
+            field.flare(port, 3.6, Color::WHITE, 0.43);
+            assert_eq!(field.positions.len(), 89);
+            assert_eq!(field.indices.len(), 420);
+            assert!(field.indices.iter().all(|i| *i < 89));
+            assert_eq!(field.positions[48], port.to_array());
+            layer.update(field, &mut world.commands(), &mut meshes, &mut materials);
+            world.flush();
+            let (entity, handle) = layer.active.as_ref().unwrap();
+            let key = (*entity, handle.id());
+            assert_eq!(*previous.get_or_insert(key), key);
+            let mut mesh = meshes.get_mut(handle).unwrap();
+            assert_eq!(mesh.asset_usage, RenderAssetUsages::RENDER_WORLD);
+            let extracted = mesh.take_gpu_data().unwrap();
+            assert_eq!(extracted.count_vertices(), 89);
+            assert_eq!(extracted.indices().unwrap().len(), 420);
+            let points = extracted
+                .attribute(Mesh::ATTRIBUTE_POSITION)
+                .unwrap()
+                .as_float3()
+                .unwrap();
+            assert_eq!(points[48], port.to_array());
+        }
+        layer.clear(&mut world.commands());
+        world.flush();
+        assert!(layer.active.is_none());
+        assert_eq!(layer.begin(Quat::IDENTITY).positions.capacity(), 0);
+    }
+
+    #[test]
     fn low_flash_fades_before_the_mat_can_clip_it() {
         for angle in [0., -0.6, -1.2] {
-            let mut mesh = LightMesh::facing(Quat::from_rotation_x(angle));
+            let mut mesh = LightLayer::default().begin(Quat::from_rotation_x(angle));
             mesh.flare(Vec3::Y * 8., 55., Color::WHITE, 0.8);
             assert!(mesh.positions.len() > 20);
             assert!(mesh.positions.iter().all(|v| v[1] >= 0.75));
@@ -373,7 +452,7 @@ mod tests {
     #[test]
     fn flames_and_sparks_move_above_the_marker_and_fade_by_the_ship() {
         let fire = |t, scale| {
-            let mut mesh = LightMesh::facing(Quat::from_rotation_x(-0.74));
+            let mut mesh = LightLayer::default().begin(Quat::from_rotation_x(-0.74));
             mesh.fire(vec3(0., 5., 0.), scale, t);
             mesh
         };

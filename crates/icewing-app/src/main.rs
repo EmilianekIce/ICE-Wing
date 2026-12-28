@@ -154,6 +154,8 @@ fn main() -> ExitCode {
     } else {
         AppSettings::load(&profile.dir)
     };
+    #[cfg(target_arch = "wasm32")]
+    let app_settings = web::apply_launch_quality(app_settings, &profile.dir);
     let window = if args.view_only() {
         let (w, h) = args
             .size

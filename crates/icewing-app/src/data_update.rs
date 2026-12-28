@@ -272,6 +272,9 @@ pub enum GraphicsPreset {
 #[serde(default)]
 pub struct GraphicsSettings {
     pub preset: GraphicsPreset,
+    /// Limit liczby pikseli płótna w przeliczeniu na wysokość przy 16:9.
+    #[cfg(target_arch = "wasm32")]
+    pub resolution: WebResolution,
     pub shadows: Option<bool>,
     pub reflections: Option<bool>,
     pub bloom: Option<bool>,
@@ -289,6 +292,17 @@ pub struct GraphicsSettings {
     pub sun_elevation: u16,
 }
 
+#[cfg(target_arch = "wasm32")]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WebResolution {
+    #[default]
+    Auto,
+    P720,
+    P1080,
+    P1440,
+    Native,
+}
+
 /// Zakresy i wartości domyślne ustawień światła (UI.7e): (najmniej, domyślnie, najwięcej).
 pub const LIGHT_PCT: (u16, u16, u16) = (25, 100, 300);
 pub const FILL_PCT: (u16, u16, u16) = (0, 100, 200);
@@ -299,6 +313,8 @@ impl Default for GraphicsSettings {
     fn default() -> Self {
         GraphicsSettings {
             preset: GraphicsPreset::Auto,
+            #[cfg(target_arch = "wasm32")]
+            resolution: WebResolution::Auto,
             shadows: None,
             reflections: None,
             bloom: None,

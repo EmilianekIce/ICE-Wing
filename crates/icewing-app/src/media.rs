@@ -52,12 +52,59 @@ pub struct MediaPlugin;
 
 impl Plugin for MediaPlugin {
     fn build(&self, app: &mut App) {
+        // Also cover images loaded outside MediaLoads, before render extraction.
+        #[cfg(target_arch = "wasm32")]
+        app.add_systems(
+            PostUpdate,
+            prepare_web_images.after(bevy::asset::AssetEventSystems),
+        );
         app.init_resource::<MediaLoads>()
             .init_resource::<MediaReady>()
             .add_systems(
                 PostUpdate,
-                (finish_textures, finish_models, update_ready).chain(),
+                (
+                    finish_textures.before(bevy::asset::AssetEventSystems),
+                    finish_models,
+                    update_ready,
+                )
+                    .chain(),
             );
+    }
+}
+
+// PNGs such as the TFA asteroid atlas decode to Rgba16Unorm, which the
+// browser WebGPU backend cannot map. Keep linear sampling and the full
+// alpha range. HDR render targets use Float and must remain untouched.
+#[cfg(any(target_arch = "wasm32", test))]
+fn web_texture(image: &mut Image) {
+    let format = match image.texture_descriptor.format {
+        TextureFormat::R16Unorm => TextureFormat::R8Unorm,
+        TextureFormat::Rg16Unorm => TextureFormat::Rg8Unorm,
+        TextureFormat::Rgba16Unorm => TextureFormat::Rgba8Unorm,
+        _ => return,
+    };
+    if let Some(data) = image.data.as_mut() {
+        // Bevy stores decoded samples in native byte order, including mips.
+        for i in 0..data.len() / 2 {
+            let value = u16::from_ne_bytes([data[2 * i], data[2 * i + 1]]);
+            data[i] = ((u32::from(value) + 128) / 257) as u8;
+        }
+        data.truncate(data.len() / 2);
+    }
+    image.texture_descriptor.format = format;
+}
+
+#[cfg(target_arch = "wasm32")]
+fn prepare_web_images(
+    mut events: MessageReader<AssetEvent<Image>>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    for event in events.read() {
+        if let AssetEvent::Added { id } | AssetEvent::Modified { id } = event
+            && let Some(image) = images.get_mut_untracked(*id)
+        {
+            web_texture(image);
+        }
     }
 }
 
@@ -91,14 +138,24 @@ fn finish_textures(
             && img.data.is_some()
             && let Some(mut img) = images.get_mut(&t.image)
         {
-            add_mipmaps(&mut img);
+            #[cfg(target_arch = "wasm32")]
+            web_texture(&mut img);
             #[cfg(target_arch = "wasm32")]
             if t.image
                 .path()
                 .is_some_and(|p| p.path().starts_with("media/ships"))
             {
+                // Only the CPU renderer uses reduced hull textures. The GPU
+                // keeps the original even in Low so switching to High is lossless.
+                if crate::web::software_renderer() {
+                    mipmaps(&mut img, 512);
+                } else {
+                    add_mipmaps(&mut img);
+                }
                 img.asset_usage = bevy::asset::RenderAssetUsages::RENDER_WORLD;
+                return false;
             }
+            add_mipmaps(&mut img);
         }
         false
     });
@@ -151,6 +208,11 @@ fn update_ready(
 /// trójliniowe z anizotropią. Bez mipmap tekstura 2048 px na statku wielkości 150 px
 /// na ekranie migocze i szumi.
 pub fn add_mipmaps(image: &mut Image) -> bool {
+    mipmaps(image, usize::MAX)
+}
+
+fn mipmaps(image: &mut Image, max_side: usize) -> bool {
+    let max_side = max_side.max(1);
     let desc = &image.texture_descriptor;
     if desc.mip_level_count > 1
         || desc.dimension != TextureDimension::D2
@@ -172,39 +234,58 @@ pub fn add_mipmaps(image: &mut Image) -> bool {
     // Wszystkie poziomy w jednym buforze. Na WASM kopie pełnej tekstury
     // powiększały stertę nawet po zwolnieniu pamięci tymczasowej.
     let levels = w.max(h).ilog2() + 1;
-    let Some(total) = (1..levels).try_fold(data.len(), |sum, i| {
+    let skip = (0..levels).take_while(|i| w.max(h) >> i > max_side).count() as u32;
+    let Some(total) = (skip..levels).try_fold(0usize, |sum, i| {
         sum.checked_add((w >> i).max(1) * (h >> i).max(1) * 4)
     }) else {
         return false;
     };
-    if data.try_reserve_exact(total - data.len()).is_err() {
+    if data
+        .try_reserve_exact(total.saturating_sub(data.len()))
+        .is_err()
+    {
         return false;
     }
     let mut start = 0;
-    data.resize(total, 0);
+    data.resize(total.max(data.len()), 0);
     while w > 1 || h > 1 {
         let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
-        let (prev, next) = data[start..].split_at_mut(w * h * 4);
+        // A discarded level can be overwritten from the front. Each output
+        // pixel sits at or before all four source pixels, including 1×N.
+        let next = if w.max(h) > max_side {
+            0
+        } else {
+            start + w * h * 4
+        };
         for y in 0..nh {
-            let y0 = (y * 2).min(h - 1);
-            let y1 = (y * 2 + 1).min(h - 1);
+            let top = start + y * 2 * w * 4;
+            let bottom = if h == 1 { top } else { top + w * 4 };
+            let dx = if w == 1 { 0 } else { 4 };
             for x in 0..nw {
-                let x0 = (x * 2).min(w - 1);
-                let x1 = (x * 2 + 1).min(w - 1);
-                for c in 0..4 {
-                    let s = prev[(y0 * w + x0) * 4 + c] as u32
-                        + prev[(y0 * w + x1) * 4 + c] as u32
-                        + prev[(y1 * w + x0) * 4 + c] as u32
-                        + prev[(y1 * w + x1) * 4 + c] as u32;
-                    next[(y * nw + x) * 4 + c] = ((s + 2) / 4) as u8;
-                }
+                let rgba = |i: usize| u32::from_le_bytes(data[i..i + 4].try_into().unwrap());
+                let a = rgba(top + x * 8);
+                let b = rgba(top + x * 8 + dx);
+                let c = rgba(bottom + x * 8);
+                let d = rgba(bottom + x * 8 + dx);
+                // Average red/blue and green/alpha in independent 16-bit lanes.
+                let avg = |shift: u32| {
+                    let pair = |v: u32| (v >> shift) & 0x00ff00ff;
+                    ((pair(a) + pair(b) + pair(c) + pair(d) + 0x00020002) >> 2) & 0x00ff00ff
+                };
+                let pixel = avg(0) | (avg(8) << 8);
+                let dst = next + (y * nw + x) * 4;
+                data[dst..dst + 4].copy_from_slice(&pixel.to_le_bytes());
             }
         }
-        start += prev.len();
+        start = next;
         w = nw;
         h = nh;
     }
-    image.texture_descriptor.mip_level_count = levels;
+    data.truncate(total);
+    let desc = &mut image.texture_descriptor;
+    desc.size.width = (desc.size.width >> skip).max(1);
+    desc.size.height = (desc.size.height >> skip).max(1);
+    desc.mip_level_count = levels - skip;
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::Repeat,
         address_mode_v: ImageAddressMode::Repeat,
@@ -222,6 +303,90 @@ mod tests {
     use super::*;
     use bevy::asset::RenderAssetUsages;
     use bevy::render::render_resource::Extent3d;
+
+    #[test]
+    fn web_asteroid_texture_keeps_rgba_order_transparency_and_mips() {
+        let rgba = [0u16, 257, 32768, 65535, 65535, 256, 32767, 0];
+        let mut img = Image::new(
+            Extent3d {
+                width: 2,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            rgba.into_iter().flat_map(u16::to_ne_bytes).collect(),
+            TextureFormat::Rgba16Unorm,
+            RenderAssetUsages::default(),
+        );
+        web_texture(&mut img);
+        assert_eq!(img.texture_descriptor.format, TextureFormat::Rgba8Unorm);
+        assert!(add_mipmaps(&mut img));
+        web_texture(&mut img);
+        assert_eq!(img.texture_descriptor.mip_level_count, 2);
+        assert_eq!(
+            img.data.as_deref().unwrap(),
+            &[0, 1, 128, 255, 255, 1, 127, 0, 128, 1, 128, 128]
+        );
+        let mut hdr = Image::default();
+        hdr.texture_descriptor.format = TextureFormat::Rgba16Float;
+        web_texture(&mut hdr);
+        assert_eq!(hdr.texture_descriptor.format, TextureFormat::Rgba16Float);
+    }
+
+    #[test]
+    fn reduced_hull_mips_match_full_chain_for_odd_sizes_and_alpha() {
+        for (width, height) in [(16, 16), (13, 7), (1, 9), (8, 1), (3, 17)] {
+            let pixels = (0..width * height * 4)
+                .map(|i| (i * 117 + 219) as u8)
+                .collect();
+            let mut img = Image::new(
+                Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                TextureDimension::D2,
+                pixels,
+                TextureFormat::Rgba8UnormSrgb,
+                RenderAssetUsages::default(),
+            );
+            let mut full = img.clone();
+            assert!(add_mipmaps(&mut full));
+            assert!(mipmaps(&mut img, 4));
+            assert!(img.width().max(img.height()) <= 4);
+            let mut reference = Vec::new();
+            let mut level = full.data.as_ref().unwrap()[..(width * height * 4) as usize].to_vec();
+            let (mut w, mut h) = (width as usize, height as usize);
+            loop {
+                reference.extend_from_slice(&level);
+                if w == 1 && h == 1 {
+                    break;
+                }
+                let mut next = Vec::new();
+                for y in 0..(h / 2).max(1) {
+                    for x in 0..(w / 2).max(1) {
+                        for c in 0..4 {
+                            let mut sum = 2u16;
+                            for dy in 0..2 {
+                                for dx in 0..2 {
+                                    sum += level[((y * 2 + dy).min(h - 1) * w
+                                        + (x * 2 + dx).min(w - 1))
+                                        * 4
+                                        + c] as u16;
+                                }
+                            }
+                            next.push((sum / 4) as u8);
+                        }
+                    }
+                }
+                level = next;
+                w = (w / 2).max(1);
+                h = (h / 2).max(1);
+            }
+            assert_eq!(full.data.unwrap(), reference);
+            assert!(reference.ends_with(img.data.as_ref().unwrap()));
+        }
+    }
 
     #[test]
     fn mips_average_adjacent_rows_in_place_even_after_width_reaches_one() {

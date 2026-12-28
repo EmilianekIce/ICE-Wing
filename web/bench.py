@@ -24,6 +24,7 @@ from smoke import launch_browser
 # This measures CPU submission cadence, not GPU completion or display scanout.
 PROBE = """if (RENDERER === "webgl2" || window.GPUCanvasContext) {
     window.drawFrames = [];
+    window.drawSizes = [];
     let frame;
     const gpu = RENDERER === "webgpu";
     const target = gpu ? GPUCanvasContext.prototype : WebGL2RenderingContext.prototype;
@@ -34,6 +35,8 @@ PROBE = """if (RENDERER === "webgl2" || window.GPUCanvasContext) {
         target[op] = function(...args) {
             if (this.canvas.id === "icewing") {
                 if (!frame) {
+                    const size = this.canvas.width + "×" + this.canvas.height;
+                    if (drawSizes.at(-1) !== size) drawSizes.push(size);
                     frame = {ms: performance.now(), calls: 0};
                     drawFrames.push(frame);
                     window.gameContext = this;
@@ -162,6 +165,7 @@ def benchmark(browser, url, args):
             combined.extend(intervals)
             total += draws
         report(scene, "all", combined, total, args.samples)
+        print(json.dumps(dict(scene=scene, buffers=viewer.evaluate("drawSizes.splice(0)"))), flush=True)
     context.close()
 
 

@@ -13,7 +13,7 @@ use icewing_core::action::{Action, ActionError, Event};
 use icewing_core::geometry::{
     Direction, FULL_TURN, Maneuver, Move, MoveKind, ObjectId, PART_MAX, Pose, pose_along,
 };
-use icewing_core::log::{LogEntry, apply_saved_entry};
+use icewing_core::log::{LogEntry, replay_saved_entry};
 use icewing_core::save::SaveFile;
 use icewing_core::signal::Signal;
 use icewing_core::state::{
@@ -516,8 +516,6 @@ pub struct Game {
     pub rule_rejects: Vec<String>,
     counters_sent: BTreeSet<ObjectId>,
     bot_counters_sent: BTreeSet<ObjectId>,
-    hash: Digest,
-    hash_key: Option<(GameId, u64)>,
 }
 
 impl Game {
@@ -541,21 +539,9 @@ impl Game {
             .or_else(|| self.session.as_ref().map(Session::state))
     }
 
-    /// `state_hash` bieżącego stanu (liczony raz na zmianę `seq`).
+    /// Sesja już wyliczyła i sprawdziła skrót ostatniego zatwierdzonego wpisu.
     pub fn hash(&self) -> Option<Digest> {
-        self.hash_key.map(|_| self.hash)
-    }
-
-    fn refresh_hash(&mut self) {
-        let Some(st) = self.session.as_ref().map(Session::state) else {
-            self.hash_key = None;
-            return;
-        };
-        let key = (st.game_id, st.seq);
-        if self.hash_key != Some(key) {
-            self.hash = state_hash(st);
-            self.hash_key = Some(key);
-        }
+        self.session.as_ref().map(Session::confirmed_hash)
     }
 
     fn line(&mut self, seq: Option<u64>, kind: LineKind, text: impl Into<String>) {
@@ -574,8 +560,11 @@ impl Game {
             );
         }
         for entry in &save.log_since_snapshot {
-            match apply_saved_entry(&mut state, entry, save.legacy_setup_until) {
-                Ok(events) => self.journal_entry(&state, entry, &events),
+            match replay_saved_entry(state, entry, save.legacy_setup_until) {
+                Ok((next, events)) => {
+                    self.journal_entry(&next, entry, &events);
+                    state = next;
+                }
                 Err(e) => {
                     self.line(Some(entry.seq), LineKind::Alert, e.to_string());
                     break;
@@ -1257,7 +1246,6 @@ pub fn poll_sessions(
                     g.declared = None;
                     g.shield_loss = ShieldLoss::default();
                     g.destroyed.clear();
-                    g.hash_key = None;
                 }
                 let line = match how {
                     SyncKind::Snapshot => format!("Synced: host state at entry {seq}."),
@@ -1562,7 +1550,6 @@ pub fn poll_sessions(
             push_rule_reject(&mut g.rule_rejects, r);
         }
     }
-    g.refresh_hash();
 }
 
 /// Odrzucenie przez zasady, na którym skrypt kończy się błędem (albo które spełnia

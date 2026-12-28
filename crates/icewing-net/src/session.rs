@@ -37,7 +37,7 @@ use icewing_core::fair::{Secrets, contribute};
 use icewing_core::geometry::{Maneuver, ObjectId};
 use icewing_core::log::{LogEntry, ReplayError, apply_entry, execute};
 use icewing_core::rules::{RuleError, validate_live};
-use icewing_core::save::SaveFile;
+use icewing_core::save::{SAVE_FORMAT, SaveFile};
 use icewing_core::signal::Signal;
 use icewing_core::squad::Squad;
 use icewing_core::state::{Digest, GameId, GameState, PlayerId, RollId, RollSpec, state_hash};
@@ -380,6 +380,8 @@ pub struct Session {
     base_hash: Digest,
     /// Wpisy od `base.seq + 1` do `state.seq`.
     log: Vec<LogEntry>,
+    /// Niezmienny prefiks logu zakodowany do autozapisu i migawek.
+    encoded_log: EncodedLog,
     state: GameState,
     secrets: Secrets,
 
@@ -407,6 +409,25 @@ pub struct Session {
     /// Limity wskazań: wysłanych przez nas i przyjętych od peera.
     signal_out: RateLimit,
     signal_in: RateLimit,
+}
+
+/// Każdy zapis wciąż jest pełnym, atomowym plikiem. Nie klonujemy jednak
+/// i nie serializujemy ponownie starszych wpisów przy każdym ruchu. Także
+/// Undo wyłącznie dopisuje wpis. Zmiana historii w `adopt` zeruje bufor.
+#[derive(Default)]
+struct EncodedLog {
+    count: usize,
+    bytes: Vec<u8>,
+}
+
+impl EncodedLog {
+    fn update(&mut self, log: &[LogEntry]) {
+        for entry in &log[self.count..] {
+            self.bytes = postcard::to_extend(entry, std::mem::take(&mut self.bytes))
+                .expect("serializacja LogEntry");
+        }
+        self.count = log.len();
+    }
 }
 
 const MATCH_TIME: Duration = Duration::from_secs(75 * 60);
@@ -535,7 +556,9 @@ impl Session {
             base_hash: config.base_hash,
             yasb_sha: config.yasb_sha,
         };
-        let hello = make_hello(&config.name, &data, &state, instance);
+        let base_hash = state_hash(&base);
+        let current_hash = log.last().map_or(base_hash, |e| e.hash_after);
+        let hello = make_hello(&config.name, &data, &state, current_hash, instance);
         let net = NetHandle::start(NetConfig {
             role: config.role,
             relay: config.relay,
@@ -565,9 +588,10 @@ impl Session {
             squads: squads::Exchange::default(),
             squad_nonce,
             legacy_setup_until,
-            base_hash: state_hash(&base),
+            base_hash,
             base,
             log,
+            encoded_log: EncodedLog::default(),
             state,
             secrets,
             link: Link::Offline,
@@ -596,6 +620,12 @@ impl Session {
         &self.state
     }
 
+    /// Skrót obliczony przez sekwencer lub zweryfikowany przy przyjęciu
+    /// ostatniego wpisu. Przy rozjeździe `request_sync` liczy go na nowo.
+    pub fn confirmed_hash(&self) -> Digest {
+        self.log.last().map_or(self.base_hash, |e| e.hash_after)
+    }
+
     /// Kim jesteśmy w partii (host = 0, gość = 1).
     pub fn me(&self) -> PlayerId {
         self.me
@@ -615,6 +645,28 @@ impl Session {
         save.legacy_setup_until = self.legacy_setup_until;
         save.squad_nonce = self.squad_nonce;
         save
+    }
+
+    fn save_bytes(&mut self) -> Vec<u8> {
+        self.encoded_log.update(&self.log);
+        // Układ SaveFile w postcard. Vec to długość i kolejne elementy,
+        // bez separatorów. Przy zmianie długości zmienia się też jej varint.
+        let mut bytes = postcard::to_extend(
+            &(SAVE_FORMAT, self.data.data_hash, &self.base, self.log.len()),
+            Vec::with_capacity(self.encoded_log.bytes.len() + 512),
+        )
+        .expect("nagłówek SaveFile");
+        bytes.extend_from_slice(&self.encoded_log.bytes);
+        postcard::to_extend(
+            &(
+                self.clock.elapsed().as_millis() as u32,
+                self.clock.paused,
+                self.legacy_setup_until,
+                self.squad_nonce,
+            ),
+            bytes,
+        )
+        .expect("metadane SaveFile")
     }
 
     pub fn match_time_left(&self) -> Duration {
@@ -1125,7 +1177,7 @@ impl Session {
         self.squad_verifier = verifier;
         self.needed = None;
         self.need_notified = false;
-        let hello = make_hello(&self.name, &self.data, &self.state, self.instance);
+        let hello = self.hello();
         // Transport sam zamyka połączenie, gdy zmienia się `data_hash` w `Hello`.
         self.net.send(NetCommand::SetHello(hello));
         if same && let Link::AwaitingData { .. } = self.link {
@@ -1394,7 +1446,7 @@ impl Session {
             (frame, how)
         } else {
             let frame = Frame::Snapshot {
-                save: self.save_file().to_bytes(),
+                save: self.save_bytes(),
                 last_pid: self.last_pid,
             };
             (frame, SyncKind::Snapshot)
@@ -1663,6 +1715,7 @@ impl Session {
         self.squad_nonce = save.squad_nonce;
         self.base = save.snapshot;
         self.log = save.log_since_snapshot;
+        self.encoded_log = EncodedLog::default();
         self.state = state;
         if self.secrets.game_id != self.state.game_id {
             self.secrets = Secrets::new(self.state.game_id);
@@ -1779,13 +1832,23 @@ impl Session {
         self.log.get(i).map(|e| e.hash_after)
     }
 
+    fn hello(&self) -> Hello {
+        make_hello(
+            &self.name,
+            &self.data,
+            &self.state,
+            self.confirmed_hash(),
+            self.instance,
+        )
+    }
+
     /// Po każdej zmianie stanu: autozapis, nowe `Hello`, sprzątanie sekretów.
     fn after_change(&mut self) {
         if self.squads.local.is_some() && !self.private_setup() {
             self.squads = squads::Exchange::default();
         }
         self.autosave();
-        let hello = make_hello(&self.name, &self.data, &self.state, self.instance);
+        let hello = self.hello();
         self.net.send(NetCommand::SetHello(hello));
         // `prune` usunąłby sekrety commitów, które czekają jeszcze w kolejce.
         let commit_in_flight = self
@@ -1805,7 +1868,7 @@ impl Session {
         let Some(path) = self.save_path.clone() else {
             return;
         };
-        let bytes = self.save_file().to_bytes();
+        let bytes = self.save_bytes();
         if let Err(e) = write_atomic(&path, &bytes) {
             self.emit(SessionEvent::Error(format!(
                 "autozapis {}: {e}",
@@ -1833,7 +1896,13 @@ impl Session {
     }
 }
 
-fn make_hello(name: &str, data: &DataVersion, state: &GameState, instance: u64) -> Hello {
+fn make_hello(
+    name: &str,
+    data: &DataVersion,
+    state: &GameState,
+    state_hash: Digest,
+    instance: u64,
+) -> Hello {
     Hello {
         proto: PROTO_VERSION,
         app_version: APP_VERSION.to_string(),
@@ -1842,7 +1911,7 @@ fn make_hello(name: &str, data: &DataVersion, state: &GameState, instance: u64) 
         yasb_sha: data.yasb_sha,
         game_id: state.game_id,
         seq: state.seq,
-        state_hash: state_hash(state),
+        state_hash,
         instance,
         name: name.to_string(),
     }

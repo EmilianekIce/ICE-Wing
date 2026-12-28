@@ -146,7 +146,7 @@ def check_browser(browser, url, output, save, renderer="auto", expect_ships=Fals
         viewer.keyboard.press("End")
         viewer.wait_for_timeout(8000)
         if viewer.evaluate("icewingSoftware()"):
-            assert viewer.evaluate("[icewing.width, icewing.height]") == [800, 450]
+            assert viewer.evaluate("[icewing.width, icewing.height]") in ([800, 450], [704, 396], [640, 360])
         assert viewer.evaluate("icewingMode()") == mode
         assert page.evaluate("icewingWatching()")
         assert viewer.evaluate("icewingRead('pack/manifest.json').length") > 100
@@ -156,6 +156,33 @@ def check_browser(browser, url, output, save, renderer="auto", expect_ships=Fals
             print(f"Replay fetched {len(ship_models)} ship models", flush=True)
         page.evaluate("icewingCloseWatch()")
         page.wait_for_function("() => !icewingWatching()")
+    # Check live controls and persistence through the real egui panel. The
+    # software lobby is 1280×720 on both DPRs, even at a fixed High preset.
+    page.bring_to_front()
+    def click(x, y):
+        page.mouse.move(x, y)
+        page.wait_for_timeout(140)
+        page.mouse.click(x, y, delay=180)
+        page.wait_for_timeout(400)
+
+    def graphics():
+        encoded = page.evaluate("localStorage.getItem('icewing:v1:profile/settings.ron')")
+        return base64.b64decode(encoded.split(":", 1)[1])
+
+    click(1210, 36)
+    click(1040, 176)
+    assert b"preset: High," in graphics()
+    click(875, 205)
+    assert b"resolution: P720," in graphics()
+    page.screenshot(path=str(output / "graphics.png"))
+    page.reload()
+    page.locator("#key").wait_for()
+    assert page.locator("#quality").input_value() == ""
+    page.locator("#quality").select_option("low")
+    page.locator("#play").click()
+    check_canvas(page, selected)
+    saved = graphics()
+    assert b"preset: Low," in saved and b"resolution: Auto," in saved and b'"Nova"' in saved
     ctx.close()
     assert not errors, errors[:3]
 

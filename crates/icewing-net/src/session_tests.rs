@@ -178,6 +178,9 @@ impl Duo {
 
     fn assert_same(&self) {
         let (h, g) = (&self.host, &self.guest);
+        for s in [h, g] {
+            assert_eq!(s.confirmed_hash(), state_hash(s.state()));
+        }
         assert_eq!(state_hash(h.state()), state_hash(g.state()), "różne hashe");
         assert_eq!(h.state(), g.state());
         // Zegary mierzą lokalny czas pomiędzy synchronizacjami.
@@ -390,6 +393,109 @@ fn assert_disk_save(path: &std::path::Path, s: &Session) {
     let save = SaveFile::from_bytes(&bytes).expect("autozapis czytelny");
     let restored = save.checked_restore().expect("autozapis odtwarzalny");
     assert_eq!(state_hash(&restored), state_hash(s.state()));
+}
+
+#[test]
+fn session_incremental_save_matches_postcard_through_long_history_and_replacement() {
+    let dir = TempDir::new("save-bytes");
+    let mut cfg = config(Role::Host, "host", &dir);
+    cfg.save_path = None;
+    let mut host = Session::start(cfg).unwrap();
+    let check = |s: &mut Session| {
+        assert_eq!(s.save_bytes(), s.save_file().to_bytes());
+        assert_eq!(s.encoded_log.count, s.log().len());
+        assert_eq!(s.hello().state_hash, state_hash(s.state()));
+    };
+    check(&mut host);
+    let mut replacement = SaveFile::new(GameState::new(GameId([7; 16])), Vec::new());
+    let mut state = replacement.snapshot.clone();
+    let (entry, _) = execute(
+        &mut state,
+        PlayerId::Guest,
+        Action::Chat {
+            text: "inna historia".into(),
+        },
+    )
+    .unwrap();
+    replacement.log_since_snapshot.push(entry);
+    host.propose(Action::Chat {
+        text: "stara historia".into(),
+    });
+    check(&mut host);
+    // Nawet przy tej samej długości logu nie wolno użyć poprzedniego prefiksu.
+    host.adopt(replacement, state);
+    check(&mut host);
+    for i in 2..=980 {
+        let action = Action::Chat {
+            text: format!("{i} {}", "x".repeat(250)),
+        };
+        if i % 2 == 0 {
+            host.propose(action);
+        } else {
+            host.host_propose(i, action);
+        }
+        // Granica zmiany długości varint oraz dopisanie całego ogona naraz.
+        if matches!(i, 127..=129 | 979..=980) {
+            check(&mut host);
+        }
+    }
+    assert_eq!(host.log().len(), 980);
+    let prefix = host.encoded_log.bytes.clone();
+    host.clock.set(123456);
+    host.clock.paused = true;
+    host.legacy_setup_until = 128;
+    host.squad_nonce = Some([42; 32]);
+    host.data.data_hash = [5; 32];
+    check(&mut host);
+    assert_eq!(host.encoded_log.bytes, prefix);
+    let save = SaveFile::from_bytes(&host.save_bytes()).unwrap();
+    assert_eq!(&save.checked_restore().unwrap(), host.state());
+}
+
+#[test]
+fn session_guest_restarts_after_host_undo_and_undoes_own_action() {
+    use PlayerId::{Guest, Host};
+    let dir = TempDir::new("undo-resume");
+    let (host, ticket) = start_host(config(Role::Host, "host", &dir));
+    let mut guest = config(Role::Join(ticket), "guest", &dir);
+    guest.secret_key = Some(random_bytes());
+    guest.auto_accept_snapshot = false;
+    let mut duo = Duo::new(host, guest.clone());
+    duo.run(&script(0, SPAWNS)[..SPAWNS]);
+    let ships = duo.host.state().ships.clone();
+    for (who, ship) in [(Host, 1), (Guest, 2)] {
+        duo.act(
+            who,
+            Action::AddToken {
+                ship,
+                token: Token::Focus,
+            },
+        );
+    }
+    duo.guest.set_online(false);
+    duo.pump_until("rozłączenie przed cofnięciem", |h, g| {
+        h.link_state() == LinkState::Offline && g.link_state() == LinkState::Offline
+    });
+    drop(duo.guest);
+    duo.host.propose(Action::Undo);
+    assert_disk_save(&dir.file("host.icesave"), &duo.host);
+    let bytes = std::fs::read(dir.file("guest.icesave")).unwrap();
+    guest.load = Some(SaveFile::from_bytes(&bytes).unwrap());
+    let mut duo = Duo::new(duo.host, guest);
+    assert!(has_sync(&duo.gev, SyncKind::LogTail { entries: 1 }));
+    duo.act(Guest, Action::Undo);
+    duo.assert_same();
+    let st = duo.host.state();
+    st.validate().unwrap();
+    assert_eq!(st.seq, SPAWNS as u64 + 4);
+    assert_eq!(st.ships, ships);
+    for (name, s) in [("host.icesave", &duo.host), ("guest.icesave", &duo.guest)] {
+        assert_disk_save(&dir.file(name), s);
+        assert_eq!(
+            std::fs::read(dir.file(name)).unwrap(),
+            s.save_file().to_bytes()
+        );
+    }
 }
 
 #[test]

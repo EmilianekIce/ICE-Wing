@@ -135,7 +135,7 @@ pub(in crate::table) fn animate(
         layer.clear(&mut commands);
         return;
     }
-    let mut light = LightMesh::facing(camera.iter().next().map_or(Quat::IDENTITY, |x| x.rotation));
+    let mut light = layer.begin(camera.iter().next().map_or(Quat::IDENTITY, |x| x.rotation));
     for (entity, root, children, hull, mut wreck) in &mut wrecks {
         // Cofnięcie, ponowne wczytanie i skok w powtórce kończą animację.
         if game

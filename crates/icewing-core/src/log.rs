@@ -75,10 +75,21 @@ pub fn apply_saved_entry(
     entry: &LogEntry,
     legacy_until: u64,
 ) -> Result<Vec<Event>, ReplayError> {
-    let mut next = state.clone();
-    let events = apply_entry_in_place(&mut next, entry, entry.seq <= legacy_until)?;
+    let (next, events) = replay_saved_entry(state.clone(), entry, legacy_until)?;
     *state = next;
     Ok(events)
+}
+
+/// Odtwarza sprawdzany wpis na prywatnym stanie powtórki. Przy błędzie
+/// odrzucamy cały stan, więc nie trzeba kopiować historii przed każdym krokiem.
+/// Dla bieżącej partii używaj [`apply_saved_entry`], które zachowuje stan.
+pub fn replay_saved_entry(
+    mut state: GameState,
+    entry: &LogEntry,
+    legacy_until: u64,
+) -> Result<(GameState, Vec<Event>), ReplayError> {
+    let events = apply_entry_in_place(&mut state, entry, entry.seq <= legacy_until)?;
+    Ok((state, events))
 }
 
 /// Odtwarza wpisy od stanu `initial` (np. migawki z zapisu albo `GameState::new`).

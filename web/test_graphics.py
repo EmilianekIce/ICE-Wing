@@ -40,8 +40,10 @@ def check_resolution(page, software):
         assert sizes == [width, height, window["width"], window["height"]], sizes
 
     check(1280 if software else 1920, 720 if software else 1080)
-    page.evaluate("icewingResolution(true, false, false)")
-    check(800 if software else 1920, 450 if software else 1080)
+    assert page.evaluate("icewingDisplayHeight()") == 1440
+    for height in (1440, 1080, 900, 720, 540, 450, 396, 360):
+        page.evaluate("h => icewingResolution(h)", height)
+        check(height * 16 // 9, height)
     page.evaluate("""() => {
         document.querySelector("#launch").hidden = true;
         const canvas = document.querySelector("#icewing");
@@ -51,11 +53,9 @@ def check_resolution(page, software):
     }""")
     page.mouse.click(960, 540)
     assert all(abs(n - 0.75) < 0.002 for n in page.evaluate("clickPosition"))
-    page.evaluate("icewingResolution(false, false, false)")
+    page.evaluate("icewingResolution(0)")
     check(2560, 1440)
-    page.evaluate("icewingResolution(true, true, false)")
-    check(800 if software else 1280, 450 if software else 720)
-    page.evaluate("icewingResolution(true, true, true)")
+    page.evaluate("icewingResolution(720)")
     check(1280, 720)
     page.set_viewport_size({"width": 600, "height": 340})
     page.wait_for_function("document.querySelector('#icewing').clientWidth === 600")
@@ -80,7 +80,10 @@ def check_choice(browser, url, release, mode, expected, warning=None):
                     if (testMode === "reject") throw new Error("Adapter unavailable");
                     if (testMode === "null") return null;
                     if (testMode.startsWith("fallback-")) return {info: {isFallbackAdapter: true}};
-                    return {};
+                    return {async requestDevice() {
+                        if (testMode === "device-reject") throw new Error("Cannot open device");
+                        return {destroy() { window.releasedProbe = true; }};
+                    }};
                 }
             }
         });
@@ -114,6 +117,12 @@ def check_choice(browser, url, release, mode, expected, warning=None):
             assert not assets.intersection(requested), (mode, requested)
         else:
             page.locator("#key").wait_for()
+            assert page.evaluate("icewingLaunchQuality()") == ""
+            if mode == "adapter":
+                for choice in ("potato", "low", "medium", "auto", "high"):
+                    page.locator("#quality").select_option(choice)
+                    assert page.evaluate("icewingLaunchQuality()") == choice
+                assert page.evaluate("document.activeElement.id") == "play"
             client = clients[expected]
             wanted = {client["glue"], client["game"], release["data"]}
             with (page.expect_request(url + client["glue"]),
@@ -121,6 +130,8 @@ def check_choice(browser, url, release, mode, expected, warning=None):
                   page.expect_request(url + release["data"])):
                 page.keyboard.press("Enter")
             assert page.locator("#icewing").get_attribute("data-renderer") == expected, mode
+            if mode == "adapter":
+                assert page.evaluate("window.releasedProbe")
             assert sorted(r for r in requested if r in assets) == sorted(wanted), (mode, requested)
             if warning is not None:
                 assert page.locator("#software").is_visible() == warning, mode
@@ -144,7 +155,7 @@ if __name__ == "__main__":
             for case in (
                 ("adapter", "webgpu", False), ("manual", "webgl2"),
                 ("missing", "webgl2"), ("null", "webgl2"),
-                ("reject", "webgl2"), ("neither", None),
+                ("reject", "webgl2"), ("device-reject", "webgl2"), ("neither", None),
                 ("fallback-hardware", "webgl2", False), ("fallback-software", "webgl2", True),
                 ("fallback-blocked", "webgpu", True), ("fallback-private", "webgpu", True),
                 ("manual-software", "webgl2", True),

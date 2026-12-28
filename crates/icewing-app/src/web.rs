@@ -14,13 +14,47 @@ extern "C" {
     #[wasm_bindgen(js_name = icewingReady)]
     fn reveal();
     #[wasm_bindgen(js_name = icewingResolution)]
-    pub fn set_resolution(low: bool, potato: bool, lobby: bool);
+    pub fn set_resolution(height: u32);
+    #[wasm_bindgen(js_name = icewingLaunchQuality)]
+    fn launch_quality() -> String;
+    #[wasm_bindgen(js_name = icewingDisplayHeight)]
+    pub fn display_height() -> f32;
     #[wasm_bindgen(js_name = icewingSoftware)]
     pub fn software_renderer() -> bool;
     #[wasm_bindgen(js_name = icewingPaste)]
     pub fn paste(field: &str, clicked: bool) -> Option<String>;
     #[wasm_bindgen(js_name = icewingSelectAll)]
     fn select_all_requested() -> bool;
+}
+
+/// Explicit startup choices also provide a way out of a preset that was too
+/// expensive to reach the settings panel. Keep unrelated profile preferences.
+pub fn apply_launch_quality(
+    mut settings: crate::data_update::AppSettings,
+    dir: &std::path::Path,
+) -> crate::data_update::AppSettings {
+    use crate::data_update::{GraphicsPreset, GraphicsSettings};
+    let preset = match launch_quality().as_str() {
+        "auto" => GraphicsPreset::Auto,
+        "potato" => GraphicsPreset::Potato,
+        "low" => GraphicsPreset::Low,
+        "medium" => GraphicsPreset::Medium,
+        "high" => GraphicsPreset::High,
+        _ => return settings,
+    };
+    let g = &settings.graphics;
+    settings.graphics = GraphicsSettings {
+        preset,
+        light: g.light,
+        fill: g.fill,
+        sun_azimuth: g.sun_azimuth,
+        sun_elevation: g.sun_elevation,
+        ..default()
+    };
+    if let Err(e) = settings.save(dir) {
+        warn!("Could not save graphics settings: {e}");
+    }
+    settings
 }
 
 // When Control is pressed and released within a single slow frame the Bevy

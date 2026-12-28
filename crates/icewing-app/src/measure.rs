@@ -121,6 +121,14 @@ pub struct Measure {
     /// Narzędzie wzięło kliknięcie w tej klatce (stół je pomija niezależnie od kolejności
     /// systemów).
     pub consumed: bool,
+    /// Rysunek w przestrzeni stołu wspólny dla linii, etykiet i sygnałów.
+    pub(crate) cached_arc: Option<CachedArc>,
+}
+
+#[derive(Debug)]
+pub(crate) struct CachedArc {
+    key: (icewing_core::GameId, u64, ObjectId, ArcKind),
+    overlay: Option<Overlay>,
 }
 
 /// Po rozstawieniu pomiary są częścią deklaracji ataku, akcji lub wyboru z karty.
@@ -129,6 +137,21 @@ pub fn free_measure(state: &GameState) -> bool {
 }
 
 impl Measure {
+    /// Zasięgi i przesłonięcia zależą również od ruchu pozostałych obiektów.
+    /// Każda zatwierdzona akcja, także cofnięcie, zmienia seq. Sam obrót
+    /// kamery wymaga jedynie ponownego rzutowania zachowanych punktów.
+    fn overlay(&mut self, state: &GameState) -> Option<&Overlay> {
+        let (ship, arc) = self.arc?;
+        let key = (state.game_id, state.seq, ship, arc);
+        if self.cached_arc.as_ref().is_none_or(|c| c.key != key) {
+            self.cached_arc = Some(CachedArc {
+                key,
+                overlay: arc_overlay(state, ship, arc),
+            });
+        }
+        self.cached_arc.as_ref()?.overlay.as_ref()
+    }
+
     fn clear_rulers(&mut self) {
         self.arc = None;
         self.ruler = None;
@@ -482,7 +505,7 @@ pub fn edge_ruler(p: Point) -> (Vec2, Vec2, Vec<(Vec2, u8)>) {
 
 /// Linie do pokazania przeciwnikowi (`Signal::Segment`, µm): linie do celów nakładki (najwyżej
 /// [`MAX_SHOWN`]), miarka i linijka przy krawędzi.
-pub fn show_signals(state: &GameState, m: &Measure) -> Vec<Signal> {
+pub fn show_signals(state: &GameState, m: &mut Measure) -> Vec<Signal> {
     if !free_measure(state) {
         return Vec::new();
     }
@@ -496,9 +519,7 @@ pub fn show_signals(state: &GameState, m: &Measure) -> Vec<Signal> {
         }
     };
     let mut out = Vec::new();
-    if let Some((ship, arc)) = m.arc
-        && let Some(o) = arc_overlay(state, ship, arc)
-    {
+    if let Some(o) = m.overlay(state) {
         out.extend(o.lines.iter().take(MAX_SHOWN).map(|l| seg(l.a, l.b)));
     }
     if let Some((a, b)) = m.ruler {
@@ -1024,13 +1045,16 @@ pub fn tools_row(ui: &mut egui::Ui, state: &GameState, m: &mut Measure, out: &mu
         {
             m.tool = if edge { Tool::None } else { Tool::EdgeRuler };
         }
-        let signals = show_signals(state, m);
+        let can_show = free_measure(state)
+            && (m.ruler.is_some()
+                || m.edge.is_some()
+                || m.overlay(state).is_some_and(|o| !o.lines.is_empty()));
         if ui
-            .add_enabled(!signals.is_empty(), egui::Button::new(t::SHOW_OPPONENT))
+            .add_enabled(can_show, egui::Button::new(t::SHOW_OPPONENT))
             .on_hover_text(t::SHOW_OPPONENT_HINT)
             .clicked()
         {
-            out.extend(signals.into_iter().map(GameCmd::Signal));
+            out.extend(show_signals(state, m).into_iter().map(GameCmd::Signal));
         }
         if ui
             .add_enabled(!m.is_empty(), egui::Button::new(t::CLEAR))
@@ -1795,7 +1819,7 @@ pub(crate) fn draw_satellites(
 
 fn draw_measure(
     game: Res<Game>,
-    m: Res<Measure>,
+    mut m: ResMut<Measure>,
     view: Res<AutoOverlayView>,
     window: Single<&Window>,
     camera: Single<(&Camera, &GlobalTransform), With<crate::camera::OrbitCamera>>,
@@ -1808,9 +1832,7 @@ fn draw_measure(
     if !free_measure(state) || view.shape.is_some() {
         return;
     }
-    if let Some((ship, arc)) = m.arc
-        && let Some(o) = arc_overlay(state, ship, arc)
-    {
+    if let Some(o) = m.overlay(state) {
         for (r, pts) in &o.rings {
             g.linestrip(pts.iter().map(|p| at(*p)), ring_color(*r));
         }
@@ -1845,7 +1867,7 @@ fn draw_measure(
 pub(crate) fn measure_labels(
     mut contexts: EguiContexts,
     game: Res<Game>,
-    m: Res<Measure>,
+    mut m: ResMut<Measure>,
     view: Res<AutoOverlayView>,
     layout: Res<crate::ui2::layout::Layout>,
     mut bounds: ResMut<crate::hud::ObjectiveBounds>,
@@ -1908,9 +1930,7 @@ pub(crate) fn measure_labels(
     }
     let (camera, cam_t) = *camera;
     if free_measure(state) && view.shape.is_none() {
-        if let Some((ship, arc)) = m.arc
-            && let Some(o) = arc_overlay(state, ship, arc)
-        {
+        if let Some(o) = m.overlay(state) {
             for l in &o.lines {
                 labels.push(((l.a + l.b) / 2.0, l.label.clone(), kind_color(l.kind)));
             }
@@ -2300,6 +2320,40 @@ mod tests {
     }
 
     #[test]
+    fn manual_arc_reuses_geometry_until_selection_or_game_changes() {
+        let mut st = two_ships(Pose::new(0, 170_000, 180_000));
+        let mut m = Measure::default();
+        m.toggle_arc(1, ArcKind::Front);
+        let first = m.overlay(&st).unwrap().rings[0].1.as_ptr();
+        let signals = show_signals(&st, &mut m);
+        assert_eq!(signals.len(), 1);
+        assert_eq!(m.overlay(&st).unwrap().rings[0].1.as_ptr(), first);
+        m.toggle_arc(1, ArcKind::Rear);
+        assert!(show_signals(&st, &mut m).is_empty());
+        m.toggle_arc(1, ArcKind::Front);
+        assert_eq!(show_signals(&st, &mut m), signals);
+        let away = Pose::new(0, -170_000, 180_000);
+        apply(
+            &mut st,
+            PlayerId::Guest,
+            &Action::SetPose {
+                object: 2,
+                pose: away,
+            },
+        )
+        .unwrap();
+        assert!(show_signals(&st, &mut m).is_empty());
+        apply(&mut st, PlayerId::Guest, &Action::Undo).unwrap();
+        assert_eq!(show_signals(&st, &mut m), signals);
+        let mut other = two_ships(away);
+        other.game_id = GameId([9; 16]);
+        other.seq = st.seq;
+        assert!(show_signals(&other, &mut m).is_empty());
+        m.toggle_arc(1, ArcKind::Front);
+        assert!(m.overlay(&st).is_none());
+    }
+
+    #[test]
     fn phase_change_clears_rulers_but_not_required_placement() {
         let mut st = two_ships(Pose::new(0, 170_000, 180_000));
         let p = Point { x: 1, y: 2 };
@@ -2319,7 +2373,7 @@ mod tests {
         ] {
             st.phase = phase;
             assert!(!free_measure(&st));
-            assert!(show_signals(&st, &m).is_empty());
+            assert!(show_signals(&st, &mut m).is_empty());
         }
         m.clear_rulers();
         assert!(m.is_empty() && !m.captures_clicks());
@@ -2359,7 +2413,7 @@ mod tests {
         assert!(!m.captures_clicks());
         let s = two_ships(Pose::new(0, 170_000, 180_000));
         m.toggle_arc(1, ArcKind::Front);
-        let sig = show_signals(&s, &m);
+        let sig = show_signals(&s, &mut m);
         assert_eq!(sig.len(), 2);
         assert!(matches!(sig[1], Signal::Segment { bx: 3, by: 4, .. }));
     }

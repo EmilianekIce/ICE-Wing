@@ -224,9 +224,9 @@ pub const SET_SSAO_HINT: &str = "Darkens creases and contact points. Replaces MS
 pub const QUALITY_POTATO: &str = "Potato";
 pub const QUALITY_MEDIUM: &str = "Medium";
 #[cfg(target_arch = "wasm32")]
-pub const SET_QUALITY_HINT: &str = "Auto uses Low in the browser. Low limits resolution and skips edge smoothing. \
-     Software rendering simplifies the table. Medium restores full resolution and adds shadows, reflections and edge smoothing. \
-     High adds sharper shadows, a larger mat texture and glow.";
+pub const SET_QUALITY_HINT: &str = "Auto adjusts to your frame rate. High uses desktop detail, sharp shadows and glow where supported. \
+     Medium keeps shadows, reflections and smooth edges. Low skips edge smoothing. Potato simplifies the scene further. \
+     A manual quality stays fixed.";
 #[cfg(not(target_arch = "wasm32"))]
 pub const SET_QUALITY_HINT: &str = "Potato: everything off, for the weakest graphics. Low: no \
      shadows or reflections. Medium: shadows and reflections. High: sharper shadows, larger mat \

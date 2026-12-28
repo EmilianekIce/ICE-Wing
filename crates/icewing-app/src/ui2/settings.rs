@@ -124,13 +124,24 @@ pub fn apply_scale(
     if native <= 0.0 {
         return Ok(());
     }
-    let pct = scale_pct(&settings, window.physical_height());
+    // Keep controls anchored to the display when Auto changes the GPU buffer.
+    // The CPU path already fits its small buffer to the minimum game layout.
+    let height = window.physical_height();
+    #[cfg(target_arch = "wasm32")]
+    let height = if crate::web::software_renderer() {
+        height
+    } else {
+        (crate::web::display_height().round() as u32).max(height)
+    };
+    let ratio = window.physical_height().max(1) as f32 / height.max(1) as f32;
+    let pct = scale_pct(&settings, height);
     let zoom = fit_scale(
         pct,
-        window.physical_width(),
-        window.physical_height(),
+        (window.physical_width() as f32 / ratio).round() as u32,
+        height,
         settings.show_journal || panels.chat_open,
-    ) / native;
+    ) * ratio
+        / native;
     if (ctx.zoom_factor() - zoom).abs() > 1e-3 {
         info!(
             "ui scale {}% (requested {pct}%, window {}x{} px, system scale {native})",
@@ -574,6 +585,9 @@ pub fn settings_window(
     mut pack: ResMut<Pack>,
     mut mixer: ResMut<Mixer>,
     support: Res<crate::scene::GraphicsSupport>,
+    #[cfg(target_arch = "wasm32")] gfx: Res<crate::scene::Gfx>,
+    #[cfg(target_arch = "wasm32")] window: Query<&Window, With<PrimaryWindow>>,
+    #[cfg(target_arch = "wasm32")] diagnostics: Res<bevy::diagnostic::DiagnosticsStore>,
 ) -> Result {
     if !overlays.settings {
         return Ok(());
@@ -720,6 +734,19 @@ pub fn settings_window(
                     let ui = ui2;
                     section_caption(ui, t::SETTINGS_GRAPHICS);
                     let g = &mut s.graphics;
+                    #[cfg(target_arch = "wasm32")]
+                    if let Ok(window) = window.single() {
+                        use bevy::diagnostic::FrameTimeDiagnosticsPlugin;
+                        let api = if scene::WEBGL2 { "WebGL 2" } else { "WebGPU" };
+                        let mode = if crate::web::software_renderer() { "CPU" } else { "GPU" };
+                        let quality = if gfx.high { t::QUALITY_HIGH } else if gfx.medium { t::QUALITY_MEDIUM } else if gfx.potato { t::QUALITY_POTATO } else { t::QUALITY_LOW };
+                        let fps = diagnostics.get(&FrameTimeDiagnosticsPlugin::FPS)
+                            .and_then(|d| d.smoothed()).unwrap_or_default();
+                        ui.label(RichText::new(format!(
+                            "{api} · {mode} · {quality} · {}×{} · {fps:.0} FPS",
+                            window.physical_width(), window.physical_height()
+                        )).font(th.body()).color(th.col.info));
+                    }
                     setting_row(ui, t::SET_QUALITY, Some(t::SET_QUALITY_HINT), |ui| {
                         segmented(
                             ui,
@@ -732,6 +759,11 @@ pub fn settings_window(
                                 (GraphicsPreset::High, t::QUALITY_HIGH),
                             ],
                         );
+                    });
+                    #[cfg(target_arch = "wasm32")]
+                    setting_row(ui, "Resolution", Some("Native uses every display pixel. The other limits keep the window shape. Auto follows quality and frame rate."), |ui| {
+                        use crate::data_update::WebResolution::*;
+                        segmented(ui, &mut g.resolution, &[(Auto, t::AUTO), (P720, "720p"), (P1080, "1080p"), (P1440, "1440p"), (Native, "Native")]);
                     });
                     gfx_row(ui, t::SET_SHADOWS, None, &mut g.shadows);
                     gfx_row(ui, t::SET_REFLECTIONS, None, &mut g.reflections);
