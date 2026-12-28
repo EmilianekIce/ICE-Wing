@@ -1,4 +1,4 @@
-const release = {"root": "pack-ad1a4f09ee64e405", "glue": "client-6bd8546608bd42fc.js", "game": "client-1b58416030f5bb6c.bin", "data": "cards-d1075649424b3ca6.bin", "bytes": 18943091};
+const release = {"root": "pack-ad1a4f09ee64e405", "glue": "client-6f3bf075624e7089.js", "game": "client-6325e51e913d1be5.bin", "data": "cards-d1075649424b3ca6.bin", "bytes": 18940017};
 // build.py inserts the content-addressed release descriptor above this module.
 const $ = id => document.getElementById(id);
 const launch = $("launch");
