@@ -16,6 +16,7 @@
         language.querySelector("span").textContent = lang.toUpperCase();
         language.ariaLabel = pl() ? "Switch to English" : "Przełącz na język polski";
         $("#copied").textContent = "";
+        $("#link-status").textContent = "";
         document.dispatchEvent(new Event("languagechange"));
     }
 
@@ -59,6 +60,17 @@
 
     const motion = matchMedia("(prefers-reduced-motion: no-preference)");
     const hero = $(".hero");
+    let start;
+    hero.addEventListener("touchstart", event => {
+        start = event.touches.length === 1 && !event.target.closest("a, button") ? event.touches[0] : null;
+    }, {passive: true});
+    hero.addEventListener("touchend", event => {
+        if (!start) return;
+        const dx = event.changedTouches[0].clientX - start.clientX;
+        const dy = event.changedTouches[0].clientY - start.clientY;
+        if (Math.abs(dx) > Math.max(50, Math.abs(dy) * 2)) selectShip(dx < 0 ? 1 : -1);
+        start = null;
+    }, {passive: true});
     const header = $("header");
     function scroll() {
         header.classList.toggle("dark", scrollY > 24);
@@ -87,6 +99,15 @@
 
     const steps = all(".walkthrough details");
     const shots = all(".gallery a");
+    const gallery = $(".gallery");
+    const narrow = matchMedia("(max-width: 1060px)");
+    function placeGallery() {
+        const step = steps.find(item => item.open) || steps[0];
+        const parent = narrow.matches ? step : $(".tour");
+        if (gallery.parentElement !== parent) parent.append(gallery);
+    }
+    narrow.addEventListener("change", placeGallery);
+    placeGallery();
     steps.forEach((step, index) => {
         step.ontoggle = () => {
             if (!step.open) return;
@@ -94,6 +115,10 @@
                 if (other !== step) other.open = false;
             });
             shots.forEach((shot, i) => shot.classList.toggle("active", i === index));
+            placeGallery();
+            if (narrow.matches && step.getBoundingClientRect().top < header.offsetHeight) {
+                step.scrollIntoView({block: "start"});
+            }
         };
     });
 
@@ -121,6 +146,19 @@
     viewer.onclose = () => {
         video.pause();
         if (video.readyState) video.currentTime = 0;
+    };
+
+    $("#copy-link").onclick = async () => {
+        const url = new URL(location.pathname, location.origin);
+        url.searchParams.set("lang", document.documentElement.lang);
+        url.hash = "download";
+        const status = $("#link-status");
+        try {
+            await navigator.clipboard.writeText(url.href);
+            status.textContent = pl() ? "Link skopiowany." : "Link copied.";
+        } catch {
+            status.textContent = url.href;
+        }
     };
 
     all("[data-squad]").forEach(button => {

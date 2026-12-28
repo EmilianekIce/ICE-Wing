@@ -12,8 +12,8 @@
   <meta property="og:image" content="https://emilianekice.github.io/ICE-Wing/about/assets/dogfight.jpg">
   <link rel="icon" href="../icewing.svg" type="image/svg+xml">
   <link rel="preload" href="assets/orbit.webp" as="image">
-  <link rel="stylesheet" href="landing.css">
-  <script defer src="landing.js"></script>
+  <link rel="stylesheet" href="landing.css?v=2">
+  <script defer src="landing.js?v=2"></script>
   <script defer src="releases.js"></script>
 </head>
 <body id="top">
@@ -74,7 +74,7 @@
       <div class="wrap hero-copy">
         <p class="label" data-en="X-Wing 2.5 online simulator">Symulator X-Wing 2.5 online</p>
         <h1 aria-label="ICE-Wing"><svg viewBox="0 0 576 78"><use href="#wordmark"/></svg></h1>
-        <p class="lead" data-en="Take command of your squadron and face a friend across a shared 3D table. You call the shots. ICE-Wing handles the rules.">Zmierz się ze znajomym na wspólnym stole 3D. Ty dowodzisz eskadrą, a ICE-Wing pilnuje zasad.</p>
+        <p class="lead" data-en="Take command of your squadron and face a friend across a shared 3D table. You call the shots. ICE‑Wing handles the rules.">Zmierz się ze znajomym na wspólnym stole 3D. Ty dowodzisz eskadrą, a ICE‑Wing pilnuje zasad.</p>
         <div class="actions">
           <a class="btn primary" href="#download"><svg><use href="#down"/></svg><span data-en="Download game">Pobierz grę</span></a>
           <a href="assets/gameplay.mp4" class="watch"><span class="play"><svg><use href="#play"/></svg></span><span data-en="Watch gameplay">Zobacz rozgrywkę</span></a>
@@ -175,6 +175,11 @@
       <div class="wrap">
         <p class="label">ICE-Wing <span data-version>Releases</span></p>
         <h2 data-en="Choose your platform">Wybierz platformę</h2>
+        <div class="handoff">
+          <p data-en="Playing requires a computer. Save the download link for later or send it to your other device.">Do gry potrzebujesz komputera. Zachowaj link do pobrania na później lub prześlij go na inne urządzenie.</p>
+          <button class="textlink" id="copy-link" data-en="Copy download page link">Kopiuj link do strony pobierania</button>
+          <span id="link-status" role="status"></span>
+        </div>
         <p class="deck" data-en="Play together across platforms. The desktop game comes in one file with all assets. Save it in a writable folder and allow about 600 MB of extra space at first launch, plus room for updates.">Możecie grać na różnych platformach. Wersja na komputer zawiera grę i wszystkie zasoby w jednym pliku. Wybierz folder, w którym możesz zapisywać pliki. Zostaw około 600 MB wolnego miejsca na pierwszy start oraz zapas na aktualizacje.</p>
         <div class="platforms">
           <div>
@@ -220,7 +225,7 @@
 
   <dialog id="viewer" aria-label="ICE-Wing">
     <button aria-label="Zamknij" data-label="Close" autofocus><svg><use href="#close"/></svg></button>
-    <video src="assets/gameplay.mp4" controls playsinline muted loop preload="none" hidden></video>
+    <video src="assets/gameplay.mp4" controls playsinline muted loop preload="none" poster="assets/dogfight.jpg" hidden></video>
     <img hidden alt="">
   </dialog>
 </body>
