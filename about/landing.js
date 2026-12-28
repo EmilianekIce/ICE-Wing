@@ -33,17 +33,6 @@
 
     const motion = matchMedia("(prefers-reduced-motion: no-preference)");
     const hero = $(".hero");
-    // Two moving star layers. Animate each layer as a unit, not each point.
-    for (const [count, duration] of [[85, 24], [42, 14]]) {
-        const layer = document.createElement("i");
-        layer.className = "stars";
-        layer.setAttribute("aria-hidden", "true");
-        layer.style.animationDuration = duration + "s";
-        layer.style.boxShadow = Array.from({length: count}, () =>
-            `${Math.random() * 120}vw ${Math.random() * 110}vh 1px #bdeaff`
-        ).join(",");
-        hero.append(layer);
-    }
     let start;
     hero.addEventListener("touchstart", event => {
         start = event.touches.length === 1 && !event.target.closest("a, button") ? event.touches[0] : null;
@@ -57,7 +46,6 @@
     }, {passive: true});
     const header = $("header");
     const toggle = $("#motion");
-    const end = $(".loop-end");
     const gallery = $(".gallery");
     const shots = all(".shot");
     const steps = all(".walkthrough article");
@@ -77,13 +65,153 @@
     narrow.addEventListener("change", arrangeShots);
     arrangeShots();
 
-    // Scroll stays native. Reuse the live hero after the footer so its controls,
-    // selected model and animations stay in sync as the next pass begins.
+    // The chosen model leaves its original berth. Keep that berth in the layout
+    // so the first frame always matches the static page, even after rotation.
+    const berth = $(".fleet");
+    const flight = $(".flight");
+    const space = $(".space");
+    const sky = $(".starfield");
+    const stars = sky.getContext("2d");
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const ease = t => t * t * (3 - 2 * t);
+    let route;
+    let layoutChanged = true;
+
+    // Use layout coordinates so that animated entry transforms cannot move
+    // a waypoint while it is being approached.
+    function pageTop(node) {
+        let top = 0;
+        for (; node; node = node.offsetParent) top += node.offsetTop;
+        return top;
+    }
+
+    function chartCourse(width, height, end) {
+        const start = berth.getBoundingClientRect();
+        const gutter = $(".intro").getBoundingClientRect().left;
+        const left = Math.min(gutter * .5, 120);
+        const right = width - left;
+        const small = Math.min(gutter * 1.08, 135);
+        const mid = height * .54;
+        const halfPass = Math.min(height * .24, width * .38, 265);
+        const points = [];
+        function at(scroll, x, y, size, angle, peak = 0) {
+            points.push({scroll, x, y, size, angle, peak});
+        }
+        at(0, start.left + start.width / 2, start.top + scrollY + start.height / 2, start.width, 0);
+        const stacked = start.left < width * .18;
+        const launch = Math.min(hero.offsetHeight * (stacked ? .19 : .37), height * .39);
+        at(launch, stacked ? left : right, height * (stacked ? .21 : .35), small, -68);
+
+        // Fly across the spaces between blocks. During each pass the camera
+        // tracks the ship in document coordinates, then it catches up at the edge.
+        let side = stacked ? left : right;
+        function pass(center, destination, peak, aim = mid) {
+            const scroll = center - aim;
+            const span = Math.min(halfPass, aim * .48, (scroll - points.at(-1).scroll) * .52, (end - scroll) * .67);
+            if (span < 35) return;
+            at(scroll - span, side, aim + span - 9, small, -68);
+            at(scroll + span, destination, aim - span + 9, small, -68, peak);
+            side = destination;
+        }
+        const across = () => side === left ? right : left;
+        const wide = Math.min(width * .24, 230);
+        if (stacked) pass(pageTop($(".intro")) + 10, right, Math.min(78, width * .18), height * .37);
+        pass(pageTop($("#round")), left, wide);
+        // The large sticky screenshot leaves a corridor down its left side.
+        const lane = narrow.matches ? right : ($(".gallery").getBoundingClientRect().left +
+            $(".walkthrough").getBoundingClientRect().right) / 2;
+        for (const step of steps.slice(1)) {
+            pass(pageTop(step), side === left ? lane : left, Math.min(118, width * .19));
+        }
+        pass(pageTop($(".mission")), narrow.matches ? across() : right, wide * .84);
+        pass(pageTop($("#start")), across(), wide);
+        function betweenRows(grid, target) {
+            if (!narrow.matches) return;
+            const gap = parseFloat(getComputedStyle(grid).rowGap);
+            pass(pageTop(grid.children[target]) - gap / 2, across(), gap * .88);
+        }
+        betweenRows($(".steps"), 1);
+        betweenRows($(".steps"), 2);
+        const observer = $(".observer");
+        pass(pageTop(observer) - parseFloat(getComputedStyle(observer).marginTop) / 2, across(), wide * .65);
+        pass(pageTop($("#download")), across(), wide * .9);
+        betweenRows($(".platforms"), 1);
+        pass(pageTop($("#updates")), across(), wide);
+        const dock = height <= 540 ? height - 102 : pageTop($("footer")) - end - 38;
+        const finish = Math.min(height - dock - 24, height * .4, (end - points.at(-1).scroll) * .59);
+        at(end - finish, side, dock + finish - 24, small, -68);
+        at(end, width * (height <= 540 ? .81 : .72), dock, Math.min(height <= 540 ? 118 : 195, width * .32), 5);
+        route = {points, width: start.width, end};
+
+        // Limit the backing store on high-DPI phones. The field only redraws
+        // on scroll or a layout change, with no background animation timer.
+        const dpi = Math.min(devicePixelRatio, 1.5);
+        if (sky.width !== Math.round(width * dpi)) sky.width = Math.round(width * dpi);
+        if (sky.height !== Math.round(height * dpi)) sky.height = Math.round(height * dpi);
+        stars?.setTransform(dpi, 0, 0, dpi, 0, 0);
+    }
+
+    function fly(y, width, height) {
+        const {points} = route;
+        const i = Math.max(1, points.findIndex(point => point.scroll >= y));
+        const a = points[i - 1], b = points[i];
+        const t = clamp((y - a.scroll) / Math.max(1, b.scroll - a.scroll));
+        const p = ease(t);
+        const bank = Math.sin(t * Math.PI) ** 2;
+        const x = lerp(a.x, b.x, p);
+        const cy = lerp(a.y, b.y, b.peak || i === points.length - 1 ? t : p);
+        const size = b.peak ? lerp(a.size, b.peak, bank) : lerp(a.size, b.size, p);
+        const turn = 1 - (1 - bank) ** 3;
+        const angle = b.peak ? lerp(a.angle, b.x > a.x ? -155 : 17, turn) : lerp(a.angle, b.angle, p);
+        const tilt = b.peak ? Math.sin(t * Math.PI * 2) * 32 : bank * 28;
+        // Keep small silhouettes sharp without resizing the images every frame.
+        const surface = [48, 120, 240].find(limit => size <= limit) ?? route.width;
+        flight.style.width = surface + "px";
+        flight.style.transform = `translate3d(${x}px,${cy}px,0) translate(-50%,-50%) rotate(${angle}deg) scale(${size / surface}) rotateX(${tilt}deg)`;
+        flight.style.setProperty("--wake", clamp(y / 300));
+        const drift = y / 940;
+        space.style.setProperty("--haze", .18 * clamp(y / height));
+        space.style.setProperty("--pan", Math.sin(drift) * 8 + "%");
+        space.style.setProperty("--rise", Math.cos(drift * 1.2) * 8 + "%");
+        space.style.setProperty("--roll", Math.sin(drift * .8) * 5 + "deg");
+        drawStars(y, width, height);
+    }
+
+    // Project the same points at different depths from the scroll position.
+    // Reversing the scroll therefore retraces even the nearest streaks.
+    const dust = Array.from({length: 560}, () => ({
+        x: Math.random() - .5, y: Math.random() - .5, z: Math.random()
+    }));
+    function drawStars(scroll, w, h) {
+        if (!stars) return;
+        stars.clearRect(0, 0, w, h);
+        const shift = scroll / 1750;
+        const vx = w * (.5 + .18 * Math.sin(shift * 1.83));
+        const vy = h * (.48 + .13 * Math.cos(shift * 2.4));
+        stars.strokeStyle = "#b5e5ff";
+        stars.lineCap = "round";
+        for (const point of dust) {
+            const z = 1 - ((point.z + shift) % 1);
+            const dx = point.x * w / z;
+            const dy = point.y * h / z;
+            const x = vx + dx, y = vy + dy;
+            if (x < -10 || x > w + 10 || y < -10 || y > h + 10) continue;
+            const tail = .035 * (1 - z) ** 2;
+            stars.globalAlpha = .84 * (1 - z);
+            stars.lineWidth = 2 - z * 1.36;
+            stars.beginPath();
+            stars.moveTo(x, y);
+            stars.lineTo(x - dx * tail + .01, y - dy * tail);
+            stars.stroke();
+        }
+    }
+
     function paint() {
         frame = null;
+        const width = document.documentElement.clientWidth;
         const height = innerHeight;
-        const seam = end.offsetTop;
-        let y = scrollY;
+        const end = Math.max(1, document.documentElement.scrollHeight - height);
+        const y = Math.max(0, Math.min(scrollY, end));
         const heroHeight = hero.offsetHeight;
         const halfway = height * .53;
         const distances = steps.map(item => {
@@ -95,19 +223,14 @@
             const rect = node.getBoundingClientRect();
             return clamp((height - rect.top) / (height + rect.height));
         });
-
-        if (animated && seam > 0 && y >= seam - 1) {
-            if (location.hash) history.replaceState(null, "", location.pathname + location.search);
-            window.scrollTo({top: 0, behavior: "instant"});
-            if ($("footer").contains(document.activeElement)) hero.focus({preventScroll: true});
-            y = 0;
+        if (animated) {
+            if (layoutChanged || route.end !== end) chartCourse(width, height, end);
+            layoutChanged = false;
+            fly(y, width, height);
         }
-        const returning = animated && y > seam - height - 160;
-        hero.style.translate = returning ? "0 " + seam + "px" : "";
-        header.classList.toggle("dark", y > 24 && (!returning || seam - y > header.offsetHeight));
-        header.style.setProperty("--progress", animated ? clamp(y / seam) : 0);
-        const travel = animated && !returning ? clamp(y / heroHeight) : 0;
-        hero.style.setProperty("--travel", travel);
+        header.classList.toggle("dark", y > 24);
+        header.style.setProperty("--progress", animated ? y / end : 0);
+        hero.style.setProperty("--travel", animated ? clamp(y / heroHeight) : 0);
         if (nearest !== active) {
             active = nearest;
             steps.forEach((item, i) => {
@@ -121,8 +244,12 @@
         if (!frame) frame = requestAnimationFrame(paint);
     }
     addEventListener("scroll", schedule, {passive: true});
-    addEventListener("resize", schedule);
-    new ResizeObserver(schedule).observe(document.body);
+    function resize() {
+        layoutChanged = true;
+        schedule();
+    }
+    addEventListener("resize", resize);
+    new ResizeObserver(resize).observe(document.body);
 
     const reveal = new IntersectionObserver(entries => {
         for (const {target, isIntersecting} of entries) {
@@ -141,6 +268,8 @@
 
     function setMotion(enabled) {
         animated = enabled;
+        (enabled ? flight : berth).append(...ships);
+        layoutChanged = true;
         document.documentElement.classList.toggle("moving", enabled);
         toggle.hidden = !motion.matches;
         toggle.setAttribute("aria-pressed", String(enabled));

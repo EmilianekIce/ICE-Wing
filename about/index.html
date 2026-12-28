@@ -12,8 +12,8 @@
   <meta property="og:image" content="https://emilianekice.github.io/ICE-Wing/about/assets/dogfight.jpg">
   <link rel="icon" href="../icewing.svg" type="image/svg+xml">
   <link rel="preload" href="assets/orbit.webp" as="image">
-  <link rel="stylesheet" href="landing.css?v=3">
-  <script defer src="landing.js?v=3"></script>
+  <link rel="stylesheet" href="landing.css?v=5">
+  <script defer src="landing.js?v=5"></script>
   <script defer src="releases.js?v=3"></script>
 </head>
 <body id="top">
@@ -64,7 +64,7 @@
   </header>
 
   <main>
-    <section class="hero" tabindex="-1">
+    <section class="hero">
       <div class="sky" aria-hidden="true"></div>
       <div class="fleet" aria-hidden="true">
         <img class="distant one" src="assets/fighter.webp" alt="">
@@ -244,7 +244,8 @@
     </div>
   </footer>
 
-  <div class="loop-end" aria-hidden="true"></div>
+  <div class="space" aria-hidden="true"><canvas class="starfield"></canvas></div>
+  <div class="flight" aria-hidden="true"></div>
 
   <dialog id="viewer" aria-label="ICE-Wing">
     <button aria-label="Close" autofocus><svg><use href="#close"/></svg></button>
