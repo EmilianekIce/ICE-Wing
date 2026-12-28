@@ -1,0 +1,14 @@
+{
+  "name": "Rebel patrol",
+  "faction": "rebelalliance",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["coreasteroid0", "coreasteroid1", "coreasteroid2"],
+  "pilots": [
+    {"id": "wedgeantilles", "ship": "t65xwing", "points": 14},
+    {"id": "lukeskywalker", "ship": "t65xwing", "points": 14},
+    {"id": "biggsdarklighter", "ship": "t65xwing", "points": 10},
+    {"id": "norrawexley-btla4ywing", "ship": "btla4ywing", "points": 12}
+  ]
+}
