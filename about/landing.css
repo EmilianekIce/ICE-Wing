@@ -31,24 +31,21 @@ img { display: block; max-width: 100%; height: auto }
 .wrap { width: min(86%, 1340px); margin-inline: auto }
 header { position: fixed; inset: 0 0 auto; z-index: 4; border-bottom: 1px solid #c6e8ff21; background: #02071142; transition: background .3s }
 header.dark, header:has([aria-expanded=true]) { background: #040911f5; backdrop-filter: blur(15px) }
-.bar, nav, nav a, .brand, .tools, .btn, .actions, .watch, .meta, .selector, .scroll, .instruments, .meter, .label, .copies, .links {
+.bar, nav, nav a, .brand, .btn, .actions, .watch, .meta, .selector, .scroll, .instruments, .meter, .label, .copies, .links {
   display: flex;
   align-items: center;
 }
 .bar { width: min(89%, 1420px); height: var(--nav); justify-content: space-between; gap: 20px; font-size: .91rem; font-weight: 600 }
 .brand { gap: 12px }
 .brand svg { stroke: none; width: 128px; height: 20px }
-nav { gap: clamp(17px, 2vw, 37px); color: #e0e9f4 }
+nav { margin-left: auto; gap: clamp(17px, 2vw, 37px); color: #e0e9f4 }
 nav a { padding-block: 10px; white-space: nowrap }
 .github { gap: 8px }
 .github svg:last-child { width: 13px; color: var(--dim) }
-.tools { gap: clamp(16px, 2vw, 36px) }
-#menu, .mobile-play { display: none }
+#menu { display: none }
 .btn { width: fit-content; justify-content: center; gap: .7em; line-height: 1.3; font-weight: 650; border: 1px solid transparent; padding: 0 1.8em; min-height: 56px; border-radius: 5px; white-space: nowrap }
 .outline { color: var(--cyan); border-color: #6de0ff99; background: #06121e88 }
 .outline:hover { border-color: var(--cyan); background: #0e3548; color: white }
-.tools .btn { padding-inline: 1.2em; gap: .5em; min-height: 42px; font-size: .875rem }
-.tools .btn svg { width: 16px }
 .primary { background-color: var(--cyan); color: #03111d; box-shadow: 0 0 32px #27b4f123 }
 .primary:hover { color: #000a10; background-color: #a8edff; box-shadow: 0 0 40px #27b4f143 }
 .primary svg { stroke-width: 2.1 }
@@ -202,7 +199,7 @@ dialog img, dialog video { max-height: 82dvh; width: min(94vw, 1480px); object-f
   .brand { gap: 8px }
   .brand svg { width: 110px }
   .brand img { width: 38px }
-  .bar, .tools .btn { font-size: .82rem }
+  .bar { font-size: .82rem }
   .hero-copy { padding-top: 145px }
   .lead { max-width: 43vw }
   .actions { gap: 22px; font-size: .95rem }
@@ -214,7 +211,7 @@ dialog img, dialog video { max-height: 82dvh; width: min(94vw, 1480px); object-f
   .sky { background-position: 55% center }
   .hero::after { background: linear-gradient(90deg, #01051099 40%, transparent 62%), linear-gradient(transparent 60%,var(--ink)) }
   .two { left: 1%; top: -9% }
-  .tools { margin-left: auto }
+  #motion { margin-left: auto }
   #menu { order: 3; display: grid; width: 38px; height: 44px; place-items: center; font-size: 18px }
   nav { display: none; max-height: calc(100dvh - var(--nav)); overflow-y: auto; position: absolute; top: var(--nav); left: 0; width: 100%; padding: 18px 5% 30px; background: #040911fa; border-bottom: 1px solid var(--line); font-size: 1rem }
   header:has([aria-expanded=true]) nav { display: block }
@@ -239,7 +236,6 @@ dialog img, dialog video { max-height: 82dvh; width: min(94vw, 1480px); object-f
   :root { --nav: 65px }
   .wrap { width: 88% }
   .bar { width: 91%; gap: 10px }
-  .tools { gap: 12px }
   .hero { display: flex; flex-direction: column; min-height: min(100svh, 1080px); justify-content: flex-start; --stage: min(78vw, 42svh, 550px) }
   .hero-copy { padding: calc(var(--stage) + var(--nav)) 0 0 }
   .sky { bottom: auto; height: calc(var(--stage) + var(--nav) + 60px); background-position: 89% center; mask-image: linear-gradient(black 58%,transparent) }
@@ -271,8 +267,6 @@ dialog img, dialog video { max-height: 82dvh; width: min(94vw, 1480px); object-f
   dialog button { top: auto; bottom: calc(100% + 4px) }
 }
 @media (max-width: 570px) {
-  .tools .btn { display: none }
-  .mobile-play { display: flex; margin-top: 10px; min-height: 42px; padding: 0 1rem }
   .brand svg { width: 108px }
   .brand img { width: 35px }
   .actions { gap: 18px; font-size: .88rem }
