@@ -55,6 +55,8 @@ use crate::pack::{MatEntry, Pack};
 #[cfg(target_arch = "wasm32")]
 mod web_ssao;
 
+pub(crate) const WEBGL2: bool = cfg!(all(feature = "webgl2", target_arch = "wasm32"));
+
 /// Domyślna grafika maty z paczki (mod TTS, `textures\Mats`), gdy gracz nie wybrał innej:
 /// pierwsza istniejąca; bez nich mata z gwiazdami liczona tutaj. Średnio jasny granat
 /// z gwiazdami: na nim widać cienie statków i otoczki (czarne maty kosmosu połykają cienie).
@@ -226,7 +228,8 @@ const MIP_BIAS: f32 = -0.35;
 fn shadow_cascades(distance: f32) -> CascadeShadowConfig {
     let d = distance.max(50.0);
     CascadeShadowConfigBuilder {
-        num_cascades: 2,
+        // Bevy w WebGL2 obsługuje jedną kaskadę. Musi obejmować też dalszą krawędź.
+        num_cascades: if WEBGL2 { 1 } else { 2 },
         minimum_distance: 5.0,
         first_cascade_far_bound: d + 150.0,
         maximum_distance: d + 1500.0,
@@ -243,7 +246,9 @@ pub struct ScenePlugin {
 impl Plugin for ScenePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(target_arch = "wasm32")]
-        web_ssao::install(app);
+        if !WEBGL2 {
+            web_ssao::install(app);
+        }
         app.insert_resource(SceneHeadless(self.headless))
             .insert_resource(DirectionalLightShadowMap { size: 2048 })
             .init_resource::<Gfx>()
@@ -310,6 +315,55 @@ fn bench(
 
 #[derive(Resource, Clone, Copy)]
 struct SceneHeadless(bool);
+
+/// Ograniczenia renderera dotyczą bieżącego widoku. Ustawienia profilu pozostają
+/// wspólne z WebGPU, także po otwarciu strony z innej przeglądarki.
+#[derive(Resource, Clone, Copy)]
+pub(crate) struct GraphicsSupport {
+    pub bloom: bool,
+    pub ssao: bool,
+    large_textures: bool,
+}
+
+impl GraphicsSupport {
+    #[cfg(all(feature = "webgl2", target_arch = "wasm32"))]
+    fn webgl2(
+        device: &bevy::render::renderer::RenderDevice,
+        adapter: &bevy::render::renderer::RenderAdapter,
+    ) -> Self {
+        use bevy::render::render_resource::{TextureFormatFeatureFlags, TextureUsages};
+
+        // Bloom wymaga dwóch celów HDR. W WebGL2 rozszerzenia buforów koloru
+        // zmiennoprzecinkowego są opcjonalne, również na komputerach.
+        let renderable = |format| {
+            let caps = adapter.get_texture_format_features(format);
+            caps.allowed_usages
+                .contains(TextureUsages::RENDER_ATTACHMENT)
+                && caps.flags.contains(TextureFormatFeatureFlags::BLENDABLE)
+        };
+        let hdr = TextureFormat::Rgba16Float;
+        Self {
+            bloom: renderable(TextureFormat::Rg11b10Ufloat)
+                && renderable(hdr)
+                && adapter
+                    .get_texture_format_features(hdr)
+                    .flags
+                    .contains(TextureFormatFeatureFlags::MULTISAMPLE_X4),
+            // Ani SSAO Bevy, ani odczyt prepassu głębi w web_ssao nie działa w WebGL2.
+            ssao: false,
+            large_textures: device.limits().max_texture_dimension_2d >= 4096,
+        }
+    }
+
+    fn apply(self, gfx: Gfx) -> Gfx {
+        Gfx {
+            high: gfx.high && self.large_textures,
+            ssao: gfx.ssao && self.ssao,
+            bloom: gfx.bloom && self.bloom,
+            ..gfx
+        }
+    }
+}
 
 /// Ustawienia grafiki po rozstrzygnięciu `Auto` i "wg jakości".
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -532,17 +586,19 @@ fn setup_scene(
         shadow_cascades(OrbitCamera::default().distance),
         Transform::from_translation(rig.key_dir * 1000.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
-    commands.spawn((
-        Name::new("Światło kontrowe"),
-        RimLight,
-        DirectionalLight {
-            illuminance: rig.rim_lux,
-            color: Color::srgb(0.70, 0.80, 1.0),
-            shadow_maps_enabled: false,
-            ..default()
-        },
-        Transform::from_translation(rig.rim_dir * 1000.0).looking_at(Vec3::ZERO, Vec3::Y),
-    ));
+    if !WEBGL2 {
+        commands.spawn((
+            Name::new("Światło kontrowe"),
+            RimLight,
+            DirectionalLight {
+                illuminance: rig.rim_lux,
+                color: Color::srgb(0.70, 0.80, 1.0),
+                shadow_maps_enabled: false,
+                ..default()
+            },
+            Transform::from_translation(rig.rim_dir * 1000.0).looking_at(Vec3::ZERO, Vec3::Y),
+        ));
+    }
 
     let nebula = Nebula::new();
     let sky = images.add(cube_image(
@@ -561,13 +617,25 @@ fn setup_scene(
         .then(|| images.add(diffuse_cube()));
     #[cfg(not(target_arch = "wasm32"))]
     let fallback_diffuse = None;
+    #[cfg(all(feature = "webgl2", target_arch = "wasm32"))]
+    commands.insert_resource(GraphicsSupport::webgl2(&device, &adapter));
+    #[cfg(not(all(feature = "webgl2", target_arch = "wasm32")))]
+    commands.insert_resource(GraphicsSupport {
+        bloom: true,
+        ssao: true,
+        large_textures: true,
+    });
     commands.insert_resource(SceneEnv(env.clone()));
     commands.insert_resource(SceneAssets {
         sky,
         env,
         fallback_diffuse,
         #[cfg(target_arch = "wasm32")]
-        fallback_ssao: web_ssao::fallback(&device, &adapter, &mut shaders),
+        fallback_ssao: if WEBGL2 {
+            None
+        } else {
+            web_ssao::fallback(&device, &adapter, &mut shaders)
+        },
         mat_material,
         table_material,
         table_normal,
@@ -780,6 +848,7 @@ pub fn mat_label(name: &str) -> String {
 /// Rozstrzyga ustawienia grafiki (przy każdej zmianie ustawień albo po wykryciu sprzętu).
 fn resolve_gfx(
     settings: Res<AppSettings>,
+    support: Res<GraphicsSupport>,
     adapter: Option<Res<RenderAdapterInfo>>,
     headless: Res<SceneHeadless>,
     mut gfx: ResMut<Gfx>,
@@ -789,10 +858,10 @@ fn resolve_gfx(
         return;
     }
     let device = adapter.map(|a| format!("{:?}", a.device_type));
-    let next = Gfx::resolve(
+    let next = support.apply(Gfx::resolve(
         &settings.graphics,
         auto_preset(device.as_deref(), headless.0),
-    );
+    ));
     if *gfx != next {
         info!("grafika: {next:?}");
         *gfx = next;
@@ -973,7 +1042,7 @@ fn apply_gfx(
 fn ambient(rig: &LightRig, g: Gfx) -> f32 {
     if g.reflections {
         rig.ambient_env
-    } else if g.potato {
+    } else if g.potato || WEBGL2 {
         rig.ambient_plain * 1.3
     } else {
         rig.ambient_plain
@@ -2306,6 +2375,37 @@ mod tests {
         g.preset = Low;
         let r = Gfx::resolve(&g, High);
         assert!(!r.high && !r.shadows && !r.reflections && !r.bloom && r.ssao);
+    }
+
+    #[test]
+    fn webgl_limits_preserve_shadows_reflections_and_saved_preferences() {
+        let settings = GraphicsSettings {
+            preset: GraphicsPreset::High,
+            ssao: Some(true),
+            bloom: Some(true),
+            ..default()
+        };
+        let requested = Gfx::resolve(&settings, GraphicsPreset::Low);
+        let support = GraphicsSupport {
+            bloom: false,
+            ssao: false,
+            large_textures: false,
+        };
+        let limited = support.apply(requested);
+        assert!(limited.shadows && limited.reflections);
+        assert!(!limited.ssao && !limited.bloom);
+        assert_eq!(shadow_map_size(limited), 2048);
+        assert_eq!(mat_side(Some(4096), limited), 2048);
+        let hdr = GraphicsSupport {
+            bloom: true,
+            large_textures: true,
+            ..support
+        }
+        .apply(requested);
+        assert!(hdr.bloom && !hdr.ssao);
+        assert_eq!(shadow_map_size(hdr), 4096);
+        assert_eq!(mat_side(Some(4096), hdr), 4096);
+        assert!(requested.ssao && requested.bloom && requested.high);
     }
 
     #[test]

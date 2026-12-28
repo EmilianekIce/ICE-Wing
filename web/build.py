@@ -39,14 +39,15 @@ def write_static(out, name, data):
     return target.name
 
 
-def build_code(bindgen, dest):
+def build_code(bindgen, dest, renderer):
     version = next(p["version"] for p in tomllib.loads((ROOT / "Cargo.lock").read_text("utf-8"))["package"]
                    if p["name"] == "wasm-bindgen")
     actual = subprocess.check_output([bindgen, "--version"], text=True).strip().split()[-1]
     if actual != version:
         raise ValueError(f"Cargo.lock requires wasm-bindgen-cli {version}, found {actual}")
     subprocess.run(["cargo", "build", "--locked", "--profile", "web", "--target",
-                    "wasm32-unknown-unknown", "-p", "icewing-app"], cwd=ROOT, check=True)
+                    "wasm32-unknown-unknown", "-p", "icewing-app", "--no-default-features",
+                    "--features", renderer], cwd=ROOT, check=True)
     target = ROOT / os.environ.get("CARGO_TARGET_DIR", "target")
     subprocess.run([bindgen, "--target", "web", "--no-typescript", "--remove-name-section",
                     "--remove-producers-section", "--out-dir", dest,
@@ -62,9 +63,6 @@ def stage(pack, generated, out, notices=None):
     out.mkdir(parents=True, exist_ok=True)
     (out / ".icewing-static").touch()
     (out / ".nojekyll").touch()
-    if (generated / "snippets").exists():
-        # Keep wasm-bindgen's relative imports unchanged.
-        shutil.copytree(generated / "snippets", out / "snippets", dirs_exist_ok=True)
 
     # Version large assets separately from code so UI-only releases reuse the browser cache.
     media = []
@@ -97,13 +95,24 @@ def stage(pack, generated, out, notices=None):
     header = json.dumps({"index": preload, "media": [name for _, name in media]},
                         separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     bundle = gzip.compress(struct.pack("<I", len(header)) + header + payload, 6, mtime=0)
-    binary = gzip.compress((generated / "icewing_bg.wasm").read_bytes(), 6, mtime=0)
+
+    def client(renderer):
+        source = generated / renderer
+        if (source / "snippets").exists():
+            # Keep wasm-bindgen's content-addressed relative imports unchanged.
+            shutil.copytree(source / "snippets", out / "snippets", dirs_exist_ok=True)
+        binary = gzip.compress((source / "icewing_bg.wasm").read_bytes(), 6, mtime=0)
+        return {
+            "glue": write_static(out, "client.js", (source / "icewing.js").read_bytes()),
+            "game": write_static(out, "client.bin", binary),
+            "bytes": len(bundle) + len(binary),
+        }
+
     boot = {
         "root": root,
-        "glue": write_static(out, "client.js", (generated / "icewing.js").read_bytes()),
-        "game": write_static(out, "client.bin", binary),
         "data": write_static(out, "cards.bin", bundle),
-        "bytes": len(bundle) + len(binary),
+        **client("webgpu"),
+        "webgl2": client("webgl2"),
     }
     # Publish the entry point last to avoid mixing assets from different builds.
     script = "const release = " + json.dumps(boot) + ";\n" + (HERE / "entry.js").read_text("utf-8")
@@ -116,7 +125,8 @@ def stage(pack, generated, out, notices=None):
     html = (HERE / "index.html").read_text("utf-8").replace("entry.js", js).replace("site.css", css)
     html = html.replace("sky.jpg", f"{root}/media/mats/{source.name}")
     (out / "index.html").write_text(html, encoding="utf-8")
-    print(f"{out}\n{boot['bytes'] / 1e6:.2f} MB at launch + JS, {len(media)} on-demand files")
+    print(f"{out}\nWebGPU {boot['bytes'] / 1e6:.2f} MB or WebGL 2 "
+          f"{boot['webgl2']['bytes'] / 1e6:.2f} MB at launch + JS, {len(media)} on-demand files")
     return boot
 
 
@@ -125,11 +135,13 @@ if __name__ == "__main__":
     cli.add_argument("--pack", type=Path, default=ROOT / "pack")
     cli.add_argument("--out", type=Path, default=ROOT / "dist/web")
     cli.add_argument("--bindgen", default="wasm-bindgen")
-    cli.add_argument("--generated", type=Path, help="Reuse an existing wasm-bindgen --target web directory")
+    cli.add_argument("--generated", type=Path, help="Reuse wasm-bindgen output in webgpu/ and webgl2/ subdirectories")
     cli.add_argument("--rust-notices", type=Path)
     args = cli.parse_args()
     with tempfile.TemporaryDirectory() as work:
         generated = args.generated or Path(work)
         if not args.generated:
-            build_code(args.bindgen, generated)
+            for renderer in ("webgpu", "webgl2"):
+                # Both Cargo builds write icewing.wasm. Bind each before building the other.
+                build_code(args.bindgen, generated / renderer, renderer)
         stage(args.pack.resolve(), generated, args.out.resolve(), args.rust_notices)

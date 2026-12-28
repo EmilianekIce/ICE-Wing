@@ -557,6 +557,7 @@ fn settings_bounds(screen: egui::Vec2) -> (f32, f32, f32) {
 /// Okno ustawień (D9/D10): interfejs, grafika (pod UI.7b), dane kart, `Diagnostics and network`.
 /// Zmiana działa od razu i zapisuje się (`save_settings`); sprawdzanie danych kart działa od
 /// następnego startu.
+#[allow(clippy::too_many_arguments)] // parametry systemu Bevy
 pub fn settings_window(
     mut contexts: EguiContexts,
     mut overlays: ResMut<Overlays>,
@@ -565,6 +566,7 @@ pub fn settings_window(
     mut card: ResMut<CardData>,
     mut pack: ResMut<Pack>,
     mut mixer: ResMut<Mixer>,
+    support: Res<crate::scene::GraphicsSupport>,
 ) -> Result {
     if !overlays.settings {
         return Ok(());
@@ -716,8 +718,23 @@ pub fn settings_window(
                     });
                     gfx_row(ui, t::SET_SHADOWS, None, &mut g.shadows);
                     gfx_row(ui, t::SET_REFLECTIONS, None, &mut g.reflections);
-                    gfx_row(ui, t::SET_BLOOM, None, &mut g.bloom);
-                    gfx_row(ui, t::SET_SSAO, Some(t::SET_SSAO_HINT), &mut g.ssao);
+                    for (title, hint, value, supported) in [
+                        (t::SET_BLOOM, None, &mut g.bloom, support.bloom),
+                        (
+                            t::SET_SSAO,
+                            Some(t::SET_SSAO_HINT),
+                            &mut g.ssao,
+                            support.ssao,
+                        ),
+                    ] {
+                        if supported {
+                            gfx_row(ui, title, hint, value);
+                        } else {
+                            setting_row(ui, title, None, |ui| {
+                                ui.weak("Unavailable in WebGL 2");
+                            });
+                        }
+                    }
                     let remote_mat = game.session.as_ref().and_then(|s| s.remote_mat());
                     mat_popup =
                         mat_row(ui, &mut s.mat, &pack.mats(), remote_mat, overlays.mat_list);

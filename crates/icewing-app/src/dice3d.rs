@@ -54,7 +54,7 @@ use crate::dice_sim::{self, Impact, Track};
 use crate::game::{Game, GameSet};
 use crate::media::{MediaLoads, TrackedTexture, add_mipmaps};
 use crate::pack::Pack;
-use crate::scene::{ENV_INTENSITY, Gfx, SceneEnv};
+use crate::scene::{ENV_INTENSITY, Gfx, SceneEnv, WEBGL2};
 use crate::sound::{self, Cue};
 
 // --- Stałe do strojenia na bramce (czas, wysokość, rozmiar) --------------------------------
@@ -1837,23 +1837,29 @@ fn setup_trays(
     ));
     // Odblask: słabe, niskie światło od strony gracza; jego odbicie w zaokrąglonych krawędziach
     // kości idzie do kamery (połysk widać też bez mapy otoczenia).
-    commands.spawn((
-        Name::new("Odblask tacek"),
-        DirectionalLight {
-            illuminance: 4000.0,
-            color: Color::srgb(0.9, 0.95, 1.0),
-            shadow_maps_enabled: false,
-            ..default()
-        },
-        Transform::from_translation(TRAY_ORIGIN + Vec3::new(-200.0, 260.0, 800.0))
-            .looking_at(TRAY_ORIGIN, Vec3::Y),
-        layer.clone(),
-    ));
+    if !WEBGL2 {
+        commands.spawn((
+            Name::new("Odblask tacek"),
+            DirectionalLight {
+                illuminance: 4000.0,
+                color: Color::srgb(0.9, 0.95, 1.0),
+                shadow_maps_enabled: false,
+                ..default()
+            },
+            Transform::from_translation(TRAY_ORIGIN + Vec3::new(-200.0, 260.0, 800.0))
+                .looking_at(TRAY_ORIGIN, Vec3::Y),
+            layer.clone(),
+        ));
+    }
     let mut make = || {
         let mut image = Image::new_target_texture(
             (VIEW_W * VIEW_SUPERSAMPLE) as u32,
             (VIEW_H * VIEW_SUPERSAMPLE) as u32,
-            TextureFormat::Bgra8UnormSrgb,
+            if WEBGL2 {
+                TextureFormat::Rgba8UnormSrgb
+            } else {
+                TextureFormat::Bgra8UnormSrgb
+            },
             None,
         );
         image.texture_descriptor.usage |= TextureUsages::COPY_SRC;

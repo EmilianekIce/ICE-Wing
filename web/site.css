@@ -57,7 +57,8 @@ progress::-webkit-progress-value { background: #ffbc45 }
 progress::-moz-progress-bar { background: #ffbc45 }
 footer { position: absolute; bottom: 1.3rem; width: 100%; padding: 0 2rem; display: flex; justify-content: space-between; color: #8ea6be; font-size: .83rem }
 a { color: inherit; text-underline-offset: .26em }
-a:hover { color: #fff }
+#state a { color: #a7d6fd; font-size: .9rem }
+a:hover, #state a:hover { color: #fff }
 @media (max-height: 560px) {
   .intro img { width: 52px; height: 52px }
   h1 { font-size: 36px }

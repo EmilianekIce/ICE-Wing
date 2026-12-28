@@ -6,7 +6,7 @@
 
 **Latest 64-bit release** · One file with all game assets · No account required · [Start a match](#start-a-match) · [Linux setup](#launch-on-linux)
 
-**Playing in a browser?** Use a computer or Chromebook with WebGPU, a keyboard and a mouse or trackpad. Press **Enter** to start. You can play against a friend on Windows, Linux or another browser. [Browser guide](docs/web.md)
+**Playing in a browser?** Use a computer or Chromebook with WebGPU or WebGL 2, a keyboard and a mouse or trackpad. Press **Enter** to start. You can play against a friend on Windows, Linux or another browser. [Browser guide](docs/web.md)
 
 ![Wedge Antilles fires past the Millennium Falcon as violet lightning spreads across a TIE Defender’s shields.](docs/screenshots/dogfight.jpg)
 

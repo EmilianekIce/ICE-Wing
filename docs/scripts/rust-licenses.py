@@ -46,7 +46,7 @@ HEADER = """ICE-Wing - Rust dependency licenses and third-party notices
 Desktop features: portable, self-update
 Windows: x86_64-pc-windows-msvc
 Linux: x86_64-unknown-linux-gnu
-Web: wasm32-unknown-unknown (default features)
+Web: wasm32-unknown-unknown (webgpu and webgl2 builds)
 
 This inventory follows the locked normal dependency graph for icewing-app.
 It includes transitive dependencies and some compile-time components.
@@ -69,9 +69,10 @@ def packages():
             "--target", target, "--locked", "--offline", "--prefix", "none",
             "-e", "normal", "-f", "{p}",
         ]
-        if label != "Web":
-            cmd.extend(["--features", "portable,self-update"])
-        for line in subprocess.check_output(cmd, encoding="utf-8").splitlines():
+        variants = ("webgpu", "webgl2") if label == "Web" else ("portable,self-update",)
+        lines = (line for features in variants
+                 for line in subprocess.check_output(cmd + ["--features", features], encoding="utf-8").splitlines())
+        for line in lines:
             match = re.match(r"([a-zA-Z0-9_-]+) v([^ ]+)", line)
             if not match:
                 raise ValueError(f"Unknown Cargo line {line!r}")
