@@ -112,13 +112,25 @@ fn live_setup_requires_mission_two_squads_and_six_tokens_before_deployment() {
         );
         assert_eq!(state_hash(&g.s), before);
     };
-    check(&g, HOST, &roll, RuleError::ChooseMission);
-    check(&g, HOST, &Action::NextPhase, RuleError::ChooseMission);
+    check(&g, HOST, &choose, RuleError::SquadsRequired);
+    check(&g, HOST, &roll, RuleError::SquadsRequired);
+    check(&g, HOST, &Action::NextPhase, RuleError::SquadsRequired);
     check(&g, GUEST, &set, RuleError::SquadsRequired);
-    g.ok(HOST, choose);
     g.squad(HOST, &[1]);
+    check(&g, HOST, &choose, RuleError::SquadsRequired);
     check(&g, HOST, &roll, RuleError::SquadsRequired);
     g.squad(GUEST, &[2]);
+    check(&g, HOST, &roll, RuleError::ChooseMission);
+    check(&g, HOST, &Action::NextPhase, RuleError::ChooseMission);
+    check(&g, HOST, &Action::Undo, RuleError::SquadsRevealed);
+    assert_eq!(rules::validate_live(&g.s, HOST, &choose), Ok(()));
+    g.ok(HOST, choose.clone());
+    check(&g, GUEST, &Action::Undo, RuleError::SquadsRevealed);
+    assert_eq!(rules::validate_live(&g.s, HOST, &Action::Undo), Ok(()));
+    assert!(g.undo(HOST));
+    assert_eq!(g.s.mission.scenario, Scenario::Manual);
+    check(&g, HOST, &Action::Undo, RuleError::SquadsRevealed);
+    g.ok(HOST, choose);
     check(&g, HOST, &Action::NextPhase, RuleError::ObstacleSelection);
     g.ok(HOST, set.clone());
     check(&g, HOST, &roll, RuleError::ObstacleSelection);
@@ -169,6 +181,58 @@ fn live_setup_requires_mission_two_squads_and_six_tokens_before_deployment() {
     verify(&g);
     let save = SaveFile::new(GameState::new(GAME), g.log.clone());
     assert_eq!(save.checked_live_restore().unwrap(), g.s);
+}
+
+#[test]
+fn live_legacy_setup_restores_early_mission_and_squad_change() {
+    let data_hash = [7u8; 32];
+    let migrate = |g: &G| {
+        // Układ pól pliku 25 przed dodaniem pauzy i granicy starych reguł.
+        let bytes =
+            postcard::to_allocvec(&(25u16, data_hash, GameState::new(GAME), &g.log, 1234u32))
+                .unwrap();
+        assert_eq!(SaveFile::peek_data_hash(&bytes).unwrap(), data_hash);
+        let save = SaveFile::from_bytes(&bytes).unwrap();
+        assert_eq!(save.format, crate::SAVE_FORMAT);
+        assert_eq!(save.elapsed_ms, 1234);
+        assert!(!save.clock_paused);
+        assert_eq!(save.legacy_setup_until, g.s.seq);
+        assert_eq!(save.checked_live_restore().unwrap(), g.s);
+        save
+    };
+    let mut g = G::new();
+    let choose = Action::SetScenario {
+        scenario: Scenario::Assault,
+    };
+    g.ok(HOST, choose.clone());
+    g.squad(GUEST, &[2]);
+    migrate(&g);
+    let current = SaveFile::new(GameState::new(GAME), g.log.clone());
+    assert!(current.checked_live_restore().is_err());
+    assert_eq!(
+        rules::validate_live(&g.s, HOST, &choose),
+        Err(ActionError::Rule(RuleError::SquadsRequired))
+    );
+    g.squad(HOST, &[1]);
+    assert!(g.undo(GUEST));
+    let mut resumed = migrate(&g);
+    g.squad(GUEST, &[3]);
+    resumed.log_since_snapshot = g.log.clone();
+    resumed.clock_paused = true;
+    let mut reloaded = SaveFile::from_bytes(&resumed.to_bytes()).unwrap();
+    assert_eq!(resumed, reloaded);
+    assert_eq!(reloaded.checked_live_restore().unwrap(), g.s);
+    reloaded.legacy_setup_until = g.s.seq + 1;
+    assert!(reloaded.checked_live_restore().is_err());
+    assert_eq!(
+        rules::validate_live(&g.s, GUEST, &Action::Undo),
+        Err(ActionError::Rule(RuleError::SquadsRevealed))
+    );
+    // Nawet prawidłowy hash po cofnięciu w trybie testowym nie wystarcza
+    // do przyjęcia tego wpisu w partii kontynuowanej w nowej wersji.
+    assert!(g.undo(GUEST));
+    resumed.log_since_snapshot = g.log;
+    assert!(resumed.checked_live_restore().is_err());
 }
 
 #[test]

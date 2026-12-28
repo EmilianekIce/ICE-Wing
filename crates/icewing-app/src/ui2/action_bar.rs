@@ -57,6 +57,45 @@ pub struct BarItem {
     pub linked: bool,
 }
 
+/// Karta zleca konkretny dopalacz lub akcję z wyborem celu. Czytamy zapis
+/// karty dopiero w trakcie jej wykonania. Nie badamy legalności kierunków
+/// ani tego, czy daną akcję już wykonano. Inne rodzaje dopalacza, np.
+/// TurnBoost i BoostAlong, mają osobne szablony.
+pub(super) fn fixed_grant(st: &GameState, id: ObjectId) -> Option<(&[ActionKind], Difficulty)> {
+    use icewing_core::ability::{ActionFilter, Step};
+    use rules::ability::Wait;
+
+    let frame = st.abilities.runs.last()?;
+    let (
+        _,
+        Wait::Action {
+            ship,
+            color: Some(color),
+            ..
+        },
+    ) = frame.wait.as_ref()?
+    else {
+        return None;
+    };
+    if *ship != id {
+        return None;
+    }
+    let index = usize::from(frame.pc).checked_sub(frame.cost.len())?;
+    let Step::GrantAction {
+        filter: ActionFilter::Kinds(kinds),
+        ..
+    } = frame.steps.get(index)?
+    else {
+        return None;
+    };
+    let fixed = matches!(kinds.as_slice(), [ActionKind::Boost])
+        || (!kinds.is_empty()
+            && kinds
+                .iter()
+                .all(|k| matches!(k, ActionKind::Coordinate | ActionKind::Jam)));
+    fixed.then_some((kinds, *color))
+}
+
 /// Cały pasek akcji statku: akcje z kart w ich kolejności i kolorze, potem grupy ruchów
 /// dozwolone tylko przez menu modu (np. Echo). Statek bez danych kart: wszystkie akcje
 /// i ruchy, białe.
@@ -64,6 +103,20 @@ fn bar_items(state: &GameState, id: ObjectId, groups: &[MoveGroup]) -> Vec<BarIt
     let Some(ship) = state.ship(id) else {
         return Vec::new();
     };
+    if let Some((kinds, color)) = fixed_grant(state, id) {
+        return kinds
+            .iter()
+            .map(|&kind| BarItem {
+                item: if kind == ActionKind::Boost {
+                    Item::Move(MoveSet::Boost)
+                } else {
+                    Item::Act(kind)
+                },
+                difficulty: rules::action_difficulty(state, id, kind, color),
+                linked: false,
+            })
+            .collect();
+    }
     let mut out: Vec<BarItem> = Vec::new();
     let push =
         |item: Item, difficulty: Difficulty, linked: bool, paired: bool, out: &mut Vec<BarItem>| {
@@ -366,7 +419,18 @@ fn bar_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
         return;
     }
     let items = bar_items(s.state(), id, &groups);
-    ui.label(w::caption_text(ui, t::ACTIONS));
+    let fixed = fixed_grant(s.state(), id).is_some();
+    ui.horizontal(|ui| {
+        ui.label(w::caption_text(ui, t::ACTIONS));
+        if sc.own
+            && rules::action_required(s.state()) == Some(id)
+            && ui
+                .add(w::button(Kind::Secondary, t::SKIP_ACTION).small())
+                .clicked()
+        {
+            cx.propose(Action::SkipAction { ship: id });
+        }
+    });
     let mut clicked = None;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(th.sp.sm, th.sp.xs + 2.0);
@@ -408,6 +472,9 @@ fn bar_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
                 clicked = Some(*it);
             }
         }
+        if fixed {
+            return;
+        }
         // Akcje wydrukowane na kartach, bez filtrowania po aktualnej legalności.
         for card in rules::ability::slots(ship) {
             let Some(p) = rules::ability::program(s.state(), ship, card) else {
@@ -432,7 +499,8 @@ fn bar_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
     if let Some(it) = clicked {
         click(cx, id, it, &groups);
     }
-    if sc.own
+    if !fixed
+        && sc.own
         && action_step(s.state()) == Some(id)
         && let Some(a) = mission_buttons(
             ui,
@@ -899,6 +967,63 @@ mod tests {
         run(&mut st, Action::Undo);
         assert_eq!(st.phase, Phase::Engagement);
         assert_eq!(action_step(&st), None);
+    }
+
+    #[test]
+    fn fixed_grant_uses_the_card_color_and_templates_only_for_its_ship() {
+        use icewing_core::signal::CardSlot;
+        use icewing_core::state::Counter;
+
+        for (kinds, color, expected) in [
+            ("Boost", Difficulty::White, vec![Item::Move(MoveSet::Boost)]),
+            (
+                "Coordinate",
+                Difficulty::White,
+                vec![Item::Act(ActionKind::Coordinate)],
+            ),
+            (
+                "Jam, Coordinate",
+                Difficulty::Red,
+                vec![
+                    Item::Act(ActionKind::Jam),
+                    Item::Act(ActionKind::Coordinate),
+                ],
+            ),
+        ] {
+            let mut st = two_ships();
+            st.phase = Phase::System;
+            let mut card = crate::testships::test_card("Pilot", 3, &["Front Arc"]);
+            card.bar = Some(
+                ron::from_str("[(kind:Standard(Focus),color:White),(kind:Boost,color:Red)]")
+                    .unwrap(),
+            );
+            card.ship_program = ron::from_str(&format!(
+                r#"(abilities:[(
+                label:"Card action", when:Phase(System,During),
+                steps:[GrantAction(who:This,filter:Kinds([{kinds}]),color:Some({color:?}))],
+            )])"#
+            ))
+            .unwrap();
+            let s = st.ships.get_mut(&1).unwrap();
+            s.counters.insert(Counter::Hull, 3);
+            s.card = Some(card);
+            let pack = crate::pack::Pack::default();
+            let button =
+                crate::abilities_ui::dock_buttons(&st, &pack, &st.ships[&1], CardSlot::Pilot);
+            assert_eq!(button.len(), 1);
+            let click = crate::abilities_ui::use_action(1, CardSlot::Pilot, &button[0]);
+            run(&mut st, click);
+            let groups = move_groups(&pack, &st.ships[&1]);
+            let items = bar_items(&st, 1, &groups);
+            assert_eq!(items.iter().map(|b| b.item).collect::<Vec<_>>(), expected);
+            assert!(items.iter().all(|b| !b.linked && b.difficulty == color));
+            assert!(fixed_grant(&st, 2).is_none());
+            if kinds == "Boost" {
+                let boost = groups.iter().find(|g| g.set == MoveSet::Boost).unwrap();
+                assert_eq!(boost.moves, crate::ship_moves::boosts(1));
+                assert_eq!(boost.moves.len(), 3);
+            }
+        }
     }
 
     #[test]

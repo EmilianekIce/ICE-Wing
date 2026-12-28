@@ -4,6 +4,7 @@
     LiveRules(true),
     Camera(focus: (0.0, 55.0), heading: 0.0, pitch: 81.0, distance: 1530.0),
     Squad("training-rebels.json"),
+    ExpectRejected(Act(SetScenario(scenario: Assault))),
     Guest(SquadWithObstacles("training-empire.json")),
     WaitShips(10), WaitSeq(4),
     ExpectRejected(NextPhase),

@@ -81,14 +81,16 @@ fn pool(
 /// obowiązku nie musi być właścicielem karty, która go wywołała.
 pub fn required_roll(st: &GameState) -> Option<(PlayerId, String, RollSpec)> {
     use icewing_core::state::{PendingKind, RollReason};
-    if let Some(p) = st.pending.iter().find(|p| {
-        matches!(
-            p.kind,
-            PendingKind::Roll {
-                reason: RollReason::FriendlyOverlap
-            }
-        )
-    }) {
+    if st.abilities.runs.is_empty()
+        && let Some(p) = st.pending.iter().find(|p| {
+            matches!(
+                p.kind,
+                PendingKind::Roll {
+                    reason: RollReason::FriendlyOverlap
+                }
+            )
+        })
+    {
         return Some((
             p.owner,
             t::ship_label(st, p.ship),
@@ -154,6 +156,34 @@ fn ability_window(
                 frame.show(ui, |ui| {
                     ui.set_width(VIEW_W);
                     ui.label(egui::RichText::new(title).font(th.body_strong()));
+                    if let RollSpec::FriendlyOverlap { ship } = &spec
+                        && let Some((id, card)) = icewing_core::rules::obstacle_choice(s.state())
+                        && *ship == id
+                    {
+                        if who != s.me() {
+                            w::muted(ui, t::WAITING_OPPONENT);
+                            return;
+                        }
+                        ui.label(t::CHOOSE_ROLL);
+                        let reason = (busy || !table.all_settled()).then_some(t::DICE_BUSY);
+                        let obstacle = t::ability_title(s.state(), id, card);
+                        if ui
+                            .add(button(Kind::Secondary, t::ROLL_OVERLAP).disabled(reason))
+                            .clicked()
+                        {
+                            inbox.0.push(GameCmd::Roll(vec![spec]));
+                        } else if ui
+                            .add(button(Kind::Secondary, &obstacle).disabled(reason))
+                            .clicked()
+                        {
+                            inbox
+                                .0
+                                .push(GameCmd::Propose(icewing_core::Action::ResolveObstacle {
+                                    ship: id,
+                                }));
+                        }
+                        return;
+                    }
                     ui.label(t::roll_spec(&spec));
                     if who != s.me() {
                         w::muted(ui, t::WAITING_OPPONENT);

@@ -140,6 +140,7 @@ pub(crate) async fn run(
     let mut next_gen: u64 = 0;
     // Host: gość tej gry (pierwszy, który przeszedł `Hello`); inni są odrzucani.
     let mut locked: Option<EndpointId> = None;
+    let mut last_refusal = None;
     let mut online = true;
     // Gość: kiedy następna próba połączenia i czy jakaś trwa.
     let mut next_dial: Option<Instant> = dial_addr.as_ref().map(|_| Instant::now());
@@ -236,16 +237,14 @@ pub(crate) async fn run(
                         match locked {
                             Some(id) if id != remote => {
                                 conn.close(VarInt::from_u32(CLOSE_BUSY), b"game already has a guest");
-                                emit(NetEvent::Error(format!(
-                                    "odrzucono gościa {}: gra ma już gościa {}",
-                                    remote.fmt_short(), id.fmt_short()
-                                )));
+                                debug!("odrzucono równoległą próbę dołączenia do zajętej gry");
                                 continue;
                             }
                             _ => locked = Some(remote),
                         }
                     }
                     attempt = 0;
+                    last_refusal = None;
                     if let Some(old) = active.take() {
                         // Host: nowe połączenie (np. gość wrócił) zastępuje stare.
                         old.conn.close(VarInt::from_u32(CLOSE_REPLACED), b"replaced");
@@ -267,6 +266,16 @@ pub(crate) async fn run(
                     active = Some(Active { gen_id, conn, out: out_tx });
                 }
                 Internal::HandshakeFailed { error, fatal } => {
+                    if is_host {
+                        // Przerwana próba przed Hello (np. równoległa ścieżka
+                        // połączenia) nie oznacza zerwania sesji. Zerwania są
+                        // zgłaszane niezależnie przez Closed aktywnego łącza.
+                        debug!(%error, "niedokończone połączenie przychodzące");
+                        if !online || active.is_some() || !fatal || last_refusal.as_ref() == Some(&error) {
+                            continue;
+                        }
+                        last_refusal = Some(error.clone());
+                    }
                     emit(NetEvent::Error(format!("nieudane połączenie: {error}")));
                     if dial_addr.is_some() && active.is_none() {
                         dialing = false;
@@ -469,7 +478,7 @@ async fn handshake_host(
                     remote.fmt_short(),
                     id.fmt_short()
                 ),
-                fatal: false,
+                fatal: true,
             });
         }
         let (mut send, mut recv) = conn.accept_bi().await?;
@@ -483,7 +492,7 @@ async fn handshake_host(
             conn.close(VarInt::from_u32(code), b"incompatible");
             return Err(HandshakeError {
                 error: format!("gość {}: {why}", peer.name),
-                fatal: false,
+                fatal: true,
             });
         }
         Ok((conn, send, recv, peer, hello.data_hash))
@@ -662,7 +671,8 @@ mod tests {
         });
     }
 
-    /// Peer, który mówi ALPN `icewing/4`, ale wysyła `Hello` z `proto = 3`, dostaje od hosta
+    /// Niedokończone próby połączenia nie generują komunikatów hosta.
+    /// Peer, który mówi bieżącym ALPN, ale wysyła `Hello` z `proto = 3`, dostaje od hosta
     /// jego `Hello` i zamknięcie z kodem 2 (`CLOSE_PROTO`); host go nie przyjmuje.
     /// (Program z protokołem 3 ma ALPN `icewing/3` i nie przejdzie nawet TLS.)
     #[test]
@@ -700,6 +710,11 @@ mod tests {
                 hello: Hello::bare("old"),
             };
             let ep = bind(&cfg, false).await.unwrap();
+            for _ in 0..2 {
+                let probe = ep.connect(ticket.addr.clone(), ALPN).await.unwrap();
+                probe.close(VarInt::from_u32(CLOSE_NORMAL), b"cancelled before hello");
+                let _ = probe.closed().await;
+            }
             let conn = ep.connect(ticket.addr.clone(), ALPN).await.unwrap();
             let (mut send, mut recv) = conn.open_bi().await.unwrap();
             let old = Hello {

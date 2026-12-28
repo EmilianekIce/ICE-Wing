@@ -1284,7 +1284,6 @@ fn mission_setup(duo: &mut Duo, scenario: Scenario) {
 
 fn mission_deploy(duo: &mut Duo, scenario: Scenario) {
     use PlayerId::{Guest, Host};
-    duo.act(Host, Action::SetScenario { scenario });
     for (player, initiative) in [(Host, 3), (Guest, 2)] {
         let mut squad = duelist(initiative, 4, 2);
         squad.ships[0].dial = vec![
@@ -1303,6 +1302,10 @@ fn mission_deploy(duo: &mut Duo, scenario: Scenario) {
         ];
         duo.act(player, Action::SpawnSquad { player, squad });
     }
+    duo.pump_until("wspólne odkrycie", |h, g| {
+        h.state().squads_ready() && settled(h, g)
+    });
+    duo.act(Host, Action::SetScenario { scenario });
     mission_objects(duo, scenario);
     for (player, object, pose) in [
         (Guest, 2, Pose::new(360_000, 400_000, 180_000)),
@@ -1380,19 +1383,26 @@ fn mission_move(duo: &mut Duo, round: u16) {
     duo.run(&[
         step(Host, Act::Dial(1, maneuver), true),
         step(Guest, Act::Dial(2, maneuver), true),
-        step(Host, Act::Roll(RollSpec::FirstPlayer), true),
     ]);
     duo.act(Guest, Action::NextPhase);
+    assert_eq!(duo.host.state().phase, Phase::System);
+    assert!(duo.host.state().first_player.is_some());
     duo.act(Host, Action::NextPhase);
     for (who, ship) in [(Guest, 2), (Host, 1)] {
         duo.run(&[step(who, Act::Reveal(ship), true)]);
         duo.act(who, Action::ExecuteManeuver { ship, maneuver });
+        if who == Guest && rules::action_required(duo.host.state()) == Some(ship) {
+            duo.act(who, Action::SkipAction { ship });
+        }
     }
     assert_eq!(duo.host.state().phase, Phase::Activation);
 }
 
 fn mission_end_phase(duo: &mut Duo) {
     use PlayerId::{Guest, Host};
+    if let Some(ship) = rules::action_required(duo.host.state()) {
+        duo.act(Host, Action::SkipAction { ship });
+    }
     duo.act(Host, Action::NextPhase);
     duo.act(Host, Action::Pass { ship: 1 });
     duo.act(Guest, Action::Pass { ship: 2 });
@@ -1416,6 +1426,136 @@ fn live_duo(dir: &TempDir) -> Duo {
 }
 
 #[test]
+fn session_squads_stay_private_in_both_orders_even_across_reconnect() {
+    use PlayerId::{Guest, Host};
+    for first in [Host, Guest] {
+        let dir = TempDir::new("hidden-squads");
+        let mut duo = live_duo(&dir);
+        let load = |player| Action::SpawnSquad {
+            player,
+            squad: duelist(if player == Host { 3 } else { 2 }, 4, 2),
+        };
+        let before = duo.host.save_file();
+        duo.act(first, load(first));
+        assert!(duo.session(first).pending_squad().is_some());
+        assert!(duo.session(first.opponent()).pending_squad().is_none());
+        reject(&mut duo, first, load(first));
+        reject(
+            &mut duo,
+            Host,
+            Action::SetScenario {
+                scenario: Scenario::Assault,
+            },
+        );
+        duo.guest.set_online(false);
+        duo.pump_until("rozłączenie przed ujawnieniem", |h, g| {
+            !h.is_live() && !g.is_live()
+        });
+        duo.guest.set_online(true);
+        duo.settle("powrót przed ujawnieniem");
+        for session in [&duo.host, &duo.guest] {
+            assert_eq!(session.save_file(), before);
+            assert!(session.log().is_empty() && session.state().ships.is_empty());
+            assert!(session.outbox.is_empty());
+            assert_disk_save(session.save_path.as_ref().unwrap(), session);
+        }
+        assert!(duo.session(first).pending_squad().is_some());
+        duo.act(first.opponent(), load(first.opponent()));
+        duo.pump_until("wspólne odkrycie", |h, g| {
+            h.state().squads_ready() && settled(h, g)
+        });
+        assert_eq!(duo.host.state().seq, 2);
+        for (i, player) in [Host, Guest].into_iter().enumerate() {
+            assert!(duo.session(player).pending_squad().is_none());
+            assert_eq!(duo.host.log()[i].action, load(player));
+            reject(&mut duo, player, Action::Undo);
+        }
+        assert_eq!(
+            *duo.host.state(),
+            duo.guest.save_file().checked_live_restore().unwrap()
+        );
+        assert_mission_saves(&duo, &dir);
+    }
+}
+
+#[test]
+fn session_squad_resync_checks_the_original_pair_before_applying_either_entry() {
+    use PlayerId::{Guest, Host};
+    let dir = TempDir::new("squad-resync");
+    let mut duo = live_duo(&dir);
+    duo.host.propose(Action::SpawnSquad {
+        player: Host,
+        squad: duelist(3, 4, 2),
+    });
+    duo.pump_until("zobowiązanie", |_, g| g.squads.commitment.is_some());
+    duo.guest.propose(Action::SpawnSquad {
+        player: Guest,
+        squad: duelist(2, 4, 2),
+    });
+    let Link::Live { conn } = duo.guest.link else {
+        panic!("no connection")
+    };
+    // Odpowiedź Squads mija się z prośbą o synchronizację. Gość w Syncing
+    // musi zweryfikować ponowne przesłanie całej pary przez Snapshot.
+    duo.guest.request_sync(conn);
+    let deadline = Instant::now() + STEP_TIMEOUT;
+    while !duo.host.state().squads_ready() {
+        assert!(Instant::now() < deadline);
+        duo.hev
+            .extend(duo.host.poll_timeout(Duration::from_millis(10)));
+    }
+    let mut snapshot = duo.host.save_file();
+    assert!(snapshot.squad_nonce.is_some());
+    assert!(
+        duo.guest
+            .check_squad_snapshot(&snapshot, duo.host.state())
+            .is_ok()
+    );
+    snapshot.squad_nonce.as_mut().unwrap()[0] ^= 1;
+    assert!(
+        duo.guest
+            .check_squad_snapshot(&snapshot, duo.host.state())
+            .is_err()
+    );
+    assert!(duo.guest.state().ships.is_empty());
+    duo.gev.clear();
+    duo.settle("migawka po utracie odpowiedzi");
+    assert!(has_sync(&duo.gev, SyncKind::Snapshot));
+    assert!(duo.guest.pending_squad().is_none());
+    assert_mission_saves(&duo, &dir);
+}
+
+#[test]
+fn session_squad_pair_rejects_bad_guest_and_wrong_host_commitment_atomically() {
+    use PlayerId::{Guest, Host};
+    let dir = TempDir::new("invalid-squads");
+    let mut duo = live_duo(&dir);
+    let host = duelist(3, 4, 2);
+    let guest = duelist(2, 4, 2);
+    let spawn = |player, squad| Action::SpawnSquad { player, squad };
+    duo.host.squad_verifier = Some(SquadVerifier::new(|sq| sq.ships[0].hull == 4));
+    duo.host.propose(spawn(Host, host.clone()));
+    duo.pump_until("skrót", |_, g| g.squads.commitment.is_some());
+    let before = duo.host.save_file();
+    // Nawet bez kontroli kart u gościa nie opublikuj samej listy hosta.
+    reject(&mut duo, Guest, spawn(Guest, duelist(2, 8, 2)));
+    assert_eq!(duo.host.save_file(), before);
+    assert_eq!(duo.guest.save_file(), before);
+    assert!(duo.host.pending_squad().is_some());
+    assert!(duo.guest.pending_squad().is_none());
+    duo.guest.propose(spawn(Guest, guest.clone()));
+    let mut st = duo.guest.state().clone();
+    let a = execute(&mut st, Host, spawn(Host, host)).unwrap().0;
+    let b = execute(&mut st, Guest, spawn(Guest, guest)).unwrap().0;
+    duo.guest.on_frame(Frame::Squads {
+        nonce: [0; 32],
+        entries: Box::new([a, b]),
+    });
+    assert!(!duo.guest.is_live());
+    assert_eq!(duo.guest.save_file(), before);
+}
+
+#[test]
 fn session_live_checks_squads_after_switching_to_host_data() {
     use PlayerId::{Guest, Host};
     let dir = TempDir::new("live-cards");
@@ -1434,10 +1574,14 @@ fn session_live_checks_squads_after_switching_to_host_data() {
     };
     duo.host.propose(spawn(Host, 4));
     duo.guest.set_verified_data(HOST_DATA, Some(actual.clone()));
-    duo.settle("odtworzenie kart hosta na nowej wersji");
-    assert_eq!(duo.guest.state().ships[&1].counter(Counter::Hull), 4);
+    duo.settle("zmiana katalogu bez ujawnienia listy hosta");
+    assert!(duo.guest.state().ships.is_empty());
     reject(&mut duo, Guest, spawn(Guest, 8));
     duo.act(Guest, spawn(Guest, 4));
+    duo.pump_until("odkrycie na nowej wersji", |h, g| {
+        h.state().squads_ready() && settled(h, g)
+    });
+    assert_eq!(duo.guest.state().ships[&1].counter(Counter::Hull), 4);
     assert_eq!(duo.guest.state().ships[&2].counter(Counter::Hull), 4);
     duo.assert_same();
     let mut cfg = config(Role::Host, "reopen", &dir);
@@ -1493,6 +1637,16 @@ fn session_live_rejects_illegal_history_without_repeated_resync() {
             squad: duelist(2, 4, 2),
         },
     );
+    duo.act(
+        PlayerId::Guest,
+        Action::SpawnSquad {
+            player: PlayerId::Guest,
+            squad: duelist(2, 4, 2),
+        },
+    );
+    duo.pump_until("obie eskadry", |h, g| {
+        h.state().squads_ready() && settled(h, g)
+    });
     let before = duo.guest.save_file();
     assert_eq!(before.checked_live_restore().unwrap(), *duo.guest.state());
 
@@ -1553,7 +1707,7 @@ fn session_live_turns_actions_and_combat_reject_manual_changes() {
     let mut duo = live_duo(&dir);
     let scenario = Scenario::ChanceEngagement;
     let maneuver = Maneuver::straight(5);
-    duo.act(Host, Action::SetScenario { scenario });
+    reject(&mut duo, Host, Action::SetScenario { scenario });
     for (player, initiative) in [(Host, 3), (Guest, 2)] {
         let mut squad = duelist(initiative, 5, 6);
         let c = &mut squad.ships[0];
@@ -1578,6 +1732,10 @@ fn session_live_turns_actions_and_combat_reject_manual_changes() {
         ]);
         duo.act(player, Action::SpawnSquad { player, squad });
     }
+    duo.pump_until("obie eskadry", |h, g| {
+        h.state().squads_ready() && settled(h, g)
+    });
+    duo.act(Host, Action::SetScenario { scenario });
     mission_objects(&mut duo, scenario);
     let pose = |object, x| Action::SetPose {
         object,
@@ -1637,8 +1795,11 @@ fn session_live_turns_actions_and_combat_reject_manual_changes() {
     duo.run(&[
         step(Host, Act::Dial(1, maneuver), true),
         step(Guest, Act::Dial(2, maneuver), true),
-        step(Host, Act::Roll(RollSpec::FirstPlayer), true),
     ]);
+    reject(&mut duo, Host, roll(RollSpec::FirstPlayer));
+    reject(&mut duo, Guest, roll(RollSpec::FirstPlayer));
+    duo.act(Guest, Action::NextPhase);
+    assert_eq!(duo.host.state().phase, Phase::System);
     reject(
         &mut duo,
         Guest,
@@ -1648,8 +1809,6 @@ fn session_live_turns_actions_and_combat_reject_manual_changes() {
         },
     );
     reject(&mut duo, Guest, Action::Undo);
-    reject(&mut duo, Host, Action::Undo);
-    duo.act(Guest, Action::NextPhase);
     duo.act(Host, Action::NextPhase);
     let perform = |action, difficulty| Action::PerformAction {
         ship: 1,
@@ -1670,6 +1829,13 @@ fn session_live_turns_actions_and_combat_reject_manual_changes() {
             },
         );
         duo.act(who, Action::ExecuteManeuver { ship, maneuver });
+        if who == Guest {
+            let skip = Action::SkipAction { ship };
+            reject(&mut duo, Host, skip.clone());
+            assert_eq!(rules::action_required(duo.host.state()), Some(ship));
+            duo.act(Guest, skip.clone());
+            reject(&mut duo, Guest, skip);
+        }
     }
     reject(&mut duo, Host, white(ShipAction::Calculate));
     let turn = ShipAction::RotateArc(TurretFacing::Front);
@@ -1766,6 +1932,44 @@ fn session_live_turns_actions_and_combat_reject_manual_changes() {
 }
 
 #[test]
+fn session_planning_roll_resumes_without_rerolling_after_disconnect() {
+    use PlayerId::{Guest, Host};
+    let dir = TempDir::new("planning-roll");
+    let mut duo = live_duo(&dir);
+    mission_setup(&mut duo, Scenario::ChanceEngagement);
+    reject(&mut duo, Host, Action::NextPhase);
+    duo.run(&[
+        step(Host, Act::Dial(1, Maneuver::straight(3)), true),
+        step(Guest, Act::Dial(2, Maneuver::straight(3)), true),
+    ]);
+    let before = duo.host.state().seq;
+    duo.guest.auto_rolls = false;
+    duo.guest.propose(Action::NextPhase);
+    duo.host.propose(Action::NextPhase);
+    duo.pump_until("wspólny początek rzutu", |h, g| {
+        h.state().seq == before + 1 && g.state().seq == before + 1
+    });
+    assert!(duo.guest.state().first_player.is_none());
+    duo.guest.set_online(false);
+    duo.pump_until("rozłączenie w trakcie rzutu", |h, g| {
+        !h.is_live() && !g.is_live()
+    });
+    duo.guest.auto_rolls = true;
+    duo.guest.set_online(true);
+    duo.settle("dokończenie uzgodnionego rzutu");
+    let winner = duo.host.state().first_player.unwrap();
+    assert_eq!(duo.host.state().seq, before + 3);
+    assert_eq!(duo.host.state().phase, Phase::Planning);
+    assert_eq!(duo.guest.match_time_left(), MATCH_TIME);
+    // Po utracie zgód potwierdzamy tylko przejście. Wylosowany wynik pozostaje.
+    duo.act(Host, Action::NextPhase);
+    assert_eq!(duo.host.state().seq, before + 4);
+    assert_eq!(duo.host.state().phase, Phase::System);
+    assert_eq!(duo.guest.state().first_player, Some(winner));
+    assert_mission_saves(&duo, &dir);
+}
+
+#[test]
 fn session_both_players_confirm_same_position_and_share_clock() {
     use PlayerId::{Guest, Host};
     let dir = TempDir::new("ready");
@@ -1818,6 +2022,35 @@ fn session_both_players_confirm_same_position_and_share_clock() {
     duo.assert_same();
     assert!(!duo.host.phase_ready(Host));
     assert!(!duo.guest.phase_ready(Guest));
+    assert_eq!(duo.host.match_time_left(), MATCH_TIME);
+    assert!(!duo.guest.can_pause_clock());
+    assert!(duo.host.clock.started.is_none());
+    duo.run(&[
+        step(Host, Act::Dial(1, Maneuver::straight(3)), true),
+        step(Guest, Act::Dial(2, Maneuver::straight(3)), true),
+    ]);
+    assert_eq!(duo.guest.match_time_left(), MATCH_TIME);
+    let planning_seq = duo.host.state().seq;
+    duo.host.propose(Action::NextPhase);
+    duo.host.propose(Action::NextPhase);
+    duo.pump_until("jedna zgoda bez rzutu", |h, g| {
+        h.phase_ready(Host) && g.phase_ready(Host)
+    });
+    assert_eq!(duo.host.state().seq, planning_seq);
+    assert_eq!(duo.host.state().first_player, None);
+    duo.guest.propose(Action::NextPhase);
+    duo.pump_until("automatyczny rzut i System", |h, g| {
+        h.state().phase == Phase::System && settled(h, g)
+    });
+    assert_eq!(duo.host.state().seq, planning_seq + 4);
+    assert!(duo.host.state().first_player.is_some());
+    assert_eq!(
+        duo.host.state().first_player,
+        duo.guest.state().first_player
+    );
+    assert_eq!(duo.host.state().phase, Phase::System);
+    let seq = duo.host.state().seq;
+    assert!(duo.host.can_pause_clock() && duo.guest.can_pause_clock());
     // Symulujemy upływ minuty u gospodarza, bez czekania w teście.
     duo.host.clock.set(60_000);
     duo.pump_until("clock", |_, g| {
@@ -1841,7 +2074,37 @@ fn session_both_players_confirm_same_position_and_share_clock() {
     duo.settle("powrót z zegarem");
     assert!(duo.host.clock.started.is_some());
     assert!(duo.host.match_time_left() <= left);
-    assert_eq!(duo.host.state().seq, seq + 1);
+    assert_eq!(duo.host.state().seq, seq);
+    let hash = state_hash(duo.host.state());
+    duo.guest.pause_clock(true);
+    duo.pump_until("gość zatrzymuje zegar", |h, g| {
+        h.clock_paused() && g.clock_paused()
+    });
+    let paused = duo.host.match_time_left();
+    assert!(paused.abs_diff(duo.guest.match_time_left()) < Duration::from_millis(1));
+    duo.guest.set_online(false);
+    duo.pump_until("rozłączenie podczas pauzy", |h, g| {
+        !h.is_live() && !g.is_live()
+    });
+    duo.guest.set_online(true);
+    duo.settle("wznowienie połączenia bez wznowienia czasu");
+    assert!(duo.host.clock_paused() && duo.guest.clock_paused());
+    assert_eq!(duo.host.match_time_left(), paused);
+    let saved = SaveFile::from_bytes(&std::fs::read(dir.file("host.icesave")).unwrap()).unwrap();
+    assert!(saved.clock_paused);
+    let mut cfg = config(Role::Host, "after-pause", &dir);
+    cfg.scripted = false;
+    cfg.load = Some(saved);
+    let (reopened, _) = start_host(cfg);
+    assert!(reopened.clock_paused());
+    assert!(paused.abs_diff(reopened.match_time_left()) < Duration::from_millis(1));
+    duo.host.pause_clock(false);
+    duo.pump_until("host wznawia", |h, g| {
+        !h.clock_paused() && !g.clock_paused()
+    });
+    assert!(duo.host.clock.started.is_some() && duo.guest.clock.started.is_some());
+    assert_eq!(duo.host.state().seq, seq);
+    assert_eq!(state_hash(duo.guest.state()), hash);
 }
 
 #[test]
@@ -1868,6 +2131,8 @@ fn session_mission_full_twelve_rounds_with_six_obstacles() {
     let mut duo = live_duo(&dir);
     mission_setup(&mut duo, Scenario::ChanceEngagement);
     for round in 1..=12 {
+        assert_eq!(duo.host.clock.started.is_some(), round > 1);
+        assert_eq!(duo.guest.clock.started.is_some(), round > 1);
         mission_move(&mut duo, round);
         mission_end_phase(&mut duo);
         let st = duo.host.state();
@@ -1961,8 +2226,11 @@ fn session_live_all_other_missions_through_scoring_and_replay() {
 fn session_mission_guest_restarts_during_mandatory_salvage_drop() {
     use PlayerId::{Guest, Host};
     let dir = TempDir::new("mission-restart");
-    let (host, ticket) = start_host(config(Role::Host, "host", &dir));
+    let mut host_cfg = config(Role::Host, "host", &dir);
+    host_cfg.scripted = false;
+    let (host, ticket) = start_host(host_cfg);
     let mut cfg = config(Role::Join(ticket), "guest", &dir);
+    cfg.scripted = false;
     cfg.secret_key = Some(random_bytes());
     let mut duo = Duo::new(host, cfg.clone());
     mission_setup(&mut duo, Scenario::Salvage);

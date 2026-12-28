@@ -239,7 +239,7 @@ pub fn apply_cmds(
                 // w drodze nic (podwójny `Enter` nie przeskoczy dwóch faz).
                 if let Some(s) = game.session.as_ref()
                     && s.pending_proposals() == 0
-                    && rules::can_advance(s.state()).is_ok()
+                    && s.can_confirm_phase().is_ok()
                     && (!s.is_live_game()
                         || (s.is_live()
                             && !s.phase_ready(s.me())

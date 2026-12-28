@@ -6,7 +6,8 @@
 //! Decyzje użytkownika (bramka UI.1, wiążące): statek przedstawia się inicjatywą w kolorze
 //! gracza; zakładki idą w kolejności inicjatywy, a klawisze `1`-`8` wg kolejności zakładek;
 //! eskadra przeciwnika jest stale widoczna ze stanem (kadłub, tarcze, Moc albo ładunki,
-//! żetony, kryty), bez klikania w każdy statek. Kadłub, tarcze, Moc i ładunki to ikony po
+//! żetony, kryty), bez klikania w każdy statek. Własne zakładki też pokazują żetony
+//! i odkryte uszkodzenia. Kadłub, tarcze, Moc i ładunki to ikony po
 //! jednej na punkt (zużyte czerwone, decyzja 2026-12-02). Klik = wybór statku (konsola),
 //! najechanie = karta (jak najechanie na statek na stole: `CardsUi::request_peek` doku kart,
 //! wyłącznik `Hover cards`). Przy schowanym doku wskazanie karty pulsuje obwódką zakładki.
@@ -93,6 +94,59 @@ pub fn squad_ui(
     let mut hover: Option<ObjectId> = None;
     // Puls wskazania karty przy schowanym doku: obwódka zakładki albo plakietki statku.
     let pulse = |id: ObjectId| (!cards.panel_open).then(|| cards.ship_pulse(id)).flatten();
+    let icons = |tokens: &[(Sym, u16, String)]| {
+        tokens
+            .iter()
+            .map(|(sym, n, _)| (*sym, *n))
+            .collect::<Vec<_>>()
+    };
+    // Nad żetonem pokazujemy jego opis zamiast zasłaniać go podglądem karty.
+    let mut interact = |ui: &egui::Ui,
+                        r: egui::Response,
+                        id: ObjectId,
+                        owner: PlayerId,
+                        row: Rect,
+                        tokens: &[(Sym, u16, String)],
+                        crits: u8| {
+        let pointed = r.hover_pos().and_then(|pos| {
+            let i = w::status_token_at(
+                row,
+                pos,
+                tokens.len(),
+                crits,
+                theme::symbols_ready(ui.ctx()),
+            )?;
+            tokens.get(i)
+        });
+        let r = r
+            .on_hover_ui(|ui| {
+                if let Some((_, n, label)) = pointed {
+                    ui.label(format!("{n} × {label}"));
+                    return;
+                }
+                ui.label(format!(
+                    "{} · {}",
+                    game.names.get(owner),
+                    t::ship_label(st, id)
+                ));
+                if crits > 0 {
+                    ui.label(format!("{crits} × critical damage"));
+                }
+                for (_, n, label) in tokens {
+                    ui.label(format!("{n} × {label}"));
+                }
+            })
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if let Some(c) = pulse(id) {
+            outline(ui, r.rect, c);
+        }
+        if r.clicked() {
+            pick = Some(id);
+        }
+        if r.hovered() && pointed.is_none() {
+            hover = Some(id);
+        }
+    };
     // Własne zakładki nad konsolą (przy schowanej: przy dolnej krawędzi).
     let own = selection::own_tab_order(st, me);
     if cards.own_open && !own.is_empty() {
@@ -128,12 +182,16 @@ pub fn squad_ui(
                             continue;
                         };
                         let sx = stats(ship);
+                        let tokens = token_syms(id, st, &game.names);
+                        let crits = ship.damage.iter().filter(|c| c.faceup).count() as u8;
                         let tab = ShipTab {
                             init: icewing_core::rules::initiative(st, id),
                             player: me.index() + 1,
                             name: &t::damaged_name(&ship.name, ship),
                             hull: sx.hull,
                             shield: sx.shields,
+                            tokens: &icons(&tokens),
+                            crits,
                             key: (pos < 8).then(|| pos as u8 + 1),
                             dial_set: (st.phase == Phase::Planning)
                                 .then(|| st.dials.contains_key(&id)),
@@ -143,22 +201,8 @@ pub fn squad_ui(
                         if focus && current == Some(id) {
                             r.scroll_to_me(None);
                         }
-                        let r = r
-                            .on_hover_text(format!(
-                                "{} · {}",
-                                game.names.get(ship.owner),
-                                t::ship_label(st, id)
-                            ))
-                            .on_hover_cursor(egui::CursorIcon::PointingHand);
-                        if let Some(c) = pulse(id) {
-                            outline(ui, r.rect, c);
-                        }
-                        if r.clicked() {
-                            pick = Some(id);
-                        }
-                        if r.hovered() {
-                            hover = Some(id);
-                        }
+                        let row = w::tab_rows(r.rect).tokens;
+                        interact(ui, r, id, ship.owner, row, &tokens, crits);
                     }
                 })
             });
@@ -216,10 +260,7 @@ pub fn squad_ui(
                                     None
                                 };
                                 let tokens = token_syms(id, st, &game.names);
-                                let toks: Vec<(Sym, u8)> = tokens
-                                    .iter()
-                                    .map(|(sym, n, _)| (*sym, u8::try_from(*n).unwrap_or(u8::MAX)))
-                                    .collect();
+                                let crits = ship.damage.iter().filter(|c| c.faceup).count() as u8;
                                 let status = ShipStatus {
                                     init: icewing_core::rules::initiative(st, id),
                                     player: ship.owner.index() + 1,
@@ -227,51 +268,14 @@ pub fn squad_ui(
                                     hull: sx.hull,
                                     shield: sx.shields,
                                     extra,
-                                    tokens: &toks,
-                                    crits: ship.damage.iter().filter(|c| c.faceup).count() as u8,
+                                    tokens: &icons(&tokens),
+                                    crits,
                                     destroyed: icewing_core::rules::destroyed(ship),
                                 };
-                                let crits = status.crits;
                                 let r =
                                     w::ship_status(ui, Id::new(("ui2_plate", id)), status, plate_w);
-                                let pointed = r.hover_pos().and_then(|pos| {
-                                    let i = w::status_token_at(
-                                        r.rect,
-                                        pos,
-                                        tokens.len(),
-                                        crits,
-                                        theme::symbols_ready(ui.ctx()),
-                                    )?;
-                                    tokens.get(i)
-                                });
-                                let r = r
-                                    .on_hover_ui(|ui| {
-                                        if let Some((_, n, label)) = pointed {
-                                            ui.label(format!("{n} × {label}"));
-                                            return;
-                                        }
-                                        ui.label(format!(
-                                            "{} · {}",
-                                            game.names.get(ship.owner),
-                                            t::ship_label(st, id)
-                                        ));
-                                        if crits > 0 {
-                                            ui.label(format!("{crits} × critical damage"));
-                                        }
-                                        for (_, n, label) in &tokens {
-                                            ui.label(format!("{n} × {label}"));
-                                        }
-                                    })
-                                    .on_hover_cursor(egui::CursorIcon::PointingHand);
-                                if let Some(c) = pulse(id) {
-                                    outline(ui, r.rect, c);
-                                }
-                                if r.clicked() {
-                                    pick = Some(id);
-                                }
-                                if r.hovered() && pointed.is_none() {
-                                    hover = Some(id);
-                                }
+                                let row = w::status_rows(r.rect).tokens;
+                                interact(ui, r, id, ship.owner, row, &tokens, crits);
                             }
                         })
                     });
@@ -343,6 +347,8 @@ mod tests {
                                     name: "Academy Pilot 5",
                                     hull: (3, 3),
                                     shield: (0, 0),
+                                    tokens: &[(Sym::TokenFocus, 1), (Sym::TokenStress, 2)],
+                                    crits: 0,
                                     key: Some(k),
                                     dial_set: Some(false),
                                     selected: k == 8,

@@ -91,6 +91,44 @@ pub(crate) fn open(state: &GameState, ship: ObjectId) -> bool {
     current(state, ship).is_some_and(|a| a.step == Step::Open)
 }
 
+/// Wybór właściciela po manewrze, również przy kontakcie z przeciwnikiem.
+/// Przeszkoda, zderzenie ze swoim statkiem lub karta mogą same pominąć krok.
+pub fn action_required(st: &GameState) -> Option<ObjectId> {
+    if !st.pending.is_empty() || st.abilities.busy() || st.attack.is_some() {
+        return None;
+    }
+    unfinished(st)
+}
+
+/// Także w trakcie obowiązkowego przebiegu, gdy przycisk jeszcze czeka.
+pub(super) fn unfinished(st: &GameState) -> Option<ObjectId> {
+    let a = st.activation?;
+    (st.phase == Phase::Activation
+        && a.valid(st)
+        && matches!(a.step, Step::Open | Step::EnemyOverlap))
+    .then_some(a.ship)
+}
+
+pub(super) fn check_skip(st: &GameState, ship: ObjectId) -> Result<(), RuleError> {
+    if let Some(ship) =
+        super::pending::first(st).or_else(|| st.abilities.waiting().map(|(id, _)| id))
+    {
+        return Err(RuleError::Pending { ship });
+    }
+    if st.attack.is_some() {
+        return Err(RuleError::AttackInProgress);
+    }
+    if action_required(st) != Some(ship) {
+        return Err(RuleError::ActionStepClosed { ship });
+    }
+    Ok(())
+}
+
+pub(crate) fn skip(st: &mut GameState) {
+    // Po rezygnacji pozostają dostępne osobne okna „after you activate”.
+    st.activation.as_mut().expect("sprawdzony krok akcji").step = Step::Closed;
+}
+
 /// Zastąpienie SLAM przez zrzut ma sens wyłącznie wtedy, gdy jest co
 /// zastępować. Używamy tej samej walidacji co po wybraniu manewru.
 pub(super) fn can_slam(state: &GameState, ship: ObjectId) -> bool {
@@ -314,6 +352,87 @@ pub(super) fn obstacle_ignored(st: &mut GameState, ship: ObjectId) {
     }
 }
 
+/// Krok po rozliczeniu akcji. Przed wywołaniem zdolności używamy tej
+/// samej reguły do ustalenia, czy zaczyna się już okno kolejnego statku.
+fn step_after(
+    a: Activation,
+    state: &GameState,
+    action: &Action,
+    granted: bool,
+    events: &[Event],
+) -> Step {
+    // Po udanym SLAM krok ustawił już moved. Nieudana próba zużywa akcję.
+    // Uprawnienie z karty może wyprzedzać zwykły krok po manewrze.
+    let failed_slam = matches!(
+        action,
+        Action::PerformAction {
+            action: ShipAction::Slam(_),
+            ..
+        }
+    ) && events
+        .iter()
+        .any(|e| matches!(e, Event::Moved { maneuver: None, .. }));
+    let scenario_step = matches!(action, Action::Scramble {ship,..} | Action::Transmit {ship,..}
+            | Action::Tow {ship,..} | Action::Jettison {ship} if *ship == a.ship);
+    let partial_boost = events.iter().any(|e| {
+        matches!(
+            e,
+            Event::Moved {
+                kind: crate::geometry::MoveKind::Partial { .. },
+                maneuver: None,
+                ..
+            }
+        )
+    });
+    let normal = matches!(action,Action::PerformAction {ship,action,..}
+            if *ship == a.ship && !matches!(action,ShipAction::Slam(_)) && !granted && !partial_boost);
+    let card = !granted
+        && events.iter().any(
+            |e| matches!(e, Event::AbilityStarted { ship, action: Some(_), .. } if *ship == a.ship),
+        );
+    if normal || card || failed_slam || scenario_step {
+        match a.step {
+            Step::EnemyOverlap | Step::AfterEnemyOverlap => Step::AfterEnemyOverlap,
+            Step::FriendlyOverlap => Step::FriendlyOverlap,
+            Step::Closed => Step::Closed,
+            _ if scenario_step || failed_slam || state.phase == Phase::System => Step::Closed,
+            _ => Step::Used,
+        }
+    } else {
+        a.step
+    }
+}
+
+pub(crate) struct Timing {
+    pub action_step: Option<ObjectId>,
+    pub defer_next: bool,
+}
+
+pub(crate) fn timing(
+    st: &GameState,
+    action: &Action,
+    granted: bool,
+    events: &[Event],
+    action_step: Option<ObjectId>,
+    legacy: bool,
+) -> Timing {
+    let defer_next = !legacy
+        && st.phase == Phase::Activation
+        && (!st.pending.is_empty()
+            || st.activation.is_some_and(|a| {
+                a.valid(st)
+                    && st.ship(a.ship).is_some_and(|s| !super::destroyed(s))
+                    && matches!(
+                        step_after(a, st, action, granted, events),
+                        Step::Open | Step::EnemyOverlap
+                    )
+            }));
+    Timing {
+        action_step,
+        defer_next,
+    }
+}
+
 /// Zmiana kroku jest skutkiem tej samej akcji co manewr, rzut, pas lub odsłonięcie.
 pub(crate) fn after(
     state: &mut GameState,
@@ -335,44 +454,9 @@ pub(crate) fn after(
             .any(|e| matches!(e, Event::ManeuverSkipped { .. }))
     {
         state.activation = None;
-    } else if let Some(a) = &mut state.activation {
-        // Po udanym SLAM krok ustawił już moved. Nieudana próba zużywa akcję.
-        // Uprawnienie z karty może wyprzedzać zwykły krok po manewrze.
-        let failed_slam = matches!(
-            action,
-            Action::PerformAction {
-                action: ShipAction::Slam(_),
-                ..
-            }
-        ) && events
-            .iter()
-            .any(|e| matches!(e, Event::Moved { maneuver: None, .. }));
-        let scenario_step = matches!(action, Action::Scramble {ship,..} | Action::Transmit {ship,..}
-            | Action::Tow {ship,..} | Action::Jettison {ship} if *ship == a.ship);
-        let partial_boost = events.iter().any(|e| {
-            matches!(
-                e,
-                Event::Moved {
-                    kind: crate::geometry::MoveKind::Partial { .. },
-                    maneuver: None,
-                    ..
-                }
-            )
-        });
-        let normal = matches!(action,Action::PerformAction {ship,action,..}
-            if *ship == a.ship && !matches!(action,ShipAction::Slam(_)) && !granted && !partial_boost);
-        let card = !granted && events.iter().any(
-            |e| matches!(e, Event::AbilityStarted { ship, action: Some(_), .. } if *ship == a.ship),
-        );
-        if normal || card || failed_slam || scenario_step {
-            a.step = match a.step {
-                Step::EnemyOverlap | Step::AfterEnemyOverlap => Step::AfterEnemyOverlap,
-                Step::FriendlyOverlap => Step::FriendlyOverlap,
-                Step::Closed => Step::Closed,
-                _ if scenario_step || failed_slam || state.phase == Phase::System => Step::Closed,
-                _ => Step::Used,
-            };
-        }
+    } else if let Some(mut a) = state.activation {
+        a.step = step_after(a, state, action, granted, events);
+        state.activation = Some(a);
     }
     if before != state.activation {
         ops.push(UndoOp::Activation {

@@ -134,6 +134,16 @@ fn deny(reason: AbilityDeny) -> ActionError {
 
 /// Wykonuje wierzchnie przebiegi, dopóki stos nie jest pusty albo wierzch nie czeka.
 pub(crate) fn drive(state: &mut GameState, fx: &mut Effects) {
+    drive_queue(state, fx, false);
+}
+
+/// Rozpatrz jedną przeszkodę wybraną przed rzutem za kolizję. Kolejna
+/// przeszkoda ponownie zatrzyma kolejkę, jeśli kolizja wciąż czeka.
+pub(crate) fn obstacle_first(state: &mut GameState, fx: &mut Effects) {
+    drive_queue(state, fx, true);
+}
+
+fn drive_queue(state: &mut GameState, fx: &mut Effects, mut obstacle_first: bool) {
     // Strażnik: każdy obrót przesuwa licznik albo zdejmuje ramkę; limity programu (16 kroków,
     // głębokość 4, 32 statki w pętli) mieszczą się z zapasem.
     for _ in 0..8192 {
@@ -146,9 +156,10 @@ pub(crate) fn drive(state: &mut GameState, fx: &mut Effects) {
             Some(_) if state.abilities.queue.is_empty() => return,
             // Pusty stos: następny obowiązek z kolejki (P-D14 pkt 6: po kolei, nie naraz).
             _ if !state.abilities.queue.is_empty() => {
-                if obstacle_effects::deferred(state, &state.abilities.queue[0]) {
+                if !obstacle_first && obstacle_effects::deferred(state, &state.abilities.queue[0]) {
                     return;
                 }
+                obstacle_first = false;
                 let q = state.abilities.queue.remove(0);
                 if obstacle_effects::lost(state, q.src) {
                     continue;

@@ -261,7 +261,8 @@ fn top_bar(
         ctx.request_repaint();
     }
     let mut out = Vec::new();
-    let setup = Setup::step(st, s.me(), s.is_live_game());
+    let setup = Setup::current(s);
+    let awaiting_squads = matches!(setup, Setup::Import | Setup::WaitingForSquad);
     if st.phase == Phase::Setup {
         if let Some(action) = choices.sync(st, s.me(), &import, s.is_live_game()) {
             out.push(GameCmd::Propose(action));
@@ -291,7 +292,9 @@ fn top_bar(
                         overlays.menu = !overlays.menu;
                     }
                     link_chip(ui, th, s, &game);
-                    clock::show(ui, s);
+                    if clock::show(ui, s) {
+                        out.push(GameCmd::PauseClock(!s.clock_paused()));
+                    }
                     reserve_menu(ui,st,s.me(),&mut measure,&mut out);
                     let mut carriers = crate::measure::buoy_carriers(st, s.me()).peekable();
                     if carriers.peek().is_some() || st.devices.tokens.iter().any(|d| d.kind.is_remote()) {
@@ -388,6 +391,7 @@ fn top_bar(
                         .add(
                             button(Kind::Secondary, &label)
                                 .small()
+                                .disabled(awaiting_squads.then_some(t::SQUADS_REQUIRED))
                                 .selected(overlays.mission),
                         )
                         .on_hover_text(format!("Mission and scoring\n{}  {}  –  {}  {}", game.names.get(PlayerId::Host), st.players[0].score, st.players[1].score, game.names.get(PlayerId::Guest)))
@@ -401,6 +405,7 @@ fn top_bar(
                             .add(
                                 button(Kind::Secondary, t::OBSTACLES)
                                     .small()
+                                    .disabled(awaiting_squads.then_some(t::SQUADS_REQUIRED))
                                     .selected(overlays.obstacles),
                             )
                             .clicked()
@@ -455,6 +460,19 @@ fn top_bar(
                         {
                             (StatusKind::Info, message)
                         }
+                        _ if game.error.is_none() && card.guest_note.is_none() && s.is_live_game()
+                            && let Some(ship) = rules::action_required(st) => {
+                            (StatusKind::Blocked, t::rule_reason(st, &rules::RuleError::ActionRequired { ship }))
+                        }
+                        _ if game.error.is_none() && card.guest_note.is_none() && s.is_live_game()
+                            && st.phase == Phase::Planning && st.first_player.is_none()
+                            && matches!(rules::can_advance(st), Err(rules::RuleError::FirstPlayerMissing)) => {
+                            (StatusKind::Info, if first_player_rolling(st) {
+                                t::ROLLING_FIRST_PLAYER.into()
+                            } else {
+                                "Both players confirm to roll for first player".into()
+                            })
+                        }
                         _ => status_line(&game.names, st, game.error.as_deref(), card.guest_note.as_deref()),
                     };
                     if !text.is_empty() {
@@ -485,31 +503,45 @@ fn top_bar(
             }
         });
     } else if overlays.mission && !covered {
-        egui::Window::new("Mission · XWA 50P")
-            .id(Id::new("mission_score"))
-            .order(egui::Order::Foreground)
-            .default_pos(ctx.content_rect().center() - vec2(185.0, 246.0))
-            .open(&mut overlays.mission)
-            .resizable(false)
-            .collapsible(false)
-            .vscroll(true)
-            .default_height(490.)
-            .max_height((ctx.content_rect().height() - 100.).max(200.))
-            .show(&ctx, |ui| {
-                mission_panel(ui, st, s.me(), &game.names, s.is_live_game(), &mut out);
-                if (st.phase == Phase::Setup
-                    && !st.mission.ready()
-                    && setup.label(s.me()).is_none())
-                    || st.mission.dropping().is_some()
-                {
-                    ui.separator();
-                    if let Some(state) = roll_button(st, s.me()) {
-                        roll_ui(ui, state, s, &game, &mut out);
-                    } else if placement_ui(ui, st, s.me(), &game.names, &mut measure) {
-                        ui.close_kind(egui::UiKind::Window);
-                    }
+        let choosing = setup == Setup::Mission;
+        let window = egui::Window::new(if choosing && s.me() == PlayerId::Host {
+            "Choose a mission · XWA 50P"
+        } else {
+            "Mission · XWA 50P"
+        })
+        .id(Id::new(if choosing {
+            "mission_choice"
+        } else {
+            "mission_score"
+        }))
+        .order(egui::Order::Foreground)
+        .open(&mut overlays.mission)
+        .resizable(false)
+        .collapsible(false);
+        let window = if choosing {
+            window
+                .auto_sized()
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        } else {
+            window
+                .default_pos(ctx.content_rect().center() - vec2(185.0, 246.0))
+                .vscroll(true)
+                .default_height(490.)
+                .max_height((ctx.content_rect().height() - 100.).max(200.))
+        };
+        window.show(&ctx, |ui| {
+            mission_panel(ui, st, s.me(), &game.names, s.is_live_game(), &mut out);
+            if (st.phase == Phase::Setup && !st.mission.ready() && setup.label(s.me()).is_none())
+                || st.mission.dropping().is_some()
+            {
+                ui.separator();
+                if let Some(state) = roll_button(st, s.me()) {
+                    roll_ui(ui, state, s, &game, &mut out);
+                } else if placement_ui(ui, st, s.me(), &game.names, &mut measure) {
+                    ui.close_kind(egui::UiKind::Window);
                 }
-            });
+            }
+        });
     }
     inbox.0.extend(out);
     Ok(())
@@ -748,6 +780,14 @@ fn round_breakdown(ui: &mut Ui, st: &GameState, round: u16, me: PlayerId, names:
     }
 }
 
+const XWA_MISSIONS: [Scenario; 5] = [
+    Scenario::ChanceEngagement,
+    Scenario::Assault,
+    Scenario::Scramble,
+    Scenario::AncientKnowledge,
+    Scenario::Salvage,
+];
+
 fn mission_panel(
     ui: &mut Ui,
     st: &GameState,
@@ -758,35 +798,57 @@ fn mission_panel(
 ) {
     let th = theme::of(ui);
     let scenario = st.mission.scenario;
-    ui.set_width(338.0);
+    ui.set_width((ui.ctx().content_rect().width() - 36.).clamp(1., 338.));
+    if live && st.phase == Phase::Setup && !st.squads_ready() {
+        ui.label(t::SQUADS_REQUIRED);
+        return;
+    }
     if st.phase == Phase::Setup
         && me == PlayerId::Host
         && (!live || st.first_player.is_none() && !first_player_rolling(st))
     {
-        if live && scenario == Scenario::Manual {
-            ui.label("Choose a mission to start setup.");
-        }
-        ui.horizontal_wrapped(|ui| {
-            for mode in [
-                Scenario::Manual,
-                Scenario::ChanceEngagement,
-                Scenario::Assault,
-                Scenario::Scramble,
-                Scenario::AncientKnowledge,
-                Scenario::Salvage,
-            ] {
-                if live && mode == Scenario::Manual {
-                    continue;
-                }
+        let choosing = live && scenario == Scenario::Manual;
+        let buttons = |ui: &mut Ui| {
+            let width = if choosing { ui.available_width() } else { 0. };
+            if ui
+                .add(button(Kind::Primary, "Random mission").min_width(width))
+                .clicked()
+            {
+                // Losuje tylko host. Do obu graczy i powtórki trafia gotowa misja.
+                let mut rng = icewing_core::fair::RollStream::new(icewing_net::random_bytes());
+                let index = rng.next_index(XWA_MISSIONS.len() as u32) as usize;
+                out.push(GameCmd::Propose(Action::SetScenario {
+                    scenario: XWA_MISSIONS[index],
+                }));
+            }
+            if choosing {
+                ui.separator();
+            }
+            for mode in (!live)
+                .then_some(Scenario::Manual)
+                .into_iter()
+                .chain(XWA_MISSIONS)
+            {
                 if ui
-                    .add(button(Kind::Secondary, t::scenario_name(mode)).selected(mode == scenario))
+                    .add(
+                        button(Kind::Secondary, t::scenario_name(mode))
+                            .min_width(width)
+                            .selected(mode == scenario),
+                    )
                     .clicked()
                     && mode != scenario
                 {
                     out.push(GameCmd::Propose(Action::SetScenario { scenario: mode }));
                 }
             }
-        });
+        };
+        if choosing {
+            egui::ScrollArea::vertical()
+                .max_height((ui.ctx().content_rect().height() - 110.).max(80.))
+                .show(ui, buttons);
+        } else {
+            ui.horizontal_wrapped(buttons);
+        }
     } else if live && scenario == Scenario::Manual {
         ui.label(format!(
             "{} chooses the mission.",
@@ -1109,7 +1171,12 @@ fn right_group(
     let me = s.me();
     let waiting = s.pending_proposals() > 0;
     let mut placing = false;
-    match roll_button(st, me) {
+    let roll = if s.is_live_game() && st.phase == Phase::Planning {
+        None
+    } else {
+        roll_button(st, me)
+    };
+    match roll {
         _ if matches!(measure.tool, Tool::Obstacle(_) | Tool::Buoy { .. }) => {
             if ui
                 .add(button(Kind::Secondary, t::CANCEL).key("Esc"))
@@ -1148,7 +1215,8 @@ fn right_group(
             let paired = s.is_live_game();
             let mine = s.phase_ready(me);
             let theirs = s.phase_ready(me.opponent());
-            let reason = match rules::can_advance(st) {
+            let reason = match s.can_confirm_phase() {
+                Err(_) if first_player_rolling(st) => Some(t::ROLLING_FIRST_PLAYER.into()),
                 Ok(()) if paired && !s.is_live() => {
                     Some("Waiting for the other player to connect".to_owned())
                 }
@@ -1293,6 +1361,61 @@ mod tests {
         )
         .unwrap();
         st
+    }
+
+    #[test]
+    fn random_mission_click_proposes_one_xwa_mission_only_after_both_squads() {
+        let [host, guest] = PlayerId::ALL;
+        let mut st = GameState::new(GameId([7; 16]));
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, true, None);
+        let frame = |st: &GameState, me, events| {
+            let mut out = Vec::new();
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                mission_panel(ui, st, me, &Default::default(), true, &mut out);
+            });
+            output.textures_delta.clear();
+            let pos = output.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == "Random mission" => {
+                    Some(t.pos + t.galley.size() * 0.5)
+                }
+                _ => None,
+            });
+            (pos, out)
+        };
+        assert!(frame(&st, host, vec![]).0.is_none());
+        st.players[0].squad = Some(icewing_core::squad::SquadInfo {
+            name: "Test".into(),
+            faction: "rebelalliance".into(),
+            points_set: "xwa".into(),
+            points: 50,
+        });
+        assert!(frame(&st, host, vec![]).0.is_none());
+        st.players[1].squad = st.players[0].squad.clone();
+        assert!(frame(&st, guest, vec![]).0.is_none());
+        let pos = frame(&st, host, vec![]).0.unwrap();
+        let click = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(&st, host, vec![egui::Event::PointerMoved(pos), click(true)]);
+        let (_, commands) = frame(&st, host, vec![click(false)]);
+        let [GameCmd::Propose(action @ Action::SetScenario { scenario })] = &commands[..] else {
+            panic!("expected a mission, got {commands:?}");
+        };
+        assert!(XWA_MISSIONS.contains(scenario));
+        assert_ne!(*scenario, Scenario::Manual);
+        rules::validate_live(&st, host, action).unwrap();
+        apply(&mut st, host, action).unwrap();
+        assert_eq!(st.mission.scenario, *scenario);
+        st.first_player = Some(host);
+        assert!(frame(&st, host, vec![]).0.is_none());
     }
 
     #[test]

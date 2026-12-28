@@ -129,7 +129,7 @@ pub fn tab_target(
     dir: i8,
 ) -> Option<ObjectId> {
     let order = own_tab_order(st, me);
-    let current = own_current(&rules::queue(st), me);
+    let current = own_current(&rules::live_queue(st), me);
     cycle_own(&order, &current, selected, dir, true)
 }
 

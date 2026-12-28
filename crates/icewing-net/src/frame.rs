@@ -1,11 +1,12 @@
-//! Ramki protokołu `icewing/28`: postcard z prefiksem długości `u32` (big-endian).
+//! Ramki protokołu `icewing/29`: postcard z prefiksem długości `u32` (big-endian).
 
 use std::io;
 
 use icewing_core::action::{Action, ActionError};
 use icewing_core::log::LogEntry;
 use icewing_core::signal::Signal;
-use icewing_core::state::{Digest, GameId};
+use icewing_core::squad::Squad;
+use icewing_core::state::{Digest, GameId, Secret32};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
@@ -47,7 +48,9 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 /// 26: dodatkowe akcje kart i wymiana informacji o tarczach (SAVE_FORMAT 23).
 /// 27: orientacja celów misji i ścisła kontrola akcji w grze (SAVE_FORMAT 24).
 /// 28: wspólne przejście fazy, zegar, kolejność i wybór kości (SAVE_FORMAT 25).
-pub const PROTO_VERSION: u32 = 28;
+/// 29: prywatny import list, wybór misji, pauza, automatyczny rzut przy zmianie fazy,
+/// SkipAction i ResolveObstacle (SAVE_FORMAT 26).
+pub const PROTO_VERSION: u32 = 29;
 
 /// Największa dozwolona długość ładunku ramki (bez prefiksu). Zapas na `Snapshot`.
 pub const MAX_FRAME_LEN: u32 = 16 * 1024 * 1024;
@@ -151,6 +154,26 @@ pub enum Frame {
     /// Zegar gospodarza, poza historią akcji.
     MatchClock {
         elapsed_ms: u32,
+        paused: bool,
+    },
+    /// Host podaje wyłącznie zobowiązanie do zweryfikowanej listy.
+    SquadReady {
+        commitment: Digest,
+    },
+    /// Gość wysyła zatwierdzoną listę po otrzymaniu zobowiązania.
+    SubmitSquad {
+        commitment: Digest,
+        squad: Box<Squad>,
+    },
+    /// Jedno odkrycie dla obu graczy, w logu dwie zwykłe akcje SpawnSquad.
+    Squads {
+        nonce: Secret32,
+        entries: Box<[LogEntry; 2]>,
+    },
+    SquadRejected(ActionError),
+    /// Gość prosi hosta o konkretny stan zegara. Dwa kliknięcia pauzy nie wznawiają gry.
+    PauseClock {
+        paused: bool,
     },
 }
 
@@ -358,7 +381,13 @@ mod tests {
                 },
                 4,
             ),
-            (Frame::Commit { entry, ack: None }, 5),
+            (
+                Frame::Commit {
+                    entry: entry.clone(),
+                    ack: None,
+                },
+                5,
+            ),
             (
                 Frame::Reject {
                     pid: 0,
@@ -391,10 +420,48 @@ mod tests {
             ),
             (Frame::Signal(Signal::Ship { ship: 0 }), 10),
             (Frame::PhaseReady { seq: 42 }, 11),
-            (Frame::MatchClock { elapsed_ms: 1 }, 13),
+            (Frame::PhaseRejected(ActionError::EmptyText), 12),
+            (
+                Frame::MatchClock {
+                    elapsed_ms: 1,
+                    paused: true,
+                },
+                13,
+            ),
+            (
+                Frame::SquadReady {
+                    commitment: [5; 32],
+                },
+                14,
+            ),
+            (
+                Frame::SubmitSquad {
+                    commitment: [5; 32],
+                    squad: Box::new(Squad {
+                        name: "test".into(),
+                        faction: "rebelalliance".into(),
+                        points_set: "XWA".into(),
+                        points: 0,
+                        ships: vec![],
+                        extras: vec![],
+                    }),
+                },
+                15,
+            ),
+            (
+                Frame::Squads {
+                    nonce: [4; 32],
+                    entries: Box::new([entry.clone(), entry]),
+                },
+                16,
+            ),
+            (Frame::SquadRejected(ActionError::InvalidSquad), 17),
+            (Frame::PauseClock { paused: true }, 18),
         ];
         for (f, idx) in &all {
-            assert_eq!(encode(f).unwrap()[4], *idx, "{f:?}");
+            let bytes = encode(f).unwrap();
+            assert_eq!(bytes[4], *idx, "{f:?}");
+            assert_eq!(postcard::from_bytes::<Frame>(&bytes[4..]).unwrap(), *f);
         }
         // Hello (układ od protokołu 3, w 4 bez zmian): proto, wersja, data_hash, base_hash,
         // yasb_sha (bajty wprost), ...

@@ -124,14 +124,22 @@ pub const SETTINGS_DATA: &str = "Updates and card data";
 #[cfg(feature = "self-update")]
 pub const AUTO_UPDATE_APP: &str = "Automatically update ICE-Wing at startup";
 #[cfg(feature = "self-update")]
-pub const AUTO_UPDATE_APP_HINT: &str = "Download and install signed releases from GitHub in the background. \
-    Restart to play the new version. This setting applies from the next launch.";
+pub const AUTO_UPDATE_APP_HINT: &str = "Install signed releases from GitHub before play. \
+    ICE-Wing restarts automatically after installation. This setting applies from the next launch.";
+#[cfg(feature = "self-update")]
+pub const WAIT_FOR_UPDATE: &str = "Wait for ICE-Wing to finish checking for updates.";
+#[cfg(feature = "self-update")]
+pub const QUIT_APP: &str = "Quit ICE-Wing";
 #[cfg(feature = "self-update")]
 pub fn app_update_status(update: &crate::app_update::Status) -> String {
     use crate::app_update::Status;
-    let version = concat!("ICE-Wing ", env!("CARGO_PKG_VERSION"));
+    let version = format!(
+        "ICE-Wing {} · protocol {}",
+        icewing_net::APP_VERSION,
+        icewing_net::PROTO_VERSION
+    );
     match update {
-        Status::Off => version.into(),
+        Status::Off => version,
         Status::Checking => format!("{version} · Checking for updates…"),
         Status::Current => format!("{version} · Up to date"),
         Status::Downloading {
@@ -142,14 +150,13 @@ pub fn app_update_status(update: &crate::app_update::Status) -> String {
             version: next,
             percent,
         } => format!("{version} · Downloading {next} · {percent}%"),
-        Status::Installed(next) => format!("{version} · Restart to use {next}"),
+        Status::Installed(next) => format!("{version} · Restarting with {next}…"),
+        Status::RestartFailed { .. } => format!("{version} · Restart required"),
         Status::Failed(_) => format!("{version} · Update unavailable"),
     }
 }
 #[cfg(feature = "self-update")]
-pub fn app_update_popup(
-    update: &crate::app_update::Status,
-) -> Option<(String, String, &'static str)> {
+pub fn app_update_popup(update: &crate::app_update::Status) -> Option<(String, String)> {
     use crate::app_update::Status;
     let current = env!("CARGO_PKG_VERSION");
     match update {
@@ -161,22 +168,23 @@ pub fn app_update_popup(
             };
             Some((
                 format!("{action} ICE-Wing {version}"),
-                "Keep ICE-Wing open until the update finishes. You can play while it downloads."
+                "Keep ICE-Wing open. The game will restart automatically after installation."
                     .into(),
-                "Run in background",
             ))
         }
         Status::Installed(next) => Some((
-            format!("ICE-Wing {next} is ready"),
+            format!("Restarting ICE-Wing {next}…"),
+            "The update is installed. ICE-Wing will reopen automatically.".into(),
+        )),
+        Status::RestartFailed { version, error } => Some((
+            "Restart required".into(),
             format!(
-                "Quit and reopen ICE-Wing to use the update. Until then, you can keep playing on version {current}."
+                "ICE-Wing {version} was installed but could not start automatically. Quit and reopen ICE-Wing to play.\n{error}"
             ),
-            CLOSE,
         )),
         Status::Failed(error) => Some((
             "Update unavailable".into(),
             format!("{error}\nYou can keep playing on version {current}."),
-            CLOSE,
         )),
         _ => None,
     }
@@ -340,6 +348,7 @@ pub fn import_warnings(count: usize, placed: bool) -> String {
     }
 }
 pub const PLACE_SQUAD: &str = "Place squad";
+pub const SQUADS_REQUIRED: &str = "Both players must import their squads first";
 pub const SLAM_DIAL: &str = "Choose a maneuver on the dial.";
 pub const SATELLITE_SETUP: &str =
     "Place the center in the teal area. Q / E rotate by 15°, Shift + Q / E by 1°. Esc cancels.";
@@ -347,7 +356,8 @@ pub const OBJECTIVE_DISTANCE: &str =
     "Take turns placing objectives at range 3 from #0 and beyond range 2 from all others.";
 pub const OWN_EDGE_FIRST: &str = "Place your first at range 2–4 from your edge, then your second at range 2–4 from your opponent’s edge.";
 pub const OPPOSITE_EDGE: &str = "Place yours at range 2–4 from your opponent’s edge.";
-pub const DROP_CACHE: &str = "Click the mat at range 1 from the towing ship. Press Esc to cancel.";
+pub const DROP_CACHE: &str =
+    "Place the cache in the shaded area at range 1 from the towing ship. Press Esc to cancel.";
 pub const ASSAULT_SCORING: &str = "From round 2, score 2 points for controlling satellites or 4 for controlling more than your opponent. Count ships at range 0–1. Medium and large ships count twice.";
 pub const SCRAMBLE_SCORING: &str = "From round 2, use Scramble at range 0–1 to take control. Score 2 points for controlling satellites or 4 for controlling more than your opponent.";
 pub const KNOWLEDGE_SCORING: &str = "From round 2, Transmit at range 0–1 uses a data cache charge. Score 2 points for having Ancient Knowledge or 4 for having it on more ships than your opponent.";
@@ -462,6 +472,8 @@ pub fn base_size(size: BaseSize) -> &'static str {
 // --- Kości, dziennik ------------------------------------------------------------------------
 
 pub const ROLL: &str = "Roll";
+pub const CHOOSE_ROLL: &str = "Resolve first";
+pub const ROLL_OVERLAP: &str = "Friendly overlap";
 pub const TRAY_ATTACK: &str = "Attack";
 pub const TRAY_DEFENSE: &str = "Defense";
 pub const JOURNAL: &str = "Journal";
@@ -1307,6 +1319,9 @@ pub fn describe(
                 "{} skipped its execute maneuver step",
                 ship_label(state, *ship)
             )),
+            Event::ActionSkipped { ship } => {
+                Some(format!("{} skipped its action", ship_label(state, *ship)))
+            }
             Event::Moved {
                 ship,
                 kind,
@@ -1972,7 +1987,8 @@ pub const COLOR: &str = "Color:";
 pub const COLOR_DIAL: &str = "As on dial";
 pub const ATTACK: &str = "Attack";
 pub const PASS: &str = "Pass";
-pub const ATTACK_PICK: &str = "Click an enemy ship or remote to attack (Esc cancels).";
+pub const SKIP_ACTION: &str = "Skip action";
+pub const ATTACK_PICK: &str = "Choose a target from the list or on the mat (Esc cancels).";
 pub const ALIGN_FORWARD: &str = "Forward";
 pub const ALIGN_CENTER: &str = "Center";
 pub const ALIGN_BACK: &str = "Back";
@@ -2434,6 +2450,9 @@ pub fn rule_reason(state: &GameState, e: &RuleError) -> String {
         RuleError::ManeuverSkipped { ship } => {
             format!("{} skipped its execute maneuver step", n(ship))
         }
+        RuleError::ActionRequired { ship } => {
+            format!("{} must perform an action or choose Skip action", n(ship))
+        }
         RuleError::Stressed { ship } => format!("{} is stressed: no actions", n(ship)),
         RuleError::ActionRepeated { ship } => {
             format!("{} already performed this action this round", n(ship))
@@ -2545,7 +2564,8 @@ pub fn rule_reason(state: &GameState, e: &RuleError) -> String {
             "{} needs a matching action, color and linked sequence",
             n(ship)
         ),
-        RuleError::SquadsRequired => "Deploy both squads before starting the round".into(),
+        RuleError::SquadsRequired => SQUADS_REQUIRED.into(),
+        RuleError::SquadsRevealed => "A revealed squad cannot be withdrawn".into(),
         RuleError::CacheDenied => {
             "this cache action requires your action step from round 2 and a valid target".into()
         }
@@ -3149,6 +3169,7 @@ mod tests {
             RuleError::NoTurret { ship: 1 },
             RuleError::StressLocked { ship: 7 },
             RuleError::ManeuverSkipped { ship: 7 },
+            RuleError::ActionRequired { ship: 7 },
             RuleError::Stressed { ship: 7 },
             RuleError::ActionRepeated { ship: 8 },
             RuleError::Ionized { ship: 9 },
@@ -3225,6 +3246,7 @@ mod tests {
             RuleError::DialRequired,
             RuleError::ActionSource { ship: 1 },
             RuleError::SquadsRequired,
+            RuleError::SquadsRevealed,
             RuleError::CacheDenied,
             RuleError::ChooseKnowledge,
             RuleError::PlaceCache,
@@ -3252,6 +3274,7 @@ mod tests {
                 | RuleError::NoTurret { .. }
                 | RuleError::StressLocked { .. }
                 | RuleError::ManeuverSkipped { .. }
+                | RuleError::ActionRequired { .. }
                 | RuleError::Stressed { .. }
                 | RuleError::ActionRepeated { .. }
                 | RuleError::Ionized { .. }
@@ -3318,6 +3341,7 @@ mod tests {
                 | RuleError::DialRequired
                 | RuleError::ActionSource { .. }
                 | RuleError::SquadsRequired
+                | RuleError::SquadsRevealed
                 | RuleError::CacheDenied
                 | RuleError::ChooseKnowledge
                 | RuleError::PlaceCache
@@ -3350,6 +3374,7 @@ mod tests {
             "ship #1 has no turret arc",
             "ship #7 cannot remove stress tokens",
             "ship #7 skipped its execute maneuver step",
+            "ship #7 must perform an action or choose Skip action",
             "ship #7 is stressed: no actions",
             "ship #8 already performed this action this round",
             "ship #9 is ionized: focus only",
@@ -3415,7 +3440,8 @@ mod tests {
             "A revealed roll cannot be undone",
             "Use the maneuver on the revealed dial",
             "ship #1 needs a matching action, color and linked sequence",
-            "Deploy both squads before starting the round",
+            "Both players must import their squads first",
+            "A revealed squad cannot be withdrawn",
             "this cache action requires your action step from round 2 and a valid target",
             "the scorer must choose a ship to lose Ancient Knowledge",
             "the opponent must place the supply cache at range 1",

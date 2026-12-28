@@ -252,6 +252,9 @@ pub enum Step {
     WaitShips(u32),
     /// Pauza w milisekundach.
     Sleep(u64),
+    /// Ręczna pauza wspólnego zegara. Kolejny krok czeka na stan hosta.
+    PauseClock(bool),
+    WaitClockPaused(bool),
     /// Wypisz `seq` i `state_hash` na stdout.
     PrintHash,
     /// Każda następna akcja ma przechodzić przez te same blokady, co zwykła partia.
@@ -704,6 +707,13 @@ fn exec(
                 Outcome::Wait
             });
         }
+        Step::WaitClockPaused(paused) => {
+            return Ok(if s.clock_paused() == *paused {
+                Outcome::Done
+            } else {
+                Outcome::Wait
+            });
+        }
         Step::WaitShips(n) => {
             let n = usize::try_from(*n).unwrap_or(usize::MAX);
             return Ok(if s.state().ships.len() >= n {
@@ -1052,6 +1062,10 @@ fn exec(
             }
             s.roll(spec);
         }
+        // SquadWithObstacles może czekać na wymianę list nawet bez propozycji w kolejce.
+        Step::Act(Action::SelectObstacles { .. }) if s.pending_squad().is_some() => {
+            return Ok(Outcome::Wait);
+        }
         Step::Act(a) => s.propose(a.clone()),
         Step::PlaceIfTurn(action) => {
             let actor = match action {
@@ -1243,6 +1257,13 @@ fn exec(
                 st.seq,
                 hex(&icewing_core::state::state_hash(st))
             );
+        }
+        Step::PauseClock(paused) => {
+            if !s.can_pause_clock() {
+                return Err("The clock is not active".into());
+            }
+            s.pause_clock(*paused);
+            return Ok(Outcome::Then(Step::WaitClockPaused(*paused)));
         }
         Step::NextPhase => s.propose(Action::NextPhase),
         Step::RollFirstPlayer => s.roll(RollSpec::FirstPlayer),
@@ -1562,6 +1583,7 @@ fn run_game_steps(
         let is_wait = matches!(
             inner,
             Step::WaitSeq(_)
+                | Step::WaitClockPaused(_)
                 | Step::WaitShips(_)
                 | Step::Sleep(_)
                 | Step::SelectShip(_)

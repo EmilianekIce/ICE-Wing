@@ -358,7 +358,7 @@ fn update_notice(
     th: &Theme,
     update: &mut crate::app_update::AppUpdate,
     overlays: &Overlays,
-) {
+) -> bool {
     use crate::app_update::Status;
     let status = &update.status;
     let details = t::app_update_popup(status);
@@ -387,11 +387,11 @@ fn update_notice(
                 ui.label(text);
             }
         });
-    let Some((title, body, action)) = details else {
-        return;
+    let Some((title, body)) = details else {
+        return false;
     };
     if !update.popup || overlays.settings || overlays.help {
-        return;
+        return false;
     }
     let id = Id::new("ui2_app_update");
     let response = super::game_menu::modal(id, None).show(ctx, |ui| {
@@ -399,7 +399,7 @@ fn update_notice(
         ui.horizontal(|ui| {
             let color = match status {
                 Status::Installed(_) => th.col.success,
-                Status::Failed(_) => th.col.warning,
+                Status::Failed(_) | Status::RestartFailed { .. } => th.col.warning,
                 _ => th.col.accent,
             };
             ui.label(w::caption_text(ui, "Application update").color(color));
@@ -425,6 +425,11 @@ fn update_notice(
         }
         ui.add_space(th.sp.sm);
         card_body(ui, th, &body);
+        let action = match status {
+            Status::Failed(_) => t::CLOSE,
+            Status::RestartFailed { .. } => t::QUIT_APP,
+            _ => return false,
+        };
         ui.add_space(th.sp.md);
         ui.allocate_ui_with_layout(
             vec2(ui.available_width(), th.size.control_h),
@@ -437,9 +442,10 @@ fn update_notice(
         .inner
     });
     super::game_menu::raise(ctx, id);
-    if response.inner || response.should_close() {
+    if matches!(status, Status::Failed(_)) && (response.inner || response.should_close()) {
         update.popup = false;
     }
+    response.inner && matches!(status, Status::RestartFailed { .. })
 }
 
 /// Ekran startowy (bez sesji).
@@ -451,6 +457,7 @@ pub fn start_screen(
     mut st: ResMut<StartUi>,
     mut observer: ResMut<crate::observer::WindowFeed>,
     #[cfg(feature = "self-update")] mut update: ResMut<crate::app_update::AppUpdate>,
+    #[cfg(feature = "self-update")] mut exit: MessageWriter<AppExit>,
     mut inbox: ResMut<GameInbox>,
     mut settings: ResMut<AppSettings>,
     pack: Res<Pack>,
@@ -459,19 +466,13 @@ pub fn start_screen(
 ) -> Result {
     let in_game = game.session.is_some() || !inbox.0.is_empty();
     #[cfg(feature = "self-update")]
-    {
+    let in_game = {
         if let Some(preview) = overlays.update_preview.take() {
             update.status = preview;
             update.popup = true;
         }
-        // W partii tylko toast. Okno pozostaje do pokazania po powrocie do menu.
-        if update.poll() && in_game {
-            game.toasts.push(crate::game::Toast {
-                text: t::app_update_status(&update.status),
-                left: 8.0,
-            });
-        }
-    }
+        in_game && !update.blocks_start()
+    };
     if in_game {
         st.ready = false;
         return Ok(());
@@ -501,7 +502,14 @@ pub fn start_screen(
     let th = theme::get();
     backdrop(&ctx, th);
     #[cfg(feature = "self-update")]
-    update_notice(&ctx, th, &mut update, &overlays);
+    {
+        if update_notice(&ctx, th, &mut update, &overlays) {
+            exit.write(AppExit::Success);
+        }
+        if update.blocks_start() && update.popup {
+            return Ok(());
+        }
+    }
     // Pierwsze uruchomienie (pusta nazwa w ustawieniach, bez `--name`): tylko okno nazwy.
     if needs_name(&settings, &net) {
         let confirmed = name_window(&ctx, th, &mut st.name);
@@ -513,6 +521,11 @@ pub fn start_screen(
     }
     let no_pack = pack.data().is_none();
     let blocked = (no_pack && !settings.advanced).then_some(t::NO_PACK_ADVANCED);
+    #[cfg(feature = "self-update")]
+    let blocked = update
+        .blocks_start()
+        .then_some(t::WAIT_FOR_UPDATE)
+        .or(blocked);
     let mut cmd = None;
 
     // Ustawienia w prawym górnym rogu.
@@ -1051,8 +1064,7 @@ pub fn empty_state_cards(
     let Some(s) = game.session.as_ref() else {
         return Ok(());
     };
-    // Gracze mogą wybrać misję i rozstawić cele przed importem eskadr.
-    // Karta zaproszenia i przycisk importu nie mogą wtedy zakrywać okna ani maty.
+    // Karty nie mogą zakrywać okien rozstawiania ani maty podczas ćwiczeń.
     if overlays.mission
         || overlays.obstacles
         || matches!(
@@ -1156,6 +1168,46 @@ pub fn empty_state_cards(
         };
         let primary = primary_free && !invite;
         let r = center_card(&ctx, "ui2_import_card", region, dy, |ui| {
+            if let Some(list) = s.pending_squad() {
+                card_title(ui, th, "Squad ready");
+                ui.add_space(th.sp.xs);
+                let name = if list.name.trim().is_empty() {
+                    &list.faction
+                } else {
+                    &list.name
+                };
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!("{name}  ·  {} pts", list.points))
+                            .font(th.body_strong())
+                            .color(th.col.text),
+                    )
+                    .truncate(),
+                )
+                .on_hover_text(name);
+                let pilots = list
+                    .ships
+                    .iter()
+                    .map(|ship| ship.pilot.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&pilots)
+                            .font(th.body())
+                            .color(th.col.text_muted),
+                    )
+                    .truncate(),
+                )
+                .on_hover_text(pilots);
+                ui.add_space(th.sp.sm);
+                card_body(
+                    ui,
+                    th,
+                    "Your squad stays private until your opponent submits theirs.",
+                );
+                return;
+            }
             card_title(ui, th, t::IMPORT_CARD_TITLE);
             ui.add_space(th.sp.xs);
             let has_data = pack.data().is_some();
@@ -1208,7 +1260,7 @@ mod tests {
 
     #[cfg(feature = "self-update")]
     #[test]
-    fn update_dialog_fits_the_screen_and_can_be_dismissed() {
+    fn update_dialog_fits_and_only_a_failed_install_can_be_dismissed() {
         use crate::app_update::{AppUpdate, Status};
         let args = crate::args::Args::parse(["--offline".into()]).unwrap();
         let mut update = AppUpdate::start(&args, &AppSettings::default());
@@ -1233,14 +1285,23 @@ mod tests {
                 percent: 62,
             },
             Status::Installed("2.0.0".into()),
+            Status::RestartFailed {
+                version: "2.0.0".into(),
+                error: "Access denied".into(),
+            },
             Status::Failed("Cannot save update".into()),
         ] {
             update.status = status;
             update.popup = true;
-            let (title, _, action) = t::app_update_popup(&update.status).unwrap();
+            let (title, _) = t::app_update_popup(&update.status).unwrap();
+            let action = match update.status {
+                Status::Failed(_) => Some(t::CLOSE),
+                Status::RestartFailed { .. } => Some(t::QUIT_APP),
+                _ => None,
+            };
             frame(&mut update, vec![]);
             let shapes = frame(&mut update, vec![]);
-            for label in [title.as_str(), action] {
+            for label in std::iter::once(title.as_str()).chain(action) {
                 assert!(
                     shapes.iter().any(|s| {
                         let egui::Shape::Text(text) = &s.shape else {
@@ -1264,7 +1325,7 @@ mod tests {
                     modifiers: egui::Modifiers::NONE,
                 }],
             );
-            assert!(!update.popup);
+            assert_eq!(update.popup, update.blocks_start());
         }
     }
 

@@ -4,20 +4,21 @@ Play X-Wing 2.5 online with a friend. ICE-Wing connects two players over a peer-
 
 [Download for Windows x64](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-windows-x86_64.exe) · [Download for Linux x86-64](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-linux-x86_64) · [All releases](https://github.com/EmilianekIce/ICE-Wing/releases)
 
-**New in 0.3.1** — Ships bank into turns, turrets track targets and damage effects show where shots land. Open **Settings → Sound** to test and adjust ships and combat, bombs and mines, dice rolls, tokens and locks, and interface sounds. [Try the animations and sound effects](docs/playtest.md#check-flight-collisions-and-sound).
+**New in 0.4.0** — Reveal both squads together, pick or draw a mission and pause the shared clock. After you select a weapon, **Attack targets** shows legal targets, range and obstruction. [Try a match](docs/playtest.md).
 
-> **Choose the same build and card data as your opponent.** Version 0.3.1 keeps the network protocol, card data and save format of 0.3.0. To finish a match started in 0.2.1, both players should run 0.2.1 with `--offline`.
+> **Both players need the same protocol and card data.** Update both computers to 0.4.0 before connecting. You can resume matches from 0.3.0 and 0.3.1. Older versions cannot open new format 26 saves.
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Portable release 0.4.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.4.0) | `icewing/29` | 26, reads 25 | Yes |
 | [Portable release 0.3.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.3.1) | `icewing/28` | 25 | Yes |
 | [Portable release 0.3.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.3.0) | `icewing/28` | 25 | Yes |
 | [Portable release 0.2.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.1) | `icewing/27` | 24 | Yes |
 | [Portable release 0.2.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.0) | `icewing/27` | 24 | Yes |
 | [Portable release 0.1.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.1.0) | `icewing/26` | 23 | No |
-| [Build from source](#build-from-source) (0.3.1) | `icewing/28` | 25 | Yes |
+| [Build from source](#build-from-source) (development) | `icewing/29` | 26, reads 25 | Yes |
 
-To finish an older match or watch a replay, open the matching version with `--offline`. Multiplayer still works with that flag. When you update from 0.2.1, the automatic updater keeps the old executable in a folder ending in `.previous-0.2.1` next to the new executable.
+For earlier saves and replays, open the matching version with `--offline`. Multiplayer still works with that flag. The updater keeps the old executable next to the new one in a folder ending in the previous version number.
 
 ICE-Wing is a fan-made project in testing. Some card combinations, remotes and reserve interactions still need playtesting.
 
@@ -26,7 +27,7 @@ ICE-Wing is a fan-made project in testing. Some card combinations, remotes and r
 1. **Download one file** for your system and put it in a writable folder. The portable builds include the cards, models and other game assets. Allow about 600 MB of extra space for extraction on first launch. Keep extra room for updates and previous versions.
 2. **Launch the game.** On Windows, open `ICE-Wing-windows-x86_64.exe`. On Linux, use the commands below from the download directory. You need a graphical desktop with Vulkan, windowing libraries, ALSA and udev.
 3. **Connect.** One player chooses **Host a game** and privately shares the invitation code. The other chooses **Join a game** and pastes it. Keep the default connection settings so the game can use a relay if direct UDP traffic is blocked.
-4. **Import both squads** from XWS. Pick a mission, roll for first player and set up the table. You can play a practice match with squad warnings. A successful import does not certify a tournament list.
+4. **Import both squads** from XWS. Each list stays private until both players confirm. Check your list before clicking **Place squad**. Once both squads appear, the host picks a mission or clicks **Random mission**. Roll for first player and set up the table. You can play a practice match with squad warnings. A successful import does not certify a tournament list.
 
 ```sh
 chmod +x ICE-Wing-linux-x86_64
@@ -45,27 +46,31 @@ The observer shows both squads, the score, recent maneuvers, actions, attack tar
 
 Both players click **Next phase** or press **Enter** to advance. The first click marks one player ready. A move, an undo or a disconnection clears both confirmations. Chat leaves them in place.
 
-The 75-minute clock starts in the first Planning phase. It pauses on disconnect and shows **TIME UP** at zero. Finish the current round together. The clock does not force a phase change.
+The 75-minute clock starts in the first **System** phase. Either player can click the clock to pause or resume it for both players. Disconnecting also pauses the clock. A manual pause stays in effect across reconnections and saved games. At **TIME UP**, finish the current round together.
+
+The bottom strip shows tokens and faceup damage on every friendly ship. Hover over a token to see its count and details, including the ships involved in a lock.
 
 The **FIRST** marker identifies the first player. At equal initiative, that player finishes all their ships before the opponent acts, in both Activation and Engagement. You choose the order of your own ships within that group. Hover over a token to identify its owner or see both ships involved in a lock.
 
-- **Planning** — Set a hidden dial for each ship that needs one. Once both sides are ready, roll for first player.
+- **Planning** — Set a hidden dial for each ship that needs one. Once both players confirm **Next phase**, the game rolls for first player automatically and enters System. The setup roll stays manual.
 - **System** — Resolve effects and use any optional abilities you want to trigger. Click the relevant card to start its ability.
-- **Activation** — Reveal and execute a maneuver, then choose an action. An illegal attempt leaves the game state unchanged and explains why it was rejected.
+- **Activation** — Reveal and execute a maneuver, then take an action or click **Skip action** before activating the next ship. If you have to roll for both a friendly collision and an obstacle, choose which to resolve first.
 - **Engagement** — Use **Attack** for a primary weapon. Click the upgrade card to fire a missile, torpedo or other special weapon. Choose a defender and use **Roll** on your turn. Click individual dice for a lock reroll or a single-result modification. Focus changes all eligible focus results. Proton Torpedoes and Adv. Proton Torpedoes automatically turn the first hit into a critical hit once per attack. Click **Done** in each modification window, even if you pass. The defender applies damage at the end of the sequence.
 - **End** — Both players see the points earned this round, including objectives and the points awarded for each damaged or lost ship. Click the score to review earlier rounds. Resolve any pending end-of-round effects. In the 50-point missions, the game checks for elimination, the score threshold and the 12-round limit.
+
+**Attack targets** lists legal ships and remote objects for your weapon, along with range and obstruction. Select a row or click the target on the table.
 
 <details>
 <summary>Mission objectives and scoring</summary>
 
-The host chooses **Mission** during setup. In manual mode each player enters their own objective points in the End phase. The five scenarios below score objectives from round two. For multiple objectives, alternate placement starting with the first player. Marker 0 is the center.
+The host chooses **Mission** during setup. **Random mission** draws from the five scenarios below with equal probability. Each scores objectives from round two. For multiple objectives, alternate placement starting with the first player. Marker 0 is the center.
 
 | Scenario | Objective |
 | --- | --- |
 | Chance Engagement | At the start of the End phase, measure from the nearest base edge to the satellite. Within range 0–2 (up to 200 mm), score 4 if alone or 2 each if both players are in range. |
 | Assault at the Satellite Array | Place four more satellites. Medium and large ships count twice for control at range 0–1. |
 | Scramble the Transmissions | Use **Scramble** to take control of a satellite until another ship captures it. |
-| Salvage Mission | Use **Tow** to carry a crate. Your opponent places it when you drop it. |
+| Salvage Mission | Use **Tow** to carry a crate. When you drop it, your opponent sees the placement area on the table. **Place cache** shows the crate outline and checks the chosen spot. |
 | Ancient Knowledge | Spend a charge to **Transmit**. Knowledge can be spent in combat. When you score four objective points, choose a ship to lose knowledge. |
 
 The score panel separates ship points, half points, deficit and objective points. See the [rules notes](docs/rules-notes.md) for implementation details.
@@ -117,13 +122,13 @@ Add `-Capture` to verify the starting state and both replays without opening int
 
 ## Updates and privacy
 
-Portable builds check for signed application updates at startup. Starting with 0.2.1, a dialog shows download progress. Choose **Run in background** to keep playing, or click the version on the start screen to reopen the dialog. The updater checks the signature, size and SHA-256 digest before installing. Restart the game to use the new version. The previous executable stays in a folder ending in `.previous-<version>`.
+Portable builds check for signed application updates before a match can start. Keep the game open while the progress dialog is visible. The updater verifies the signature, size and SHA-256 digest before installing. **When updating from 0.3.1, restart the game yourself.** Starting with 0.4.0, ICE-Wing automatically restarts after installing an update, using the same profile and launch options. The previous executable stays in a folder ending in `.previous-<version>`.
 
 In **Settings → Updates and card data**, you can change application updates and YASB card updates independently. Use `--check-update` to check without installing or `--offline` to disable both update checks. Multiplayer connectivity is separate.
 
 The default profile is `%APPDATA%\ICE-Wing` on Windows or `~/.icewing` on Linux. Use `--data-dir` to select another directory. Moving the executable leaves your settings, keys and saves in the original profile.
 
-**Keep invitations and profiles private.** Invitation codes can include network addresses. Share only the observer window on stream. Avoid sharing raw saves, player metadata, key files, or secret files when reporting an issue.
+**Keep invitations and profiles private.** Invitation codes can include network addresses. Share only the observer window on stream. Keep raw saves, player metadata, key files and secret files private.
 
 ## Build from source
 

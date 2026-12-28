@@ -12,7 +12,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use icewing_core::action::Action;
-use icewing_core::log::apply_entry;
+use icewing_core::log::apply_saved_entry;
 use icewing_core::rules;
 use icewing_core::save::SaveFile;
 use icewing_core::state::{Digest, GameState, PlayerId, RollOutcome, RollSpec, state_hash};
@@ -273,7 +273,8 @@ fn replay(path: &Path, verbose: bool) -> Result<(), String> {
         );
     }
     for entry in &save.log_since_snapshot {
-        let events = apply_entry(&mut state, entry).map_err(|e| e.to_string())?;
+        let events = apply_saved_entry(&mut state, entry, save.legacy_setup_until)
+            .map_err(|e| e.to_string())?;
         if verbose {
             println!(
                 "[{}] {:?}: {}",

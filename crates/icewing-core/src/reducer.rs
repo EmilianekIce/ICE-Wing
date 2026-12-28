@@ -83,6 +83,16 @@ pub(crate) fn reduce(
     actor: PlayerId,
     action: &Action,
 ) -> Result<Vec<Event>, ActionError> {
+    reduce_with_rules(state, actor, action, false)
+}
+
+/// Tylko wpisy odtworzone z formatu 25 zachowują poprzednie reguły.
+pub(crate) fn reduce_with_rules(
+    state: &mut GameState,
+    actor: PlayerId,
+    action: &Action,
+    legacy: bool,
+) -> Result<Vec<Event>, ActionError> {
     // Po zakończeniu partii nie można już wnieść wkładu ani ujawnić wyniku.
     // Nawet przed wkładem obrażenia mogą jeszcze zmienić zwycięzcę.
     if state.phase == Phase::End
@@ -132,7 +142,8 @@ pub(crate) fn reduce(
     state.seq += 1;
     // Silnik zdolności (krok P.13.1): migawka przed akcją, zamknięcie momentów krokiem gry.
     let abilities_before = state.abilities.clone();
-    let closing = rules::ability::active(state) && rules::ability::closes_moments(state, action);
+    let closing = rules::ability::active(state)
+        && rules::ability::moments::closes_with_rules(state, action, legacy);
     if closing {
         rules::ability::moments::close(state);
     }
@@ -1012,6 +1023,20 @@ pub(crate) fn reduce(
             };
             (vec![ev], push_if(from != *facing, op))
         }
+        Action::SkipAction { ship } => {
+            check_ship_owner(state, *ship, actor)?;
+            activation::skip(state);
+            (vec![Event::ActionSkipped { ship: *ship }], Stack::Keep)
+        }
+        Action::ResolveObstacle { ship } => {
+            check_ship_owner(state, *ship, actor)?;
+            let mut fx = rules::Effects {
+                events: vec![],
+                ops: vec![],
+            };
+            rules::ability::run::obstacle_first(state, &mut fx);
+            (fx.events, Stack::Push(fx.ops))
+        }
         Action::Pass { ship } => {
             let team = devices::team_engaged(state, *ship, actor, false)?;
             if !team {
@@ -1048,13 +1073,21 @@ pub(crate) fn reduce(
         && (state.phase, state.round) != (phase_from, round_from);
     if !matches!(action, Action::Undo | Action::Chat { .. }) && rules::ability::active(state) {
         let new_phase = phase_changed.then_some(state.phase);
+        let timing = activation::timing(
+            state,
+            action,
+            granted_action,
+            &fx.events,
+            action_step,
+            legacy,
+        );
         rules::ability::moments::after(
             state,
             new_phase,
             &mut fx,
             destroyed_before,
             fight_before.as_ref(),
-            action_step,
+            timing,
             &stressed,
         );
     }

@@ -1150,6 +1150,11 @@ impl GameState {
         &self.players[usize::from(p.index())]
     }
 
+    /// Obie eskadry są już ujawnione we wspólnym stanie partii.
+    pub fn squads_ready(&self) -> bool {
+        self.players.iter().all(|p| p.squad.is_some())
+    }
+
     pub(crate) fn first_player_roll(&self) -> Option<RollId> {
         self.rolls
             .iter()

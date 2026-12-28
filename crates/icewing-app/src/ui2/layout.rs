@@ -37,7 +37,7 @@ pub const DOCK_W: f32 = 300.0;
 /// Konsola statku: największa szerokość i wysokość.
 pub const CONSOLE_MAX_W: f32 = 720.0;
 pub const CONSOLE_H: f32 = 200.0;
-/// Zakładki własnej eskadry nad konsolą (dwa wiersze: plakietka z nazwą, kratki).
+/// Zakładki własnej eskadry nad konsolą (plakietka z nazwą, kratki, żetony).
 pub const TABS_H: f32 = SHIP_TAB_H;
 /// Toasty (P-D4): największa szerokość, udział szerokości wolnego stołu i wysokość stosu
 /// (3 komunikaty po najwyżej 2 linie tekstu; ostatni zaczęty w regionie rysuje się cały).

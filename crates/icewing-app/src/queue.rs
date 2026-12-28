@@ -1,4 +1,4 @@
-//! Kolejka inicjatywy na stole (krok 10c.3): otoczki statków z `current` w `rules::queue`.
+//! Kolejka inicjatywy na stole (krok 10c.3): otoczki statków z `current` w `rules::live_queue`.
 //! Panel kolejki, runda, faza i przyciski `Roll first player`/`Next phase` są od UI.3
 //! w `ui2/queue.rs` i `ui2/topbar.rs`.
 //!
@@ -62,7 +62,7 @@ fn configure_rings(mut store: ResMut<GizmoConfigStore>) {
 /// planowaniu tylko własne bez tarczy (tarcze przeciwnika widać po znaczniku `dial set`).
 pub fn ringed(state: &GameState, me: PlayerId) -> Vec<(ObjectId, PlayerId)> {
     let planning = state.phase == Phase::Planning;
-    rules::queue(state)
+    rules::live_queue(state)
         .into_iter()
         .filter(|q| q.current && (!planning || q.owner == me))
         .map(|q| (q.ship, q.owner))

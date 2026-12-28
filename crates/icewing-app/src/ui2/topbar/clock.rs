@@ -3,8 +3,7 @@
 use std::time::Duration;
 
 use bevy_egui::egui::{self, Align2, Color32, Sense, Ui, vec2};
-use icewing_core::state::Phase;
-use icewing_net::{LinkState, Session};
+use icewing_net::Session;
 
 use crate::ui2::theme;
 
@@ -18,7 +17,7 @@ impl MatchClock {
     pub(crate) fn from_session(s: &Session) -> Self {
         Self::new(
             s.match_time_left(),
-            s.state().phase != Phase::Setup && s.link_state() != LinkState::Live,
+            s.clock_paused() || (s.clock_started() && !s.is_live()),
         )
     }
 
@@ -54,47 +53,122 @@ impl MatchClock {
         }
     }
 
-    fn tip(self) -> &'static str {
+    fn tip(self, can_pause: bool) -> &'static str {
         if self.seconds == 0 {
             "Time is up. Finish the current round."
+        } else if can_pause && self.paused {
+            "Click to resume the clock for both players."
+        } else if can_pause {
+            "Click to pause the clock for both players.\nFinish the current round when time runs out."
         } else if self.paused {
-            "Match clock paused. It will resume when both players reconnect."
+            "Clock paused. Both players must be connected to resume."
         } else {
-            "The 75-minute clock starts with Planning in round 1 and pauses on disconnect.\nFinish the current round when time runs out."
+            "The 75-minute clock starts in the first System phase and pauses on disconnect."
         }
+    }
+
+    fn show(self, ui: &mut Ui, can_pause: bool) -> bool {
+        let clock = self;
+        let th = theme::of(ui);
+        let ink = clock.color(th.col.text, th.col.warning, th.col.danger);
+        let (width, sense) = if can_pause {
+            (76., Sense::click())
+        } else {
+            (58., Sense::hover())
+        };
+        let (r, response) = ui.allocate_exact_size(vec2(width, 36.), sense);
+        let p = ui.painter();
+        let bg = if can_pause && response.hovered() {
+            th.col.hover
+        } else {
+            th.col.sunken
+        };
+        p.rect_filled(r, th.control_radius(), bg);
+        let center = r.left_center() + vec2(29., 0.);
+        if can_pause {
+            let c = r.right_center() - vec2(13., 0.);
+            if clock.paused {
+                p.add(egui::Shape::convex_polygon(
+                    vec![c + vec2(-4., -6.), c + vec2(5., 0.), c + vec2(-4., 6.)],
+                    ink,
+                    egui::Stroke::NONE,
+                ));
+            } else {
+                for dx in [-3., 3.] {
+                    p.rect_filled(
+                        egui::Rect::from_center_size(c + vec2(dx, 0.), vec2(3., 12.)),
+                        1.,
+                        ink,
+                    );
+                }
+            }
+        }
+        if clock.seconds == 0 {
+            p.rect_stroke(r, th.control_radius(), (1., ink), egui::StrokeKind::Inside);
+        }
+        p.text(
+            center - vec2(0., 8.),
+            Align2::CENTER_CENTER,
+            clock.caption(),
+            th.font_strong(10.),
+            ink,
+        );
+        p.text(
+            center + vec2(0., 6.),
+            Align2::CENTER_CENTER,
+            clock.digits(),
+            th.font_strong(16.),
+            ink,
+        );
+        let response = response.on_hover_text(clock.tip(can_pause));
+        can_pause
+            && response
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
     }
 }
 
-pub(super) fn show(ui: &mut Ui, s: &Session) {
-    let clock = MatchClock::from_session(s);
-    let th = theme::of(ui);
-    let ink = clock.color(th.col.text, th.col.warning, th.col.danger);
-    let (r, response) = ui.allocate_exact_size(vec2(58., 36.), Sense::hover());
-    let p = ui.painter();
-    p.rect_filled(r, th.control_radius(), th.col.sunken);
-    if clock.seconds == 0 {
-        p.rect_stroke(r, th.control_radius(), (1., ink), egui::StrokeKind::Inside);
-    }
-    p.text(
-        r.center() - vec2(0., 8.),
-        Align2::CENTER_CENTER,
-        clock.caption(),
-        th.font_strong(10.),
-        ink,
-    );
-    p.text(
-        r.center() + vec2(0., 6.),
-        Align2::CENTER_CENTER,
-        clock.digits(),
-        th.font_strong(16.),
-        ink,
-    );
-    response.on_hover_text(clock.tip());
+pub(super) fn show(ui: &mut Ui, s: &Session) -> bool {
+    MatchClock::from_session(s).show(ui, s.can_pause_clock())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn match_clock_accepts_pause_and_resume_clicks_only_while_active() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, true, None);
+        for (paused, enabled) in [(false, false), (false, true), (true, true), (true, false)] {
+            let clock = MatchClock::new(Duration::from_secs(311), paused);
+            let frame = |events| {
+                let mut pos = egui::Pos2::ZERO;
+                let mut clicked = false;
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        pos = ui.cursor().min + vec2(20., 12.);
+                        clicked = clock.show(ui, enabled);
+                    },
+                );
+                output.textures_delta.clear();
+                (pos, clicked)
+            };
+            let pos = frame(vec![]).0;
+            let click = |pressed| egui::Event::PointerButton {
+                pos,
+                pressed,
+                button: egui::PointerButton::Primary,
+                modifiers: Default::default(),
+            };
+            assert!(!frame(vec![egui::Event::PointerMoved(pos), click(true)]).1);
+            assert_eq!(frame(vec![click(false)]).1, enabled);
+        }
+    }
 
     #[test]
     fn match_clock_shows_full_minutes_and_expires_only_at_zero() {

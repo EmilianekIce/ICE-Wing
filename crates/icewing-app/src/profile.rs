@@ -104,6 +104,10 @@ impl Profile {
 
     /// Autozapis gościa dla hosta o danym `EndpointId` (tekst, np. z `fmt_short`).
     pub fn guest_save(&self, host_id: &str) -> PathBuf {
+        self.guest_save_for(host_id, SAVE_FORMAT)
+    }
+
+    pub fn guest_save_for(&self, host_id: &str, format: u16) -> PathBuf {
         let safe: String = host_id
             .chars()
             .filter(|c| c.is_ascii_alphanumeric())
@@ -112,7 +116,7 @@ impl Profile {
         // The same endpoint can host incompatible releases. Keep the save,
         // its private sidecar and the observer names separate across upgrades.
         self.saves_dir()
-            .join(format!("guest-v{SAVE_FORMAT}-{safe}.icesave"))
+            .join(format!("guest-v{format}-{safe}.icesave"))
     }
 
     /// Zapisy partii hosta, od najnowszego.
@@ -144,6 +148,52 @@ pub fn secrets_path(save: &Path) -> PathBuf {
     save.with_extension("icesecret")
 }
 
+/// Opublikuj pełny plik bez zastępowania istniejącego zapisu. Dowiązanie
+/// dotyczy wyłącznie nowej kopii w tym samym katalogu, nigdy oryginału.
+fn publish_copy(
+    target: &Path,
+    write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let tmp = target.with_file_name(format!(".migration-{}.tmp", hex(&random_bytes::<16>())));
+    let mut file = std::fs::File::create_new(&tmp)?;
+    let written = write(&mut file).and_then(|()| file.sync_all());
+    drop(file);
+    // rename może nadpisać plik utworzony przez drugą instancję gry.
+    let result = written.and_then(|()| std::fs::hard_link(&tmp, target));
+    let _ = std::fs::remove_file(&tmp);
+    result
+}
+
+/// Kopiuj zapis i prywatne pliki razem. Oryginały mają pozostać dostępne
+/// dla 0.3.1, a nowa wersja musi móc odsłonić tarcze z poprzedniej.
+pub fn copy_save_set(source: &Path, target: &Path) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(dir) = target.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    // Wykryj konflikt przed dodaniem sekretów do cudzego zapisu. Po przerwaniu
+    // migracji można podjąć ją od pierwszego brakującego pliku.
+    let mut missing = Vec::new();
+    for extension in ["icesecret", "iceplayers", "icesave"] {
+        let from = source.with_extension(extension);
+        if extension != "icesave" && !from.try_exists()? {
+            continue;
+        }
+        let to = target.with_extension(extension);
+        let data = std::fs::read(from)?;
+        if !to.try_exists()? {
+            missing.push((to, data));
+        } else if std::fs::read(&to)? != data {
+            return Err(std::io::ErrorKind::AlreadyExists.into());
+        }
+    }
+    // Najpierw pliki towarzyszące. Zapis jest widoczny jako ostatni.
+    for (to, data) in missing {
+        publish_copy(&to, |file| file.write_all(&data))?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,6 +208,66 @@ mod tests {
         assert_ne!(h1, g1);
         assert_eq!(p.key(KeyRole::Host).unwrap(), h1);
         assert_eq!(p.key(KeyRole::Guest).unwrap(), g1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn interrupted_copy_leaves_no_partial_save_and_can_resume_after_sidecars() {
+        use std::io::Write;
+        let dir =
+            std::env::temp_dir().join(format!("icewing-interrupted-{}", hex(&random_bytes::<8>())));
+        std::fs::create_dir(&dir).unwrap();
+        let old = dir.join("old.icesave");
+        let new = dir.join("new.icesave");
+        std::fs::write(&old, b"complete").unwrap();
+        std::fs::write(secrets_path(&old), b"secret").unwrap();
+        std::fs::write(secrets_path(&new), b"secret").unwrap();
+        let result = publish_copy(&new, |file| {
+            file.write_all(b"partial")?;
+            assert!(!new.exists());
+            Err(std::io::Error::other("interrupted"))
+        });
+        assert!(result.is_err());
+        assert!(!new.exists());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
+        copy_save_set(&old, &new).unwrap();
+        assert_eq!(std::fs::read(&new).unwrap(), b"complete");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 4);
+        assert!(publish_copy(&new, |f| f.write_all(b"other")).is_err());
+        assert_eq!(std::fs::read(&new).unwrap(), b"complete");
+        std::fs::remove_file(secrets_path(&new)).unwrap();
+        std::fs::write(&new, b"continued").unwrap();
+        assert!(copy_save_set(&old, &new).is_err());
+        assert!(!secrets_path(&new).exists());
+        assert_eq!(std::fs::read(&old).unwrap(), b"complete");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn migration_keeps_old_guest_files_and_private_choices() {
+        let dir =
+            std::env::temp_dir().join(format!("icewing-migrate-{}", hex(&random_bytes::<8>())));
+        let p = Profile::new(Some(&dir));
+        std::fs::create_dir_all(p.saves_dir()).unwrap();
+        let old = p.guest_save_for("a1b2c3", 25);
+        let new = p.guest_save("a1b2c3");
+        for ext in ["icesave", "icesecret", "iceplayers"] {
+            std::fs::write(old.with_extension(ext), ext).unwrap();
+        }
+        copy_save_set(&old, &new).unwrap();
+        for ext in ["icesave", "icesecret", "iceplayers"] {
+            assert_eq!(
+                std::fs::read(new.with_extension(ext)).unwrap(),
+                ext.as_bytes()
+            );
+            assert_eq!(
+                std::fs::read(old.with_extension(ext)).unwrap(),
+                ext.as_bytes()
+            );
+        }
+        std::fs::write(&new, b"continued").unwrap();
+        assert!(copy_save_set(&old, &new).is_err());
+        assert_eq!(std::fs::read(&new).unwrap(), b"continued");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

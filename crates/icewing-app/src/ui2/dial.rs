@@ -193,7 +193,9 @@ pub fn own_pick(s: &Session, cs: &ConsoleState, id: ObjectId) -> Option<Maneuver
 pub fn activation_step(st: &GameState, me: PlayerId, id: ObjectId) -> bool {
     st.phase == Phase::Activation
         && st.ship(id).is_some_and(|s| s.owner == me && !s.activated)
-        && rules::is_current(st, id)
+        && rules::live_queue(st)
+            .iter()
+            .any(|q| q.current && q.ship == id)
 }
 
 /// Przycisk główny statku w tej chwili (`Reveal` albo `Execute`); `None` poza krokiem

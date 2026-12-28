@@ -238,7 +238,7 @@ fn more_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
                 w::section(ui, sec_id("all_actions", id), t::ALL_ACTIONS, false, |ui| {
                     all_actions(ui, cx, id);
                 });
-            } else if sc.own {
+            } else if sc.own && action_bar::fixed_grant(cx.s.state(), id).is_none() {
                 let st = cx.s.state();
                 if st.phase == Phase::System {
                     w::section(ui, sec_id("all_moves", id), "Decloak", false, |ui| {

@@ -308,8 +308,8 @@ fn enqueue_one(
     });
 }
 
-/// Panel kości rozlicza najpierw zderzenia z własnymi statkami. Także gdy
-/// inny statek tej samej inicjatywy ma jeszcze rzut z wcześniejszego ruchu.
+/// Zatrzymaj automatyczne rozpatrywanie przeszkody do decyzji właściciela.
+/// Domyślna kolejność zachowuje zgodność ze starszymi zapisami.
 pub(super) fn deferred(st: &GameState, q: &Queued) -> bool {
     matches!(q.src.card, CardSlot::Obstacle(_) | CardSlot::Device(_))
         && st.pending.iter().any(|p| {
@@ -320,6 +320,18 @@ pub(super) fn deferred(st: &GameState, q: &Queued) -> bool {
                 }
             )
         })
+}
+
+/// Alternatywa dla rzutu za kolizję. Nie wyprzedzaj trwającej zdolności
+/// ani zdarzenia innego statku. Wiele przeszkód zachowuje kolejność na trasie.
+pub fn obstacle_choice(st: &GameState) -> Option<(ObjectId, CardSlot)> {
+    let q = st.abilities.queue.first()?;
+    (st.abilities.runs.is_empty()
+        && st.rolls.is_empty()
+        && matches!(q.src.card, CardSlot::Obstacle(_))
+        && q.ctx.obstacle.is_some()
+        && super::activation::owes_roll(st, q.src.ship, q.owner))
+    .then_some((q.src.ship, q.src.card))
 }
 
 fn source(st: &GameState, src: AbilityRef) -> bool {
@@ -344,6 +356,12 @@ pub(super) fn lost(st: &GameState, src: AbilityRef) -> bool {
 /// Nie można wyprzedzić obowiązkowego rzutu kolejnym manewrem lub akcją.
 /// Zrzut zasobnika i utrata wiedzy po obrażeniach mają własne blokady.
 pub(super) fn validate(st: &GameState, a: &Action) -> Result<(), RuleError> {
+    if let Action::ResolveObstacle { ship } = *a {
+        return match obstacle_choice(st) {
+            Some((id, _)) if id == ship => Ok(()),
+            _ => Err(RuleError::Pending { ship }),
+        };
+    }
     if matches!(
         a,
         Action::Chat { .. }

@@ -96,7 +96,7 @@ pub enum Tool {
     },
     /// Nowa przeszkoda z okna rozstawienia lub zmiana pozy po przeciągnięciu.
     Obstacle(obstacles::Grab),
-    /// Po zrzucie ładunku podaje się punkt bez podglądu i linii pomocniczych.
+    /// Środek utraconego ładunku. Obrót zachowany z rozstawienia.
     DropCache {
         index: u8,
         from: Pose,
@@ -1757,19 +1757,26 @@ pub(crate) fn draw_satellites(
             objective_edge(&mut g, pose, satellite_color(Some(owner)));
         }
     }
-    if !placing_satellite(m.tool, st, s.me()) {
+    if !placing_marker(m.tool, st, s.me()) {
         return;
     }
-    if let Tool::Satellite { heading, .. } = m.tool {
-        satellite_guides(&mut g, st, s.me(), heading);
-    }
-    if let Tool::Satellite { heading, .. } = m.tool
-        && !egui_input.wants_pointer_input()
+    let heading = match m.tool {
+        Tool::Satellite { heading, .. } => {
+            satellite_guides(&mut g, st, s.me(), heading);
+            heading
+        }
+        Tool::DropCache { index, .. } => st.mission.heading(index.into()),
+        _ => return,
+    };
+    if !egui_input.wants_pointer_input()
         && let Some(p) = cursor_core(&window, camera.0, camera.1)
     {
         let center = um(p);
         ghost.0 = Some(Pose::new(center.x, center.y, heading));
-        let a = Action::PlaceSatellite { center, heading };
+        let a = match m.tool {
+            Tool::DropCache { .. } => Action::DropCache { center },
+            _ => Action::PlaceSatellite { center, heading },
+        };
         let ink = if rules::validate(st, s.me(), &a).is_ok() {
             Color::srgb(0.35, 1.0, 0.72)
         } else {
@@ -2196,6 +2203,8 @@ mod tests {
         assert!(!placing_satellite(m.tool, &st, guest));
         assert!(!placing_marker(m.tool, &st, host));
         assert!(placing_marker(m.tool, &st, guest));
+        assert_eq!(placement::tint_tool(&st, guest, Tool::None), Some(m.tool));
+        assert_eq!(placement::tint_tool(&st, host, m.tool), None);
         let center = um(Vec2::new(100., -60.));
         assert!(marker_click(&mut m, &st, guest, um(Vec2::splat(400.))).is_err());
         assert!(m.captures_clicks());
@@ -2204,6 +2213,7 @@ mod tests {
         apply(&mut st, guest, &action).unwrap();
         assert!(!m.captures_clicks());
         assert_eq!(st.mission.satellites()[0], center);
+        assert_eq!(placement::tint_tool(&st, guest, Tool::None), None);
         assert!(st.mission.on_table(0));
     }
 

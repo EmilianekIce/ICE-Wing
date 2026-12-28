@@ -21,6 +21,7 @@ pub(super) enum Setup {
     #[default]
     Inactive,
     Import,
+    WaitingForSquad,
     Mission,
     Select,
     Waiting,
@@ -32,16 +33,23 @@ pub(super) enum Setup {
 }
 
 impl Setup {
-    pub fn step(st: &GameState, me: PlayerId, live: bool) -> Self {
-        if !live || st.phase != Phase::Setup {
-            Self::Inactive
-        } else if st.player(me).squad.is_none() {
+    pub fn current(s: &icewing_net::Session) -> Self {
+        if !s.is_live_game() || s.state().phase != Phase::Setup {
+            return Self::Inactive;
+        }
+        Self::step(s.state(), s.me(), s.pending_squad().is_some())
+    }
+
+    fn step(st: &GameState, me: PlayerId, pending: bool) -> Self {
+        if !pending && st.player(me).squad.is_none() {
             Self::Import
+        } else if !st.squads_ready() {
+            Self::WaitingForSquad
         } else if st.mission.scenario == Scenario::Manual {
             Self::Mission
         } else if !st.obstacles.tokens.iter().any(|t| t.owner == me) {
             Self::Select
-        } else if st.obstacles.tokens.len() != 6 || st.player(me.opponent()).squad.is_none() {
+        } else if st.obstacles.tokens.len() != 6 {
             Self::Waiting
         } else if st.first_player.is_none() {
             Self::Roll
@@ -59,6 +67,7 @@ impl Setup {
     pub fn label(self, me: PlayerId) -> Option<&'static str> {
         Some(match self {
             Self::Import => "Import squad",
+            Self::WaitingForSquad => "Waiting for squad",
             Self::Mission if me == PlayerId::Host => "Choose mission",
             Self::Mission => "Waiting for mission",
             Self::Select => "Choose obstacles",
@@ -75,12 +84,10 @@ impl Setup {
         Some(match self {
             Self::Inactive | Self::Finished => return None,
             Self::Import => "Import your XWS squad to begin setup".into(),
+            Self::WaitingForSquad => format!("Waiting for {}’s squad", names.get(me.opponent())),
             Self::Mission => format!("{} chooses the mission", names.get(PlayerId::Host)),
             Self::Select => t::OBSTACLE_CHOOSE.into(),
-            Self::Waiting => format!(
-                "Waiting for {}’s squad and obstacles",
-                names.get(me.opponent())
-            ),
+            Self::Waiting => format!("Waiting for {}’s obstacles", names.get(me.opponent())),
             Self::Roll => "Both obstacle sets are ready".into(),
             Self::Objectives => "Take turns placing mission objectives".into(),
             Self::Place => t::OBSTACLE_YOUR_TURN.into(),
@@ -582,7 +589,8 @@ mod tests {
         import.obstacles = Some((st.game_id, xws.clone()));
         let mut choices = Choices::default();
         assert_eq!(choices.sync(&st, me, &import, true), None);
-        assert_eq!(Setup::step(&st, me, true), Setup::Import);
+        assert_eq!(Setup::step(&st, me, false), Setup::Import);
+        assert_eq!(Setup::step(&st, me, true), Setup::WaitingForSquad);
         st.players[0].squad = Some(icewing_core::squad::SquadInfo {
             name: "Test".into(),
             faction: "rebelalliance".into(),
@@ -594,7 +602,10 @@ mod tests {
         assert_eq!(choices.sync(&st, me, &import, true), None);
         apply(&mut st, me, &action).unwrap();
         assert_eq!(choices.sync(&st, me, &import, true), None);
-        assert_eq!(Setup::step(&st, me, true), Setup::Mission);
+        assert_eq!(Setup::step(&st, me, false), Setup::WaitingForSquad);
+        assert_eq!(Setup::step(&st, me.opponent(), false), Setup::Import);
+        st.players[1].squad = st.players[0].squad.clone();
+        assert_eq!(Setup::step(&st, me, false), Setup::Mission);
         apply(
             &mut st,
             me,
@@ -603,7 +614,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(Setup::step(&st, me, true), Setup::Waiting);
+        assert_eq!(Setup::step(&st, me, false), Setup::Waiting);
         apply(&mut st, me, &Action::Undo).unwrap();
         apply(&mut st, me, &Action::Undo).unwrap();
         assert_eq!(choices.sync(&st, me, &import, true), None);
@@ -616,7 +627,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(Setup::step(&st, me, true), Setup::Select);
+        assert_eq!(Setup::step(&st, me, false), Setup::Select);
     }
 
     #[test]
@@ -624,6 +635,8 @@ mod tests {
         let [me, them] = PlayerId::ALL;
         let mut choices = Choices::default();
         let mut overlays = Overlays::default();
+        choices.follow(Setup::WaitingForSquad, me, &mut overlays);
+        assert!(!overlays.mission);
         choices.follow(Setup::Mission, me, &mut overlays);
         assert!(overlays.mission);
         choices.follow(Setup::Select, me, &mut overlays);

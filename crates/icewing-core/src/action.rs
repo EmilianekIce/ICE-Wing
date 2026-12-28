@@ -404,6 +404,14 @@ pub enum Action {
         carrier: ObjectId,
         count: u16,
     },
+    /// Rezygnacja z akcji po wykonaniu manewru. Nie zastępuje manewru.
+    SkipAction {
+        ship: ObjectId,
+    },
+    /// Najpierw rozpatrz przeszkodę, potem kolizję ze swoim statkiem.
+    ResolveObstacle {
+        ship: ObjectId,
+    },
 }
 
 /// Wejście gracza dla czekającego przebiegu zdolności (`Action::AbilityInput`, P-D14 pkt 4).
@@ -923,6 +931,9 @@ pub enum Event {
         token: Token,
     },
     ManeuverSkipped {
+        ship: ObjectId,
+    },
+    ActionSkipped {
         ship: ObjectId,
     },
 }

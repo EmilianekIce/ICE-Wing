@@ -9,8 +9,8 @@
 //! - karty i stan widać zawsze; przyciski manewru, akcji i ataku są tylko w kroku, w którym
 //!   ten statek ich używa (manewr w jego aktywacji, akcje po jego ruchu, atak w jego kolejce
 //!   walki); rzeczy rzadkie zawsze w `More`;
-//! - zero filtrowania legalności i zero podświetlania: klik w niedozwoloną rzecz daje toast
-//!   z powodem z `rules::check` (jedyne źródło zasad), nic nie jest wyszarzane z góry;
+//! - klik w niedozwoloną rzecz daje toast z powodem z `rules::check`. Po wybraniu
+//!   ataku gracz dostaje listę legalnych celów (decyzja z 28.12.2026);
 //! - zakładka zmienia się sama tylko przy wyborze statku i przy zmianie fazy
 //!   ([`next_tab`]); zdarzenia w grze jej nie zmieniają.
 //!
@@ -46,6 +46,8 @@ use crate::pack::Pack;
 use crate::table::{SelectGameShip, Selection};
 use crate::testships;
 use crate::text as t;
+
+mod targets;
 
 // --- Interfejs rozszerzeń (D8) ------------------------------------------------------------------
 
@@ -254,6 +256,7 @@ pub struct ConsoleState {
     /// Rozwinięcie sekcji `All moves` i `Other maneuver` ze skryptu (`ExpandMenu`).
     pub more_request: Option<(bool, bool)>,
     pub pick: Option<Pick>,
+    targets: Option<targets::List>,
     /// Klik w kartę obsługiwany razem z klawiszem A po odświeżeniu widoku.
     pub arm_card: Option<(ObjectId, u8)>,
     /// Łuk broni głównej wybrany w konsoli; `None` = pierwszy z celem w łuku i zasięgu.
@@ -608,7 +611,9 @@ pub fn console_ui(world: &mut World) {
     let Some(sc) = with_ctx(world, |cx| {
         super::ability::show(&ctx, cx, &dice, layout.center);
         target_overlap(&ctx, cx);
-        prepare(cx, selected, pending_select)
+        let selection = prepare(cx, selected, pending_select);
+        targets::show(&ctx, cx, layout.center);
+        selection
     }) else {
         return;
     };
@@ -686,7 +691,7 @@ fn prepare(cx: &mut Ctx, selected: Option<ObjectId>, pending_select: bool) -> Op
     let st = s.state();
     let me = s.me();
     // Zmiana fazy, rundy albo kolejki rozbraja wybór celu.
-    let turn_key = (st.phase, st.round, rules::queue(st));
+    let turn_key = (st.phase, st.round, rules::live_queue(st));
     if cx.cs.turn_key.as_ref() != Some(&turn_key) {
         cx.cs.pick = None;
         cx.cs.turn_key = Some(turn_key);
@@ -831,11 +836,7 @@ fn target_click(cx: &mut Ctx, click: TargetClick) {
                 cx.cs.pick = None;
                 return;
             }
-            let weapon = if let Pick::CardAttack { card, .. } = pick {
-                Weapon::Card { card }
-            } else {
-                crate::measure::pick_weapon(st, attacker, target, cx.cs.weapon)
-            };
+            let weapon = targets::weapon(st, pick, target, cx.cs.weapon);
             if cx.propose(click.attack(attacker, weapon)) {
                 cx.cs.pick = None;
             }

@@ -39,6 +39,16 @@ use crate::state::{
     DieColor, DieFace, Digest, GameId, GameState, RollId, RollSpec, Secret32, UndoOp,
 };
 
+/// Zobowiązanie hosta przed wymianą list. Losowy nonce ukrywa także znane listy turniejowe.
+pub fn squad_commit(game: GameId, squad: &crate::squad::Squad, nonce: &Secret32) -> Digest {
+    let mut h = blake3::Hasher::new();
+    h.update(b"icewing/squad/1");
+    h.update(&game.0);
+    h.update(&postcard::to_allocvec(squad).expect("serializacja Squad"));
+    h.update(nonce);
+    *h.finalize().as_bytes()
+}
+
 /// Commit tarczy: `blake3(postcard(maneuver) || nonce)`.
 pub fn dial_commit(maneuver: &Maneuver, nonce: &Secret32) -> Digest {
     let mut h = blake3::Hasher::new();

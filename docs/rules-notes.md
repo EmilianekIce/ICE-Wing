@@ -93,6 +93,8 @@ Pierwsze sprawdzenie 29 listopada 2026. Aktualizacja 26 grudnia 2026 obejmuje ko
 - Liczą się statki nachodzące na pełną pozycję końcową. Jeśli wśród nich jest własny, gracz rzuca jedną czerwoną kością. Zarówno trafienie, jak i krytyk dają jedno zwykłe obrażenie. Pozostałe statki napotkane przy cofaniu zmieniają pozycję, nie rodzaj skutku. Wylot po manewrze rozliczamy według FLEE, próbę SLAM poza matą według FAIL.
 - Źródło: RR, OVERLAP, MANEUVER (Check Difficulty).
 
+Decyzja graczy z 28 grudnia 2026. Przy otwartym kroku akcji gracz wykonuje akcję lub wybiera **Skip action**. Do tego czasu kolejny statek nie zaczyna aktywacji, również przy remisie inicjatywy. Dotyczy to także rezygnacji z czerwonej akcji po najechaniu na wroga. Osobna akcja przyznana przez kartę ma własne okno. Gdy zasady pomijają cały krok akcji, gracz rozpatruje tylko obowiązkowe skutki.
+
 Wersja 0.3.0 wyznacza miejsce zatrzymania w ostatnim promilu ruchu częściowego z dokładnością do siatki pozycji i kątów. W pomiarze statek–statek styk obejmuje prowadnice i tolerancję kwantyzacji 2 µm. Lista statków pod pełną pozycją manewru służy do skutków najechania. Po wycofaniu fizyczny styk może dotyczyć innego statku. Przy zwykłych pomiarach zasięgu oraz przy liczeniu celów misji nadal używamy samej płytki.
 
 ## 8. Walka: kroki ataku (RR, hasło ATTACK, s. 5)
@@ -171,7 +173,9 @@ Rdzeń zna 30 obrysów z identyfikatorami XWS. Używa tej samej geometrii do roz
 
 ### Ruch i skutki (RR OBSTACLES, s. 15)
 
-Po ruchu sprawdzamy nałożenie końcowej podstawki oraz przejście szablonu przez przeszkodę. Przy ruchu częściowym liczy się odcinek między pozycją początkową a faktyczną pozycją końcową. Sam szablon nie ponawia skutku przeszkody w R0 na starcie. Ponowne lądowanie na niej wywołuje skutek. Każda przeszkoda działa raz na ruch, od najbliższej położeniu początkowemu. Podczas manewru najpierw rozliczamy trudność i najechanie na statek (punkt 7).
+Po ruchu sprawdzamy nałożenie końcowej podstawki oraz przejście szablonu przez przeszkodę. Przy ruchu częściowym liczy się odcinek między pozycją początkową a faktyczną pozycją końcową. Sam szablon nie ponawia skutku przeszkody w R0 na starcie. Ponowne lądowanie na niej wywołuje skutek. Każda przeszkoda działa raz na ruch, od najbliższej położeniu początkowemu. Podczas manewru najpierw rozliczamy trudność (punkt 7).
+
+Decyzja graczy z 28 grudnia 2026. Przy jednoczesnym najechaniu na własny statek i przeszkodę właściciel wybiera, który skutek rozpatrzy najpierw. Po wybraniu przeszkody obowiązują również jej skutki przed rzutem. Drugi obowiązek pozostaje do rozpatrzenia, o ile statek przetrwa. Przykład w [próbie kolizji z asteroidą](scripts/uip-overlap-choice.ron).
 
 | Przeszkoda | Przed rzutem | Trafienie | Krytyk |
 |---|---|---|---|

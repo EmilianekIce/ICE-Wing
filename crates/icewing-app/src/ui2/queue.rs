@@ -31,8 +31,10 @@ const ROW_GAP: f32 = 2.0;
 /// Wysokość nagłówka panelu z przyciskiem zwijania (px).
 const HEADER_H: f32 = 28.0;
 
-fn setup_progress(ui: &mut Ui, th: &Theme, st: &GameState, note: &str) {
-    let squads = st.players.iter().filter(|p| p.squad.is_some()).count();
+fn setup_progress(ui: &mut Ui, th: &Theme, s: &icewing_net::Session, note: &str) {
+    let st = s.state();
+    let squads = st.players.iter().filter(|p| p.squad.is_some()).count()
+        + usize::from(s.pending_squad().is_some() && st.player(s.me()).squad.is_none());
     let placed = st
         .obstacles
         .tokens
@@ -176,7 +178,7 @@ fn queue_panel(
     }
     let th = theme::get();
     let st = s.state();
-    let items = rules::queue(st);
+    let items = rules::live_queue(st);
     let first_current = items.iter().position(|q| q.current);
     // Przewinięcie do bieżących statków tylko przy zmianie fazy albo kroku kolejki, żeby nie
     // walczyć z ręcznym przewijaniem.
@@ -232,7 +234,7 @@ fn queue_panel(
             ui.add_space(th.sp.xs);
             if items.is_empty() {
                 if setup && !collapsed {
-                    let step = super::obstacles::Setup::step(st, s.me(), true);
+                    let step = super::obstacles::Setup::current(s);
                     let note = step.status(s.me(), &game.names);
                     egui::ScrollArea::vertical()
                         .max_height(list_max)
@@ -240,7 +242,7 @@ fn queue_panel(
                             setup_progress(
                                 ui,
                                 th,
-                                st,
+                                s,
                                 note.as_deref().unwrap_or(t::QUEUE_EMPTY_SETUP),
                             );
                         });

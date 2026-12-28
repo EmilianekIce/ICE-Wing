@@ -1,6 +1,6 @@
 # Play a match and check synchronization
 
-Use two copies of the same ICE-Wing build with **protocol 28** and **save format 25**. Both players need the same base pack. For a match saved with the previous format, keep the corresponding older executable and start it with `--offline`. See the [network protocol](protocol.md) for version history.
+Use two copies of ICE-Wing 0.4.0 with **protocol 29** and **save format 26**. Both players need the same base pack. The game can also open format 25 from 0.3.0 and 0.3.1. See the [network protocol](protocol.md) for version history.
 
 [Connect](#connect-two-players) · [Set up the table](#set-up-a-mission-with-obstacles) · [Play a round](#play-a-round) · [Check combat](#resolve-an-attack) · [Reconnect](#reconnect-and-resume) · [Run the scripts](#automated-interface-and-save-checks)
 
@@ -8,7 +8,7 @@ Use two copies of the same ICE-Wing build with **protocol 28** and **save format
 
 1. Enter a recognizable name on each start screen. The host chooses **Host a game**, then **Copy invite code**. Send the code privately to the other player.
 2. The guest pastes the code under **Join a game** and clicks **Join a game**. Keep the default connection settings for an internet test. Check that the names shown on both sides match the players.
-3. Each player imports a squad in XWS format. For a reproducible test, use [Rebels](scripts/training-rebels.json) and [Empire](scripts/training-empire.json). Copy the JSON from one file into each player's import panel.
+3. Use [Rebels](scripts/training-rebels.json) and [Empire](scripts/training-empire.json). Click **Place squad** on just one computer. Confirm that only the owner sees the list and the other player cannot see ships, cards or obstacles. Reconnect and verify that the list is still private. Confirm the second squad and check that both appear together. Try the reverse order in another game. An unrevealed squad stays in memory, so import it again if you close the game before the reveal.
 4. To compare the two clients, turn on **Diagnostics and network** in **Settings**. Open the game menu and expand **Diagnostics**. Once both clients have processed the same actions, compare the sequence number (`seq`), state hash and card data hash. Hover over the short hashes to see their full values. This setting leaves the rules unchanged.
 
 ### One computer with two windows
@@ -26,7 +26,7 @@ This creates two separate profiles under `scratch/training`, connects the window
 
 ## Set up a mission with obstacles
 
-Use **Scramble the Transmissions** for the first run. The host selects the mission. Keep both windows visible when checking setup order.
+The host can choose a mission once both players have confirmed their squads. Try **Random mission** and compare the result on both screens. Undo must leave both revealed lists intact. Use **Scramble the Transmissions** for the placement checks.
 
 1. **Check the obstacle lists.** ICE-Wing takes a valid set of three obstacles from each XWS list. If a list is missing its set, choose three different tokens in the gallery and click **Confirm selection**. Reopen **Obstacles** on the top bar to revise your set before the roll.
 2. **Roll first player.** Check that both players see the same result. Try placing an obstacle before completing the objectives. The game should reject it and leave the table unchanged.
@@ -125,7 +125,8 @@ A shared pointer should disappear after a few seconds without changing `seq` or 
 
 - Both players must choose **Next phase**. Have one player click twice, then send a chat message. Check that the phase waits for the other player. Move a ship during setup to check that both confirmations clear.
 - Enter the End phase together. Check the breakdown on both screens. A ship worth 11 points that first awards 5 points should award the remaining 6 when lost in a later round. Check the total again after undoing and re-entering the phase. Click the score during planning to inspect earlier rounds. Use `uip-round-points.ron` to check the panel on a contested satellite.
-- After setup, compare the 75-minute clock on both screens. Disconnect, wait and reconnect. Check that the clock paused and resumes from the host's time. At zero, finish the current round manually.
+- Check that the clock stays at **75:00** throughout setup and the first Planning phase. In the first System phase click the clock to pause. Both players and the observer should see **PAUSED**. Reconnect while paused, then resume from the other window. Repeat with a saved game. A disconnect during normal play pauses the clock automatically until reconnection. During Planning in round two the clock should keep running. At zero, finish the current round manually.
+- Give a ship a focus token and a lock, then select another ship. The first ship's bottom tab should still show both tokens. Check their counts and hover descriptions against the opponent's strip. Spend a token and check that it disappears on both screens.
 - Check **FIRST** against the dice result. At equal initiative, activate all of that player's ships before the opponent activates theirs. Check the same order during Engagement, including passes. Ships destroyed at that initiative retain simultaneous fire.
 - Hover over overlapping groups of tokens. Check their owners, the ship holding each lock and the locked object. Watch the observer window as the ships move.
 
@@ -133,9 +134,9 @@ Players decide when to use optional effects. Click a pilot or upgrade card to tr
 
 | Phase | What to do | What to verify |
 | --- | --- | --- |
-| Planning | Select a maneuver for each ship that needs a dial. Change one choice, then click **Roll first player** once all dials are set. | The opponent sees that a dial is set, without seeing the maneuver. A normal dial change after the roll is refused. |
+| Planning | Select a maneuver for each ship that needs a dial. Change one choice, then have both players confirm **Next phase**. | The opponent sees the dial is set and cannot see the maneuver. Only the second confirmation starts the first-player roll. Both clients enter System with the same winner. |
 | System | Use any chosen card effects and resolve required device or remote steps. Click **Next phase** when finished. | Required choices go to the right player. Optional abilities do not appear as recommendations. |
-| Activation | Work from low to high initiative. Select **Reveal**, then **Execute**. Use the ship's action bar or a card at the appropriate step. | Check stress, Force, linked action costs and partial movement after a collision. A maneuver cannot be skipped by passing. Test an action outside its window and a repeat of an action already performed. |
+| Activation | Work from low to high initiative. Select **Reveal**, then **Execute**. Use the ship's action bar or a card, or select **Skip action**. | Try revealing the next ship before closing the current action step. Check that skipping closes the step and leaves mandatory effects intact. Try both orders when a friendly bump and an obstacle require rolls. |
 | Engagement | Work from high to low initiative. Use **Attack** for a primary attack, click an upgrade card to fire a special weapon, or **Pass**. | Check the target, range, obstruction and dice on both clients. Follow the [attack sequence](#resolve-an-attack). |
 | End | Resolve outstanding effects and compare mission scores. Advance to the next round if the game continues. | Check token cleanup, recurring charges and Force recovery. The next Planning phase calls for new dials and a new first-player roll. |
 
@@ -143,7 +144,7 @@ The free **Measure** tab is available during setup. In a round, check that the r
 
 ### Resolve an attack
 
-1. Try an out-of-arc or out-of-range target first. The game should explain the refusal. Choose a legal target and compare the weapon, range and dice counts. When equally short lines differ in obstruction, use `Shift` while clicking to choose the obstructed line.
+1. Compare **Attack targets** with the table. Check ships and remotes for the selected weapon, range and **Clear** or **Obstructed**. Try clicking an out-of-arc or out-of-range target on the table. The game should explain the refusal. Choose a legal row and compare the weapon, range and dice counts. When equally short lines differ in obstruction, choose the obstructed row or use `Shift` while clicking on the table.
    After a partial maneuver, check that ships touching at the guides have range 0. A two-die primary attack should still roll two dice.
 2. The attacker clicks **Roll** for the red dice. The defender modifies attack dice first, then the attacker. Check the pilots and IDs in the top bar against the red attacker and green defender on the table. The arrow appears when there is space between them.
    With **Proton Torpedoes** or **Adv. Proton Torpedoes**, the first hit automatically becomes a critical hit in the attacker's window. With multiple hits, check that only one changes and the game skips die selection. Repeat with no initial hits and use a lock or focus to get one. Check that the conversion happens once, including on the last charge. The attacker still clicks **Done**.
@@ -182,7 +183,7 @@ In the observer, click a ship to follow it, use `F` to reverse the table and `Es
 
 After the game, find the host's save under **Continue** and click **Replay**. Compare the final score and public events with the live view. See [ICE-Wing Observer for OBS](watch.md) for capture settings and replay controls.
 
-When reporting a problem, include the build, phase, action, expected result and the last matching sequence number. Crop screenshots to remove invitation codes, chat and hidden information. Keep saves, private choice files, player name files and profile keys on the players' machines.
+Crop screenshots to remove invitation codes, chat and hidden information. Keep saves, private choice files, player name files and profile keys on the players' machines.
 
 <a name="automatyczna-próba-interfejsu-i-zapisów"></a>
 

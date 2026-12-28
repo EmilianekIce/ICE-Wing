@@ -13,7 +13,7 @@ use icewing_core::action::{Action, ActionError, Event};
 use icewing_core::geometry::{
     Direction, FULL_TURN, Maneuver, Move, MoveKind, ObjectId, PART_MAX, Pose, pose_along,
 };
-use icewing_core::log::{LogEntry, apply_entry};
+use icewing_core::log::{LogEntry, apply_saved_entry};
 use icewing_core::save::SaveFile;
 use icewing_core::signal::Signal;
 use icewing_core::state::{
@@ -27,7 +27,7 @@ use crate::data_update::CardData;
 use crate::dice3d::TrayId;
 use crate::pack::Pack;
 use crate::pointer::Pointers;
-use crate::profile::{KeyRole, Profile, hex, secrets_path};
+use crate::profile::{KeyRole, Profile, copy_save_set, hex, secrets_path};
 use crate::testships;
 use crate::text::{self, LineKind};
 
@@ -61,6 +61,7 @@ pub enum GameCmd {
         ticket: String,
     },
     Propose(Action),
+    PauseClock(bool),
     CommitCondition(String),
     /// Rzuty po kolei (każdy kolor osobno: gracz ma najwyżej jeden rzut w toku).
     Roll(Vec<RollSpec>),
@@ -542,7 +543,7 @@ impl Game {
             );
         }
         for entry in &save.log_since_snapshot {
-            match apply_entry(&mut state, entry) {
+            match apply_saved_entry(&mut state, entry, save.legacy_setup_until) {
                 Ok(events) => self.journal_entry(&state, entry, &events),
                 Err(e) => {
                     self.line(Some(entry.seq), LineKind::Alert, e.to_string());
@@ -597,6 +598,10 @@ pub struct GameSet;
 
 impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
+        // Zachowaj też --host, --load i --join w kolejce do końca sprawdzania
+        // aktualizacji. Przy restarcie polecenie wykona wyłącznie nowa wersja.
+        #[cfg(feature = "self-update")]
+        let handle_inbox = handle_inbox.run_if(crate::app_update::session_ready);
         app.init_resource::<Game>()
             .init_resource::<GameInbox>()
             .add_systems(
@@ -615,9 +620,16 @@ fn file_name(p: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn read_save(path: &Path) -> Result<SaveFile, String> {
+fn read_save(path: &Path, backup_host: bool) -> Result<SaveFile, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    SaveFile::from_bytes(&bytes).map_err(|e| format!("{}: {e}", path.display()))
+    let save = SaveFile::from_bytes(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    if backup_host && matches!(postcard::take_from_bytes::<u16>(&bytes), Ok((25, _))) {
+        let backup = path
+            .with_file_name("backup-v25")
+            .join(path.file_name().unwrap());
+        copy_save_set(path, &backup).map_err(|e| format!("{}: {e}", backup.display()))?;
+    }
+    Ok(save)
 }
 
 fn base_config(settings: &NetSettings, role: Role, data: DataVersion) -> SessionConfig {
@@ -638,7 +650,7 @@ pub fn start_host(
     scripted: bool,
 ) -> Result<(Session, PathBuf), String> {
     let (save, path) = match load {
-        Some(p) => (read_save(p)?, p.to_path_buf()),
+        Some(p) => (read_save(p, true)?, p.to_path_buf()),
         None => {
             // `game_id` losujemy tutaj, żeby znać nazwę pliku zapisu przed startem sesji.
             let id = GameId(icewing_net::random_bytes());
@@ -671,7 +683,8 @@ pub fn start_guest(
     scripted: bool,
 ) -> Result<(Session, PathBuf), String> {
     let ticket: Ticket = ticket.trim().parse().map_err(|e| format!("{e}"))?;
-    let path = settings.profile.guest_save(&ticket.addr.id.to_string());
+    let host_id = ticket.addr.id.to_string();
+    let path = settings.profile.guest_save(&host_id);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
@@ -680,7 +693,15 @@ pub fn start_guest(
         .try_exists()
         .map_err(|e| format!("{}: {e}", path.display()))?
     {
-        Some(read_save(&path)?)
+        Some(read_save(&path, false)?)
+    } else if let old = settings.profile.guest_save_for(&host_id, 25)
+        && old
+            .try_exists()
+            .map_err(|e| format!("{}: {e}", old.display()))?
+    {
+        let save = read_save(&old, false)?;
+        copy_save_set(&old, &path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Some(save)
     } else {
         None
     };
@@ -816,6 +837,7 @@ pub fn handle_inbox(
                 };
                 match other {
                     GameCmd::Propose(a) => s.propose(a),
+                    GameCmd::PauseClock(paused) => s.pause_clock(paused),
                     GameCmd::CommitCondition(key) => {
                         if !s.commit_condition(&key) {
                             game.toasts.push(Toast {
@@ -1126,6 +1148,12 @@ pub fn poll_sessions(
                         });
                     }
                     match e {
+                        Event::ScenarioSet { scenario } if entry.actor == me => {
+                            g.toasts.push(Toast {
+                                text: format!("Mission · {}", text::scenario_name(*scenario)),
+                                left: TOAST_SECONDS,
+                            });
+                        }
                         Event::PhaseChanged {
                             phase: icewing_core::state::Phase::Planning,
                             round,

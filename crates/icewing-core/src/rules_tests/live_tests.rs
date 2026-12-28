@@ -64,6 +64,85 @@ fn perform(ship: ObjectId, action: ShipAction) -> Action {
 }
 
 #[test]
+fn live_activation_needs_an_action_or_an_explicit_skip_even_at_equal_initiative() {
+    let mut g = fixture(vec![
+        ship(2, &[ActionKind::Focus]),
+        ship(2, &[ActionKind::Focus]),
+    ]);
+    let skip = Action::SkipAction { ship: 1 };
+    refused(&g, skip.clone());
+    g.reveal(1);
+    let next = g.reveal_action(2);
+    refused(&g, next.clone());
+    g.activate(1);
+    assert_eq!(rules::action_required(&g.s), Some(1));
+    let queue = rules::live_queue(&g.s);
+    assert!(queue[0].current && !queue[0].done && !queue[1].current);
+    refused(&g, next.clone());
+    refused(&g, perform(2, ShipAction::Focus));
+    refused(&g, Action::SkipAction { ship: 2 });
+    assert_eq!(g.err(GUEST, skip.clone()), ActionError::NotOwner(1));
+    // Odtwarzanie wcześniejszego zapisu nie wymaga nieistniejącego wówczas kliknięcia.
+    rules::validate_live_entry(&g.s, HOST, &next, true).unwrap();
+    let before = g.s.clone();
+    assert_eq!(
+        legal(&mut g, skip.clone()),
+        [Event::ActionSkipped { ship: 1 }]
+    );
+    assert_eq!(rules::action_required(&g.s), None);
+    refused(&g, skip);
+    refused(&g, perform(1, ShipAction::Focus));
+    g.ok(
+        GUEST,
+        Action::Chat {
+            text: "ok".to_owned(),
+        },
+    );
+    assert!(g.undo(HOST));
+    assert_eq!(rules::action_required(&g.s), Some(1));
+    assert_eq!(before.activation, g.s.activation);
+    assert_eq!(before.abilities, g.s.abilities);
+    let focus = perform(1, ShipAction::Focus);
+    legal(&mut g, focus);
+    assert!(rules::live_queue(&g.s)[1].current);
+    legal(&mut g, next);
+    g.activate(2);
+    refused(&g, Action::NextPhase);
+    legal(&mut g, Action::SkipAction { ship: 2 });
+    legal(&mut g, Action::NextPhase);
+    assert_eq!(g.s.phase, Phase::Engagement);
+    assert_eq!(replay(GameState::new(GAME), &g.log).unwrap(), g.s);
+}
+
+#[test]
+fn live_activation_opens_next_mandatory_window_only_after_decision() {
+    for pass in [false, true] {
+        let mut next = ship(2, &[ActionKind::Evade]);
+        next.program = ron::from_str(
+            r#"(abilities: [(
+                label: "Before activation", when: Window(BeforeActivate), mode: Must,
+                limit: PerPhase, steps: [Gain(This, Focus, N(1))],
+            )])"#,
+        )
+        .unwrap();
+        let mut g = fixture(vec![ship(1, &[ActionKind::Focus]), next]);
+        g.activate(1);
+        assert_eq!(g.tok(2, Token::Focus), 0);
+        let action = if pass {
+            Action::SkipAction { ship: 1 }
+        } else {
+            perform(1, ShipAction::Focus)
+        };
+        legal(&mut g, action);
+        assert_eq!(g.tok(2, Token::Focus), 1);
+        assert!(g.undo(HOST));
+        assert_eq!(g.tok(2, Token::Focus), 0);
+        assert_eq!(rules::action_required(&g.s), Some(1));
+        assert_eq!(replay(GameState::new(GAME), &g.log).unwrap(), g.s);
+    }
+}
+
+#[test]
 fn coordinate_authorizes_one_action_before_normal_activation() {
     let mut g = fixture(vec![
         ship(1, &[ActionKind::Coordinate]),
@@ -82,6 +161,48 @@ fn coordinate_authorizes_one_action_before_normal_activation() {
     legal(&mut g, evade);
     assert_eq!(g.tok(2, Token::Focus), 1);
     assert_eq!(g.tok(2, Token::Evade), 1);
+}
+
+#[test]
+fn coordinate_reaction_survives_the_recipients_action_only_in_new_history() {
+    let mut g = fixture(vec![
+        ship(1, &[ActionKind::Coordinate]),
+        ship(2, &[ActionKind::Focus, ActionKind::Evade]),
+    ]);
+    g.activate(1);
+    legal(&mut g, perform(1, ShipAction::Coordinate { target: 2 }));
+    let before = g.s.clone();
+    let focus = perform(2, ShipAction::Focus);
+    let has_coordinate = |s: &GameState| {
+        s.abilities.moments.iter().any(|m| {
+            m.subject == 1
+                && m.ev == crate::ability::Ev::ActionPerformed
+                && matches!(m.action, Some((ActionKind::Coordinate, _)))
+        })
+    };
+    legal(&mut g, focus.clone());
+    assert!(has_coordinate(&g.s));
+    refused(&g, perform(2, ShipAction::Evade));
+    let mut next = g.s.clone();
+    crate::apply(&mut next, HOST, &g.reveal_action(2)).unwrap();
+    assert!(!has_coordinate(&next));
+    legal(&mut g, Action::Undo);
+    assert_eq!(g.s.abilities.moments, before.abilities.moments);
+
+    let mut old = before.clone();
+    crate::reducer::reduce_with_rules(&mut old, HOST, &focus, true).unwrap();
+    assert!(!has_coordinate(&old));
+    let saved = LogEntry {
+        seq: old.seq,
+        actor: HOST,
+        action: focus,
+        hash_after: state_hash(&old),
+    };
+    let mut save = crate::SaveFile::new(before, vec![saved]);
+    assert!(save.restore().is_err());
+    save.legacy_setup_until = old.seq;
+    assert_eq!(save.restore().unwrap(), old);
+    assert_eq!(save.checked_restore().unwrap(), old);
 }
 
 #[test]
@@ -131,20 +252,26 @@ fn coordinate_can_grant_a_boost_out_of_initiative_order() {
         ship(3, &[ActionKind::Boost]),
     ]);
     g.activate(1);
-    let boost = |speed| {
-        perform(
-            3,
-            ShipAction::Reposition(ActionMove::Boost {
-                bearing: crate::geometry::Bearing::Straight,
-                direction: None,
-                speed,
-            }),
-        )
+    let template = |speed| ActionMove::Boost {
+        bearing: crate::geometry::Bearing::Straight,
+        direction: None,
+        speed,
     };
+    let boost = |speed| perform(3, ShipAction::Reposition(template(speed)));
     refused(&g, boost(1));
     legal(&mut g, perform(1, ShipAction::Coordinate { target: 3 }));
+    refused(
+        &g,
+        Action::ExecuteActionMove {
+            ship: 3,
+            action_move: template(1),
+        },
+    );
     refused(&g, boost(2));
     legal(&mut g, boost(1));
+    assert!(g.s.abilities.moments.iter().any(|m| m.subject == 1
+        && m.ev == crate::ability::Ev::ActionPerformed
+        && matches!(m.action, Some((ActionKind::Coordinate, _)))));
     assert_eq!(g.current(), vec![2]);
     assert!(!g.s.ships[&3].activated);
 }
@@ -176,10 +303,18 @@ fn timing_and_cost_of_turret_grant_outside_printed_bar() {
         },
     );
     refused(&g, perform(1, ShipAction::Focus));
+    refused(&g, Action::SkipAction { ship: 1 });
+    assert_eq!(rules::action_required(&g.s), None);
     legal(&mut g, rotate.clone());
     assert_eq!(g.s.ships[&1].turret, rules::TurretFacing::Rear);
     assert_eq!(g.tok(1, Token::Stress), 1);
     refused(&g, rotate);
+    // Darmowa akcja z karty nie zastępuje zwykłego kroku. Po czerwonym
+    // obrocie statek ma stres i nadal może jawnie zrezygnować.
+    assert_eq!(rules::action_required(&g.s), Some(1));
+    refused(&g, Action::NextPhase);
+    legal(&mut g, Action::SkipAction { ship: 1 });
+    legal(&mut g, Action::NextPhase);
 }
 
 #[test]

@@ -877,6 +877,8 @@ fn mock_tabs(ctx: &egui::Context, rect: Rect, st: &mut GalleryState) {
                     name,
                     hull,
                     shield,
+                    tokens: &[(Sym::TokenFocus, 1), (Sym::TokenStress, 2)],
+                    crits: 0,
                     key: Some(pos as u8 + 1),
                     dial_set: None,
                     selected: pos == selected,

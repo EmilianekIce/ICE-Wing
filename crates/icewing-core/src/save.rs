@@ -6,7 +6,7 @@ use core::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::log::{LogEntry, ReplayError, replay};
+use crate::log::{LogEntry, ReplayError};
 use crate::state::GameState;
 
 /// Bieżąca wersja formatu zapisu (podnosić przy każdej zmianie typów serializowanych).
@@ -56,7 +56,10 @@ use crate::state::GameState;
 /// 23: dodatkowe decyzje na tarczach, programy i akcje kart.
 /// 24: orientacja modeli celów przy rozstawianiu.
 /// 25: zegar, kolejność przy remisie inicjatywy, styk podstawek i wybór kości.
-pub const SAVE_FORMAT: u16 = 25;
+/// 26: pauza zegara, granica reguł wersji 25 i nonce do potwierdzenia pary eskadr.
+/// Po odkryciu zapisujemy też publiczny nonce do weryfikacji wznowionej wymiany.
+/// Wczytujemy również zapis 25 bez tych pól.
+pub const SAVE_FORMAT: u16 = 26;
 
 /// Zawartość pliku zapisu. `format` jest pierwszym polem, a `data_hash` drugim, więc oba da
 /// się odczytać przed dekodowaniem reszty ([`SaveFile::peek_data_hash`]).
@@ -69,8 +72,16 @@ pub struct SaveFile {
     pub snapshot: GameState,
     /// Wpisy od `snapshot.seq + 1`.
     pub log_since_snapshot: Vec<LogEntry>,
-    /// Czas partii od pierwszego planowania. Metadane poza hashem i logiem.
+    /// Czas od pierwszej fazy System. Metadane poza hashem i logiem.
     pub elapsed_ms: u32,
+    /// Pauza graczy, niezależna od chwilowego braku połączenia.
+    pub clock_paused: bool,
+    /// Ostatni wpis wczytany z formatu 25. Zero dla partii zaczętych w 26.
+    /// Wznowienie partii nie rozszerza zakresu dawnych reguł.
+    pub legacy_setup_until: u64,
+    /// Dopiero po wspólnym odsłonięciu obu eskadr. Pozwala sprawdzić
+    /// zobowiązanie po zerwaniu połączenia przed dostarczeniem pary.
+    pub squad_nonce: Option<crate::state::Secret32>,
 }
 
 /// Błąd odczytu zapisu.
@@ -106,6 +117,9 @@ impl SaveFile {
             snapshot,
             log_since_snapshot,
             elapsed_ms: 0,
+            clock_paused: false,
+            legacy_setup_until: 0,
+            squad_nonce: None,
         }
     }
 
@@ -119,7 +133,7 @@ impl SaveFile {
     /// danych przed startem sesji).
     pub fn peek_data_hash(bytes: &[u8]) -> Result<[u8; 32], SaveError> {
         let (format, rest) = postcard::take_from_bytes::<u16>(bytes).map_err(SaveError::Decode)?;
-        if format != SAVE_FORMAT {
+        if !matches!(format, 25 | SAVE_FORMAT) {
             return Err(SaveError::UnsupportedFormat(format));
         }
         let (hash, _) = postcard::take_from_bytes::<[u8; 32]>(rest).map_err(SaveError::Decode)?;
@@ -131,7 +145,19 @@ impl SaveFile {
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, SaveError> {
-        let (format, _) = postcard::take_from_bytes::<u16>(bytes).map_err(SaveError::Decode)?;
+        let (format, rest) = postcard::take_from_bytes::<u16>(bytes).map_err(SaveError::Decode)?;
+        if format == 25 {
+            type OldFields = ([u8; 32], GameState, Vec<LogEntry>, u32);
+            let ((hash, snapshot, log, elapsed_ms), tail) =
+                postcard::take_from_bytes::<OldFields>(rest).map_err(SaveError::Decode)?;
+            if !tail.is_empty() {
+                return Err(SaveError::TrailingBytes);
+            }
+            let mut save = Self::new(snapshot, log).with_data_hash(hash);
+            save.elapsed_ms = elapsed_ms;
+            save.legacy_setup_until = save.log_since_snapshot.last().map_or(0, |e| e.seq);
+            return Ok(save);
+        }
         if format != SAVE_FORMAT {
             return Err(SaveError::UnsupportedFormat(format));
         }
@@ -145,7 +171,12 @@ impl SaveFile {
 
     /// Stan po odtworzeniu logu od migawki (z kontrolą `hash_after` każdego wpisu).
     pub fn restore(&self) -> Result<GameState, ReplayError> {
-        replay(self.snapshot.clone(), &self.log_since_snapshot)
+        crate::log::replay_with_rules(
+            self.snapshot.clone(),
+            &self.log_since_snapshot,
+            false,
+            self.legacy_setup_until,
+        )
     }
 
     /// Odczyt zapisu z dysku lub sesji, także przy budowaniu listy zapisów.
@@ -155,7 +186,8 @@ impl SaveFile {
     }
 
     /// Migawka przesyłana w zwykłej sesji pochodzi z początku partii.
-    /// Każdy wpis przechodzi te same blokady, co bezpośrednia propozycja.
+    /// Wyłącznie dla wpisów przeniesionych z formatu 25 zachowujemy
+    /// dawne reguły wyboru misji i wycofywania eskadr.
     pub fn checked_live_restore(&self) -> Result<GameState, String> {
         if self.snapshot != GameState::new(self.snapshot.game_id) {
             return Err("partia wymaga pełnej historii od rozstawienia".into());
@@ -167,9 +199,16 @@ impl SaveFile {
         self.snapshot
             .validate()
             .map_err(|e| format!("migawka: {e}"))?;
-        let state =
-            crate::log::replay_with_rules(self.snapshot.clone(), &self.log_since_snapshot, live)
-                .map_err(|e| e.to_string())?;
+        if self.legacy_setup_until > self.log_since_snapshot.last().map_or(0, |e| e.seq) {
+            return Err("granica starszej wersji wykracza poza historię partii".into());
+        }
+        let state = crate::log::replay_with_rules(
+            self.snapshot.clone(),
+            &self.log_since_snapshot,
+            live,
+            self.legacy_setup_until,
+        )
+        .map_err(|e| e.to_string())?;
         state.validate().map_err(|e| format!("stan po logu: {e}"))?;
         Ok(state)
     }

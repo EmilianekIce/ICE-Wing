@@ -191,6 +191,39 @@ fn satellite(st: &GameState, me: PlayerId, heading: i32) -> Area {
     area
 }
 
+/// Zrzut w R1 liczy się do płytki statku bez bolców. Płytka może już
+/// zniknąć ze stołu, więc mierzymy od pozy zapisanej przy utracie ładunku.
+fn drop_area(from: Pose, size: BaseSize, heading: i32) -> Area {
+    let moving = objective_shape(Pose::new(0, 0, heading));
+    let (min, max) = moving.bounds();
+    let ship = ship_shape(from, size);
+    let plate = &ship.parts()[..1];
+    let mut area = Area::new(-HALF - min.y as f32..HALF - max.y as f32, None);
+    area.apply(plate, &moving, band_mm(1) as f32, true);
+    area.apply(plate, &moving, 0., false);
+    for row in &mut area.rows {
+        row.retain_mut(|span| {
+            span.start = span.start.max(-HALF - min.x as f32);
+            span.end = span.end.min(HALF - max.x as f32);
+            span.start < span.end
+        });
+    }
+    area
+}
+
+/// Pole zrzutu widać od razu. Dopiero przycisk Place przekazuje kliknięcia
+/// na macie narzędziu, tak jak przy początkowym rozstawianiu celów.
+pub(super) fn tint_tool(st: &GameState, me: PlayerId, tool: Tool) -> Option<Tool> {
+    if let Some((player, index, from, _)) = st.mission.dropping() {
+        return (player == me).then_some(Tool::DropCache { index, from });
+    }
+    match tool {
+        Tool::Satellite { .. } if placing_satellite(tool, st, me) => Some(tool),
+        Tool::Obstacle(grab) if grab.active(st, me) => Some(tool),
+        _ => None,
+    }
+}
+
 fn obstacle_area(st: &GameState, me: PlayerId, grab: obstacles::Grab) -> Area {
     let (id, moving) = grab.footprint();
     let (min, max) = moving.bounds();
@@ -239,12 +272,11 @@ pub(super) fn sync(
     mut previous: Local<Option<(GameId, u64, PlayerId, Tool)>>,
     current: Query<Entity, With<Tint>>,
 ) {
-    let active = game.session.as_ref().filter(|s| match measure.tool {
-        Tool::Satellite { .. } => placing_satellite(measure.tool, s.state(), s.me()),
-        Tool::Obstacle(grab) => grab.active(s.state(), s.me()),
-        _ => false,
-    });
-    let key = active.map(|s| (s.state().game_id, s.state().seq, s.me(), measure.tool));
+    let active = game
+        .session
+        .as_ref()
+        .and_then(|s| Some((s, tint_tool(s.state(), s.me(), measure.tool)?)));
+    let key = active.map(|(s, tool)| (s.state().game_id, s.state().seq, s.me(), tool));
     if *previous == key {
         return;
     }
@@ -252,9 +284,16 @@ pub(super) fn sync(
     for entity in &current {
         commands.entity(entity).despawn();
     }
-    let Some(s) = active else { return };
-    let area = match measure.tool {
+    let Some((s, tool)) = active else { return };
+    let area = match tool {
         Tool::Satellite { heading, .. } => satellite(s.state(), s.me(), heading),
+        Tool::DropCache { index, from } => {
+            let m = &s.state().mission;
+            let Some((_, _, _, size)) = m.dropping() else {
+                return;
+            };
+            drop_area(from, size, m.heading(index.into()))
+        }
         Tool::Obstacle(grab) => obstacle_area(s.state(), s.me(), grab),
         _ => return,
     };
@@ -282,8 +321,8 @@ mod tests {
     // różnicę rzędu pojedynczego wiersza między siatką a walidacją w µm.
     fn compare(area: &Area, legal: impl Fn(Point) -> bool) {
         assert!(area.mesh().is_some());
-        for y in (-360..=360).step_by(18) {
-            for x in (-360..=360).step_by(18) {
+        for y in (-450..=450).step_by(18) {
+            for x in (-450..=450).step_by(18) {
                 let p = Vec2::new(x as f32, y as f32);
                 let row = ((p.y - area.bottom) / STEP).floor();
                 let tinted = row >= 0.
@@ -300,6 +339,20 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn drop_tint_excludes_range_zero_and_clips_rotated_cache_at_all_edges() {
+        for (from, size, heading) in [
+            (Pose::default(), BaseSize::Small, 0),
+            (Pose::from_mm(-371., -373., 23.), BaseSize::Medium, 17_000),
+            (Pose::from_mm(364., 391., 73.), BaseSize::Large, 45_000),
+        ] {
+            compare(&drop_area(from, size, heading), |center| {
+                let cache = objective_shape(Pose::new(center.x, center.y, heading));
+                cache.on_mat() && (1..=RANGE_BAND_UM).contains(&cache.ship_distance_um(from, size))
+            });
         }
     }
 

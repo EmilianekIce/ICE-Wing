@@ -7,7 +7,7 @@
 //! możliwe. Przy zwykłej grze sekwencer sprawdza każdą intencję obu stron.
 
 use super::{RuleError, ability, activation};
-use crate::ability::{Ev, When};
+use crate::ability::{Ev, When, Window};
 use crate::action::{ActionError, ShipAction};
 use crate::geometry::{ActionMove, ObjectId};
 use crate::squad::Difficulty;
@@ -24,7 +24,7 @@ fn last_action(st: &GameState) -> Option<&ability::Moment> {
         .filter(|m| m.ev == Ev::ActionPerformed)
 }
 
-fn coordinated(st: &GameState, ship: ObjectId) -> bool {
+pub(super) fn coordinated(st: &GameState, ship: ObjectId) -> bool {
     last_action(st).is_some_and(|m| {
         m.other == Some(ship)
             && matches!(m.action, Some((ActionKind::Coordinate, _)))
@@ -44,6 +44,74 @@ pub fn action_window(st: &GameState, id: ObjectId) -> bool {
         || matches!(st.abilities.runs.last().and_then(|f| f.wait.as_ref()),
             Some((_, Wait::Action { ship, .. })) if *ship == id)
         || after_action(st, id)
+}
+
+/// W rozgrywce kolejka czeka na zakończenie rozpoczętej aktywacji, także
+/// przy równej inicjatywie. Skryptowe pozycje testowe mają luźniejszą kolejkę.
+fn activating(st: &GameState) -> Option<ObjectId> {
+    if st.phase != Phase::Activation {
+        return None;
+    }
+    activation::unfinished(st)
+        .or_else(|| super::pending::first(st))
+        .or_else(|| {
+            st.dials.iter().find_map(|(&id, d)| {
+                (d.revealed.is_some() && !d.executed && st.ship(id).is_some_and(|s| !s.activated))
+                    .then_some(id)
+            })
+        })
+}
+
+pub fn live_queue(st: &GameState) -> Vec<super::QueueItem> {
+    let mut queue = super::queue(st);
+    if let Some(ship) = activating(st) {
+        for item in &mut queue {
+            item.current = item.ship == ship;
+            if item.current {
+                item.done = false;
+            }
+        }
+    }
+    queue
+}
+
+fn activation_order(st: &GameState, action: &Action) -> Result<(), RuleError> {
+    let Some(ship) = activating(st) else {
+        return Ok(());
+    };
+    let blocked = match *action {
+        Action::DialReveal { ship: id, .. } | Action::ExecuteManeuver { ship: id, .. } => {
+            id != ship
+        }
+        Action::NextPhase | Action::Jettison { .. } => true,
+        Action::UseCardAbility {
+            ship: id,
+            card,
+            ability,
+        } => {
+            let src = ability::AbilityRef {
+                ship: id,
+                card,
+                ability,
+            };
+            ability::spec(st, src).is_some_and(|a| {
+                matches!(
+                    a.when,
+                    When::Window(Window::BeforeActivate | Window::AfterActivate)
+                        | When::Phase(Phase::Activation, crate::ability::PhaseAt::End)
+                )
+            })
+        }
+        _ => false,
+    };
+    if !blocked {
+        return Ok(());
+    }
+    Err(if activation::action_required(st).is_some() {
+        RuleError::ActionRequired { ship }
+    } else {
+        RuleError::Pending { ship }
+    })
 }
 
 fn owned(st: &GameState, actor: PlayerId, id: ObjectId) -> Result<(), ActionError> {
@@ -210,7 +278,18 @@ fn roll_source(st: &GameState, actor: PlayerId, spec: &RollSpec) -> Result<(), R
 /// Dodatkowe warunki dla intencji w partii. Po nich należy zawsze wykonać
 /// normalną walidację reducerem (łącznie z kosztami i programami kart).
 pub fn validate_live(st: &GameState, actor: PlayerId, action: &Action) -> Result<(), ActionError> {
-    super::obstacle::validate_live(st, actor, action)?;
+    validate_live_entry(st, actor, action, false)
+}
+
+/// Tylko przy odtwarzaniu wpisów z formatu 25 obowiązują stare zasady
+/// rozstawienia i domyślne pomijanie akcji przy odsłonięciu kolejnej tarczy.
+pub(crate) fn validate_live_entry(
+    st: &GameState,
+    actor: PlayerId,
+    action: &Action,
+    legacy_setup: bool,
+) -> Result<(), ActionError> {
+    super::obstacle::validate_live(st, actor, action, legacy_setup)?;
     if let Some((&roll, _)) = st.rolls.iter().next()
         && !matches!(
             action,
@@ -221,6 +300,9 @@ pub fn validate_live(st: &GameState, actor: PlayerId, action: &Action) -> Result
     }
     let granted = super::granted_move(st, action);
     let action = granted.as_ref().unwrap_or(action);
+    if !legacy_setup {
+        activation_order(st, action)?;
+    }
     match *action {
         Action::SpawnTestShip { .. }
         | Action::SetCounter { .. }
@@ -236,13 +318,8 @@ pub fn validate_live(st: &GameState, actor: PlayerId, action: &Action) -> Result
         Action::SpawnSquad { .. } if st.phase != Phase::Setup => {
             return Err(RuleError::WrongPhase.into());
         }
-        Action::NextPhase if st.phase == Phase::Setup => {
-            if st.players.iter().any(|p| p.squad.is_none()) {
-                return Err(RuleError::SquadsRequired.into());
-            }
-            if st.first_player.is_none() {
-                return Err(RuleError::FirstPlayerMissing.into());
-            }
+        Action::NextPhase if st.phase == Phase::Setup && st.first_player.is_none() => {
+            return Err(RuleError::FirstPlayerMissing.into());
         }
         Action::Undo => undo(st, actor)?,
         Action::SetPose { object, .. } => {

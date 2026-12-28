@@ -84,6 +84,7 @@ pub(crate) use actions::give as give_token;
 pub(crate) use actions::granted_move;
 pub(crate) use actions::perform as perform_action;
 pub use actions::{ActionRange, action_bar, action_difficulty, action_range, printed_bar};
+pub use activation::action_required;
 pub use combat::{
     ModDenied, attack_dice, can_modify, defense_dice, dice_target, may_modify, mod_reroll_target,
     outcome, reroll_dice, step_player,
@@ -103,13 +104,14 @@ pub use damage::{crit_active, pool as damage_pool};
 pub use destruction::{destroyed, removable};
 pub use end_phase::recovered;
 pub use initiative::{QueueItem, first_player_roll, initiative, is_current, queue};
-pub use live::{action_window, setup_window, validate_live};
+pub(crate) use live::validate_live_entry;
+pub use live::{action_window, live_queue, setup_window, validate_live};
 pub use maneuver::{
     ManeuverRun, Replaced, STRESS_MANEUVER, dial_difficulty, maneuver_difficulty, off_mat,
     substitute,
 };
 pub(crate) use maneuver::{check_after_moving, check_difficulty};
-pub use obstacle_effects::resolve_ship_move;
+pub use obstacle_effects::{obstacle_choice, resolve_ship_move};
 pub(crate) use phases::{Effects, on_phase_end, on_phase_start};
 pub use phases::{advance, can_advance};
 pub(crate) use targeting::declare_line;
@@ -336,6 +338,10 @@ pub enum RuleError {
     },
     SquadsRequired,
     ChooseMission,
+    SquadsRevealed,
+    ActionRequired {
+        ship: ObjectId,
+    },
 }
 
 impl fmt::Display for RuleError {
@@ -344,11 +350,15 @@ impl fmt::Display for RuleError {
             RuleError::ManualEdit => write!(f, "w partii zmiany rozlicza akcja lub efekt karty"),
             RuleError::RollResolved => write!(f, "nie można cofnąć ujawnionego rzutu"),
             RuleError::DialRequired => write!(f, "wykonaj manewr z odsłoniętej tarczy"),
+            RuleError::ActionRequired { ship } => {
+                write!(f, "statek {ship} musi wykonać akcję lub ją pominąć")
+            }
             RuleError::ActionSource { ship } => write!(
                 f,
                 "statek {ship} nie ma tej akcji w tym kolorze lub brakuje pierwszej akcji łączonej"
             ),
-            RuleError::SquadsRequired => write!(f, "wystaw obie eskadry przed rozpoczęciem rundy"),
+            RuleError::SquadsRequired => write!(f, "obaj gracze muszą najpierw wczytać eskadry"),
+            RuleError::SquadsRevealed => write!(f, "nie można wycofać ujawnionej eskadry"),
             RuleError::WrongPhase => write!(f, "niedozwolone w tej fazie"),
             RuleError::NotYourTurn { ship } => write!(f, "statek {ship} nie jest teraz na kolejce"),
             RuleError::DialsMissing { count } => write!(f, "{count} statków bez tarczy"),
@@ -697,6 +707,7 @@ pub fn validate(state: &GameState, actor: PlayerId, action: &Action) -> Result<(
         Action::Pass { ship } => {
             turn_action(state, actor, *ship, &[Phase::Activation, Phase::Engagement])
         }
+        Action::SkipAction { ship } => activation::check_skip(state, *ship),
         Action::NextPhase => can_advance(state),
         Action::RollCommit {
             spec: RollSpec::Damage { ship, .. } | RollSpec::ExposeDamage { ship },
@@ -785,6 +796,15 @@ fn turn_action(
 
 /// [`validate`] razem z kontrolą formalną, bez zmiany stanu (akcja stosowana na kopii).
 pub fn check(state: &GameState, actor: PlayerId, action: &Action) -> Result<(), ActionError> {
-    let mut copy = state.clone();
-    reduce(&mut copy, actor, action).map(|_| ())
+    check_with_events(state, actor, action).map(|_| ())
+}
+
+/// Jak [`check`], ale zachowuje wynik symulacji na kopii. Lista celów
+/// odczytuje z deklaracji faktyczny zasięg i przesłonięcie linii ataku.
+pub fn check_with_events(
+    state: &GameState,
+    actor: PlayerId,
+    action: &Action,
+) -> Result<Vec<crate::action::Event>, ActionError> {
+    reduce(&mut state.clone(), actor, action)
 }

@@ -8,7 +8,7 @@ use core::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::action::{Action, ActionError, Event};
-use crate::reducer::{apply, reduce};
+use crate::reducer::{apply, reduce_with_rules};
 use crate::state::{Digest, GameState, PlayerId, state_hash};
 
 /// Wpis logu.
@@ -65,33 +65,46 @@ pub fn execute(
 
 /// Stosuje cudzy wpis: sprawdza numer, akcję i `hash_after`. Przy błędzie stan bez zmian.
 pub fn apply_entry(state: &mut GameState, entry: &LogEntry) -> Result<Vec<Event>, ReplayError> {
+    apply_saved_entry(state, entry, 0)
+}
+
+/// Odtwarzanie pojedynczego wpisu dziennika z zapisu. Granica obowiązuje
+/// także w podglądzie obserwatora i w CLI, a nigdy dla nowej akcji z sieci.
+pub fn apply_saved_entry(
+    state: &mut GameState,
+    entry: &LogEntry,
+    legacy_until: u64,
+) -> Result<Vec<Event>, ReplayError> {
     let mut next = state.clone();
-    let events = apply_entry_in_place(&mut next, entry)?;
+    let events = apply_entry_in_place(&mut next, entry, entry.seq <= legacy_until)?;
     *state = next;
     Ok(events)
 }
 
 /// Odtwarza wpisy od stanu `initial` (np. migawki z zapisu albo `GameState::new`).
 pub fn replay(initial: GameState, entries: &[LogEntry]) -> Result<GameState, ReplayError> {
-    replay_with_rules(initial, entries, false)
+    replay_with_rules(initial, entries, false, 0)
 }
 
+/// Dodatkowe reguły live są niezależne od wersji odtwarzanej historii.
 pub(crate) fn replay_with_rules(
     initial: GameState,
     entries: &[LogEntry],
     live: bool,
+    legacy_until: u64,
 ) -> Result<GameState, ReplayError> {
     let mut state = initial;
     for entry in entries {
+        let legacy = entry.seq <= legacy_until;
         if live {
-            crate::rules::validate_live(&state, entry.actor, &entry.action).map_err(|error| {
-                ReplayError::Rejected {
+            crate::rules::validate_live_entry(&state, entry.actor, &entry.action, legacy).map_err(
+                |error| ReplayError::Rejected {
                     seq: entry.seq,
                     error,
-                }
-            })?;
+                },
+            )?;
         }
-        apply_entry_in_place(&mut state, entry)?;
+        apply_entry_in_place(&mut state, entry, legacy)?;
     }
     Ok(state)
 }
@@ -99,6 +112,7 @@ pub(crate) fn replay_with_rules(
 fn apply_entry_in_place(
     state: &mut GameState,
     entry: &LogEntry,
+    legacy: bool,
 ) -> Result<Vec<Event>, ReplayError> {
     let expected = state.seq + 1;
     if entry.seq != expected {
@@ -107,11 +121,12 @@ fn apply_entry_in_place(
             found: entry.seq,
         });
     }
-    let events =
-        reduce(state, entry.actor, &entry.action).map_err(|error| ReplayError::Rejected {
+    let events = reduce_with_rules(state, entry.actor, &entry.action, legacy).map_err(|error| {
+        ReplayError::Rejected {
             seq: entry.seq,
             error,
-        })?;
+        }
+    })?;
     if state_hash(state) != entry.hash_after {
         return Err(ReplayError::HashMismatch { seq: entry.seq });
     }

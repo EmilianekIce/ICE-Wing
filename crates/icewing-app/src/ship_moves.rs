@@ -214,7 +214,7 @@ const SLANTED: [(Direction, Slant); 4] = [
     (Direction::Right, Slant::Backward),
 ];
 
-fn boosts(speed: u8) -> Vec<(String, ActionMove)> {
+pub(crate) fn boosts(speed: u8) -> Vec<(String, ActionMove)> {
     [
         (Bearing::Bank, Some(Direction::Left)),
         (Bearing::Straight, None),

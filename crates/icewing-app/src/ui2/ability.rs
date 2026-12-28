@@ -356,7 +356,7 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
     }
     let mut answer = None;
     let mut dice_error = None;
-    let mut rotate = None;
+    let mut grant_action = None;
     let mut confirm_targets = false;
     if pick.seq != st.seq {
         clicks.clear();
@@ -675,7 +675,7 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
                                         && choice_button(ui, &t::capitalize(t::turret_name(facing)))
                                             .clicked()
                                     {
-                                        rotate = Some(Action::PerformAction {
+                                        grant_action = Some(Action::PerformAction {
                                             ship: *ship,
                                             action: icewing_core::action::ShipAction::RotateArc(
                                                 facing,
@@ -687,11 +687,26 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
                             }
                             Wait::Attack { ship, .. } | Wait::Action { ship, .. } => {
                                 ui.label(t::ship_label(st, *ship));
-                                ui.label(if matches!(wait, Wait::Attack { .. }) {
-                                    t::CARD_ATTACK
+                                if matches!(wait, Wait::Attack { .. }) {
+                                    ui.label(t::CARD_ATTACK);
+                                } else if let Some(([icewing_core::state::ActionKind::Boost], difficulty)) =
+                                    super::action_bar::fixed_grant(st, *ship)
+                                {
+                                    ui.label(t::MOVE_BOOST);
+                                    ui.horizontal_wrapped(|ui| {
+                                        for (label, mv) in crate::ship_moves::boosts(1) {
+                                            if ui.add(button(Kind::Secondary, &label).small()).clicked() {
+                                                grant_action = Some(Action::PerformAction {
+                                                    ship: *ship,
+                                                    action: icewing_core::action::ShipAction::Reposition(mv),
+                                                    difficulty,
+                                                });
+                                            }
+                                        }
+                                    });
                                 } else {
-                                    t::CARD_ACTION
-                                });
+                                    ui.label(t::CARD_ACTION);
+                                }
                                 choose(ui, t::COMBAT_DONE, Input::Done);
                             }
                             Wait::Dice { face, count } => {
@@ -783,7 +798,7 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
         });
     if let Some(msg) = dice_error {
         cx.toast(msg);
-    } else if let Some(action) = rotate {
+    } else if let Some(action) = grant_action {
         cx.propose(action);
     } else if let Some(input) = answer {
         cx.out

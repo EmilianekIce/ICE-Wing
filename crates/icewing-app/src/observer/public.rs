@@ -473,6 +473,7 @@ pub fn cue(
             Event::ManeuverSkipped { ship } => {
                 (85, one(Kind::Move, ship, "Maneuver skipped".into()))
             }
+            Event::ActionSkipped { ship } => (85, one(Kind::Action, ship, "Action skipped".into())),
             Event::ShipDestroyed { ship, .. } => (84, one(Kind::Damage, ship, "Destroyed".into())),
             Event::ShipFled { ship, .. } => (84, one(Kind::Move, ship, "Fled".into())),
             Event::DamageSuffered { ship, .. } | Event::FacedownDealt { ship } => {

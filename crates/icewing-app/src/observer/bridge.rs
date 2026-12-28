@@ -9,7 +9,7 @@ use std::thread;
 use bevy::prelude::*;
 use icewing_core::{
     action::Event,
-    log::{LogEntry, apply_entry},
+    log::{LogEntry, apply_saved_entry},
     state::{GameId, GameState},
 };
 use icewing_net::Session;
@@ -26,6 +26,7 @@ use crate::{
 
 pub(super) struct Projection {
     state: GameState,
+    legacy_until: u64,
     last: Frame,
     shield_loss: game::ShieldLoss,
 }
@@ -35,6 +36,7 @@ impl Projection {
         let last = public::project(&state, names);
         Self {
             state,
+            legacy_until: 0,
             last,
             shield_loss: Default::default(),
         }
@@ -47,6 +49,7 @@ impl Projection {
         limit: usize,
     ) -> io::Result<(Self, VecDeque<Packet>)> {
         let mut view = Self::new(save.snapshot, names);
+        view.legacy_until = save.legacy_setup_until;
         let mut frames = VecDeque::from([view.current()]);
         for entry in &save.log_since_snapshot {
             if let Some(update) = view.step(entry, names)? {
@@ -69,7 +72,7 @@ impl Projection {
     }
     pub fn step(&mut self, entry: &LogEntry, names: &PlayerNames) -> io::Result<Option<Packet>> {
         let before = self.state.clone();
-        let events = apply_entry(&mut self.state, entry)
+        let events = apply_saved_entry(&mut self.state, entry, self.legacy_until)
             .map_err(|_| io::Error::other("Cannot reconstruct match"))?;
         self.shield_loss.observe(&events);
         let mut frame = public::project(&self.state, names);

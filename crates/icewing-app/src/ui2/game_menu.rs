@@ -421,7 +421,10 @@ pub fn game_menu(
                                 overlays.watch = true;
                                 overlays.menu = false;
                             }
-                            if st.player(me).squad.is_none() && pack.data().is_some() {
+                            if st.player(me).squad.is_none()
+                                && s.pending_squad().is_none()
+                                && pack.data().is_some()
+                            {
                                 let r = item(ui, t::IMPORT_SQUAD, None, false);
                                 if r.clicked() {
                                     import.open = true;

@@ -1844,6 +1844,8 @@ pub struct ShipTab<'a> {
     pub name: &'a str,
     pub hull: (i32, i32),
     pub shield: (i32, i32),
+    pub tokens: &'a [(Sym, u16)],
+    pub crits: u8,
     /// Klawisz wyboru (1-8, kolejność zakładek).
     pub key: Option<u8>,
     /// `Some(true)`: tarcza ustawiona; `None`: bez kropki (poza Planning).
@@ -1851,9 +1853,8 @@ pub struct ShipTab<'a> {
     pub selected: bool,
 }
 
-/// Wysokość zakładki statku eskadry (P-D2): wiersz 1 (y 4..22) plakietka inicjatywy 18 pt
-/// i nazwa, wiersz 2 (y 26..40) kratki kadłuba i tarcz.
-pub const SHIP_TAB_H: f32 = 44.0;
+/// Stały pas żetonów zapobiega przeskakiwaniu zakładek po dołożeniu pierwszego żetonu.
+pub const SHIP_TAB_H: f32 = 44.0 + STATUS_TOKENS_H + 4.0;
 
 /// Najmniejsza kratka w jednym rzędzie zakładki i plakietki (P-D3); mniejsza = forma liczbowa.
 const UNIT_ROW_MIN: f32 = 7.5;
@@ -1981,11 +1982,12 @@ fn paint_units_row(
     }
 }
 
-/// Wiersze zakładki statku: plakietka inicjatywy i pas kratek (P-D2).
+/// Wiersze zakładki i plakietki stanu statku.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TabRows {
+pub struct StatusRows {
     pub badge: Rect,
     pub units: Rect,
+    pub tokens: Rect,
 }
 
 /// Największa kratka w zakładce (wysokość wiersza 2).
@@ -1993,16 +1995,9 @@ const TAB_UNIT_MAX: f32 = 14.0;
 const COMPACT_TAB_W: f32 = 112.0;
 
 /// Wiersze zakładki o prostokącie `rect` (wysokość [`SHIP_TAB_H`]).
-pub fn tab_rows(rect: Rect) -> TabRows {
+pub fn tab_rows(rect: Rect) -> StatusRows {
     let pad = if rect.width() < COMPACT_TAB_W { 4. } else { 8. };
-    let x = rect.min.x + pad;
-    TabRows {
-        badge: Rect::from_min_size(pos2(x, rect.min.y + 4.0), Vec2::splat(18.0)),
-        units: Rect::from_min_max(
-            pos2(x, rect.min.y + 26.0),
-            pos2((rect.max.x - pad).max(x), rect.min.y + 26.0 + TAB_UNIT_MAX),
-        ),
-    }
+    ship_rows(rect, pad, 4., TAB_UNIT_MAX)
 }
 
 /// Zakładka statku nad konsolą (wybrana łączy się z konsolą).
@@ -2089,7 +2084,10 @@ pub fn ship_tab(ui: &mut Ui, id: Id, tab: ShipTab<'_>, width: f32) -> Response {
     let hr = units_row_rect(rows.units, row);
     let flashes = units_flash(ui.ctx(), id, &groups);
     paint_units_row(p, th, hr, &groups, row, 1.0, &flashes);
-    resp.on_hover_text(health_tip(tab.hull, tab.shield))
+    ui.interact(hr.expand(3.0), id.with("hp"), Sense::hover())
+        .on_hover_text(health_tip(tab.hull, tab.shield));
+    paint_status_tokens(ui, rows.tokens, tab.tokens, tab.crits, 1.);
+    resp
 }
 
 /// Stan statku do podglądu eskadry (statki przeciwnika u góry ekranu).
@@ -2102,7 +2100,7 @@ pub struct ShipStatus<'a> {
     /// Moc albo ładunki (statystyka i wartość).
     pub extra: Option<(Stat, i32, i32)>,
     /// Żetony: symbol i liczba.
-    pub tokens: &'a [(Sym, u8)],
+    pub tokens: &'a [(Sym, u16)],
     /// Odkryte uszkodzenia krytyczne.
     pub crits: u8,
     /// Statek zniszczony (przygaszony).
@@ -2112,15 +2110,6 @@ pub struct ShipStatus<'a> {
 /// Wysokość plakietki stanu statku (stała: układ nie zależy od statku).
 pub const SHIP_STATUS_H: f32 = 72.0;
 
-/// Wiersze plakietki stanu: plakietka inicjatywy z nazwą, pas jednostek, wiersz żetonów;
-/// każdy ma własne, niezajmowane miejsce (P-D3).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct StatusRows {
-    pub badge: Rect,
-    pub units: Rect,
-    pub tokens: Rect,
-}
-
 /// Największa kratka na plakietce (wysokość pasa jednostek).
 const STATUS_UNIT_MAX: f32 = 15.0;
 /// Wysokość wiersza żetonów (glif 22 pt).
@@ -2128,13 +2117,18 @@ const STATUS_TOKENS_H: f32 = 22.0;
 
 /// Wiersze plakietki o prostokącie `rect` (wysokość [`SHIP_STATUS_H`]).
 pub fn status_rows(rect: Rect) -> StatusRows {
-    let x0 = rect.min.x + 8.0;
-    let x1 = (rect.max.x - 8.0).max(x0);
-    let units_y = rect.min.y + 28.0;
+    ship_rows(rect, 8., 6., STATUS_UNIT_MAX)
+}
+
+fn ship_rows(rect: Rect, pad: f32, top: f32, unit_height: f32) -> StatusRows {
+    let x0 = rect.min.x + pad;
+    let x1 = (rect.max.x - pad).max(x0);
+    let badge = Rect::from_min_size(pos2(x0, rect.min.y + top), Vec2::splat(18.0));
+    let units_y = badge.bottom() + 4.0;
     let tokens_y = rect.max.y - 4.0 - STATUS_TOKENS_H;
     StatusRows {
-        badge: Rect::from_min_size(pos2(x0, rect.min.y + 6.0), Vec2::splat(18.0)),
-        units: Rect::from_min_max(pos2(x0, units_y), pos2(x1, units_y + STATUS_UNIT_MAX)),
+        badge,
+        units: Rect::from_min_max(pos2(x0, units_y), pos2(x1, units_y + unit_height)),
         tokens: Rect::from_min_max(pos2(x0, tokens_y), pos2(x1, tokens_y + STATUS_TOKENS_H)),
     }
 }
@@ -2151,13 +2145,12 @@ fn token_slots(width: f32, count: usize, glyphs: bool) -> (usize, f32) {
 /// Indeks widocznego żetonu. Pole krytyków i licznik +N pozostają przy
 /// pełnym opisie statku, również po przejściu na tekst zastępczy.
 pub(super) fn status_token_at(
-    rect: Rect,
+    row: Rect,
     point: egui::Pos2,
     tokens: usize,
     crits: u8,
     glyphs: bool,
 ) -> Option<usize> {
-    let row = status_rows(rect).tokens;
     if !row.contains(point) || row.width() <= 0. {
         return None;
     }
@@ -2187,7 +2180,6 @@ pub fn ship_status(ui: &mut Ui, id: Id, s: ShipStatus<'_>, width: f32) -> Respon
     ));
     let fade = if s.destroyed { 0.35 } else { 1.0 };
     let rows = status_rows(rect);
-    let x0 = rows.badge.min.x;
     // Wiersz 1: inicjatywa i nazwa.
     let ir = rows.badge;
     let y1 = ir.center().y;
@@ -2216,16 +2208,23 @@ pub fn ship_status(ui: &mut Ui, id: Id, s: ShipStatus<'_>, width: f32) -> Respon
     paint_units_row(p, th, hr, &groups, row, fade, &flashes);
     ui.interact(hr.expand(3.0), id.with("hp"), Sense::hover())
         .on_hover_text(units_tip(&groups));
-    // Wiersz 3: żetony i krytyki.
-    let y3 = rows.tokens.center().y;
+    paint_status_tokens(ui, rows.tokens, s.tokens, s.crits, fade);
+    resp
+}
+
+/// Identyczne symbole, liczniki i reguły przepełnienia dla obu eskadr.
+fn paint_status_tokens(ui: &Ui, row: Rect, tokens: &[(Sym, u16)], crits: u8, fade: f32) {
+    let p = ui.painter();
+    let th = theme::of(ui);
+    let c = &th.col;
     let glyphs = theme::symbols_ready(ui.ctx());
-    let count = s.tokens.len() + usize::from(s.crits > 0);
-    let (shown, slot) = token_slots(rows.tokens.width(), count, glyphs);
-    let cell = |i: usize| pos2(x0 + (i as f32 + 0.5) * slot, y3);
-    let tokens = (s.crits > 0)
-        .then_some((Sym::TokenCrit, s.crits))
+    let count = tokens.len() + usize::from(crits > 0);
+    let (shown, slot) = token_slots(row.width(), count, glyphs);
+    let cell = |i: usize| pos2(row.left() + (i as f32 + 0.5) * slot, row.center().y);
+    let tokens = (crits > 0)
+        .then_some((Sym::TokenCrit, u16::from(crits)))
         .into_iter()
-        .chain(s.tokens.iter().copied());
+        .chain(tokens.iter().copied());
     for (i, (sym, n)) in tokens.take(shown).enumerate() {
         let c0 = cell(i);
         let h = if glyphs { (slot - 2.).min(22.) } else { 17. };
@@ -2233,10 +2232,7 @@ pub fn ship_status(ui: &mut Ui, id: Id, s: ShipStatus<'_>, width: f32) -> Respon
         paint_sym(p, sr, sym, token_color(th, sym).gamma_multiply(fade));
         if n > 1 {
             let g = text_galley(ui, &n.to_string(), th.font_strong(10.), c.text);
-            let at = pos2(
-                sr.right() - g.size().x - 1.,
-                rows.tokens.bottom() - g.size().y,
-            );
+            let at = pos2(sr.right() - g.size().x - 1., row.bottom() - g.size().y);
             p.rect_filled(Rect::from_min_size(at, g.size()).expand(1.), 3., c.sunken);
             p.galley(at, g, c.text);
         }
@@ -2252,14 +2248,13 @@ pub fn ship_status(ui: &mut Ui, id: Id, s: ShipStatus<'_>, width: f32) -> Respon
     }
     if count == 0 {
         p.text(
-            pos2(x0, y3),
+            row.left_center(),
             Align2::LEFT_CENTER,
             "No tokens",
             th.small(),
             c.text_faint.gamma_multiply(fade),
         );
     }
-    resp
 }
 
 // --- Karty ----------------------------------------------------------------------------------------
@@ -2411,6 +2406,50 @@ mod tests {
     }
 
     #[test]
+    fn own_tab_renders_tokens_without_selection_and_refreshes_in_place() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, true, None);
+        let render = |width, tokens: &[(Sym, u16)], crits| {
+            let mut row = Rect::NOTHING;
+            let mut output = ctx.run_ui(Default::default(), |ui| {
+                let tab = ShipTab {
+                    init: 3,
+                    player: 2,
+                    name: "Wasp",
+                    hull: (3, 3),
+                    shield: (1, 1),
+                    tokens,
+                    crits,
+                    key: Some(1),
+                    dial_set: Some(true),
+                    selected: false,
+                };
+                row = tab_rows(ship_tab(ui, Id::new("tab"), tab, width).rect).tokens;
+            });
+            output.textures_delta.clear();
+            output
+                .shapes
+                .iter()
+                .filter_map(|s| {
+                    let Shape::Text(text) = &s.shape else {
+                        return None;
+                    };
+                    let center = text.pos + text.galley.size() * 0.5;
+                    row.contains(center).then(|| text.galley.text().to_owned())
+                })
+                .collect::<Vec<_>>()
+        };
+        let tokens = [
+            (Sym::TokenFocus, 1),
+            (Sym::TokenStress, 2),
+            (Sym::TokenLocked, 1),
+        ];
+        assert_eq!(render(200., &tokens, 1), ["Crit", "Foc", "Str", "2", "Lck"]);
+        assert_eq!(render(76., &tokens, 0), ["Foc", "+2"]);
+        assert_eq!(render(76., &[], 0), ["No tokens"]);
+    }
+
+    #[test]
     fn token_hover_skips_crits_and_the_overflow_cell() {
         let rect = Rect::from_min_size(egui::Pos2::ZERO, vec2(116., SHIP_STATUS_H));
         let row = status_rows(rect).tokens;
@@ -2418,7 +2457,7 @@ mod tests {
             let (shown, slot) = token_slots(row.width(), 8, glyphs);
             let at = |i: usize, crits| {
                 let point = pos2(row.left() + slot * (i as f32 + 0.5), row.center().y);
-                status_token_at(rect, point, 7, crits, glyphs)
+                status_token_at(row, point, 7, crits, glyphs)
             };
             assert_eq!(at(0, 0), Some(0));
             assert_eq!(at(0, 1), None);
@@ -2429,7 +2468,7 @@ mod tests {
 
     #[test]
     fn token_row_reserves_room_for_the_overflow_count() {
-        for width in [96., 114., 144., 156.] {
+        for width in [68., 96., 114., 144., 156., 184.] {
             for count in 0..=18 {
                 for icons in [true, false] {
                     let (shown, w) = token_slots(width, count, icons);
@@ -2461,13 +2500,15 @@ mod tests {
     }
 
     #[test]
-    fn tab_badge_and_units_never_overlap() {
+    fn tab_badge_units_and_tokens_never_overlap() {
         // "Hull na Kestrelu" (A1.4): kratki nigdy pod plakietką inicjatywy ani nazwą.
         let th = &theme::DARK;
         for width in (60..=200).step_by(10) {
             let rect = Rect::from_min_size(pos2(10.0, 500.0), vec2(width as f32, SHIP_TAB_H));
             let rows = tab_rows(rect);
             assert!(rect.contains_rect(rows.badge) && rect.contains_rect(rows.units));
+            assert!(rect.contains_rect(rows.tokens) && !overlaps(rows.tokens, rows.units));
+            assert!(!overlaps(rows.tokens, rows.badge));
             for hull in 1..=20 {
                 for shield in 0..=8 {
                     let groups = [(Unit::Hull, hull, hull), (Unit::Shield, shield, shield)];

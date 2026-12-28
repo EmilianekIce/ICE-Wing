@@ -1,9 +1,9 @@
 //! Signed portable releases. The server cannot choose a filesystem path or a download host.
-//! A running game keeps its version until the next launch.
+//! The caller decides when to restart the application after installation.
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -98,7 +98,11 @@ fn request(url: &str, seconds: u64) -> Result<ureq::Body, String> {
         .https_only(true)
         .max_redirects(5)
         .user_agent(USER_AGENT)
+        // A large release can take an hour in total, but a stalled connection
+        // should not keep the player waiting for the entire download budget.
+        .timeout_resolve(Some(Duration::from_secs(8)))
         .timeout_connect(Some(Duration::from_secs(8)))
+        .timeout_per_read(Some(Duration::from_secs(30)))
         .timeout_global(Some(Duration::from_secs(seconds)))
         .build()
         .into();
@@ -222,8 +226,16 @@ pub fn install_latest() -> Result<Option<String>, String> {
 /// Reports a newer signed release before staging it, then whole download percentages.
 /// Only the return value indicates a successful verification and installation.
 pub fn install_latest_with_progress(
-    mut progress: impl FnMut(&str, u8),
+    progress: impl FnMut(&str, u8),
 ) -> Result<Option<String>, String> {
+    install_latest_for_restart(progress).map(|result| result.map(|(version, _)| version))
+}
+
+/// Return the exact replacement path on success. After replacing the running
+/// executable, current_exe() can point to the backup or a deleted file.
+pub fn install_latest_for_restart(
+    mut progress: impl FnMut(&str, u8),
+) -> Result<Option<(String, PathBuf)>, String> {
     let Some(release) = latest()? else {
         return Ok(None);
     };
@@ -263,7 +275,7 @@ pub fn install_latest_with_progress(
     replace(&exe, &path).map_err(
         |_| "Cannot replace program. Check folder permissions and previous version backup.",
     )?;
-    Ok(Some(version))
+    Ok(Some((version, exe)))
 }
 
 #[cfg(test)]

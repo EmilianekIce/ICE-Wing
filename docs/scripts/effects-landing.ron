@@ -25,7 +25,7 @@
     ]),
     NextPhase,
     Dial(ship: 1, code: "s4"), Guest(Dial(ship: 2, code: "s3")),
-    RollFirstPlayer, NextPhase, NextPhase,
+    NextPhase, NextPhase,
     Reveal(ship: 1), Move(ship: 1, code: "s4"), CloseMenu,
     Sleep(1300),
     ClickCard(ship: 1, slot: Upgrade(0)), CloseMenu,

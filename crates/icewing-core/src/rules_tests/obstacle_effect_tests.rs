@@ -466,15 +466,14 @@ fn xwa_failed_boost_consumes_red_attempt_without_obstacle_effects() {
     check_replay(&g);
 }
 
-#[test]
-fn xwa_friendly_overlap_roll_precedes_obstacle_and_both_have_card_events() {
+fn combined_overlap(obstacle: &str) -> G {
     let mut g = G::new();
     g.squad(HOST, &[1, 2]);
     g.squad(GUEST, &[5]);
     g.place(1, Pose::new(0, -80_000, 0));
     g.place(2, Pose::new(0, 80_000, 0));
     g.place(3, Pose::new(0, 410_000, 180_000));
-    g.setup_obstacles(DEBRIS, Pose::default());
+    g.setup_obstacles(obstacle, Pose::default());
     g.ok(
         HOST,
         Action::SetPhase {
@@ -484,6 +483,64 @@ fn xwa_friendly_overlap_roll_precedes_obstacle_and_both_have_card_events() {
     );
     g.dial(1, Maneuver::straight(3));
     g.activate(1);
+    g
+}
+
+#[test]
+fn user_overlap_choice_debris_first_then_bump_with_undo_and_replay() {
+    let mut g = combined_overlap(DEBRIS);
+    let choice = Action::ResolveObstacle { ship: 1 };
+    assert_eq!(
+        rules::obstacle_choice(&g.s),
+        Some((1, CardSlot::Obstacle(ObstacleKind::Debris)))
+    );
+    g.err(GUEST, choice.clone());
+    g.err(HOST, Action::ResolveObstacle { ship: 2 });
+    g.err(HOST, Action::SkipAction { ship: 1 });
+    let before = g.s.clone();
+    rules::validate_live(&g.s, HOST, &choice).unwrap();
+    g.ok(HOST, choice.clone());
+    assert_eq!(g.tok(1, Token::Stress), 1);
+    assert!(g.undo(HOST));
+    assert_eq!(norm(&g.s), norm(&before));
+    g.ok(HOST, choice.clone());
+    assert_eq!(rules::obstacle_choice(&g.s), None);
+    g.err(HOST, choice);
+    let bump = RollSpec::FriendlyOverlap { ship: 1 };
+    g.err(
+        HOST,
+        Action::RollCommit {
+            commit: secret(0),
+            spec: bump.clone(),
+        },
+    );
+    roll_as(&mut g, red_die(), DieFace::Hit);
+    damage(&mut g, 1, 0);
+    assert_eq!(g.cnt(1, Counter::Hull), 2);
+    assert_eq!(g.s.pending.len(), 1);
+    assert!(!g.s.abilities.busy());
+    roll_as(&mut g, bump, DieFace::Blank);
+    assert!(g.s.pending.is_empty());
+    assert_eq!(g.cnt(1, Counter::Hull), 2);
+    check_replay(&g);
+}
+
+#[test]
+fn user_overlap_choice_asteroid_damage_before_collision() {
+    let mut g = combined_overlap(ROCK);
+    g.ok(HOST, Action::ResolveObstacle { ship: 1 });
+    damage(&mut g, 1, 0);
+    roll_as(&mut g, red_die(), DieFace::Blank);
+    assert_eq!(g.s.pending.len(), 1);
+    roll_as(&mut g, RollSpec::FriendlyOverlap { ship: 1 }, DieFace::Hit);
+    assert_eq!(g.cnt(1, Counter::Hull), 1);
+    assert!(g.s.pending.is_empty());
+    check_replay(&g);
+}
+
+#[test]
+fn xwa_friendly_overlap_roll_precedes_obstacle_and_both_have_card_events() {
+    let mut g = combined_overlap(DEBRIS);
     assert_eq!(g.s.pending.len(), 1);
     assert!(g.s.abilities.runs.is_empty());
     assert_eq!(g.tok(1, Token::Stress), 0);

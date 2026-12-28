@@ -277,7 +277,8 @@ fn main() -> ExitCode {
         dir: (!scripted).then(|| profile.dir.clone()),
     });
     #[cfg(feature = "self-update")]
-    app.insert_resource(app_update::AppUpdate::start(&args, &app_settings));
+    app.insert_resource(app_update::AppUpdate::start(&args, &app_settings))
+        .add_systems(PreUpdate, app_update::poll_update);
     app.insert_resource(app_settings);
     let mut settings = NetSettings {
         profile,

@@ -32,6 +32,19 @@ use super::{
 /// Akcja zamyka otwarte momenty (P-D14 pkt 5): następny krok przebiegu gry. Kroki wewnątrz
 /// ataku ich nie zamykają.
 pub fn closes_moments(state: &GameState, action: &Action) -> bool {
+    closes_with_rules(state, action, false)
+}
+
+pub(crate) fn closes_with_rules(state: &GameState, action: &Action, legacy: bool) -> bool {
+    // Akcja odbiorcy jest częścią koordynacji. Jej zakończenie pozostawia
+    // moment nadawcy dla efektów „after you coordinate”, np. Thrawna.
+    // Dopiero kolejny krok gry zamyka oba okna jak przy GrantAction.
+    if !legacy
+        && let Action::PerformAction { ship, .. } | Action::UseCardAbility { ship, .. } = action
+        && super::super::live::coordinated(state, *ship)
+    {
+        return false;
+    }
     match action {
         Action::ResolveDevice { .. } => state.devices.between_devices(),
         // Akcja z uprawnienia przebiegu (`GrantAction`) momentów nie zamyka (P-D14 pkt 5).
@@ -56,6 +69,7 @@ pub fn closes_moments(state: &GameState, action: &Action) -> bool {
         | Action::Transmit { .. }
         | Action::Tow { .. }
         | Action::Jettison { .. }
+        | Action::SkipAction { .. }
         | Action::Pass { .. }
         | Action::NextPhase
         | Action::SetPhase { .. } => true,
@@ -1757,7 +1771,7 @@ pub(crate) fn after(
     fx: &mut Effects,
     mut destroyed: Vec<ObjectId>,
     fight_before: Option<&crate::state::Attack>,
-    mut action_step: Option<ObjectId>,
+    mut timing: super::super::activation::Timing,
     stressed: &[ObjectId],
 ) {
     let mut idx = 0;
@@ -1795,7 +1809,7 @@ pub(crate) fn after(
             state,
             &fx.events[idx..],
             fight_before.take(),
-            action_step.take(),
+            timing.action_step.take(),
             stressed,
         );
         if state.phase != Phase::Setup {
@@ -1909,7 +1923,9 @@ pub(crate) fn after(
                 musts.extend(moment_musts(state, id));
             }
         }
-        musts.extend(window_musts(state));
+        if !timing.defer_next {
+            musts.extend(window_musts(state));
+        }
         enqueue(state, musts, fx);
         run::drive(state, fx);
         // Sprzątanie początku fazy końcowej po obowiązkach "at the start of the End Phase".

@@ -465,6 +465,7 @@ pub(super) fn validate_live(
     state: &GameState,
     actor: PlayerId,
     action: &Action,
+    legacy_setup: bool,
 ) -> Result<(), RuleError> {
     use super::mission::Scenario;
     if matches!(action, Action::Undo)
@@ -480,6 +481,9 @@ pub(super) fn validate_live(
                         || state.first_player_roll().is_some() =>
                 {
                     return Err(RuleError::FirstPlayerDecided);
+                }
+                UndoOp::Spawned { squad: true, .. } if !legacy_setup && state.squads_ready() => {
+                    return Err(RuleError::SquadsRevealed);
                 }
                 UndoOp::ObstaclePose {
                     id,
@@ -511,6 +515,9 @@ pub(super) fn validate_live(
         Action::SetPose { .. } | Action::PlaceBuoy { .. } | Action::NextPhase
     );
     match action {
+        Action::SetScenario { .. } if !legacy_setup && !state.squads_ready() => {
+            Err(RuleError::SquadsRequired)
+        }
         Action::SetScenario {
             scenario: Scenario::Manual,
         } => Err(RuleError::ChooseMission),
@@ -535,11 +542,11 @@ pub(super) fn validate_live(
                     | Action::PlaceObstacle { .. }
             ) =>
         {
+            if !state.squads_ready() {
+                return Err(RuleError::SquadsRequired);
+            }
             if state.mission.scenario == Scenario::Manual {
                 return Err(RuleError::ChooseMission);
-            }
-            if state.players.iter().any(|p| p.squad.is_none()) {
-                return Err(RuleError::SquadsRequired);
             }
             if state.obstacles.tokens.len() != TOTAL {
                 return Err(RuleError::ObstacleSelection);

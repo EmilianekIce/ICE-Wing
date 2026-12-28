@@ -41,6 +41,10 @@ pub fn import_window(
     }
     let th = theme::get();
     let me = s.me();
+    if s.pending_squad().is_some() {
+        st.open = false;
+        return Ok(());
+    }
     let placed = s.state().player(me).squad.is_some();
     let mut close = false;
     let mut place = None;
@@ -152,6 +156,12 @@ pub fn import_window(
                 Some(Ok((list, r))) => preview(ui, th, list, r, xwa),
             });
         ui.add_space(th.sp.sm);
+        if s.is_live_game() && !placed {
+            w::muted(
+                ui,
+                "Both squads will be revealed together. Once confirmed, your list is locked.",
+            );
+        }
         ui.horizontal(|ui| {
             let ready = matches!(st.result(), Some(Ok(_)));
             let reason = if placed {
