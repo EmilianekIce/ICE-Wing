@@ -4,6 +4,7 @@
     const github = `https://github.com/${repo}/`;
     const api = `https://api.github.com/repos/${repo}/releases`;
     const snapshot = new URL("releases.json", document.currentScript.src);
+    snapshot.search = new URL(document.currentScript.src).search;
     const list = document.querySelector("#release-list");
     const status = document.querySelector("#release-status");
     const files = {
@@ -81,8 +82,12 @@
         return details;
     }
 
+    let verified;
     function downloads(item) {
-        document.querySelectorAll("[data-version]").forEach(node => node.textContent = item?.tag_name || "Releases");
+        // A saved number can be out of date. Only put live metadata on the buttons.
+        if (item) verified = item.tag_name;
+        const label = item?.tag_name || (verified ? `Last checked ${verified}` : "Releases");
+        document.querySelectorAll("[data-version]").forEach(node => node.textContent = label);
         for (const [platform, name] of Object.entries(files)) {
             const link = document.querySelector(`[data-download="${platform}"]`);
             const asset = item?.assets?.find(file => file?.name === name);
@@ -98,7 +103,7 @@
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 5000);
         try {
-            const response = await fetch(url, { signal: controller.signal, credentials: "omit", cache: "no-cache" });
+            const response = await fetch(url, { signal: controller.signal, credentials: "omit" });
             if (!response.ok) return [];
             const data = await response.json();
             const items = single ? [data] : data;
@@ -115,17 +120,20 @@
     }
 
     // The most recently published notes need not be the release marked Latest.
+    let saved;
+    const savedReleases = () => saved ??= read(snapshot);
     let lastCheck = 0;
     async function refreshDownloads() {
         if (Date.now() - lastCheck < 60000) return;
         lastCheck = Date.now();
         const [latest] = await read(api + "/latest", true);
+        if (!latest && !verified) verified = (await savedReleases()).find(entry => entry.latest === true)?.tag_name;
         downloads(latest);
     }
 
     async function loadNotes() {
         const live = await read(api + "?per_page=6");
-        const entries = live.length ? live : await read(snapshot);
+        const entries = live.length ? live : await savedReleases();
         if (entries.length) list.replaceChildren(...entries.map(release));
         const date = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" });
         list.querySelectorAll("time").forEach(node => node.textContent = date.format(new Date(node.dateTime)));

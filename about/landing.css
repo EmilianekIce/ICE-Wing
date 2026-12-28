@@ -17,6 +17,8 @@
 * { box-sizing: border-box }
 [hidden] { display: none !important }
 body, h1, h2, h3, p { margin: 0 }
+/* Keep the perspective on wide screenshots inside the page without a new scroll container. */
+main { overflow-x: clip }
 body:has(dialog[open]) { overflow: hidden }
 a, button { color: inherit; text-decoration: none; transition: color .2s, background-color .2s, border-color .2s, box-shadow .2s }
 button { font: inherit; padding: 0; border: 0; background: none }

@@ -1,6 +1,7 @@
 [
   {
     "tag_name": "v0.5.1",
+    "latest": true,
     "name": "ICE-Wing v0.5.1",
     "published_at": "2026-12-28T13:37:36Z",
     "body": "## See bullseye and discard Ancient Knowledge\n\n[Play in your browser](https://emilianekice.github.io/ICE-Wing/) · [Windows x64](https://github.com/EmilianekIce/ICE-Wing/releases/download/v0.5.1/ICE-Wing-windows-x86_64.exe) · [Linux x86-64](https://github.com/EmilianekIce/ICE-Wing/releases/download/v0.5.1/ICE-Wing-linux-x86_64)\n\n- **Attack targets** now shows **In bullseye** or **Outside bullseye** for every legal target, alongside range and obstruction. The panel uses the same result as the attack itself.\n- **Ancient Knowledge** has a clearer choice in the End Phase. After you score four objective points in a round, click **Discard** on the ship that will lose Knowledge. If you close the score window, click **Choose ship** on the top bar to reopen it. The other player sees who is choosing. At two points, you keep Knowledge.\n\nRefresh the browser game to get the update. The desktop builds use the usual signed updater. Protocol 32, save format 27 and card data are unchanged from 0.5.0."
