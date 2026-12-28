@@ -1,0 +1,76 @@
+:root {
+  color-scheme: dark;
+  background: #070e19;
+  color: #f0f7ff;
+  font: 16px/1.5 "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box }
+body, main, canvas, #launch { margin: 0; width: 100%; height: 100% }
+body { position: fixed; inset: 0; overflow: hidden }
+canvas { display: block; outline: none; touch-action: none }
+#paste-tip {
+  position: absolute;
+  top: 10%;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 90%;
+  border: 1px solid #ffbc45;
+  border-radius: 6px;
+  background: #101725;
+  padding: .6em 1em;
+  pointer-events: none;
+}
+[hidden] { display: none !important }
+#launch {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  background: radial-gradient(ellipse at 50% 30%, #0717286b, #040c19e8 80%), url('pack-ad1a4f09ee64e405/media/mats/standard-02-dark-blue-nebula.jpg') center 42% / cover, #070e19;
+}
+.intro { width: min(94%, 38rem); margin: 1rem auto 0 }
+.intro img { display: block; margin: auto; filter: drop-shadow(0 0 32px #3798fe45) }
+h1 { margin: .25em auto 0; font: 850 clamp(42px,8vw,88px)/1.1 Arial,sans-serif; letter-spacing: .06em; text-indent: .06em; font-style: italic }
+p { margin: 0 }
+.subtitle { margin-top: .8rem; font-size: .79rem; letter-spacing: .23em; font-weight: 650; color: #a7d6fd }
+#state { display: grid; align-content: start; gap: .9rem; min-height: 9rem; margin-top: clamp(2rem,8vh,5rem); justify-items: center }
+#status { max-width: 32rem; margin: auto; line-height: 1.65; color: #d7e6f4; text-wrap: balance }
+#status:empty { display: none }
+#key { padding: .8em 2em; color: #ffcb6e; font-weight: 600; font-size: 1.12rem }
+kbd, button {
+  display: inline-block;
+  color: #170f02;
+  background: #ffbc45;
+  border: 0;
+  border-radius: 6px;
+  box-shadow: 0 3px #be7715;
+  padding: .4em .95em;
+  font: 700 1rem/1.5 "Segoe UI", system-ui, sans-serif;
+  margin: 0 .4em;
+}
+button { cursor: pointer }
+button:hover { background: #ffd383 }
+progress { appearance: none; width: min(76%, 22rem); height: 5px; background: #214063; border: 0; border-radius: 4px; overflow: hidden; accent-color: #ffbc45 }
+progress::-webkit-progress-bar { background: #214063 }
+progress::-webkit-progress-value { background: #ffbc45 }
+progress::-moz-progress-bar { background: #ffbc45 }
+footer { position: absolute; bottom: 1.3rem; width: 100%; padding: 0 2rem; display: flex; gap: .6rem 1.6rem; align-items: center; flex-wrap: wrap; color: #8ea6be; font-size: .83rem }
+#controls { margin-right: auto }
+footer a[href="../"] { color: #a7d6fd }
+@media (max-width: 560px) {
+  footer { justify-content: center }
+  #controls { width: 100%; margin: 0 }
+}
+a { color: inherit; text-underline-offset: .26em }
+#state a { color: #a7d6fd; font-size: .9rem }
+a:hover, #state a:hover { color: #fff }
+@media (max-height: 560px) {
+  .intro img { width: 52px; height: 52px }
+  h1 { font-size: 36px }
+  #state { margin-top: 1rem; min-height: 6rem }
+  footer { bottom: .6rem }
+}
+@media (max-width: 420px) {
+  footer { padding: 0 .9rem; font-size: .75rem }
+}
