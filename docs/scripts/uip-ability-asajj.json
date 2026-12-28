@@ -1,0 +1,10 @@
+{
+  "name": "Asajj and 0-0-0",
+  "faction": "scumandvillainy",
+  "ruleset": "xwa",
+  "points": 0,
+  "version": "50P-2.1.1",
+  "pilots": [
+    {"id": "asajjventress", "ship": "lancerclasspursuitcraft", "points": 0, "upgrades": {"crew": ["000"]}}
+  ]
+}

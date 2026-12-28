@@ -304,6 +304,9 @@ fn ship_labels(
         .session
         .as_ref()
         .and_then(|session| crate::ui2::ability::lock_offer(st, session.me()));
+    let decision_ship = lock_offer
+        .map(|(ship, _)| ship)
+        .or_else(|| icewing_core::rules::ability::choice_target(st, game.session.as_ref()?.me()));
     let mut labels = Vec::new();
     for (ship, gt, children) in &ships {
         let Some(id) = ship.game else { continue };
@@ -369,7 +372,7 @@ fn ship_labels(
             ),
             integrity: i64::from(s.counter(Counter::Hull)) + i64::from(s.counter(Counter::Shields)),
             mark: match lock_offer {
-                Some((ship, _)) if ship == id => Some((format!("#{id}"), th.col.accent)),
+                _ if decision_ship == Some(id) => Some((format!("#{id}"), th.col.accent)),
                 Some((_, target)) if target == id => Some((format!("#{id}"), th.col.text)),
                 _ if st.attack.as_ref().is_some_and(|a| a.attacker == id) => {
                     Some((format!("#{id}"), th.col.danger))
@@ -387,7 +390,7 @@ fn ship_labels(
         egui::Order::Background,
         egui::Id::new("ship_labels"),
     ));
-    if let Some((ship, _)) = lock_offer
+    if let Some(ship) = decision_ship
         && let Some(label) = labels.iter().find(|l| l.id == ship)
     {
         painter.rect_stroke(

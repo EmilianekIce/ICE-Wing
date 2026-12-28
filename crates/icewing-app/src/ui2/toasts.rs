@@ -127,7 +127,10 @@ pub fn opponent_events(
         }
         let lines: Vec<&str> = journal
             .iter()
-            .filter(|l| l.seq == Some(seq) && matches!(l.kind, LineKind::Action | LineKind::Alert))
+            .filter(|l| {
+                l.seq == Some(seq)
+                    && matches!(l.kind, LineKind::Action | LineKind::Alert | LineKind::Crit)
+            })
             .map(|l| t::strip_player_prefix(&l.text, peer_name))
             .collect();
         if let Some(first) = lines.first() {

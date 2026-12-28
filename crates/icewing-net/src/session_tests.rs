@@ -606,6 +606,7 @@ fn session_corrupt_guest_state_ends_with_snapshot() {
     });
     duo.pump_until("host po decyzji", |h, _| h.state().chat.len() >= 3);
     duo.guest.accept_snapshot();
+    assert_disk_save(&dir.file("guest.icesave"), &duo.guest);
     duo.settle("po przyjęciu migawki");
     assert!(
         duo.host
@@ -618,6 +619,27 @@ fn session_corrupt_guest_state_ends_with_snapshot() {
 
     duo.run(&steps[15..]);
     duo.settle("koniec skryptu");
+    duo.assert_same();
+}
+
+#[test]
+fn session_guest_autosaves_incoming_snapshot_once() {
+    let dir = TempDir::new("one-save");
+    let (mut host, ticket) = start_host(config(Role::Host, "host", &dir));
+    host.propose(Action::Chat {
+        text: "przed dołączeniem".into(),
+    });
+    let mut guest = config(Role::Join(ticket), "guest", &dir);
+    // Brak katalogu daje jedno zdarzenie błędu na każdą próbę zapisu.
+    guest.save_path = Some(dir.file("missing/guest.icesave"));
+    let duo = Duo::new(host, guest);
+    assert!(has_sync(&duo.gev, SyncKind::Snapshot));
+    let writes = duo
+        .gev
+        .iter()
+        .filter(|ev| matches!(ev, SessionEvent::Error(msg) if msg.contains("guest.icesave")))
+        .count();
+    assert_eq!(writes, 1);
     duo.assert_same();
 }
 
@@ -1718,7 +1740,7 @@ fn session_live_rejects_illegal_history_without_repeated_resync() {
     assert!(
         duo.gev
             .iter()
-            .any(|e| matches!(e, SessionEvent::Error(msg) if msg.contains("historia")))
+            .any(|e| matches!(e, SessionEvent::HistoryRejected(msg) if msg.contains("historia")))
     );
     assert_eq!(duo.guest.save_file(), before);
     let injected = duo.host.save_file();

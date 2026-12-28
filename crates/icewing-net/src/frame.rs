@@ -1,12 +1,14 @@
 //! Ramki protokołu `icewing/33`: postcard z prefiksem długości `u32` (big-endian).
 
 use std::io;
+use std::time::Duration;
 
 use icewing_core::action::{Action, ActionError};
 use icewing_core::log::LogEntry;
 use icewing_core::signal::Signal;
 use icewing_core::squad::Squad;
 use icewing_core::state::{Digest, GameId, Secret32};
+use n0_future::time::{Instant, timeout};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
@@ -209,10 +211,44 @@ pub async fn write_frame<W: AsyncWrite + Unpin>(w: &mut W, frame: &Frame) -> io:
 
 /// Czyta jedną ramkę. `Ok(None)` oznacza czysty koniec strumienia na granicy ramki.
 pub async fn read_frame<R: AsyncRead + Unpin>(r: &mut R) -> io::Result<Option<Frame>> {
+    read_frame_until(r, None).await
+}
+
+/// Puls i migawki dzielą strumień. Limit ciszy liczymy od ostatnich bajtów,
+/// a osobny termin dla całej ramki nie pozwala podtrzymywać jej bez końca.
+pub(crate) async fn read_frame_until<R: AsyncRead + Unpin>(
+    r: &mut R,
+    limits: Option<(Duration, Instant)>,
+) -> io::Result<Option<Frame>> {
+    let read = async |r: &mut R, buf: &mut [u8]| {
+        let next = r.read(buf);
+        let Some((idle, deadline)) = limits else {
+            return next.await;
+        };
+        let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "przekroczony czas odbioru ramki",
+            ));
+        };
+        // Dla danych już zbuforowanych nie zakładaj kolejnego timera JavaScript.
+        let mut next = std::pin::pin!(next);
+        if let Some(result) = n0_future::future::poll_once(next.as_mut()).await {
+            return result;
+        }
+        timeout(idle.min(left), next).await.map_err(|_| {
+            let message = if left <= idle {
+                "przekroczony czas odbioru ramki".to_owned()
+            } else {
+                format!("brak odpowiedzi peera przez {} ms", idle.as_millis())
+            };
+            io::Error::new(io::ErrorKind::TimedOut, message)
+        })?
+    };
     let mut len_buf = [0u8; 4];
     let mut got = 0;
     while got < len_buf.len() {
-        let n = r.read(&mut len_buf[got..]).await?;
+        let n = read(r, &mut len_buf[got..]).await?;
         if n == 0 {
             if got == 0 {
                 return Ok(None);
@@ -232,7 +268,14 @@ pub async fn read_frame<R: AsyncRead + Unpin>(r: &mut R) -> io::Result<Option<Fr
         ));
     }
     let mut payload = vec![0u8; len as usize];
-    r.read_exact(&mut payload).await?;
+    let mut got = 0;
+    while got < payload.len() {
+        let n = read(r, &mut payload[got..]).await?;
+        if n == 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        got += n;
+    }
     let frame = postcard::from_bytes(&payload)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     Ok(Some(frame))
@@ -506,6 +549,21 @@ mod tests {
         want.extend([7, 1, b'n']);
         let got = encode(&Frame::Hello(h)).unwrap();
         assert_eq!(&got[4..], &want[..]);
+    }
+
+    #[test]
+    fn frame_deadline_still_bounds_an_active_transfer() {
+        rt().block_on(async {
+            let (mut a, mut b) = tokio::io::duplex(64);
+            a.write_all(&[0, 0, 0, 8, 3]).await.unwrap();
+            let limits = (
+                Duration::from_secs(2),
+                Instant::now() + Duration::from_millis(100),
+            );
+            let err = read_frame_until(&mut b, Some(limits)).await.unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+            assert!(err.to_string().contains("czas odbioru ramki"));
+        });
     }
 
     #[test]

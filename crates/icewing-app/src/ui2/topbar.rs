@@ -50,6 +50,22 @@ struct PhaseBanner {
     shown: Option<(String, f64)>,
 }
 
+// Nie zastępuj zwykłej linii stanu przy każdym szybkim potwierdzeniu.
+// Odliczanie dotyczy wysłanej propozycji, nie oczekiwania na turę rywala.
+#[derive(Default)]
+struct HostWait(Option<f64>);
+
+impl HostWait {
+    fn seconds(&mut self, now: f64, pending: bool) -> Option<f64> {
+        if !pending {
+            self.0 = None;
+            return None;
+        }
+        let elapsed = now - *self.0.get_or_insert(now);
+        (elapsed >= 0.5).then_some(elapsed)
+    }
+}
+
 /// Narastanie i gaśnięcie napisu fazy (s).
 const BANNER_FADE_IN: f32 = 0.15;
 const BANNER_FADE_OUT: f32 = 0.45;
@@ -227,6 +243,7 @@ fn top_bar(
     mut inbox: ResMut<GameInbox>,
     mut measure: ResMut<Measure>,
     mut banner: Local<PhaseBanner>,
+    mut host_wait: Local<HostWait>,
     mut was_over: Local<bool>,
     mut was_forgetting: Local<bool>,
     import: Res<crate::squad_ui::ImportState>,
@@ -241,6 +258,7 @@ fn top_bar(
         *was_over = false;
         *was_forgetting = false;
         *banner = PhaseBanner::default();
+        *host_wait = HostWait::default();
         return Ok(());
     };
     let ctx = contexts.ctx_mut()?.clone();
@@ -269,6 +287,10 @@ fn top_bar(
     *was_over = st.mission.finished();
     // Napis fazy na środku (nie przechwytuje myszy; w trybie zrzutu go nie ma).
     let now = anim::now(&ctx);
+    let waiting = host_wait.seconds(
+        ctx.input(|i| i.time),
+        s.is_live() && s.me() == PlayerId::Guest && s.pending_proposals() != 0,
+    );
     banner.update(st.phase, st.round, now, anim::clock(&ctx).instant());
     if let Some((text, a)) = banner.current(now, th.dur.banner) {
         w::phase_banner(&ctx, text, a);
@@ -468,6 +490,9 @@ fn top_bar(
                     }
                     ui.add_space(th.sp.md);
                     let (kind, text) = match measure.tool {
+                        _ if let Some(seconds) = waiting && game.error.is_none() => {
+                            (StatusKind::Info, format!("Waiting for host · {seconds:.1} s"))
+                        }
                         _ if st.mission_rolling() && game.error.is_none() => {
                             (StatusKind::Info, "Waiting for both players to finish the draw".into())
                         }
@@ -502,7 +527,8 @@ fn top_bar(
                         _ => status_line(&game.names, st, game.error.as_deref(), card.guest_note.as_deref()),
                     };
                     if !text.is_empty() {
-                        if kind == StatusKind::Note && card.is_fetching() {
+                        if waiting.is_some() && game.error.is_none()
+                            || kind == StatusKind::Note && card.is_fetching() {
                             ui.spinner();
                         } else {
                             dot(ui, status_color(th, kind, st.first_player));
@@ -1418,6 +1444,16 @@ mod tests {
     use icewing_core::state::GameId;
 
     use super::*;
+
+    #[test]
+    fn host_wait_does_not_flash_or_outlive_pending_actions() {
+        let mut wait = HostWait::default();
+        assert_eq!(wait.seconds(1., true), None);
+        assert_eq!(wait.seconds(1.25, true), None);
+        assert_eq!(wait.seconds(1.5, true), Some(0.5));
+        assert_eq!(wait.seconds(3., false), None);
+        assert_eq!(wait.seconds(4., true), None);
+    }
 
     #[test]
     fn pool_flip_and_cancel_fit_in_the_small_top_bar() {

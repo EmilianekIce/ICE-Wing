@@ -22,7 +22,7 @@ use bevy_egui::{EguiClipboard, EguiContexts};
 use icewing_core::rules;
 use icewing_core::save::SaveFile;
 use icewing_core::state::{Phase, PlayerId};
-use icewing_net::{RelayChoice, Ticket};
+use icewing_net::{LinkState, RelayChoice, Ticket};
 
 use super::anim;
 use super::game_menu::{COPIED_SECS, Overlays};
@@ -995,62 +995,68 @@ fn waiting_for_peer(game: &Game) -> bool {
     !game.user_offline && game.peer_name.is_none()
 }
 
-/// Gość przed pierwszym połączeniem z hostem: łączenie albo błąd z `Back`.
+/// Gość przed uzgodnieniem stanu gry, także przy wznowieniu z dysku.
 pub fn join_card(
     mut contexts: EguiContexts,
     game: Res<Game>,
-    layout: Res<Layout>,
+    card: Res<crate::data_update::CardData>,
     mut inbox: ResMut<GameInbox>,
 ) -> Result {
     let Some(s) = game.session.as_ref() else {
         return Ok(());
     };
-    if s.me() != PlayerId::Guest || !waiting_for_peer(&game) || s.state().seq > 0 {
+    if !game.joining() || game.offer.is_some() {
         return Ok(());
     }
     let ctx = contexts.ctx_mut()?.clone();
     if !theme::fonts_ready(&ctx) {
         return Ok(());
     }
-    let th = theme::get();
-    let mut leave = false;
-    center_card(
+    let status = match s.link_state() {
+        LinkState::Syncing => "Synchronizing the game with the host…",
+        LinkState::AwaitingData => card.guest_note.as_deref().unwrap_or("Checking card data…"),
+        _ => t::CONNECTING,
+    };
+    if join_dialog(
         &ctx,
-        "ui2_join_card",
-        layout.center,
-        0.0,
-        |ui| match &game.error {
-            Some(raw) => {
-                card_title(ui, th, t::JOIN_FAILED);
-                card_body(ui, th, t::START_FAILED_BODY);
-                ui.add_space(th.sp.md);
-                ui.horizontal(|ui| {
-                    leave = ui
-                        .add(button(Kind::Primary, t::BACK).min_width(96.0))
-                        .clicked();
-                    ui.add_space(th.sp.sm);
-                    w::muted(ui, t::ERROR_DETAILS).on_hover_text(raw);
-                });
-            }
-            None => {
-                card_title(ui, th, t::JOINING);
-                ui.add_space(th.sp.xs);
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    card_body(ui, th, t::CONNECTING);
-                });
-                if let Some(n) = &game.net_note {
-                    w::muted(ui, n);
-                }
-                ui.add_space(th.sp.md);
-                leave = ui.add(button(Kind::Secondary, t::CANCEL)).clicked();
-            }
-        },
-    );
-    if leave {
+        status,
+        game.net_note.as_deref(),
+        game.error.as_deref(),
+    ) {
         inbox.0.push(GameCmd::Leave);
     }
     Ok(())
+}
+
+fn join_dialog(ctx: &egui::Context, status: &str, note: Option<&str>, error: Option<&str>) -> bool {
+    let th = theme::get();
+    let id = Id::new("ui2_join_card");
+    let response = super::game_menu::modal(id, None).show(ctx, |ui| {
+        ui.set_width((ctx.content_rect().width() - 64.).clamp(180., CARD_W));
+        if let Some(reason) = error {
+            card_title(ui, th, t::JOIN_FAILED);
+            ui.add_space(th.sp.xs);
+            egui::ScrollArea::vertical()
+                .max_height((ctx.content_rect().height() - 160.).max(60.))
+                .show(ui, |ui| card_body(ui, th, reason));
+            ui.add_space(th.sp.md);
+            ui.add(button(Kind::Primary, t::BACK).min_width(96.))
+                .clicked()
+        } else {
+            card_title(ui, th, t::JOINING);
+            ui.add_space(th.sp.xs);
+            ui.horizontal(|ui| {
+                ui.spinner();
+                card_body(ui, th, status);
+            });
+            if let Some(n) = note {
+                w::muted(ui, n);
+            }
+            ui.add_space(th.sp.md);
+            ui.add(button(Kind::Secondary, t::CANCEL)).clicked()
+        }
+    });
+    response.inner
 }
 
 /// Stany puste w grze: zaproszenie (host bez gościa) i import eskadry (rozstawienie bez
@@ -1086,10 +1092,7 @@ pub fn empty_state_cards(
     let me = s.me();
     let waiting = waiting_for_peer(&game);
     let invite = me == PlayerId::Host && waiting;
-    // Gość przed połączeniem ma kartę dołączania.
-    let joining = me == PlayerId::Guest && waiting && st.seq == 0;
-    let squad = !joining
-        && !import.open
+    let squad = !import.open
         && st.phase == Phase::Setup
         && st.player(me).squad.is_none()
         && !st.ships.values().any(|x| x.owner == me);
@@ -1264,6 +1267,52 @@ pub fn empty_state_cards(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn joining_shows_the_reason_and_a_working_back_button() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, true, None);
+        let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(800., 450.));
+        let reason = t::data_unavailable(&[3; 32], "Check both card versions");
+        let frame = |events| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..default()
+            };
+            let mut leave = false;
+            let mut output = ctx.run_ui(input, |ui| {
+                leave = join_dialog(ui.ctx(), t::CONNECTING, None, Some(&reason));
+            });
+            output.textures_delta.clear();
+            (output.shapes, leave)
+        };
+        frame(vec![]);
+        let (shapes, _) = frame(vec![]);
+        let label = |expected: &str| {
+            shapes.iter().find_map(|s| {
+                let egui::Shape::Text(text) = &s.shape else {
+                    return None;
+                };
+                let rect = Rect::from_min_size(text.pos, text.galley.size());
+                (text.galley.text() == expected
+                    && screen.contains_rect(rect)
+                    && s.clip_rect.contains_rect(rect))
+                .then_some(rect)
+            })
+        };
+        assert!(label(&reason).is_some());
+        assert!(label(t::CONNECTING).is_none());
+        let pos = label(t::BACK).unwrap().center();
+        let click = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(vec![egui::Event::PointerMoved(pos), click(true)]);
+        assert!(frame(vec![click(false)]).1);
+    }
 
     #[test]
     fn going_offline_hides_pending_and_ready_invites() {

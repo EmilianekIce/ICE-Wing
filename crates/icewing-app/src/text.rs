@@ -1045,19 +1045,14 @@ fn mod_source(s: &ModSource) -> String {
     }
 }
 
-/// Karty uszkodzeń rozdane w rzucie obrażeń (krok 12b.1; widok w 12b.8).
 fn damage_cards(cards: &[DamageCard]) -> String {
-    if cards.is_empty() {
-        return "no cards".into();
+    let up = cards.iter().filter(|c| c.faceup).count();
+    match (cards.len() - up, up) {
+        (0, 0) => "no cards".into(),
+        (0, n) => format!("{n} faceup"),
+        (n, 0) => format!("{n} facedown"),
+        (down, up) => format!("{down} facedown, {up} faceup"),
     }
-    cards
-        .iter()
-        .map(|c| match (c.faceup, c.kind) {
-            (true, Some(k)) => k.title().to_string(),
-            _ => "facedown card".into(),
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
 }
 
 fn faces(fs: &[DieFace]) -> String {
@@ -1076,6 +1071,8 @@ fn ships(state: &GameState, ids: &[ObjectId]) -> String {
 pub enum LineKind {
     Chat,
     Action,
+    /// Odkryta karta uszkodzenia, również naprawiająca się natychmiast.
+    Crit,
     /// Kolizja, odrzucenie, błąd.
     Alert,
     /// Zdarzenie lokalne (sieć), nie z logu.
@@ -1101,7 +1098,8 @@ pub fn describe(
     let end_phase = matches!(action, Action::NextPhase);
     let mut cleared = Vec::new();
     let mut recovered = Vec::new();
-    for ev in events {
+    let mut events = events.iter().peekable();
+    while let Some(ev) = events.next() {
         let line = match ev {
             Event::ScenarioSet { scenario } => {
                 Some(format!("Mission · {}", scenario_name(*scenario)))
@@ -1288,6 +1286,22 @@ pub fn describe(
                     counter(state, *ship, *c)
                 ));
                 None
+            }
+            Event::AbilityTargeted { ship, card, target } => {
+                let source = card_name(state, *ship, *card);
+                let label = ship_label(state, *target);
+                // Toast mieści dwa wpisy. Po wydaniu Mocy przez Asajj dołącz
+                // automatyczny stres do nazwy celu, żeby skutek pozostał widoczny.
+                if let Some(Event::TokenAdded { ship, token, count }) = events.peek()
+                    && ship == target
+                {
+                    let token = token_label(names, state, token);
+                    let line = format!("{source} · +{token} ({count}) → {label}");
+                    events.next();
+                    Some(line)
+                } else {
+                    Some(format!("{source} targets {label}"))
+                }
             }
             Event::AbilityUsed { ship, card, ops } => {
                 let effects = if ops.is_empty() {
@@ -1624,26 +1638,49 @@ pub fn describe(
                 shields_lost,
                 cards,
                 ..
-            } => Some(format!(
-                "{who}: {} suffers {hits} hit, {crits} crit: {shields_lost} shield, {}",
-                ship_label(state, *ship),
-                damage_cards(cards)
-            )),
+            } => {
+                let target = ship_label(state, *ship);
+                out.push((LineKind::Action, format!(
+                    "{who}: {target} suffers {hits} hit, {crits} crit: {shields_lost} shield, {}",
+                    damage_cards(cards)
+                )));
+                // Zdarzenie zachowuje stan z chwili rozdania. Direct Hit! i Panicked
+                // Pilot mogą już być zakryte na statku po rozliczeniu tego kroku.
+                for kind in cards.iter().filter(|c| c.faceup).filter_map(|c| c.kind) {
+                    out.push((
+                        LineKind::Crit,
+                        format!("Crit · {} → {target}", kind.title()),
+                    ));
+                }
+                None
+            }
             Event::FacedownDealt { ship } => Some(format!(
                 "{} received a facedown damage card",
                 ship_label(state, *ship)
             )),
             Event::DamageCardExposed {
                 ship, card, kind, ..
-            } => Some(match (card, kind) {
+            } => match (card, kind) {
                 (Some(_), Some(k)) => {
-                    format!("{who}: {} exposes {}", ship_label(state, *ship), k.title())
+                    out.push((
+                        LineKind::Crit,
+                        format!(
+                            "Crit revealed · {} → {}",
+                            k.title(),
+                            ship_label(state, *ship)
+                        ),
+                    ));
+                    None
                 }
-                _ => format!(
+                (Some(_), None) => Some(format!(
+                    "{who}: {} keeps the card facedown (empty damage deck)",
+                    ship_label(state, *ship)
+                )),
+                (None, _) => Some(format!(
                     "{who}: {} has no damage card to expose",
                     ship_label(state, *ship)
-                ),
-            }),
+                )),
+            },
             Event::DamageRepaired {
                 ship,
                 kind,
@@ -2489,10 +2526,15 @@ pub fn rule_reason(state: &GameState, e: &RuleError) -> String {
         RuleError::NoForce { ship } => format!("{} has no Force", n(ship)),
         RuleError::FirstPlayerDecided => "the first player of this round is already rolled".into(),
         RuleError::Pending { ship } => {
+            use icewing_core::rules::ability::{Wait, choice_target};
             if let Some(frame) = state.abilities.runs.last()
                 && frame.src.ship == ship
-                && let Some((_, icewing_core::rules::ability::Wait::YesNo(_))) = &frame.wait
-                && let Some(current) = frame.ctx.each
+                && let Some((who, wait)) = &frame.wait
+                && let Some(current) = match wait {
+                    Wait::YesNo(_) => frame.ctx.each,
+                    Wait::Option(_) => choice_target(state, *who),
+                    _ => None,
+                }
             {
                 format!("{} · decision pending", ship_label(state, current))
             } else {
@@ -3082,6 +3124,88 @@ mod tests {
     use icewing_core::state::GameId;
 
     use super::*;
+
+    #[test]
+    fn journal_names_each_dealt_or_exposed_crit_and_keeps_facedown_cards_private() {
+        use icewing_core::state::DamageKind;
+
+        let mut st = GameState::new(GameId([0; 16]));
+        let spawn = Action::SpawnTestShip {
+            owner: PlayerId::Guest,
+            size: BaseSize::Small,
+            pose: Pose::default(),
+            name: "Scout".into(),
+        };
+        icewing_core::reducer::apply(&mut st, PlayerId::Guest, &spawn).unwrap();
+        let lines = |event| {
+            describe(
+                &PlayerNames::default(),
+                &st,
+                PlayerId::Host,
+                &Action::RollReveal {
+                    roll: 1,
+                    seed_a: [0; 32],
+                },
+                &[event],
+            )
+        };
+        let card = |kind, faceup| DamageCard {
+            kind: Some(kind),
+            faceup,
+        };
+        let dealt = lines(Event::DamageSuffered {
+            roll: 1,
+            ship: 1,
+            hits: 1,
+            crits: 3,
+            shields_lost: 0,
+            replaced: 0,
+            cards: vec![
+                card(DamageKind::ConsoleFire, false),
+                card(DamageKind::FuelLeak, true),
+                card(DamageKind::DirectHit, true),
+                card(DamageKind::FuelLeak, true),
+            ],
+        });
+        assert!(dealt[0].1.ends_with("1 facedown, 3 faceup"));
+        assert!(!dealt.iter().any(|(_, text)| text.contains("Console Fire")));
+        assert_eq!(
+            &dealt[1..],
+            &[
+                (LineKind::Crit, "Crit · Fuel Leak → #1 Scout".into()),
+                (LineKind::Crit, "Crit · Direct Hit! → #1 Scout".into()),
+                (LineKind::Crit, "Crit · Fuel Leak → #1 Scout".into()),
+            ]
+        );
+        let expose = |kind| {
+            lines(Event::DamageCardExposed {
+                roll: 1,
+                ship: 1,
+                card: Some(0),
+                kind,
+            })
+        };
+        assert_eq!(
+            expose(Some(DamageKind::ConsoleFire)),
+            vec![(
+                LineKind::Crit,
+                "Crit revealed · Console Fire → #1 Scout".into()
+            )]
+        );
+        assert_eq!(expose(None)[0].0, LineKind::Action);
+        let shields = lines(Event::DamageSuffered {
+            roll: 1,
+            ship: 1,
+            hits: 0,
+            crits: 1,
+            shields_lost: 1,
+            replaced: 0,
+            cards: vec![],
+        });
+        assert_eq!(shields.len(), 1);
+        assert_eq!(shields[0].0, LineKind::Action);
+        assert!(shields[0].1.ends_with("1 shield, no cards"));
+    }
 
     #[test]
     fn movement_toast_explains_struts_closing_even_after_a_partial_move() {

@@ -195,6 +195,7 @@ Run [Captain Nym with Veteran Turret Gunner](scripts/uip-nym-gunner.ron). After 
 3. The defender rolls the green dice. The attacker modifies defense dice first, then the defender.
 4. In each modification window, the player shown chooses any effects and clicks **Done**, even when making no changes. Select a die for Force, calculate or evade. Focus changes all eligible focus results unless a card limits the effect. To spend a lock, select the exact dice and click the lock. For a card that grants a reroll, select the dice and use **Reroll selected dice**.
 5. Follow the windows before and after neutralization, with the attacker first in each pair. The defender handles neutralization. Follow **Done** or **Apply damage** as displayed. Compare hits, critical hits, shields lost and damage dealt. The dice trays and journal should agree on both clients.
+6. Open **Journal** with `J`. Each [faceup damage card](scripts/e12b-crit.ron) should have a separate red **Crit** entry with its title and the receiving ship's number and name. Even **Direct Hit!** should be listed after it repairs itself. A critical hit absorbed by a shield adds no card entry. A facedown card stays unnamed until exposed, when **Crit revealed** identifies it. Compare both journals again after reconnecting.
 
 Check that a player cannot skip the other player's window, edit a die face, hand out arbitrary tokens or freely adjust hull and shields. During the round, turning a turret requires a rotate action or a card effect. An invalid attempt should leave the confirmed state unchanged.
 
@@ -202,6 +203,7 @@ Check that a player cannot skip the other player's window, edit a die face, hand
 
 - For multiple targets, select ships in the intended order. Remove one with the cross or by clicking it again, then choose **Confirm**. A single target needs only one click. Test **Cancel** or `Esc` while your own ability is waiting for its first choice and its activation is still undoable.
 - For a choice made by the opposing player, check both screens. When using Darth Vader as crew, choose a target that already has a focus token. Check which player chooses between losing a green token and taking damage.
+- Use [0-0-0](scripts/uip-ability-000.ron) against one of three identical pilots. On the other screen, check the ship number and name in the decision panel and the matching highlight on the table. Allow the calculate token, then use [Asajj Ventress](scripts/uip-ability-asajj.ron) on a different ship with focus. Check that the highlight moves and only the selected ship can spend its token. Repeat with no green token. The journal and notification should identify the ship that automatically gained stress.
 - Compare available and spent charges before and after use. The game pays the ability cost. Confirm that the last spent charge remains visible and the row fits below a wrapped title.
 - Try `Ctrl+Z` on a reversible move. Check that its automatic effects also revert. Compare the resulting state on both clients. A resolved roll cannot be undone. An earlier move cannot be undone to bypass an attack already in progress.
 

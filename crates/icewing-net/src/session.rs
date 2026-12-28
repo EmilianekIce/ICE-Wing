@@ -315,6 +315,8 @@ pub enum SessionEvent {
         signal: Signal,
     },
     Error(String),
+    /// Gość: odmowa przyjęcia historii hosta. Automatyczne ponawianie jest wyłączone.
+    HistoryRejected(String),
     /// Błąd kończący pracę sieci (niezgodna wersja protokołu, host ma innego gościa).
     Fatal(String),
     Stopped,
@@ -1076,6 +1078,8 @@ impl Session {
             return;
         };
         self.adopt(offer.save, offer.state);
+        // Zachowaj przyjęty stan nawet przy zerwaniu przed odpowiedzią na SyncRequest.
+        self.after_change();
         // W czasie decyzji host mógł iść dalej; pominięte `Commit` przyjdą w `LogTail`.
         self.request_sync(conn);
     }
@@ -1575,7 +1579,7 @@ impl Session {
     }
 
     fn reject_history(&mut self, reason: String) {
-        self.emit(SessionEvent::Error(format!("{reason}; rozłączam")));
+        self.emit(SessionEvent::HistoryRejected(reason));
         self.link = Link::Offline;
         self.net.send(NetCommand::SetOnline(false));
     }
@@ -1616,6 +1620,7 @@ impl Session {
             return;
         }
         self.adopt(save, state);
+        // go_live zapisuje stan i odświeża Hello po uwzględnieniu last_pid.
         self.go_live(conn, last_pid, SyncKind::Snapshot);
     }
 
@@ -1664,7 +1669,6 @@ impl Session {
             self.save_secrets();
         }
         self.auto_done.clear();
-        self.after_change();
     }
 
     fn go_live(&mut self, conn: u64, last_pid: u64, how: SyncKind) {

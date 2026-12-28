@@ -88,6 +88,7 @@ pub fn line_color(th: &Theme, k: LineKind) -> Color32 {
     match k {
         LineKind::Chat => th.col.info,
         LineKind::Action => th.col.text,
+        LineKind::Crit => th.col.danger,
         LineKind::Alert => th.col.warning,
         LineKind::Local => th.col.text_faint,
     }
@@ -186,10 +187,15 @@ fn journal_panel(
                                 egui::TextFormat::simple(th.small(), th.col.text_faint),
                             );
                         }
+                        let font = if l.kind == LineKind::Crit {
+                            th.small_strong()
+                        } else {
+                            th.small()
+                        };
                         job.append(
                             &l.text,
                             0.0,
-                            egui::TextFormat::simple(th.small(), line_color(th, l.kind)),
+                            egui::TextFormat::simple(font, line_color(th, l.kind)),
                         );
                         ui.add(egui::Label::new(job).wrap());
                     }
@@ -427,6 +433,7 @@ mod tests {
         let all = [
             LineKind::Chat,
             LineKind::Action,
+            LineKind::Crit,
             LineKind::Alert,
             LineKind::Local,
         ];

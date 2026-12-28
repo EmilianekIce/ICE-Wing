@@ -427,6 +427,16 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
                         .wrap(),
                     );
                 });
+                if let Some(target) = icewing_core::rules::ability::choice_target(st, *who) {
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(format!("Target · {}", t::ship_label(st, target)))
+                                .font(th.body_strong())
+                                .color(th.col.accent),
+                        )
+                        .wrap(),
+                    );
+                }
                 w::divider_h(ui);
                 egui::ScrollArea::vertical()
                     .id_salt(("ability_input", pick.revision))
@@ -889,6 +899,111 @@ pub fn reroll(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "wymaga ICEWING_TEST_PACK z kartami XWA"]
+    fn triple_zero_and_asajj_identify_the_selected_scout() {
+        use icewing_core::geometry::Pose;
+        use icewing_core::rules::ability::choice_target;
+        use icewing_core::state::{Phase, Token};
+        use icewing_core::{GameId, apply};
+        let dir = std::path::PathBuf::from(std::env::var_os("ICEWING_TEST_PACK").unwrap());
+        let pack = crate::pack::Pack::new(None, icewing_update::Store::from_bundle(&dir).unwrap());
+        let spawn = |player, list| {
+            let (_, resolved) =
+                icewing_data::squad::import(list, pack.data().unwrap(), None).unwrap();
+            Action::SpawnSquad {
+                player,
+                squad: resolved.squad,
+            }
+        };
+        let host = PlayerId::Host;
+        let guest = PlayerId::Guest;
+        let scouts = include_str!("../../../../docs/scripts/uip-thread-tracers.json");
+        let asajj = include_str!("../../../../docs/scripts/uip-ability-asajj.json");
+        let place = |object, pose| Action::SetPose { object, pose };
+        let mut st = GameState::new(GameId([7; 16]));
+        for (actor, action) in [
+            (host, spawn(host, scouts)),
+            (guest, spawn(guest, asajj)),
+            (host, place(1, Pose::new(-90000, -65000, 0))),
+            (host, place(2, Pose::new(90000, -65000, 0))),
+            (host, place(3, Pose::new(0, -105000, 0))),
+            (guest, place(4, Pose::new(0, 60000, 180000))),
+            (
+                host,
+                Action::SetPhase {
+                    phase: Phase::Engagement,
+                    round: 1,
+                },
+            ),
+            (
+                host,
+                Action::AddToken {
+                    ship: 3,
+                    token: Token::Focus,
+                },
+            ),
+        ] {
+            apply(&mut st, actor, &action).unwrap();
+        }
+        for (card, name, id, answer) in [
+            (CardSlot::Upgrade(0), "0-0-0", 2, 1),
+            (CardSlot::Pilot, "Asajj Ventress", 3, 0),
+        ] {
+            let click = Action::UseCardAbility {
+                ship: 4,
+                card,
+                ability: 0,
+            };
+            apply(&mut st, guest, &click).unwrap();
+            assert_eq!(choice_target(&st, host), None);
+            if card == CardSlot::Pilot {
+                let mut automatic = st.clone();
+                let pick = Action::AbilityInput {
+                    input: Input::Ships(vec![2]),
+                };
+                let events = apply(&mut automatic, guest, &pick).unwrap();
+                assert_eq!(choice_target(&automatic, host), None);
+                let lines = t::describe(
+                    &t::PlayerNames::default(),
+                    &automatic,
+                    guest,
+                    &pick,
+                    &events,
+                );
+                assert_eq!(
+                    lines[1].1,
+                    "Asajj Ventress · +stress (1) → #2 Onyx Squadron Scout 2"
+                );
+            }
+            let select = Action::AbilityInput {
+                input: Input::Ships(vec![id]),
+            };
+            let events = apply(&mut st, guest, &select).unwrap();
+            assert_eq!(choice_target(&st, host), Some(id));
+            assert_eq!(choice_target(&st, guest), None);
+            let lines = t::describe(&t::PlayerNames::default(), &st, guest, &select, &events);
+            let label = format!("#{id} Onyx Squadron Scout {id}");
+            assert!(lines.contains(&(t::LineKind::Action, format!("{name} targets {label}"))));
+            assert_eq!(
+                t::rule_reason(&st, &icewing_core::rules::RuleError::Pending { ship: 4 }),
+                format!("{label} · decision pending")
+            );
+            apply(
+                &mut st,
+                host,
+                &Action::AbilityInput {
+                    input: Input::Option(answer),
+                },
+            )
+            .unwrap();
+            assert_eq!(choice_target(&st, host), None);
+            st.validate().unwrap();
+        }
+        assert_eq!(st.ships[&4].token_count(Token::Calculate), 1);
+        assert_eq!(st.ships[&3].token_count(Token::Focus), 0);
+    }
 
     #[test]
     fn chat_keeps_cancel_for_the_same_undoable_click_only() {

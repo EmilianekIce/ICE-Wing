@@ -219,9 +219,9 @@ jest losowany przy starcie.
 
 - Każda strona wysyła `Ping(µs od startu)` co 1 s; odpowiedź `Pong` daje `NetEvent::Rtt`.
   `Ping`/`Pong` nie wychodzą poza transport.
-- Brak jakiejkolwiek ramki od peera przez 5 s (`DEAD_AFTER`) = zerwanie: transport zamyka
-  połączenie i zgłasza `Disconnected`. Wcześniej (etap 1) zerwanie bez zamknięcia wykrywał
-  dopiero `max_idle_timeout` QUIC po 30 s (zostaje jako zabezpieczenie).
+- Po 5 s bez odebrania kolejnych bajtów (`DEAD_AFTER`) transport zamyka połączenie
+  i zgłasza `Disconnected`. Dzięki temu migawka może docierać przez wolny przekaźnik
+  dłużej niż 5 s. Na odebranie całej ramki przewidziano najwyżej 120 s (`FRAME_TIMEOUT`).
 - Zamknięcie przez peera jest wykrywane od razu.
 - Gość po utracie połączenia łączy się ponownie z tego samego ticketu, bez końca, z odstępem
   250 ms, 500 ms, 1 s, 2 s, 4 s, potem co 8 s. Po udanym `Hello` odstęp wraca do 250 ms.
@@ -291,7 +291,8 @@ sprawdzeniu skrótu. Luka (`from_seq > seq + 1`) albo błąd wpisu = kolejny `Sy
 
 `Snapshot` niesie `SaveFile` hosta (migawka + log od migawki). Gość: dekoduje, sprawdza
 `GameState::validate()` migawki, odtwarza log z kontrolą `hash_after`, sprawdza `validate()`
-wyniku. Błąd = odrzucenie i tryb bez połączenia. Migawka zastępuje stan bez pytania, gdy gość
+wyniku. Przy odrzuceniu historii gość emituje lokalne zdarzenie `SessionEvent::HistoryRejected`
+i wyłącza automatyczne ponawianie. Migawka zastępuje stan bez pytania, gdy gość
 nie ma czego stracić (`seq = 0` albo jego stan jest początkiem historii hosta) albo gdy
 `auto_accept_snapshot = true` (testy, CLI). Inaczej `SessionEvent::SnapshotOffered` i decyzja:
 `accept_snapshot()` (przyjęcie i `SyncRequest` po wpisy z czasu decyzji) albo

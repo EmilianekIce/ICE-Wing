@@ -1,0 +1,20 @@
+// After #2 allows 0-0-0 to calculate, Asajj chooses #3. The second decision belongs to #3.
+(host: true, bot: true, steps: [
+    Camera(focus: (55.0, -78.0), heading: 0.0, pitch: 68.0, distance: 1080.0),
+    Squad("uip-thread-tracers.json"),
+    Guest(Squad("uip-ability-asajj.json")),
+    WaitShips(4),
+    Act(SetPose(object: 1, pose: (x: -90000, y: -65000, heading: 0))),
+    Act(SetPose(object: 2, pose: (x: 90000, y: -65000, heading: 0))),
+    Act(SetPose(object: 3, pose: (x: 0, y: -105000, heading: 0))),
+    Guest(Act(SetPose(object: 4, pose: (x: 0, y: 60000, heading: 180000)))),
+    Act(SetPhase(phase: Engagement, round: 1)),
+    Act(AddToken(ship: 3, token: Focus)),
+    OpenMenu(1),
+    Guest(ClickCard(ship: 4, slot: Upgrade(0))),
+    Guest(Pick(Ships([2]))),
+    Pick(Option(1)),
+    Guest(ClickCard(ship: 4, slot: Pilot)),
+    Guest(Pick(Ships([3]))),
+    PrintHash,
+])

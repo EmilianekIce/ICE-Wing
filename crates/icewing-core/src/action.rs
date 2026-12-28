@@ -764,6 +764,12 @@ pub enum Event {
         owner: PlayerId,
         action: Option<Difficulty>,
     },
+    /// Zatwierdzony cel `ChooseBy(Target(...))`, także przy jednym możliwym skutku.
+    AbilityTargeted {
+        ship: ObjectId,
+        card: CardSlot,
+        target: ObjectId,
+    },
     /// Przebieg zdolności czeka na wejście gracza `who`.
     AbilityWaiting {
         ship: ObjectId,

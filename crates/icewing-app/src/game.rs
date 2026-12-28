@@ -2,7 +2,7 @@
 //! dziennik zdarzeń, kolejka rzutów, prośby o animacje i komunikaty.
 //!
 //! Interfejs nie woła `Session` wprost: wrzuca polecenia do [`GameInbox`], a system
-//! [`handle_inbox`] wykonuje je w stałym miejscu klatki. Stan do renderu: `Game::state()`.
+//! [`handle_inbox`] przekazuje je do sesji. Stan do renderu: `Game::state()`.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::net::SocketAddr;
@@ -474,6 +474,8 @@ pub struct Game {
     pub user_offline: bool,
     pub save_path: Option<PathBuf>,
     pub ticket: Option<String>,
+    /// Ostatni zsynchronizowany przeciwnik. Samo Hello nie potwierdza jeszcze
+    /// zgodności danych ani tego, czy lokalny zapis należy do bieżącej gry.
     pub peer_name: Option<String>,
     pub names: text::PlayerNames,
     /// Ostatni stan sieci w słowach (łączenie, ponawianie).
@@ -519,7 +521,20 @@ pub struct Game {
 }
 
 impl Game {
+    pub fn joining(&self) -> bool {
+        !self.user_offline
+            && self.peer_name.is_none()
+            && self
+                .session
+                .as_ref()
+                .is_some_and(|s| s.me() == PlayerId::Guest)
+    }
+
     pub fn state(&self) -> Option<&GameState> {
+        // Nie pobieraj modeli statków z poprzedniej partii z tym samym hostem.
+        if self.joining() {
+            return None;
+        }
         self.observer
             .as_ref()
             .map(|p| &p.frame.state)
@@ -626,7 +641,68 @@ impl Plugin for GamePlugin {
                     .chain()
                     .in_set(GameSet),
             )
+            .add_systems(
+                Last,
+                (
+                    crate::ui2::selection::arm_auto_next,
+                    self::handle_inbox,
+                    start_guest_roll,
+                )
+                    .chain()
+                    .run_if(guest_input_ready),
+            )
             .add_systems(Last, print_hash_on_exit);
+    }
+}
+
+// Egui kończy zbierać kliknięcia po Update. Wyślij je w tej samej klatce,
+// żeby transport mógł już czekać na potwierdzenie podczas następnego
+// renderowania. Tylko sekwencer zmienia stan, wciąż odbieramy go w Update.
+// Rozruch, zmiany połączenia i skrypty zachowują kolejność w GameSet.
+fn guest_input_ready(
+    inbox: Res<GameInbox>,
+    game: Res<Game>,
+    runner: Option<Res<crate::script::ScriptRunner>>,
+) -> bool {
+    runner.is_none()
+        && !inbox.0.is_empty()
+        && game
+            .session
+            .as_ref()
+            .is_some_and(|s| s.me() == PlayerId::Guest && s.is_live())
+        && inbox.0.iter().all(|cmd| {
+            matches!(
+                cmd,
+                GameCmd::Propose(_)
+                    | GameCmd::PauseClock(_)
+                    | GameCmd::CommitCondition(_)
+                    | GameCmd::Roll(_)
+                    | GameCmd::RollTo(..)
+                    | GameCmd::CommitDial(..)
+                    | GameCmd::Reveal(_)
+                    | GameCmd::Signal(_)
+            )
+        })
+}
+
+fn start_guest_roll(mut game: ResMut<Game>) {
+    let g = &mut *game;
+    if let Some(session) = &mut g.session {
+        start_queued_roll(session, &mut g.dice_queue, &mut g.rolling_to);
+    }
+}
+
+fn start_queued_roll(
+    session: &mut Session,
+    queue: &mut VecDeque<(RollSpec, TrayId)>,
+    rolling_to: &mut Option<TrayId>,
+) {
+    if !queue.is_empty()
+        && Game::can_roll(session)
+        && let Some((spec, tray)) = queue.pop_front()
+    {
+        *rolling_to = (!matches!(spec, RollSpec::Mission)).then_some(tray);
+        session.roll(spec);
     }
 }
 
@@ -824,7 +900,7 @@ pub fn handle_inbox(
                 card.end_session(&mut pack);
                 match start_guest(&settings, &ticket, &pack, scripted) {
                     Ok((s, path)) => {
-                        let save = s.save_file();
+                        // Dziennik odbudujemy raz, po uzgodnieniu partii i nazw graczy.
                         game.names.set(s.me(), &settings.name);
                         game.session = Some(s);
                         game.save_path = Some(path.clone());
@@ -833,7 +909,6 @@ pub fn handle_inbox(
                             LineKind::Local,
                             format!("Joining. Autosave: {}", file_name(&path)),
                         );
-                        game.rebuild_journal(&save);
                     }
                     Err(e) => game.error = Some(e),
                 }
@@ -843,6 +918,7 @@ pub fn handle_inbox(
                 card.end_session(&mut pack);
             }
             other => {
+                let game = &mut *game;
                 let Some(s) = game.session.as_mut() else {
                     continue;
                 };
@@ -870,10 +946,18 @@ pub fn handle_inbox(
                     GameCmd::AcceptSnapshot => {
                         s.accept_snapshot();
                         game.offer = None;
+                        // Po akceptacji przyjdzie LogTail lub UpToDate, również
+                        // gdy w trakcie tej sesji host zmienił partię.
+                        game.peer_name = None;
                     }
                     GameCmd::DeclineSnapshot => {
                         s.decline_snapshot();
+                        let local = game.peer_name.is_none().then(|| s.save_file());
                         game.offer = None;
+                        game.user_offline = true;
+                        if let Some(save) = local {
+                            game.rebuild_journal(&save);
+                        }
                     }
                     GameCmd::SetOnline(on) => {
                         s.set_online(on);
@@ -995,17 +1079,20 @@ pub(crate) fn flight_seconds(path: &[Pose]) -> f32 {
     (0.32 + 0.043 * distance.sqrt() + 0.0019 * angle).clamp(0.42, 1.32)
 }
 
-/// Gość przy synchronizacji dostaje też Applied dla wpisów z historii.
-/// Synced kończy tę partię wpisów. U hosta dotyczy tylko stanu gościa.
-fn live_notifications(events: &[SessionEvent], me: PlayerId, toasts: &mut Vec<Toast>) -> usize {
-    let live = if me == PlayerId::Guest {
-        events
-            .rsplit(|ev| matches!(ev, SessionEvent::Synced { .. }))
-            .next()
-            .unwrap_or_default()
-    } else {
-        events
-    };
+/// Synced kończy u gościa serię Applied odtwarzaną z historii. Nowe akcje
+/// mogą przyjść w tej samej klatce. U hosta Synced dotyczy wyłącznie gościa.
+fn live_events(events: &[SessionEvent], me: PlayerId) -> &[SessionEvent] {
+    if me == PlayerId::Guest
+        && let Some(last) = events
+            .iter()
+            .rposition(|ev| matches!(ev, SessionEvent::Synced { .. }))
+    {
+        return &events[last + 1..];
+    }
+    events
+}
+
+fn live_notifications(live: &[SessionEvent], me: PlayerId, toasts: &mut Vec<Toast>) -> usize {
     let mut chats = 0;
     for ev in live {
         let SessionEvent::Applied { entry, events } = ev else {
@@ -1054,7 +1141,9 @@ pub fn poll_sessions(
     };
     let me = session.me();
     let events = session.poll();
-    let received = live_notifications(&events, me, &mut g.toasts);
+    let live = live_events(&events, me);
+    let history_end = events.len() - live.len();
+    let received = live_notifications(live, me, &mut g.toasts);
     if received > 0 {
         g.unread_chat += received;
         g.sounds.extend(crate::sound::chat_notification());
@@ -1064,12 +1153,7 @@ pub fn poll_sessions(
     }
     let mut new_ships = Vec::new();
     let mut need_rebuild = false;
-    for ev in events {
-        if matches!(&ev, SessionEvent::Synced { .. })
-            && let Some(path) = &g.save_path
-        {
-            crate::observer::record_names(path, session.state(), &g.names);
-        }
+    for (index, ev) in events.into_iter().enumerate() {
         match ev {
             SessionEvent::Listening { ticket } => {
                 let t = ticket.to_string();
@@ -1124,10 +1208,7 @@ pub fn poll_sessions(
                         text::guest_other_data(&peer.hello.data_hash),
                     );
                 }
-                let previous = g.names.clone();
                 g.names.set(me.opponent(), &peer.name);
-                need_rebuild |= previous != g.names && !session.log().is_empty();
-                g.peer_name = Some(g.names.get(me.opponent()).to_owned());
             }
             SessionEvent::Disconnected { .. } if g.data_switch => {
                 // Ponowne połączenie z nowym `Hello` po przełączeniu danych kart.
@@ -1140,57 +1221,78 @@ pub fn poll_sessions(
                 );
             }
             SessionEvent::Disconnected { reason } => {
+                g.offer = None;
                 push_line(
                     &mut g.journal,
                     None,
                     LineKind::Alert,
                     format!("Disconnected: {reason}"),
                 );
-                g.toasts.push(Toast {
-                    text: match me {
-                        PlayerId::Host => "Opponent disconnected".into(),
-                        PlayerId::Guest => "Connection to the host lost, reconnecting".into(),
-                    },
-                    left: TOAST_SECONDS,
-                });
+                if !g.user_offline && g.error.is_none() && g.peer_name.is_some() {
+                    g.toasts.push(Toast {
+                        text: match me {
+                            PlayerId::Host => "Opponent disconnected".into(),
+                            PlayerId::Guest => "Connection to the host lost, reconnecting".into(),
+                        },
+                        left: TOAST_SECONDS,
+                    });
+                }
             }
-            SessionEvent::Synced { seq, how } => match how {
-                SyncKind::Snapshot => {
+            SessionEvent::Synced { seq, how } => {
+                let peer = g.names.get(me.opponent());
+                // Zmiana nazwy wymaga odświeżenia opisów. U gościa także
+                // pierwsza synchronizacja i przyjęcie nowej historii.
+                let replaced =
+                    me == PlayerId::Guest && (g.peer_name.is_none() || how == SyncKind::Snapshot);
+                need_rebuild |=
+                    replaced || (!session.log().is_empty() && g.peer_name.as_deref() != Some(peer));
+                g.peer_name = Some(peer.to_owned());
+                g.error = None;
+                g.net_note = None;
+                g.offer = None;
+                if let Some(path) = &g.save_path {
+                    crate::observer::record_names(path, session.state(), &g.names);
+                }
+                if replaced {
                     g.declared = None;
                     g.shield_loss = ShieldLoss::default();
                     g.destroyed.clear();
-                    need_rebuild = true;
-                    push_line(
-                        &mut g.journal,
-                        None,
-                        LineKind::Local,
-                        format!("Synced: host state at entry {seq}."),
-                    );
+                    g.hash_key = None;
                 }
-                SyncKind::LogTail { entries } => push_line(
-                    &mut g.journal,
-                    None,
-                    LineKind::Local,
-                    format!("Synced: {entries} missed entries."),
-                ),
-                SyncKind::UpToDate => {
-                    push_line(&mut g.journal, None, LineKind::Local, "Synced: up to date.");
-                }
-            },
+                let line = match how {
+                    SyncKind::Snapshot => format!("Synced: host state at entry {seq}."),
+                    SyncKind::LogTail { entries } => format!("Synced: {entries} missed entries."),
+                    SyncKind::UpToDate => "Synced: up to date.".into(),
+                };
+                push_line(&mut g.journal, None, LineKind::Local, line);
+            }
             SessionEvent::Applied { entry, events } => {
-                g.shield_loss.observe(&events);
                 let state = session.state();
+                if entry.actor == me {
+                    new_ships.extend(events.iter().filter_map(|e| match e {
+                        Event::ShipSpawned { ship, owner } if *owner == me => Some(*ship),
+                        _ => None,
+                    }));
+                }
+                if !need_rebuild && (index >= history_end || g.peer_name.is_some()) {
+                    for (kind, t) in
+                        text::describe(&g.names, state, entry.actor, &entry.action, &events)
+                    {
+                        g.journal.push(JournalLine {
+                            seq: Some(entry.seq),
+                            kind,
+                            text: t,
+                        });
+                    }
+                }
+                // Po nadrobieniu logu wyświetl od razu aktualny stan, bez
+                // jednoczesnego odgrywania zaległych ruchów, rzutów i salw.
+                if index < history_end {
+                    continue;
+                }
+                g.shield_loss.observe(&events);
                 if let Some(cue) = crate::sound::tokens(&events) {
                     g.sounds.push(cue);
-                }
-                for (kind, t) in
-                    text::describe(&g.names, state, entry.actor, &entry.action, &events)
-                {
-                    g.journal.push(JournalLine {
-                        seq: Some(entry.seq),
-                        kind,
-                        text: t,
-                    });
                 }
                 for e in &events {
                     if let Event::ShipDestroyed { ship, .. } = e {
@@ -1270,9 +1372,6 @@ pub fn poll_sessions(
                             flight: Flight::Cruise,
                             undo: true,
                         }),
-                        Event::ShipSpawned { ship, owner } if *owner == me && entry.actor == me => {
-                            new_ships.push(*ship);
-                        }
                         Event::RollCommitted {
                             roll,
                             owner,
@@ -1391,6 +1490,12 @@ pub fn poll_sessions(
                 });
                 g.error = Some(t);
             }
+            SessionEvent::HistoryRejected(reason) => {
+                push_line(&mut g.journal, None, LineKind::Alert, reason);
+                g.error = Some(
+                    "Could not verify the host's game. Check that both players use the same release and try again.".into(),
+                );
+            }
             SessionEvent::Error(e) => push_line(
                 &mut g.journal,
                 None,
@@ -1423,13 +1528,7 @@ pub fn poll_sessions(
     }
     initial_counters(session, &new_ships, &mut g.counters_sent);
     // Kolejka rzutów: następny, gdy poprzedni się skończył.
-    if !g.dice_queue.is_empty()
-        && Game::can_roll(session)
-        && let Some((spec, tray)) = g.dice_queue.pop_front()
-    {
-        g.rolling_to = (!matches!(spec, RollSpec::Mission)).then_some(tray);
-        session.roll(spec);
-    }
+    start_queued_roll(session, &mut g.dice_queue, &mut g.rolling_to);
     let rebuild = need_rebuild.then(|| session.save_file());
     if let Some(save) = rebuild {
         g.rebuild_journal(&save);
@@ -1440,7 +1539,9 @@ pub fn poll_sessions(
         for ev in bot.poll() {
             debug!("bot: {ev:?}");
             match ev {
-                SessionEvent::Fatal(e) | SessionEvent::Error(e) => warn!("bot: {e}"),
+                SessionEvent::Fatal(e)
+                | SessionEvent::HistoryRejected(e)
+                | SessionEvent::Error(e) => warn!("bot: {e}"),
                 SessionEvent::Rejected { error, action } => {
                     warn!("bot: rejected {error}");
                     if is_rule_reject(&error) {
@@ -1508,25 +1609,23 @@ fn initial_counters(session: &mut Session, ships: &[ObjectId], sent: &mut BTreeS
     }
 }
 
-/// Gość patrzy na stół od swojej krawędzi: przy starcie sesji gościa kamera obraca się o 180
-/// stopni (raz na sesję).
+/// Wróć do pierwotnego kierunku po wyjściu gościa. Bez tego ponowienie
+/// dołączenia po błędzie obraca kamerę drugi raz, na stronę hosta.
 fn face_own_edge(
     game: Res<Game>,
     mut cams: Query<&mut crate::camera::OrbitCamera>,
-    mut had_session: Local<bool>,
+    mut before_guest: Local<Option<f32>>,
 ) {
-    let me = game.session.as_ref().map(Session::me);
-    if me.is_none() {
-        *had_session = false;
-        return;
-    }
-    if *had_session {
-        return;
-    }
-    *had_session = true;
-    if me == Some(PlayerId::Guest) {
-        for mut cam in &mut cams {
+    let guest = game
+        .session
+        .as_ref()
+        .is_some_and(|s| s.me() == PlayerId::Guest);
+    if let Ok(mut cam) = cams.single_mut() {
+        if guest && before_guest.is_none() {
+            *before_guest = Some(cam.heading);
             cam.heading = (cam.heading + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU);
+        } else if !guest && let Some(previous) = before_guest.take() {
+            cam.heading = previous;
         }
     }
 }
@@ -1563,6 +1662,108 @@ fn print_hash_on_exit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn joining_resumes_after_sync_and_plays_only_live_events() {
+        use crate::camera::OrbitCamera;
+        use icewing_core::{geometry::BaseSize, state::Token};
+        use std::time::{Duration, Instant};
+
+        let config = |role, name| {
+            let mut cfg = SessionConfig::new(role, name);
+            cfg.scripted = true;
+            cfg.relay = RelayChoice::Disabled;
+            cfg.bind = Some("127.0.0.1:0".parse().unwrap());
+            cfg
+        };
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut host = Session::start(config(Role::Host, "Aurora")).unwrap();
+        while host.ticket().is_none() {
+            assert!(Instant::now() < deadline);
+            host.poll_timeout(Duration::from_millis(10));
+        }
+        host.propose(Action::SpawnTestShip {
+            owner: PlayerId::Host,
+            size: BaseSize::Small,
+            pose: Pose::new(0, 0, 0),
+            name: "Scout".into(),
+        });
+        let mut cfg = config(Role::Join(host.ticket().unwrap().clone()), "Zenith");
+        cfg.load = Some(host.save_file());
+        host.propose(Action::AddToken {
+            ship: 1,
+            token: Token::Focus,
+        });
+        assert_eq!(host.state().seq, 2);
+
+        let mut app = App::new();
+        app.insert_resource(NetSettings {
+            profile: Profile {
+                dir: std::env::temp_dir(),
+            },
+            name: "Zenith".into(),
+            relay: RelayChoice::Disabled,
+            bind: None,
+            ticket_file: None,
+        })
+        .init_resource::<Pointers>()
+        .init_resource::<Game>()
+        .add_systems(Update, (poll_sessions, face_own_edge).chain());
+        let camera = app.world_mut().spawn(OrbitCamera::default()).id();
+        let guest = Session::start(cfg).unwrap();
+        app.world_mut().resource_mut::<Game>().session = Some(guest);
+        let update = |app: &mut App| {
+            assert!(Instant::now() < deadline);
+            app.update();
+            std::thread::sleep(Duration::from_millis(2));
+        };
+        // Transport wymienia Hello. Dopiero host.poll() nadeśle LogTail.
+        while app
+            .world()
+            .resource::<Game>()
+            .session
+            .as_ref()
+            .unwrap()
+            .peer()
+            .is_none()
+        {
+            update(&mut app);
+        }
+        let game = app.world().resource::<Game>();
+        assert!(game.joining());
+        assert!(game.state().is_none());
+        assert!(game.journal.iter().all(|l| l.seq.is_none()));
+        while app.world().resource::<Game>().joining() {
+            host.poll();
+            update(&mut app);
+        }
+        let game = app.world().resource::<Game>();
+        assert_eq!(game.peer_name.as_deref(), Some("Aurora"));
+        assert_eq!(game.state(), Some(host.state()));
+        assert!(game.sounds.is_empty());
+        for seq in [1, 2] {
+            assert!(game.journal.iter().any(|l| l.seq == Some(seq)));
+        }
+        host.propose(Action::RemoveToken {
+            ship: 1,
+            token: Token::Focus,
+        });
+        while app.world().resource::<Game>().state().unwrap().seq < 3 {
+            host.poll();
+            update(&mut app);
+        }
+        assert_eq!(app.world().resource::<Game>().sounds.len(), 1);
+
+        // Po wyjściu i ponowieniu dołączenia gość nadal siedzi po swojej stronie.
+        let heading = |app: &App| app.world().get::<OrbitCamera>(camera).unwrap().heading;
+        let guest = app.world_mut().resource_mut::<Game>().session.take();
+        update(&mut app);
+        assert_eq!(heading(&app), 0.);
+        app.world_mut().resource_mut::<Game>().session = guest;
+        update(&mut app);
+        assert_eq!(heading(&app), std::f32::consts::PI);
+    }
 
     #[test]
     fn loading_host_saves_preserves_each_older_format_with_secrets() {
@@ -1641,7 +1842,10 @@ mod tests {
             chat(guest),
         ];
         let mut toasts = Vec::new();
-        assert_eq!(live_notifications(&history, guest, &mut toasts), 0);
+        let fresh = live_events(&history, guest);
+        assert_eq!(fresh.len(), 2);
+        assert_eq!(live_notifications(fresh, guest, &mut toasts), 0);
+        assert_eq!(live_events(&history, host).len(), history.len());
         assert_eq!(live_notifications(&history, host, &mut toasts), 1);
         let live = [chat(host), chat(guest), chat(host)];
         assert_eq!(live_notifications(&live, guest, &mut toasts), 2);
@@ -1702,7 +1906,11 @@ mod tests {
             seq: st.seq,
             how: SyncKind::LogTail { entries: 6 },
         });
-        live_notifications(&notifications, PlayerId::Guest, &mut game.toasts);
+        live_notifications(
+            live_events(&notifications, PlayerId::Guest),
+            PlayerId::Guest,
+            &mut game.toasts,
+        );
         assert!(game.toasts.is_empty());
     }
 

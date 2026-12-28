@@ -10,7 +10,7 @@
 //! żetonie); liczniki przy odnawianiu do wartości z karty (licznik już wyższy zostaje).
 //! Krok na statku, którego nie ma (zniszczony, zdjęty), jest pomijany.
 
-use crate::ability::{CardSel, Cost, Res, SetRef, Step, TokenSel};
+use crate::ability::{CardSel, Cost, Res, SetRef, ShipRef, Step, TokenSel};
 use crate::action::Event;
 use crate::geometry::ObjectId;
 use crate::reducer::flip_card;
@@ -667,13 +667,19 @@ pub(crate) fn exec(state: &mut GameState, fx: &mut Effects, i: usize, s: &Step) 
             }
         }
         Step::ChooseBy(who, opts) => {
-            let Some(chooser) = env
-                .ship(*who)
-                .and_then(|id| state.ship(id))
-                .map(|s| s.owner)
-            else {
+            let Some(target) = env.ship(*who) else {
                 return Flow::Next;
             };
+            let Some(chooser) = state.ship(target).map(|s| s.owner) else {
+                return Flow::Next;
+            };
+            if matches!(who, ShipRef::Target(_)) {
+                fx.events.push(Event::AbilityTargeted {
+                    ship: f.src.ship,
+                    card: f.src.card,
+                    target,
+                });
+            }
             let ok: Vec<usize> = (0..opts.len())
                 .filter(|k| env.can_pay(&opts[*k].cost))
                 .collect();

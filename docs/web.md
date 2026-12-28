@@ -1,6 +1,8 @@
 # ICE-Wing in a desktop browser
 
-The browser runs the same Rust client as Windows and Linux. It uses WebAssembly, WebGPU or WebGL 2, Web Audio and the usual ICE-Wing invite codes. **Version 0.6.0 uses protocol 33** on all three platforms. Both players need to update to 0.6.0 to play together if either has updated. Versions 0.5.0 and 0.5.1 use protocol 32. Save format 27 is unchanged. Use 0.6.0 to reopen games that include a failed Coordinate attempt without a target.
+The browser runs the same Rust client as Windows and Linux. It uses WebAssembly, WebGPU or WebGL 2, Web Audio and the usual ICE-Wing invite codes.
+
+**Version 0.6.0 uses protocol 33** on all three platforms. If one player uses 0.6.0, the other must update too. Versions 0.5.0 and 0.5.1 use protocol 32. Save format 27 is unchanged. Use 0.6.0 to reopen games that include a failed Coordinate attempt without a target.
 
 ## Play
 
@@ -91,3 +93,13 @@ python web/bench.py --save path/to/synthetic.icesave --renderer webgpu
 ```
 
 For a network test, use separate browser profiles, or use one browser and an online desktop client. Host a game, copy the invitation, join, and paste [Rebels](scripts/yasb-rebels.txt) and [Empire](scripts/yasb-empire.txt) in the two import windows. Both squads should appear together. Check the [mission, reroll and obstacle steps](playtest.md#set-up-a-mission-with-obstacles). Reload the guest and join again with the same code. Verify that the guest catches up to the host.
+
+To time a browser guest, build the CLI and use a pack matching the site's card data. The test starts a local CLI host and an isolated Chromium profile. It uses public iroh relays, so use only a synthetic save. Omit `--save` for a new lobby.
+
+```sh
+cargo build --locked -p icewing-cli
+python web/test_join.py --cli target/debug/icewing-cli.exe --pack path/to/pack --renderer webgl2
+python web/test_join.py --cli target/debug/icewing-cli.exe --pack path/to/pack --renderer webgpu --save path/to/synthetic.icesave
+```
+
+The test joins twice with the same profile and compares the state hashes from both saves after each run. Each `sync_ms` measures from releasing **Join** to saving a new host message sent while the guest was away. Each `ack_ms` measures from pressing Enter to saving the guest's confirmed chat message. These are end-to-end timings for simple actions, including browser input and storage. Rolls and multi-step actions may require more round trips.

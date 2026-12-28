@@ -64,7 +64,6 @@ impl Plugin for GameMenuPlugin {
                 EguiPrimaryContextPass,
                 (
                     super::start::start_screen,
-                    super::start::join_card,
                     super::start::empty_state_cards,
                     game_menu,
                     watch_window,
@@ -72,10 +71,17 @@ impl Plugin for GameMenuPlugin {
                     super::settings::settings_window,
                     report::window,
                     super::help::help_window,
-                    snapshot_modal,
                 )
                     .chain()
                     .in_set(UiPanels),
+            )
+            // Dołączenie i decyzja o zastąpieniu zapisu działają już przed
+            // udostępnieniem paneli gry.
+            .add_systems(
+                EguiPrimaryContextPass,
+                (super::start::join_card, snapshot_modal)
+                    .chain()
+                    .after(UiPanels),
             );
     }
 }

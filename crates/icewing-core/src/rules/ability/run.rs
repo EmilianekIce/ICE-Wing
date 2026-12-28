@@ -570,9 +570,7 @@ pub(crate) fn input(
             if !env.can_pay(&o.cost) {
                 return Err(deny(AbilityDeny::CannotPay));
             }
-            let step = usize::from(f.pc)
-                .checked_sub(f.cost.len())
-                .and_then(|i| f.steps.get(i));
+            let step = f.current_step();
             if f.tractor_move() {
                 flow = super::steps_move::tractor_move(state, fx, &f, *k)?;
             } else if let Some(Step::SelectStartingDamage) = step {

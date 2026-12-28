@@ -387,7 +387,7 @@ impl Runner {
                 hex_or_none(&self.session.data_version().data_hash)
             ),
             // Powód wypisuje `main` jako błąd końcowy.
-            SessionEvent::DataUnavailable { .. } => {}
+            SessionEvent::DataUnavailable { .. } | SessionEvent::HistoryRejected(_) => {}
             SessionEvent::Signal { from, signal } => println!("[signal] {from:?}: {signal:?}"),
             SessionEvent::Error(e) => eprintln!("[net] błąd: {e}"),
             SessionEvent::Fatal(e) => eprintln!("[net] błąd krytyczny: {e}"),
@@ -423,6 +423,9 @@ impl Runner {
                     },
                 ),
                 SessionEvent::DataUnavailable { reason, .. } => return Err(reason),
+                SessionEvent::HistoryRejected(reason) => {
+                    return Err(format!("odrzucono historię hosta: {reason}"));
+                }
                 SessionEvent::Rejected {
                     error: error @ icewing_core::action::ActionError::Rule(_),
                     action,

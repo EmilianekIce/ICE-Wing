@@ -18,7 +18,7 @@ use tokio::io::AsyncRead;
 use tokio::sync::mpsc as tmpsc;
 use tracing::{debug, warn};
 
-use crate::frame::{Frame, Hello, read_frame, write_frame};
+use crate::frame::{Frame, Hello, read_frame, read_frame_until, write_frame};
 use crate::{ALPN, NetCommand, NetConfig, NetEvent, PeerInfo, RelayChoice, Role, Ticket};
 
 /// Limit na zestawienie połączenia i wymianę `Hello`.
@@ -39,8 +39,10 @@ const BACKOFF_MAX: Duration = Duration::from_secs(8);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(3);
 /// Odstęp pulsu: każda strona wysyła `Ping` tak często.
 pub(crate) const PING_INTERVAL: Duration = Duration::from_secs(1);
-/// Brak jakiejkolwiek ramki od peera przez ten czas = zerwane połączenie.
+/// Brak bajtów od peera przez ten czas = zerwane połączenie.
 pub(crate) const DEAD_AFTER: Duration = Duration::from_secs(5);
+/// Niezależny limit na całą ramkę, również przy powolnym przesyłaniu migawki.
+const FRAME_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Kody zamknięcia połączenia QUIC (warstwa aplikacji).
 const CLOSE_NORMAL: u32 = 0;
@@ -588,7 +590,7 @@ fn micros_since(clock: Instant) -> u64 {
 }
 
 /// Czyta ramki. Na `Ping` odpowiada sam, `Pong` zamienia na pomiar RTT, reszta idzie dalej.
-/// Brak jakiejkolwiek ramki przez `dead_after` kończy połączenie (puls drugiej strony
+/// Brak jakichkolwiek danych przez `dead_after` kończy połączenie (puls drugiej strony
 /// przychodzi co [`PING_INTERVAL`], więc cisza oznacza zerwanie bez zamknięcia).
 async fn reader<R: AsyncRead + Unpin>(
     gen_id: u64,
@@ -599,27 +601,24 @@ async fn reader<R: AsyncRead + Unpin>(
     clock: Instant,
 ) {
     let reason = loop {
-        // Przerwany `read_frame` psuje strumień, ale po przekroczeniu czasu i tak go porzucamy.
-        match timeout(dead_after, read_frame(&mut recv)).await {
-            Err(_) => {
-                break format!("brak odpowiedzi peera przez {} ms", dead_after.as_millis());
-            }
-            Ok(Ok(Some(Frame::Ping(n)))) => {
+        let limits = (dead_after, Instant::now() + FRAME_TIMEOUT);
+        match read_frame_until(&mut recv, Some(limits)).await {
+            Ok(Some(Frame::Ping(n))) => {
                 let _ = out.send(Frame::Pong(n));
             }
-            Ok(Ok(Some(Frame::Pong(t)))) => {
+            Ok(Some(Frame::Pong(t))) => {
                 let rtt = Duration::from_micros(micros_since(clock).saturating_sub(t));
                 if tx.send(Internal::Rtt { gen_id, rtt }).is_err() {
                     return;
                 }
             }
-            Ok(Ok(Some(frame))) => {
+            Ok(Some(frame)) => {
                 if tx.send(Internal::Frame { gen_id, frame }).is_err() {
                     return;
                 }
             }
-            Ok(Ok(None)) => break "peer zamknął strumień".to_string(),
-            Ok(Err(e)) => break e.to_string(),
+            Ok(None) => break "peer zamknął strumień".to_string(),
+            Err(e) => break e.to_string(),
         }
     };
     let _ = tx.send(Internal::Closed { gen_id, reason });
@@ -702,6 +701,44 @@ mod tests {
         assert_eq!(backoff(2), Duration::from_secs(1));
         assert_eq!(backoff(5), Duration::from_secs(8));
         assert_eq!(backoff(40), Duration::from_secs(8));
+    }
+
+    #[test]
+    fn reader_accepts_slow_snapshot_but_closes_when_a_partial_frame_stalls() {
+        use tokio::io::AsyncWriteExt;
+
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let (mut far, near) = tokio::io::duplex(8192);
+                let (out_tx, _out_rx) = tmpsc::unbounded_channel();
+                let (int_tx, mut int_rx) = tmpsc::unbounded_channel();
+                let idle = Duration::from_millis(300);
+                let start = Instant::now();
+                tokio::spawn(reader(7, near, out_tx, int_tx, idle, start));
+                let snapshot = Frame::Snapshot {
+                    save: vec![1; 4096],
+                    last_pid: 3,
+                };
+                let bytes = crate::frame::encode(&snapshot).unwrap();
+                for chunk in bytes.chunks(512) {
+                    far.write_all(chunk).await.unwrap();
+                    time::sleep(Duration::from_millis(60)).await;
+                }
+                assert!(start.elapsed() > idle);
+                let Some(Internal::Frame { frame, .. }) = int_rx.recv().await else {
+                    panic!("nie odebrano powolnej migawki");
+                };
+                assert_eq!(frame, snapshot);
+
+                far.write_all(&bytes[..100]).await.unwrap();
+                let Some(Internal::Closed { reason, .. }) = int_rx.recv().await else {
+                    panic!("brak rozłączenia po zatrzymaniu transmisji");
+                };
+                assert!(reason.contains("brak odpowiedzi"), "{reason}");
+            });
     }
 
     /// Peer milczy (strumień otwarty, brak ramek): czytelnik zgłasza zerwanie po `dead_after`,

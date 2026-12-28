@@ -368,6 +368,11 @@ pub struct Frame {
 }
 
 impl Frame {
+    fn current_step(&self) -> Option<&Step> {
+        self.steps
+            .get(usize::from(self.pc).checked_sub(self.cost.len())?)
+    }
+
     /// Odróżnia ruch za żeton od obrotu właściciela oraz od zwykłej akcji.
     pub fn tractor_move(&self) -> bool {
         self.root
@@ -482,9 +487,7 @@ impl AbilityRuntime {
         let Some(Step::Repair {
             who,
             what: expected,
-        }) = usize::from(frame.pc)
-            .checked_sub(frame.cost.len())
-            .and_then(|pc| frame.steps.get(pc))
+        }) = frame.current_step()
         else {
             return false;
         };
@@ -1447,6 +1450,28 @@ pub fn usable(state: &GameState, ship: ObjectId, card: CardSlot) -> Vec<u8> {
             .is_ok()
         })
         .collect()
+}
+
+/// Zatwierdzony cel, którego właściciel odpowiada teraz na pytanie karty.
+/// Odtwarzamy go z bieżącego kroku również po ponownym połączeniu.
+pub fn choice_target(st: &GameState, player: PlayerId) -> Option<ObjectId> {
+    let f = st.abilities.runs.last()?;
+    let (who, Wait::Option(_)) = f.wait.as_ref()? else {
+        return None;
+    };
+    if *who != player {
+        return None;
+    }
+    let Step::ChooseBy(target @ ShipRef::Target(_), _) = f.current_step()? else {
+        return None;
+    };
+    eval::Env {
+        st,
+        src: f.src,
+        owner: f.owner,
+        ctx: &f.ctx,
+    }
+    .ship(*target)
 }
 
 /// Specyfikacja i środek pomiaru dla bieżącego wyboru, bez filtrowania celów.

@@ -91,7 +91,7 @@ impl Plugin for UiPlugin {
                 (
                     selection::arm_auto_next.before(GameSet),
                     (
-                        hotkeys::read_keys,
+                        hotkeys::read_keys.run_if(|game: Res<Game>| !game.joining()),
                         hotkeys::apply_cmds,
                         selection::auto_next_dial,
                     )
@@ -133,6 +133,12 @@ impl Plugin for UiPlugin {
 
     fn finish(&self, app: &mut App) {
         if self.gallery.is_none() {
+            // Do czasu pierwszej synchronizacji nie sterujemy lokalnym
+            // zapisem z poprzedniego połączenia ani pustym stołem gościa.
+            app.configure_sets(
+                EguiPrimaryContextPass,
+                UiPanels.run_if(|game: Res<Game>| !game.joining()),
+            );
             // Motyw (czcionki, styl) także w grze od UI.3; panele po układzie.
             app.add_systems(
                 EguiPrimaryContextPass,
@@ -190,7 +196,8 @@ fn compute_layout(world: &mut World) {
     let Some(ctx) = console::egui_ctx(world) else {
         return;
     };
-    let in_game = world.resource::<Game>().session.is_some();
+    let game = world.resource::<Game>();
+    let in_game = game.session.is_some() && !game.joining();
     let selected = world.resource::<Selected>().ship();
     let flags = LayoutFlags {
         journal: in_game

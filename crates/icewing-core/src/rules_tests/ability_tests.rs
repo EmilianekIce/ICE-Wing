@@ -228,6 +228,7 @@ fn abil_no_target_and_cancel_at_targets() {
 
 #[test]
 fn abil_choose_by_single_feasible_option_has_no_window() {
+    use rules::ability::choice_target;
     let p = prog(
         r#"(abilities: [(label: "Stress unless green", when: Setup, limit: Unlimited,
             targets: [(side: Enemy, range: Some((0, 2)))],
@@ -237,15 +238,28 @@ fn abil_choose_by_single_feasible_option_has_no_window() {
             ])])])"#,
     );
     let (mut g, [a, _, _, c, _]) = table(p, 0);
+    let targeted = Event::AbilityTargeted {
+        ship: a,
+        card: CardSlot::Pilot,
+        target: c,
+    };
     g.ok(HOST, use_(a, 0));
-    g.ok(HOST, inp(AbilityInput::Ships(vec![c])));
+    assert_eq!(choice_target(&g.s, GUEST), None);
+    let ev = g.ok(HOST, inp(AbilityInput::Ships(vec![c])));
     // Bez zielonego żetonu jedyna wykonalna opcja: stres od razu, bez okna.
+    assert!(ev.contains(&targeted));
+    assert_eq!(choice_target(&g.s, GUEST), None);
     assert_eq!(g.tok(c, Token::Stress), 1);
     assert!(g.s.abilities.runs.is_empty());
     // Ze skupieniem: wybiera właściciel celu (gość).
     g.give(c, Token::Focus, 1);
     g.ok(HOST, use_(a, 0));
     let ev = g.ok(HOST, inp(AbilityInput::Ships(vec![c])));
+    assert!(ev.contains(&targeted));
+    assert_eq!(choice_target(&g.s, HOST), None);
+    assert_eq!(choice_target(&g.s, GUEST), Some(c));
+    let restored = replay(GameState::new(GAME), &g.log).unwrap();
+    assert_eq!(choice_target(&restored, GUEST), Some(c));
     assert!(
         ev.iter()
             .any(|e| matches!(e, Event::AbilityWaiting { who, .. } if *who == GUEST))
@@ -255,6 +269,7 @@ fn abil_choose_by_single_feasible_option_has_no_window() {
         AbilityDeny::NotYourInput
     );
     g.ok(GUEST, inp(AbilityInput::Option(0)));
+    assert_eq!(choice_target(&g.s, GUEST), None);
     assert_eq!((g.tok(c, Token::Focus), g.tok(c, Token::Stress)), (0, 1));
 }
 
