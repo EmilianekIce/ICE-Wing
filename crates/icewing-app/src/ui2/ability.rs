@@ -683,6 +683,19 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
                                     }
                                 }
                             }
+                            Wait::Action { ship, .. } if let Some(([icewing_core::state::ActionKind::Evade], difficulty)) =
+                                super::action_bar::fixed_grant(st, *ship) => {
+                                ui.label(t::ship_label(st, *ship));
+                                if ui.add(button(Kind::Primary, "Perform Evade")
+                                    .sym(super::icons::Sym::Evade, th.difficulty(difficulty))).clicked() {
+                                    grant_action = Some(Action::PerformAction {
+                                        ship: *ship,
+                                        action: icewing_core::action::ShipAction::Evade,
+                                        difficulty,
+                                    });
+                                }
+                                choose(ui, "Skip Evade", Input::Done);
+                            }
                             Wait::Action {
                                 ship,
                                 grant: Grant::Pinpoint { .. },
@@ -706,11 +719,37 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
                                     }
                                 }
                             }
-                            Wait::Attack { ship, .. } | Wait::Action { ship, .. } => {
+                            Wait::Attack { ship, .. } => {
                                 ui.label(t::ship_label(st, *ship));
-                                if matches!(wait, Wait::Attack { .. }) {
+                                if let weapon @ super::console::Pick::CardAttack { card, .. } =
+                                    super::more::attack_pick(st, *ship)
+                                {
+                                    let name = t::card_name(st, *ship, CardSlot::Upgrade(card));
+                                    if cx.cs.pick == Some(weapon) {
+                                        ui.label(format!("Choose a target for {name}."));
+                                    } else {
+                                        ui.label(format!("Click {name} or use Attack, then choose a target."));
+                                    }
+                                } else {
                                     ui.label(t::CARD_ATTACK);
-                                } else if let Some(([icewing_core::state::ActionKind::Boost], difficulty)) =
+                                }
+                                choose(ui, "Skip bonus attack", Input::Done);
+                            }
+                            Wait::Action { ship, kinds, .. }
+                                if f.ctx.ev_other == Some(*ship)
+                                    && matches!(f.ctx.action, Some((icewing_core::state::ActionKind::Coordinate, _))) =>
+                            {
+                                ui.label(t::ship_label(st, *ship));
+                                if kinds.as_ref().is_some_and(Vec::is_empty) {
+                                    ui.label("The ships have no actions in common.");
+                                } else {
+                                    ui.label("Select this ship and choose an action under Fly → Actions.");
+                                }
+                                choose(ui, "Skip coordinated action", Input::Done);
+                            }
+                            Wait::Action { ship, .. } => {
+                                ui.label(t::ship_label(st, *ship));
+                                if let Some(([icewing_core::state::ActionKind::Boost], difficulty)) =
                                     super::action_bar::fixed_grant(st, *ship)
                                 {
                                     ui.label(t::MOVE_BOOST);

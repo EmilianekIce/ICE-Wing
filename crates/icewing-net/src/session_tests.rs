@@ -922,6 +922,7 @@ fn signal_kind(s: &Signal) -> u8 {
         Signal::Arrow { .. } => 2,
         Signal::Card { .. } => 3,
         Signal::Segment { .. } => 4,
+        Signal::AttackArc { .. } => 5,
     }
 }
 
@@ -930,14 +931,11 @@ fn signal_kind(s: &Signal) -> u8 {
 fn sample_signal(i: usize, salt: i32) -> Signal {
     let n = i32::try_from(i).unwrap() + salt;
     let id = u32::try_from(i % 4).unwrap() + 1;
-    match i % 5 {
+    let alternate = (i / 6).is_multiple_of(2);
+    match i % 6 {
         0 => Signal::Spot {
             x: n * 1000,
-            y: if i.is_multiple_of(2) {
-                i32::MAX
-            } else {
-                -n * 1000
-            },
+            y: if alternate { i32::MAX } else { -n * 1000 },
         },
         1 => Signal::Ship { ship: id },
         2 => Signal::Arrow {
@@ -946,17 +944,24 @@ fn sample_signal(i: usize, salt: i32) -> Signal {
         },
         3 => Signal::Card {
             ship: id,
-            card: if i.is_multiple_of(2) {
+            card: if alternate {
                 CardSlot::Pilot
             } else {
                 CardSlot::Upgrade(u8::try_from(i % 200).unwrap())
             },
         },
-        _ => Signal::Segment {
+        4 => Signal::Segment {
             ax: i32::MIN,
             ay: n,
             bx: -n,
             by: 400_000,
+        },
+        _ => Signal::AttackArc {
+            seq: i as u64,
+            preview: alternate.then_some(icewing_core::signal::ArcPreview::Attack {
+                ship: id,
+                weapon: Some(icewing_core::rules::Weapon::Card { card: 2 }),
+            }),
         },
     }
 }
@@ -1067,7 +1072,7 @@ fn signal_run(tag: &str, with_signals: bool) -> (u64, Digest, Vec<u8>, Vec<u8>) 
         assert_eq!(at_host, want_host, "host: treść, kolejność albo nadawca");
         for got in [&at_guest, &at_host] {
             let kinds: BTreeSet<u8> = got.iter().map(|(_, s)| signal_kind(s)).collect();
-            assert_eq!(kinds.len(), 5, "nie wszystkie rodzaje: {got:?}");
+            assert_eq!(kinds.len(), 6, "nie wszystkie rodzaje: {got:?}");
         }
         assert!(
             at_guest.iter().any(|(_, s)| matches!(

@@ -160,3 +160,76 @@ fn vizier_coordinates_then_thrawn_jams_after_the_target_acts() {
     assert_eq!(st.ships[&3].token_count(Token::Jam), 1);
     assert_eq!(replay(setup, &log).unwrap(), st);
 }
+
+#[test]
+#[ignore = "wymaga danych efektywnych (ICEWING_EFFECTIVE_DIR)"]
+fn squad_leader_costs_one_stress_on_both_sides_of_the_range_two_boundary() {
+    use icewing_core::{fair::dial_commit, geometry::Maneuver};
+    let data = data();
+    let mut setup = GameState::new(GameId([44; 16]));
+    spawn(
+        &mut setup,
+        &data,
+        Host,
+        r#"{"faction":"galacticempire","pilots":[
+        {"id":"blacksquadronace","ship":"tielnfighter","upgrades":{"talent":["squadleader"]}},
+        {"id":"soontirfel","ship":"tieininterceptor"}
+    ]}"#,
+    );
+    setup.ships.get_mut(&1).unwrap().pose = Pose::new(0, -120_000, 0);
+    let maneuver = Maneuver::straight(2);
+    let nonce = [0; 32];
+    setup.phase = Phase::Planning;
+    play(
+        &mut setup,
+        Action::DialCommit {
+            ship: 1,
+            commit: dial_commit(&maneuver, &nonce),
+        },
+    );
+    setup.phase = Phase::Activation;
+    for (x, in_range) in [(240_000, true), (240_001, false)] {
+        setup.ships.get_mut(&2).unwrap().pose = Pose::new(x, 0, 0);
+        let mut st = setup.clone();
+        let mut log = vec![
+            play(
+                &mut st,
+                Action::DialReveal {
+                    ship: 1,
+                    maneuver,
+                    nonce,
+                },
+            ),
+            play(&mut st, Action::ExecuteManeuver { ship: 1, maneuver }),
+        ];
+        let coordinates: Vec<_> = rules::available_actions(&st, 1)
+            .into_iter()
+            .filter(|e| e.kind == ActionKind::Coordinate.into())
+            .map(|e| e.color)
+            .collect();
+        assert_eq!(coordinates, [Red]);
+        let action = if in_range {
+            ShipAction::Coordinate { target: 2 }
+        } else {
+            ShipAction::CoordinateNoTarget
+        };
+        assert!(rules::validate_live(&st, Host, &perform(1, action, White)).is_err());
+        log.push(play(&mut st, perform(1, action, Red)));
+        assert_eq!(st.ships[&1].token_count(Token::Stress), 1);
+        assert_eq!(rules::action_required(&st), None);
+        let allowed = rules::available_actions(&st, 2);
+        if in_range {
+            assert!(allowed.iter().any(|e| e.kind == ActionKind::Focus.into()));
+            assert!(!allowed.iter().any(|e| e.kind == ActionKind::Boost.into()));
+            log.push(play(&mut st, perform(2, ShipAction::Focus, White)));
+            assert_eq!(st.ships[&2].token_count(Token::Focus), 1);
+        } else {
+            assert!(allowed.is_empty());
+            assert!(
+                rules::validate_live(&st, Host, &perform(2, ShipAction::Focus, White)).is_err()
+            );
+        }
+        assert!(st.abilities.waiting().is_none());
+        assert_eq!(replay(setup.clone(), &log).unwrap(), st);
+    }
+}

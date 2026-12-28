@@ -1,0 +1,12 @@
+// Each acknowledgement is sent only after the actual remote overlay matches.
+(steps: [
+    Camera(focus: (0.0, 0.0), heading: 180.0, pitch: 78.0, distance: 620.0),
+    WaitShips(1), Squad("uip-phantom.json"), WaitSeq(3),
+    Act(SetPose(object: 2, pose: (x: 0, y: 100000, heading: 180000))),
+    WaitSeq(6), LiveRules(true),
+    ExpectOverlay("bands"), ExpectBands([(Front,1), (Front,2), (Front,3)]),
+    Signal(Spot(x: -390000, y: 390000)),
+    ExpectOverlay("none"), Signal(Spot(x: -390000, y: 350000)),
+    ExpectOverlay("bands"), ExpectBands([(Front,1), (Front,2)]),
+    Signal(Spot(x: -390000, y: 310000)), PrintHash, Sleep(1500),
+])

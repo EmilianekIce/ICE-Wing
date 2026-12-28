@@ -1,0 +1,18 @@
+// Open the optional ship ability after a successful decloak.
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 75.0, distance: 620.0),
+    Squad("uip-phantom.json"), Guest(Squad("uip-nym-gunner.json")), WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: -120000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 120000, y: 120000, heading: 180000)))),
+    Act(SetPhase(phase: System, round: 1)),
+    Act(AddToken(ship: 1, token: Cloak)), WaitSeq(6), LiveRules(true),
+    OpenMenu(1), Sleep(200), ExpandMenu(all_moves: true, other: false),
+    ExpectRejected(ClickCard(ship: 1, slot: Pilot, pick: Some(0))),
+    Move(ship: 1, code: "cs"), WaitSeq(7),
+    ExpectToken(ship: 1, token: Cloak, count: 0),
+    ExpectToken(ship: 1, token: Evade, count: 0),
+    ClickCard(ship: 1, slot: Pilot, pick: Some(0)), WaitSeq(8),
+    Act(PerformAction(ship: 1, action: Evade, difficulty: White)), WaitSeq(9),
+    ExpectToken(ship: 1, token: Evade, count: 1),
+    PrintHash,
+])

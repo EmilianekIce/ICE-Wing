@@ -1,0 +1,23 @@
+// The same Attack command must switch from the primary to Dorsal Turret
+// only after the player clicks Veteran Turret Gunner. Same defender, range 2.
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, -20.0), heading: 0.0, pitch: 78.0, distance: 620.0),
+    Squad("uip-nym-gunner.json"), Guest(Squad("uip-empire.json")), WaitShips(4),
+    Act(SetPose(object: 1, pose: (x: 0, y: -100000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: -320000, y: -320000, heading: 180000)))),
+    Guest(Act(SetPose(object: 3, pose: (x: 0, y: 100000, heading: 180000)))),
+    Guest(Act(SetPose(object: 4, pose: (x: 320000, y: -320000, heading: 180000)))),
+    Act(SetPhase(phase: Engagement, round: 1)),
+    WaitSeq(7), LiveRules(true),
+    OpenMenu(1), Sleep(200), Key("Shift+A"), ExpectOverlay("bands"),
+    ExpectBands([(Front,1), (Front,2), (Front,3)]),
+    ClickTarget(3), WaitSeq(8),
+    CombatNext, ExpectAttackDice(3), Guest(CombatNext), CombatNext,
+    Guest(CombatNext), CombatNext, Guest(CombatNext),
+    CombatNext, Guest(CombatNext), CombatNext, Guest(CombatNext),
+    ClickCard(ship: 1, slot: Upgrade(0)),
+    ExpectOverlay("none"),
+    Key("Shift+A"), ExpectOverlay("bands"), ExpectBands([(Front,1), (Front,2)]),
+    ClickTarget(3), CombatNext, ExpectAttackDice(2),
+    PrintHash,
+])

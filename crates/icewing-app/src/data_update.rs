@@ -91,6 +91,15 @@ pub struct AppSettings {
     pub bomb_volume: Option<u8>,
     pub dice_volume: Option<u8>,
     pub token_volume: Option<u8>,
+    pub camera_controls: CameraControls,
+}
+
+/// Lokalny układ sterowania kamerą i kolidujących skrótów gry.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CameraControls {
+    #[default]
+    Tts,
+    Orbit,
 }
 
 /// Lokalny wygląd doku. Powiększenie zawsze pokazuje całą kartę.
@@ -239,6 +248,7 @@ impl Default for AppSettings {
             bomb_volume: None,
             dice_volume: None,
             token_volume: None,
+            camera_controls: CameraControls::default(),
         }
     }
 }
@@ -995,6 +1005,7 @@ mod tests {
             bomb_volume: Some(23),
             dice_volume: Some(54),
             token_volume: Some(0),
+            camera_controls: CameraControls::Orbit,
             dice: DiceSettings {
                 attack: DiceSkin::Crystal,
                 defense: DiceSkin::Marbled,
@@ -1025,6 +1036,7 @@ mod tests {
     fn old_settings_file_keeps_defaults_for_new_fields() {
         let old: AppSettings = ron::from_str("(check_updates: false)").unwrap();
         assert!(old.auto_update_app);
+        assert_eq!(old.camera_controls, CameraControls::Tts);
         assert_eq!(
             old,
             AppSettings {

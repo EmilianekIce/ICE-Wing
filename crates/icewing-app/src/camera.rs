@@ -1,16 +1,19 @@
-//! Własna kamera orbitalna: obrót prawym przyciskiem, przesuw środkowym, zoom kółkiem,
-//! klawisz `T` - widok z góry na całą matę, klawisz `F` (`UiCmd::FocusCamera`) - płynny dojazd
-//! środka obrotu do wybranego statku bez zmiany kąta i odległości (UI.7).
+//! TTS i Orbit korzystają z jednej kamery. Obrót prawym przyciskiem, przesuw środkowym,
+//! kółko, widok z góry (`T`) i dojazd do wybranego statku (`F`) działają w obu układach.
+//! TTS dodaje przesuw WASD, reset spacją i powiększanie pod kursorem.
 
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
 use bevy_egui::input::EguiWantsInput;
 
 use crate::coords::{MAT_SIZE_MM, core_mm_to_bevy};
-use crate::table::Ship;
+use crate::data_update::{AppSettings, CameraControls};
+use crate::game::Game;
+use crate::table::{DRAG_THRESHOLD_PX, Ship, cursor_on_table};
 use crate::ui2::anim::UiClock;
 use crate::ui2::theme;
 use icewing_core::geometry::ObjectId;
+use icewing_core::state::PlayerId;
 
 /// Pionowe pole widzenia kamery w radianach.
 pub const FOV_Y: f32 = std::f32::consts::FRAC_PI_4;
@@ -20,6 +23,8 @@ const MIN_DISTANCE: f32 = 60.0;
 const MAX_DISTANCE: f32 = 4000.0;
 const ROTATE_SPEED: f32 = 0.005;
 const ZOOM_STEP: f32 = 0.12;
+/// Przesunięcie w ciągu sekundy jako część bieżącej odległości kamery.
+const PAN_SPEED: f32 = 0.7;
 
 /// Tłumiony zoom w skali logarytmicznej. Kolejne impulsy dodają się
 /// do odległości docelowej, nawet gdy poprzedni jeszcze nie wygasł.
@@ -81,6 +86,34 @@ impl OrbitCamera {
             pitch: MAX_PITCH,
             distance: top_view_distance(),
         }
+    }
+
+    fn seat_view(top: bool, guest: bool) -> Self {
+        let mut view = if top {
+            Self::top_view()
+        } else {
+            Self::default()
+        };
+        if guest {
+            view.heading = std::f32::consts::PI;
+        }
+        view
+    }
+
+    /// Kierunki wzdłuż maty względem bieżącego obrotu, także z perspektywy gościa.
+    fn pan(&mut self, offset: Vec2) {
+        let (sin, cos) = self.heading.sin_cos();
+        let right = Vec3::new(cos, 0.0, sin);
+        let forward = Vec3::new(sin, 0.0, -cos);
+        self.focus += right * offset.x + forward * offset.y;
+    }
+
+    /// Jednoczesna zmiana odległości i środka kadru zachowuje rzut punktu pod kursorem.
+    fn zoom_to(&mut self, distance: f32, anchor: Option<Vec3>) {
+        if let Some(point) = anchor {
+            self.focus = self.focus.lerp(point, 1.0 - distance / self.distance);
+        }
+        self.distance = distance;
     }
 
     /// Ustawienie w jednostkach skryptu: ognisko w mm rdzenia, kąty w stopniach.
@@ -206,6 +239,51 @@ fn focus_ship(
     }
 }
 
+#[derive(Default)]
+struct CameraInput {
+    wheel: Zoom,
+    anchor: Option<Vec3>,
+    before_zoom: Option<OrbitCamera>,
+    middle_down: Option<Vec2>,
+}
+
+impl CameraInput {
+    /// Po przekroczeniu progu gest pozostaje przeciągnięciem nawet po powrocie na start.
+    fn middle_click(&mut self, mouse: &ButtonInput<MouseButton>, cursor: Option<Vec2>) -> bool {
+        if mouse.just_pressed(MouseButton::Middle) {
+            self.middle_down = cursor;
+        }
+        if let Some(start) = self.middle_down
+            && cursor.is_none_or(|p| p.distance(start) > DRAG_THRESHOLD_PX)
+        {
+            self.middle_down = None;
+        }
+        mouse.just_released(MouseButton::Middle) && self.middle_down.take().is_some()
+    }
+
+    fn toggle_zoom(&mut self, view: OrbitCamera, point: Option<Vec3>) -> Option<OrbitCamera> {
+        if let Some(previous) = self.before_zoom.take() {
+            return Some(previous);
+        }
+        let focus = point?;
+        self.before_zoom = Some(view);
+        Some(OrbitCamera {
+            focus,
+            distance: (view.distance / 3.0).max(MIN_DISTANCE),
+            ..view
+        })
+    }
+}
+
+fn wasd(keys: &ButtonInput<KeyCode>) -> Vec2 {
+    let down = |k| f32::from(keys.pressed(k));
+    Vec2::new(
+        down(KeyCode::KeyD) - down(KeyCode::KeyA),
+        down(KeyCode::KeyW) - down(KeyCode::KeyS),
+    )
+    .normalize_or_zero()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn orbit_input(
     mut commands: Commands,
@@ -218,13 +296,28 @@ fn orbit_input(
     window: Single<&Window>,
     time: Res<Time>,
     clock: Res<UiClock>,
-    mut zoom: Local<Zoom>,
-    mut cams: Query<(Entity, &mut OrbitCamera)>,
+    settings: Res<AppSettings>,
+    game: Res<Game>,
+    mut input: Local<CameraInput>,
+    mut cams: Query<(Entity, &mut OrbitCamera, &Camera, &GlobalTransform)>,
 ) {
-    let Ok((entity, mut cam)) = cams.single_mut() else {
+    let Ok((entity, mut cam, camera, transform)) = cams.single_mut() else {
         return;
     };
-    let pointer_free = !egui_input.wants_pointer_input();
+    let tts = settings.camera_controls == CameraControls::Tts;
+    let pointer_free = window.focused && !egui_input.wants_pointer_input();
+    let keyboard_free = window.focused
+        && !egui_input.wants_keyboard_input()
+        && !keys.any_pressed([
+            KeyCode::ControlLeft,
+            KeyCode::ControlRight,
+            KeyCode::ShiftLeft,
+            KeyCode::ShiftRight,
+            KeyCode::AltLeft,
+            KeyCode::AltRight,
+            KeyCode::SuperLeft,
+            KeyCode::SuperRight,
+        ]);
     // Przesunięcie kursora w układzie płótna uwzględnia DPI i skalowanie CSS.
     // Surowy ruch myszy pozostaje właściwy dla obrotu niezależnego od rozmiaru okna.
     #[cfg(target_arch = "wasm32")]
@@ -232,50 +325,90 @@ fn orbit_input(
     #[cfg(not(target_arch = "wasm32"))]
     let pan = motion.delta;
 
-    if keys.just_pressed(KeyCode::KeyT) && !egui_input.wants_keyboard_input() {
-        zoom.goal = None;
+    let top = keys.just_pressed(KeyCode::KeyT);
+    if keyboard_free && (top || tts && keys.just_pressed(KeyCode::Space)) {
+        *input = CameraInput::default();
         commands.entity(entity).remove::<FocusFly>();
-        *cam = OrbitCamera::top_view();
+        let guest = tts
+            && game
+                .session
+                .as_ref()
+                .is_some_and(|s| s.me() == PlayerId::Guest);
+        *cam = OrbitCamera::seat_view(top, guest);
         return;
     }
-    if zoom.goal.is_none()
-        && (!pointer_free
-            || (motion.delta == Vec2::ZERO && pan == Vec2::ZERO && scroll.delta.y == 0.))
-    {
-        return;
-    }
-    let delta = if pointer_free {
-        motion.delta
-    } else {
-        Vec2::ZERO
+    let point = || {
+        cursor_on_table(&window, camera, transform)
+            .map(|(_, p)| p)
+            .filter(|p| p.x.abs().max(p.z.abs()) <= MAT_SIZE_MM)
     };
-    if mouse.pressed(MouseButton::Right) && delta != Vec2::ZERO {
-        cam.heading += delta.x * ROTATE_SPEED;
-        cam.pitch += delta.y * ROTATE_SPEED;
+    if !tts {
+        input.anchor = None;
+        input.before_zoom = None;
+        input.middle_down = None;
     }
-    if pointer_free && mouse.pressed(MouseButton::Middle) && pan != Vec2::ZERO {
+    let cursor = if pointer_free {
+        window.cursor_position()
+    } else {
+        None
+    };
+    let click = tts && input.middle_click(&mouse, cursor);
+    if tts
+        && pointer_free
+        && (click || keyboard_free && keys.just_pressed(KeyCode::KeyZ))
+        && let Some(view) = input.toggle_zoom(*cam, point())
+    {
+        input.wheel.goal = None;
+        input.anchor = None;
+        commands.entity(entity).remove::<FocusFly>();
+        *cam = view;
+        return;
+    }
+    let mut view = *cam;
+    if pointer_free && mouse.pressed(MouseButton::Right) && motion.delta != Vec2::ZERO {
+        view.heading += motion.delta.x * ROTATE_SPEED;
+        view.pitch += motion.delta.y * ROTATE_SPEED;
+        input.anchor = None;
+    }
+    if pointer_free
+        && mouse.pressed(MouseButton::Middle)
+        && input.middle_down.is_none()
+        && pan != Vec2::ZERO
+    {
         // Przesuw "chwytający": punkt pod kursorem jedzie razem z myszą.
-        let mm_per_px = 2.0 * cam.distance * (FOV_Y / 2.0).tan() / window.height().max(1.0);
-        let right = Vec3::new(cam.heading.cos(), 0.0, cam.heading.sin());
-        let forward = Vec3::new(cam.heading.sin(), 0.0, -cam.heading.cos());
-        cam.focus += (-right * pan.x + forward * pan.y) * mm_per_px;
-        let half = MAT_SIZE_MM;
-        cam.focus.x = cam.focus.x.clamp(-half, half);
-        cam.focus.z = cam.focus.z.clamp(-half, half);
+        let mm_per_px = 2.0 * view.distance * (FOV_Y / 2.0).tan() / window.height().max(1.0);
+        view.pan(Vec2::new(-pan.x, pan.y) * mm_per_px);
+        input.anchor = None;
+    }
+    if tts && keyboard_free {
+        let dir = wasd(&keys);
+        if dir != Vec2::ZERO {
+            view.pan(dir * (PAN_SPEED * view.distance * time.delta_secs()));
+            input.anchor = None;
+            commands.entity(entity).remove::<FocusFly>();
+        }
     }
     let lines = match scroll.unit {
         MouseScrollUnit::Line => scroll.delta.y,
         MouseScrollUnit::Pixel => scroll.delta.y / 40.0,
     };
-    if pointer_free && lines != 0. || zoom.goal.is_some() {
-        cam.distance = zoom.step(
-            cam.distance,
-            if pointer_free { lines } else { 0. },
-            time.delta_secs(),
-            clock.instant(),
-        );
+    let lines = if pointer_free { lines } else { 0. };
+    if lines != 0. && tts {
+        input.anchor = point();
+        commands.entity(entity).remove::<FocusFly>();
     }
-    cam.clamp();
+    if lines != 0. || input.wheel.goal.is_some() {
+        let distance = input
+            .wheel
+            .step(view.distance, lines, time.delta_secs(), clock.instant());
+        view.zoom_to(distance, input.anchor);
+    }
+    if view != *cam {
+        view.focus.x = view.focus.x.clamp(-MAT_SIZE_MM, MAT_SIZE_MM);
+        view.focus.z = view.focus.z.clamp(-MAT_SIZE_MM, MAT_SIZE_MM);
+        view.clamp();
+        *cam = view;
+    }
 }
 
 fn apply_orbit(mut cams: Query<(&OrbitCamera, &mut Transform), Changed<OrbitCamera>>) {
@@ -364,6 +497,115 @@ mod tests {
         assert_eq!(a.step(at_rest, 1000., 0., true), MIN_DISTANCE);
         assert_eq!(a.step(at_rest, -1000., 0., true), MAX_DISTANCE);
         assert!(a.goal.is_none());
+    }
+
+    #[test]
+    fn tts_keys_pan_and_reset_while_orbit_keeps_the_original_commands() {
+        use crate::ui2::hotkeys::{UiCmd, UiCmds, read_keys};
+
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<AccumulatedMouseMotion>()
+            .init_resource::<AccumulatedMouseScroll>()
+            .init_resource::<EguiWantsInput>()
+            .init_resource::<Time>()
+            .init_resource::<UiClock>()
+            .init_resource::<AppSettings>()
+            .init_resource::<Game>()
+            .init_resource::<UiCmds>()
+            .add_systems(Update, (orbit_input, read_keys));
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(100));
+        app.world_mut()
+            .spawn((Window::default(), bevy::window::PrimaryWindow));
+        let camera = app
+            .world_mut()
+            .spawn((
+                OrbitCamera::default(),
+                Camera::default(),
+                Transform::default(),
+            ))
+            .id();
+        let mut frame = |mode: CameraControls, keys: &[KeyCode]| {
+            app.world_mut()
+                .resource_mut::<AppSettings>()
+                .camera_controls = mode;
+            let mut input = ButtonInput::default();
+            for key in keys {
+                input.press(*key);
+            }
+            app.insert_resource(input);
+            app.update();
+            let view = *app.world().get::<OrbitCamera>(camera).unwrap();
+            let commands = std::mem::take(&mut app.world_mut().resource_mut::<UiCmds>().0);
+            (view, commands)
+        };
+        use CameraControls::{Orbit, Tts};
+        use KeyCode::{KeyA, KeyW, ShiftLeft, Space};
+        let (panned, commands) = frame(Tts, &[KeyW, KeyA]);
+        assert!(panned.focus.x < 0. && panned.focus.z < 0. && commands.is_empty());
+        assert!((panned.focus.length() - PAN_SPEED * panned.distance * 0.1).abs() < 0.001);
+        assert_eq!(
+            frame(Tts, &[ShiftLeft, KeyA]),
+            (panned, vec![UiCmd::ArmAttack])
+        );
+        assert_eq!(
+            frame(Tts, &[ShiftLeft, Space]),
+            (panned, vec![UiCmd::Primary])
+        );
+        assert_eq!(frame(Orbit, &[KeyA]), (panned, vec![UiCmd::ArmAttack]));
+        assert_eq!(frame(Orbit, &[Space]), (panned, vec![UiCmd::Primary]));
+        assert_eq!(frame(Tts, &[Space]), (OrbitCamera::default(), vec![]));
+    }
+
+    #[test]
+    fn tts_guest_faces_the_correct_edge_and_pans_relative_to_the_screen() {
+        for top in [true, false] {
+            let mut guest = OrbitCamera::seat_view(top, true);
+            assert!((guest.heading - std::f32::consts::PI).abs() < 0.001);
+            guest.pan(Vec2::new(25., 50.));
+            assert!(close(guest.focus, Vec3::new(-25., 0., 50.)));
+        }
+    }
+
+    #[test]
+    fn tts_wheel_keeps_the_point_on_the_same_ray_and_quick_zoom_restores_the_view() {
+        let view = OrbitCamera::from_script((-40., 25.), 130., 45., 1100.);
+        let point = Vec3::new(155., 0., -89.);
+        let ray = |v: OrbitCamera| (point - v.transform().translation).normalize();
+        let mut wheel = view;
+        wheel.zoom_to(780., Some(point));
+        wheel.zoom_to(510., Some(point));
+        assert!(close(ray(view), ray(wheel)));
+        let mut input = CameraInput::default();
+        assert!(input.toggle_zoom(view, None).is_none());
+        let quick = input.toggle_zoom(view, Some(point)).unwrap();
+        assert_eq!(quick.focus, point);
+        assert!(quick.distance < view.distance);
+        assert_eq!(input.toggle_zoom(quick, None), Some(view));
+        let center = wheel.focus;
+        wheel.zoom_to(270., None);
+        assert_eq!(wheel.focus, center);
+    }
+
+    #[test]
+    fn tts_middle_drag_never_triggers_quick_zoom_on_release() {
+        let mut input = CameraInput::default();
+        let mut mouse = ButtonInput::default();
+        let start = Some(Vec2::new(50., 70.));
+        for drag in [true, false] {
+            mouse.press(MouseButton::Middle);
+            assert!(!input.middle_click(&mouse, start));
+            mouse.clear();
+            if drag {
+                assert!(!input.middle_click(&mouse, Some(Vec2::splat(35.))));
+            }
+            mouse.release(MouseButton::Middle);
+            assert_eq!(input.middle_click(&mouse, start), !drag);
+            mouse.clear();
+        }
     }
 
     #[test]

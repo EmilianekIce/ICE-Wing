@@ -50,6 +50,8 @@ pub(crate) use run::{
 };
 pub use run::{attack_grant, blocks_attack, grant_for};
 pub use steps_damage::{RepairChoices, repair_choices};
+pub use steps_dice::only_bonus_weapon;
+pub use steps_move::bank_decloak;
 
 /// Najwięcej ramek na stosie przebiegów (P-D14 pkt 4).
 pub const MAX_RUNS: usize = 16;

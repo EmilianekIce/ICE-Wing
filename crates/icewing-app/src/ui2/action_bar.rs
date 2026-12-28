@@ -21,7 +21,7 @@ use super::console::{self, ConsoleState, Ctx, Detail, Pick, SectionCx};
 use super::icons::Sym;
 use super::theme;
 use super::widgets::{self as w, Kind};
-use crate::game::Game;
+use crate::game::{Game, GameCmd};
 use crate::move_preview::{AlignPreview, AlignedMove, preview_result};
 use crate::ship_moves::{MoveGroup, MoveSet, move_groups};
 use crate::text as t;
@@ -51,7 +51,7 @@ pub struct BarItem {
     pub difficulty: Difficulty,
 }
 
-/// Karta zleca konkretny dopalacz lub akcję z wyborem celu. Czytamy zapis
+/// Karta zleca konkretny dopalacz, unik lub akcję z wyborem celu. Czytamy zapis
 /// karty dopiero w trakcie jej wykonania. Nie badamy legalności kierunków
 /// ani tego, czy daną akcję już wykonano. Inne rodzaje dopalacza, np.
 /// TurnBoost i BoostAlong, mają osobne szablony.
@@ -82,7 +82,7 @@ pub(super) fn fixed_grant(st: &GameState, id: ObjectId) -> Option<(&[ActionKind]
     else {
         return None;
     };
-    let fixed = matches!(kinds.as_slice(), [ActionKind::Boost])
+    let fixed = matches!(kinds.as_slice(), [ActionKind::Boost | ActionKind::Evade])
         || (!kinds.is_empty()
             && kinds
                 .iter()
@@ -264,6 +264,42 @@ fn target_only(e: &ActionError) -> bool {
     )
 }
 
+/// RR Coordinate. Po deklaracji gracz wybiera odbiorcę, a bez legalnego
+/// celu wysyłamy od razu próbę, którą ponownie sprawdzi sekwencer.
+pub fn arm_coordinate(
+    s: &icewing_net::Session,
+    cs: &mut ConsoleState,
+    ship: ObjectId,
+    difficulty: Difficulty,
+) -> Result<Option<Action>, String> {
+    let st = s.state();
+    let attempt = Action::PerformAction {
+        ship,
+        action: ShipAction::CoordinateNoTarget,
+        difficulty,
+    };
+    let policy = if s.is_live_game() {
+        rules::validate_live(st, s.me(), &attempt)
+    } else {
+        Ok(())
+    };
+    match policy.and_then(|_| rules::check(st, s.me(), &attempt)) {
+        Ok(()) => {
+            cs.pick = None;
+            Ok(Some(attempt))
+        }
+        Err(ActionError::CoordinateTargetRequired) => {
+            cs.pick = Some(Pick::Action {
+                ship,
+                kind: ActionKind::Coordinate,
+                difficulty,
+            });
+            Ok(None)
+        }
+        Err(e) => Err(t::rejected_action(st, &attempt, &e)),
+    }
+}
+
 /// Klik w pozycję paska (także `All actions` w `More`).
 pub fn click(cx: &mut Ctx, ship: ObjectId, it: BarItem, groups: &[MoveGroup]) {
     let s = cx.s;
@@ -285,6 +321,11 @@ pub fn click(cx: &mut Ctx, ship: ObjectId, it: BarItem, groups: &[MoveGroup]) {
             }
         }
         Item::Act(ActionKind::Slam) => arm_slam(cx.cs, cx.preview, ship, it.difficulty),
+        Item::Act(ActionKind::Coordinate) => match arm_coordinate(s, cx.cs, ship, it.difficulty) {
+            Ok(Some(a)) => cx.out.push(GameCmd::Propose(a)),
+            Ok(None) => {}
+            Err(message) => cx.toast(message),
+        },
         Item::Act(ActionKind::RotateArc) => {
             toggle_detail(cx, ship, Detail::RotateArc(it.difficulty))
         }
@@ -973,6 +1014,11 @@ mod tests {
         for (kinds, color, expected) in [
             ("Boost", Difficulty::White, vec![Item::Move(MoveSet::Boost)]),
             (
+                "Evade",
+                Difficulty::White,
+                vec![Item::Act(ActionKind::Evade)],
+            ),
+            (
                 "Coordinate",
                 Difficulty::White,
                 vec![Item::Act(ActionKind::Coordinate)],
@@ -1039,6 +1085,35 @@ mod tests {
     fn active_items(st: &GameState) -> Vec<BarItem> {
         let mut groups = move_groups(&crate::pack::Pack::default(), &st.ships[&1]);
         bar_items(st, 1, &mut groups)
+    }
+
+    #[test]
+    fn coordinate_failure_and_cost_fit_the_two_line_toast_at_720p() {
+        use crate::ui2::layout::{LayoutFlags, compute};
+        let flags = LayoutFlags {
+            dock: true,
+            console: true,
+            ..Default::default()
+        };
+        let width = compute(vec2(1280., 720.), flags).toasts.width();
+        let ctx = egui::Context::default();
+        ctx.set_fonts(theme::fonts(None));
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            let th = theme::of(ui);
+            let text_w = width - 2. * th.sp.md - 4.;
+            for (color, cost) in [
+                (Difficulty::Red, "+1 stress"),
+                (Difficulty::Purple, "-1 Force"),
+            ] {
+                let text = t::coordinate_failed(color);
+                assert!(text.contains(cost));
+                let galley =
+                    ui.painter()
+                        .layout(text.into(), th.body_strong(), th.col.text, text_w);
+                assert!(galley.rows.len() <= 2, "{text}");
+            }
+        });
+        output.textures_delta.clear();
     }
 
     #[test]

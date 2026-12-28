@@ -1016,6 +1016,18 @@ fn live_notifications(events: &[SessionEvent], me: PlayerId, toasts: &mut Vec<To
         }
         // Wynik jest wspólny, chociaż wpis RollReveal pochodzi od hosta.
         for event in events {
+            if entry.actor == me
+                && let Event::ActionFailed {
+                    action: icewing_core::action::ShipAction::CoordinateNoTarget,
+                    difficulty,
+                    ..
+                } = event
+            {
+                toasts.push(Toast {
+                    text: text::coordinate_failed(*difficulty).into(),
+                    left: TOAST_SECONDS,
+                });
+            }
             if let Event::MissionDrawn { scenario, draw, .. } = event {
                 toasts.push(Toast {
                     text: format!(

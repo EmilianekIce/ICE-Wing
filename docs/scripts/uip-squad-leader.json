@@ -1,0 +1,8 @@
+{
+  "name": "Squad Leader",
+  "faction": "galacticempire",
+  "pilots": [
+    {"id": "blacksquadronace", "ship": "tielnfighter", "upgrades": {"talent": ["squadleader"]}},
+    {"id": "soontirfel", "ship": "tieininterceptor"}
+  ]
+}

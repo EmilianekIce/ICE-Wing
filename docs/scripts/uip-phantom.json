@@ -1,0 +1,9 @@
+{
+  "name": "Stygium Array",
+  "faction": "galacticempire",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "pilots": [
+    {"id": "imdaartestpilot", "ship": "tiephphantom", "upgrades": {}}
+  ]
+}

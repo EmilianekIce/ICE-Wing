@@ -1,0 +1,19 @@
+// Odstęp dokładnie 200 mm. Soontir może wybrać Focus, ale nie Boost.
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, -20.0), heading: 0.0, pitch: 75.0, distance: 790.0),
+    Squad("uip-squad-leader.json"), Guest(Squad("uip-ability-fo.json")), WaitShips(3),
+    Act(SetPose(object: 1, pose: (x: -120000, y: -120000, heading: 0))),
+    Act(SetPose(object: 2, pose: (x: 120000, y: 0, heading: 0))),
+    Guest(Act(SetPose(object: 3, pose: (x: 0, y: 170000, heading: 180000)))),
+    Act(SetPhase(phase: Activation, round: 1)),
+    Dial(ship: 1, code: "s2"), Reveal(ship: 1), Move(ship: 1, code: "s2"),
+    OpenMenu(1), Sleep(120), ArmAction(ship: 1, action: Coordinate),
+    ExpectOverlay("limit"), ClickTarget(2), ExpectOverlay("none"),
+    ExpectToken(ship: 1, token: Stress, count: 1),
+    OpenMenu(2),
+    ExpectRejected(Act(PerformAction(ship: 2, action: Reposition(Boost(bearing: Straight, direction: None, speed: 1)), difficulty: White))),
+    Act(PerformAction(ship: 2, action: Focus, difficulty: White)),
+    ExpectToken(ship: 2, token: Focus, count: 1),
+    Act(Undo), ExpectToken(ship: 2, token: Focus, count: 0),
+    PrintHash,
+])

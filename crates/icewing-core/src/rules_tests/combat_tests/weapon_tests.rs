@@ -352,6 +352,57 @@ fn turret_ship(front_rear: bool) -> ShipCard {
 }
 
 #[test]
+fn xwa_veteran_gunner_selects_dorsal_only_after_the_primary() {
+    let mut gunner = upgrade("veteranturretgunner", 0, 0, false);
+    gunner.slot = "Gunner".into();
+    gunner.program = ron::from_str(
+        r#"(abilities: [(label: "Bonus turret attack", when: Event(AttackEnd, This),
+            cond: Attack(weapon: Primary),
+            steps: [BonusAttack(who: This, weapon: Any, arc: Some(Turret), fresh: Arc)])])"#,
+    )
+    .unwrap();
+    let mut dorsal = weapon_card(
+        "dorsalturret",
+        "Turret",
+        "Single Turret Arc",
+        2,
+        (1, 2),
+        0,
+        NONE,
+        0,
+        OnHit::Damage,
+    );
+    dorsal.attack.as_mut().unwrap().ordnance = false;
+    let mut attacker = armed(vec![dorsal, gunner]);
+    attacker.size = BaseSize::Medium;
+    let (mut g, ship, target) = duel_at_range_2(attacker, pilot(4, 3, 2, 9));
+    let bonus = |g: &G| rules::ability::only_bonus_weapon(&g.s, ship);
+    g.ok(HOST, engage(ship, target));
+    g.resolve_attack(true);
+    assert_eq!(bonus(&g), None);
+    g.ok(
+        HOST,
+        Action::UseCardAbility {
+            ship,
+            card: CardSlot::Upgrade(1),
+            ability: 0,
+        },
+    );
+    // Wskaźnik wieżyczki jest skierowany do przodu, ale to osobny łuk.
+    assert_eq!(bonus(&g), Some(Weapon::Card { card: 0 }));
+    assert!(matches!(
+        g.err(HOST, engage(ship, target)),
+        ActionError::AbilityDenied { .. }
+    ));
+    g.ok(HOST, fire(ship, target, 0));
+    assert!(g.attack().bonus);
+    assert_eq!(rules::attack_dice(&g.s), 2);
+    assert!(g.undo(HOST));
+    assert_eq!(bonus(&g), Some(Weapon::Card { card: 0 }));
+    assert_eq!(replay(GameState::new(GAME), &g.log).unwrap(), g.s);
+}
+
+#[test]
 fn xwa_turret_front_rear_only() {
     // Zdolność statku RZ-2 / TIE/rb / TIE/sf: "You can rotate your [Single Turret Arc]
     // indicator only to your [Front Arc] or [Rear Arc]."

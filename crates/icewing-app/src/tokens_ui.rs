@@ -149,12 +149,14 @@ impl Chip {
     }
 }
 
-/// Żetony statku oraz namierzenia na statek, przeszkodę lub urządzenie.
+/// Namierzenie w stanie należy do źródła (np. do przerzutu i Jam),
+/// na stole i paskach widnieje wyłącznie przy namierzonym obiekcie.
 pub fn chips(state: &GameState, id: ObjectId) -> Vec<Chip> {
     let mut out: Vec<Chip> = state
         .ship(id)
         .into_iter()
         .flat_map(|ship| &ship.tokens)
+        .filter(|(tok, _)| !matches!(tok, Token::Lock { .. }))
         .map(|(tok, n)| Chip {
             owner: id,
             color: rules::token_color(*tok),
@@ -604,7 +606,7 @@ mod tests {
     }
 
     #[test]
-    fn chips_show_tokens_and_red_lock_halves() {
+    fn locks_are_only_displayed_on_the_target() {
         let mut st = GameState::new(GameId([0; 16]));
         let mut a = ship(PlayerId::Host);
         a.tokens.insert(Token::Focus, 2);
@@ -614,18 +616,24 @@ mod tests {
         st.ships.insert(1, a);
         st.ships.insert(2, b);
         let c1 = chips(&st, 1);
-        assert_eq!(c1.len(), 2);
+        assert_eq!(c1.len(), 1);
         assert_eq!(c1[0].token, Some(Token::Focus));
         assert_eq!(c1[0].count, 2);
         assert_eq!(c1[0].shape, TokenShape::Circular);
-        assert_eq!(c1[1].token, Some(Token::Lock { target: 2 }));
-        assert_eq!(c1[1].color, TokenColor::Blue);
+        assert_eq!(st.ships[&1].token_count(Token::Lock { target: 2 }), 1);
         let c2 = chips(&st, 2);
         assert_eq!(c2.len(), 2);
         assert_eq!(c2[0].token, Some(Token::Ion));
         assert_eq!(c2[1].owner, 1);
         assert_eq!(c2[1].token, None);
         assert_eq!(c2[1].color, TokenColor::Red);
+        st.ships
+            .get_mut(&2)
+            .unwrap()
+            .tokens
+            .insert(Token::Lock { target: 1 }, 1);
+        assert_eq!(chips(&st, 1)[1].owner, 2);
+        assert_eq!(chips(&st, 2), c2);
     }
 
     #[test]
@@ -710,7 +718,7 @@ mod tests {
     }
 
     #[test]
-    fn both_lock_halves_name_source_and_target_and_use_the_correct_atlas_center() {
+    fn lock_on_target_names_both_ships_and_uses_the_correct_atlas_center() {
         let mut st = GameState::new(GameId([7; 16]));
         let mut a = ship(PlayerId::Host);
         a.name = "A".into();
@@ -721,18 +729,17 @@ mod tests {
         st.ships.insert(1, a);
         st.ships.insert(2, b);
         let names = t::PlayerNames::default();
-        let a = chips(&st, 1);
+        assert!(chips(&st, 1).is_empty());
         let b = chips(&st, 2);
-        let from = a[0].tip(&names, &st, 1);
-        assert_eq!(from, "Lock on Guest · #2 B\nFrom Host · #1 A");
-        assert_eq!(from, b[1].tip(&names, &st, 2));
+        assert_eq!(
+            b[1].tip(&names, &st, 2),
+            "Lock on Guest · #2 B\nFrom Host · #1 A"
+        );
         assert_eq!(b[0].tip(&names, &st, 2), "Focus\nGuest · #2 B");
-        for chip in [&a[0], &b[1]] {
-            let m = face_material(Handle::default(), true, chip.color);
-            assert_eq!(
-                m.uv_transform.transform_point2(Vec2::splat(0.5)),
-                Vec2::splat(0.41815)
-            );
-        }
+        let m = face_material(Handle::default(), true, b[1].color);
+        assert_eq!(
+            m.uv_transform.transform_point2(Vec2::splat(0.5)),
+            Vec2::splat(0.41815)
+        );
     }
 }

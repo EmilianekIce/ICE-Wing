@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::action::POSE_LIMIT;
 use crate::geometry::ObjectId;
+use crate::rules::{ArcKind, Weapon};
 
 /// Karta statku w nakładce kart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -29,6 +30,18 @@ pub enum CardSlot {
     Tractor,
 }
 
+/// Odbiorca liczy geometrię sam, z publicznego stanu gry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ArcPreview {
+    /// Brak wyboru broni oznacza automatyczny wybór podstawowej.
+    Attack {
+        ship: ObjectId,
+        weapon: Option<Weapon>,
+    },
+    /// Ręczny podgląd łuku w zakładce Measure podczas rozstawienia.
+    Setup { ship: ObjectId, arc: ArcKind },
+}
+
 /// Co wskazujemy. Współrzędne w mikrometrach, jak `Pose`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Signal {
@@ -42,6 +55,11 @@ pub enum Signal {
     Card { ship: ObjectId, card: CardSlot },
     /// Odcinek na stole (miarki).
     Segment { ax: i32, ay: i32, bx: i32, by: i32 },
+    /// Bieżący podgląd łuku albo jego zamknięcie. Nie zawiera wybranego celu.
+    AttackArc {
+        seq: u64,
+        preview: Option<ArcPreview>,
+    },
 }
 
 impl Signal {
@@ -120,5 +138,11 @@ mod tests {
         })
         .unwrap();
         assert_eq!(seg, vec![4, 0, 0, 0, 0]);
+        let close = postcard::to_stdvec(&Signal::AttackArc {
+            seq: 9,
+            preview: None,
+        })
+        .unwrap();
+        assert_eq!(close, vec![5, 9, 0]);
     }
 }

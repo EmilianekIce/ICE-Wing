@@ -103,8 +103,11 @@ fn action_bar_requires_targets_and_costs_and_respects_coordination() {
     c.bar.as_mut().unwrap().push(entry(Evade, Purple));
     let mut g = fixture(vec![c.clone()]);
     g.activate(1);
-    // Brak innego statku, przeszkód, urządzeń, amunicji i Mocy.
-    assert_eq!(rules::available_actions(&g.s, 1), [entry(Focus, White)]);
+    // Nawet bez odbiorcy wolno spróbować koordynacji.
+    assert_eq!(
+        rules::available_actions(&g.s, 1),
+        [entry(Coordinate, White), entry(Focus, White)]
+    );
     c.force = 1;
     let mut g = fixture(vec![c, ship(2, &[Focus, Evade])]);
     g.activate(1);
@@ -128,6 +131,87 @@ fn action_bar_requires_targets_and_costs_and_respects_coordination() {
     assert!(rules::available_actions(&g.s, 2).is_empty());
     g.activate(2);
     assert_eq!(rules::available_actions(&g.s, 2), [entry(Evade, White)]);
+}
+
+#[test]
+fn coordinate_without_a_target_spends_the_action_and_color_but_never_grants_a_link() {
+    for difficulty in [White, Red, Purple] {
+        let mut c = ship(1, &[]);
+        c.force = 1;
+        c.bar = Some(vec![
+            entry(Coordinate, difficulty),
+            BarEntry {
+                linked: true,
+                ..entry(Focus, White)
+            },
+            entry(Evade, White),
+        ]);
+        let mut g = fixture(vec![c]);
+        g.activate(1);
+        let attempt = Action::PerformAction {
+            ship: 1,
+            action: ShipAction::CoordinateNoTarget,
+            difficulty,
+        };
+        let before = g.s.clone();
+        let events = legal(&mut g, attempt.clone());
+        assert!(events.contains(&Event::ActionFailed {
+            ship: 1,
+            action: ShipAction::CoordinateNoTarget,
+            difficulty,
+        }));
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, Event::ActionPerformed { .. }))
+        );
+        assert!(g.s.ships[&1].actions.contains(&Coordinate));
+        assert_eq!(g.tok(1, Token::Stress), u16::from(difficulty == Red));
+        assert_eq!(g.cnt(1, Counter::Force), u16::from(difficulty != Purple));
+        assert_eq!(rules::action_required(&g.s), None);
+        assert!(rules::available_actions(&g.s, 1).is_empty());
+        refused(&g, attempt);
+        refused(&g, perform(1, ShipAction::Focus));
+        refused(&g, perform(1, ShipAction::Evade));
+        g.ok(GUEST, Action::Chat { text: "ok".into() });
+        assert!(g.undo(HOST));
+        assert_eq!(g.s.ships, before.ships);
+        assert_eq!(g.s.activation, before.activation);
+        assert_eq!(g.s.abilities, before.abilities);
+        assert_eq!(replay(GameState::new(GAME), &g.log).unwrap(), g.s);
+    }
+}
+
+#[test]
+fn coordinate_cannot_claim_failure_when_a_different_ship_is_in_range() {
+    let mut g = G::new();
+    g.squad_of(
+        HOST,
+        vec![ship(1, &[Coordinate]), ship(2, &[Focus]), ship(3, &[Evade])],
+    );
+    g.place(1, Pose::new(0, -80_000, 0));
+    g.place(2, Pose::new(240_000, 0, 0));
+    g.place(3, Pose::new(-240_001, 0, 0));
+    g.ok(
+        HOST,
+        Action::SetPhase {
+            phase: Phase::Activation,
+            round: 1,
+        },
+    );
+    g.dial(1, STRAIGHT);
+    g.activate(1);
+    assert_eq!(
+        g.err(HOST, perform(1, ShipAction::CoordinateNoTarget)),
+        ActionError::CoordinateTargetRequired
+    );
+    assert_eq!(
+        g.rule(HOST, perform(1, ShipAction::Coordinate { target: 3 })),
+        RuleError::ActionOutOfRange { ship: 1, target: 3 }
+    );
+    legal(&mut g, perform(1, ShipAction::Coordinate { target: 2 }));
+    legal(&mut g, perform(2, ShipAction::Focus));
+    assert_eq!(replay(GameState::new(GAME), &g.log).unwrap(), g.s);
 }
 
 #[test]

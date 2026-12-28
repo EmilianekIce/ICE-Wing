@@ -91,6 +91,9 @@ pub enum ShipAction {
     Slam(Maneuver),
     /// Akcja obrotu z kosztem koloru, osobno od ręcznego ustawiania wskaźnika.
     RotateArc(TurretFacing),
+    /// Próba koordynacji po pomiarze bez legalnego celu. Silnik sprawdza,
+    /// czy naprawdę nie można wybrać odbiorcy.
+    CoordinateNoTarget,
 }
 
 impl ShipAction {
@@ -105,7 +108,9 @@ impl ShipAction {
             ShipAction::Reinforce { .. } => ActionKind::Reinforce,
             ShipAction::Cloak => ActionKind::Cloak,
             ShipAction::Reload { .. } => ActionKind::Reload,
-            ShipAction::Coordinate { .. } => ActionKind::Coordinate,
+            ShipAction::Coordinate { .. } | ShipAction::CoordinateNoTarget => {
+                ActionKind::Coordinate
+            }
             ShipAction::Reposition(ActionMove::Boost { .. }) => ActionKind::Boost,
             ShipAction::Reposition(_) => ActionKind::BarrelRoll,
             ShipAction::Slam(_) => ActionKind::Slam,
@@ -1042,6 +1047,8 @@ pub enum ActionError {
     NoFacedownDamage { ship: ObjectId },
     /// Zdolność karty odrzucona (`UseCardAbility`, `AbilityInput`; krok P.13.1) z powodem.
     AbilityDenied { reason: AbilityDeny },
+    /// Po pomiarze koordynacji jest przynajmniej jeden legalny cel.
+    CoordinateTargetRequired,
 }
 
 impl From<RuleError> for ActionError {
@@ -1144,6 +1151,7 @@ impl fmt::Display for ActionError {
                 write!(f, "statek {ship} nie ma zakrytej karty uszkodzeń")
             }
             ActionError::AbilityDenied { reason } => write!(f, "zdolność karty: {reason:?}"),
+            ActionError::CoordinateTargetRequired => write!(f, "wybierz cel koordynacji w zasięgu"),
         }
     }
 }

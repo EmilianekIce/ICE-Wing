@@ -323,6 +323,18 @@ pub(crate) fn pay_die(
     apply(state, fx, f, f.src.ship, DiceOp::Spend { face, count })
 }
 
+/// Jedyna broń wskazana przez rozpatrywaną zdolność. Nie sprawdza celu,
+/// zasięgu ani kosztu. Gdy karta pozostawia wybór, decyduje gracz.
+pub fn only_bonus_weapon(state: &GameState, ship: ObjectId) -> Option<crate::rules::Weapon> {
+    let grant = super::run::attack_grant(state, ship)?;
+    let s = state.ship(ship)?;
+    let mut weapons = crate::rules::weapons(s)
+        .into_iter()
+        .filter(|(weapon, stats)| check_bonus(grant, s, *weapon, stats.arc, None).is_none());
+    let (weapon, _) = weapons.next()?;
+    weapons.next().is_none().then_some(weapon)
+}
+
 /// `Engage` z uprawnienia przebiegu (`Wait::Attack`): broń, cel, łuk i `fresh` zgodne z kartą
 /// (krok P.13.3). `None` = zgodne; inaczej powód odmowy.
 pub(crate) fn bonus_mismatch(
@@ -331,8 +343,20 @@ pub(crate) fn bonus_mismatch(
     target: ObjectId,
     weapon_choice: crate::rules::Weapon,
 ) -> Option<crate::action::AbilityDeny> {
+    let grant = super::run::attack_grant(state, ship)?;
+    let s = state.ship(ship)?;
+    let stats = crate::rules::weapon(s, weapon_choice)?;
+    check_bonus(grant, s, weapon_choice, stats.arc, Some(target))
+}
+
+fn check_bonus(
+    (src, w): (super::AbilityRef, &Wait),
+    s: &crate::state::Ship,
+    weapon_choice: crate::rules::Weapon,
+    weapon_arc: crate::rules::ArcKind,
+    target: Option<ObjectId>,
+) -> Option<crate::action::AbilityDeny> {
     use crate::action::AbilityDeny;
-    let (src, w) = super::run::attack_grant(state, ship)?;
     let Wait::Attack {
         weapon: wsel,
         target: want,
@@ -343,9 +367,7 @@ pub(crate) fn bonus_mismatch(
     else {
         return None;
     };
-    let s = state.ship(ship)?;
-    let stats = crate::rules::weapon(s, weapon_choice)?;
-    let used = combat::arc_sel(stats.arc);
+    let used = combat::arc_sel(weapon_arc);
     let weapon_ok = match (wsel, weapon_choice) {
         (WeaponSel::Any, _) => true,
         (WeaponSel::Primary, crate::rules::Weapon::Primary { .. }) => true,
@@ -366,7 +388,9 @@ pub(crate) fn bonus_mismatch(
     if !weapon_ok || !arc_ok {
         return Some(AbilityDeny::BadInput);
     }
-    if want.is_some_and(|t| t != target) {
+    if let (Some(wanted), Some(actual)) = (*want, target)
+        && wanted != actual
+    {
         return Some(AbilityDeny::BadTarget);
     }
     match fresh {
@@ -374,12 +398,12 @@ pub(crate) fn bonus_mismatch(
         Fresh::RepeatWeapon => s
             .attacks_round
             .last()
-            .is_none_or(|r| r.weapon != weapon_choice || r.target != target)
+            .is_none_or(|r| r.weapon != weapon_choice || target.is_some_and(|t| r.target != t))
             .then_some(AbilityDeny::BadInput),
         Fresh::Target => s
             .attacks_round
             .iter()
-            .any(|r| r.target == target)
+            .any(|r| Some(r.target) == target)
             .then_some(AbilityDeny::BadTarget),
         Fresh::Arc => s
             .attacks_round

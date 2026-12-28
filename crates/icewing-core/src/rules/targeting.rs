@@ -128,8 +128,8 @@ impl TurretFacing {
     }
 }
 
-/// Łuk z karty (pole `arc` w danych, np. `Front Arc`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+/// Łuk z karty (pole `arc` w danych, np. `Front Arc`). W sygnale podglądu od protokołu 33.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ArcKind {
     Front,
     Rear,

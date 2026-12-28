@@ -1,6 +1,6 @@
 //! Zakładki własnej eskadry nad konsolą i plakietki eskadry przeciwnika u góry (krok UI.4).
 //! Bez wybranego statku konsola jest schowana, a zakładki leżą przy dolnej krawędzi; klik
-//! w zakładkę wybiera statek i konsola wysuwa się od dołu razem z zakładkami (P-D2, region
+//! w zakładkę wybiera statek. Gracz może zwinąć konsolę niezależnie od wyboru (P-D2, region
 //! `Layout::squad_tabs` liczy się z animowanej wysokości konsoli).
 //!
 //! Decyzje użytkownika (bramka UI.1, wiążące): statek przedstawia się inicjatywą w kolorze
@@ -19,7 +19,7 @@ use icewing_core::geometry::ObjectId;
 use icewing_core::state::{GameState, Phase, PlayerId};
 
 use super::card_dock::CardsUi;
-use super::console::{stats, token_syms};
+use super::console::{ConsoleState, can_collapse, stats, token_syms};
 use super::icons::Sym;
 use super::layout::Layout;
 use super::selection::{self, Selected};
@@ -31,7 +31,7 @@ use crate::text as t;
 
 /// Szerokości własnych zakładek i plakietek przeciwnika.
 const TAB_MAX_W: f32 = 200.0;
-const TAB_MIN_W: f32 = 76.0;
+const TAB_MIN_W: f32 = 72.0;
 const TAB_GAP: f32 = 4.0;
 const PLATE_MAX_W: f32 = 172.0;
 const PLATE_MIN_W: f32 = 112.0;
@@ -41,6 +41,33 @@ fn tab_width(width: f32, count: usize) -> f32 {
     ((width - TAB_GAP * (n - 1.)) / n)
         .floor()
         .clamp(TAB_MIN_W, TAB_MAX_W)
+}
+
+/// Strzałka poza przewijanym pasem pozostaje w zasięgu nawet przy ośmiu statkach.
+fn split_tabs(mut strip: Rect) -> (Rect, Rect) {
+    let side = theme::get().size.control_h.min(strip.width());
+    let button = Rect::from_min_size(
+        pos2(strip.right() - side, strip.bottom() - side - TAB_GAP),
+        egui::Vec2::splat(side),
+    );
+    strip.max.x = (button.left() - TAB_GAP).max(strip.left());
+    (strip, button)
+}
+
+fn console_toggle(ctx: &egui::Context, rect: Rect, collapsed: &mut bool) {
+    area(ctx, "ui2_console_toggle", rect, |ui| {
+        let th = theme::of(ui);
+        ui.painter()
+            .rect_filled(rect, th.control_radius(), th.col.raised);
+        let (glyph, tip) = if *collapsed {
+            (Glyph::ChevronUp, t::SHOW_SHIP_CONTROLS)
+        } else {
+            (Glyph::ChevronDown, t::HIDE_SHIP_CONTROLS)
+        };
+        if w::icon_button(ui, glyph, tip).clicked() {
+            *collapsed = !*collapsed;
+        }
+    });
 }
 
 /// W bardzo wąskim oknie lub przy dużym powiększeniu zostają kółko
@@ -78,6 +105,7 @@ pub fn squad_ui(
     selected: Res<Selected>,
     mut select: ResMut<SelectGameShip>,
     mut cards: ResMut<CardsUi>,
+    mut console: ResMut<ConsoleState>,
     mut last_tab: Local<(Option<ObjectId>, f32)>,
 ) -> Result {
     let Some(s) = game.session.as_ref() else {
@@ -149,8 +177,13 @@ pub fn squad_ui(
     };
     // Własne zakładki nad konsolą (przy schowanej: przy dolnej krawędzi).
     let own = selection::own_tab_order(st, me);
+    let mut rect = layout.squad_tabs;
+    if current.is_some_and(|id| st.ship(id).is_some() && can_collapse(st, id)) {
+        let (tabs, toggle) = split_tabs(rect);
+        console_toggle(&ctx, toggle, &mut console.collapsed);
+        rect = tabs;
+    }
     if cards.own_open && !own.is_empty() {
-        let rect = layout.squad_tabs;
         let gap = TAB_GAP;
         let n = own.len() as f32;
         let tab_w = tab_width(rect.width(), own.len());
@@ -325,6 +358,48 @@ mod tests {
     use crate::ui2::layout::{self, LayoutFlags};
 
     #[test]
+    fn ship_controls_collapse_and_reopen_from_the_moving_bottom_strip() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, true, None);
+        let size = vec2(1280., 720.);
+        let mut collapsed = false;
+        for expected in [true, false] {
+            let layout = layout::compute(
+                size,
+                LayoutFlags {
+                    dock: true,
+                    console: !collapsed,
+                    ..default()
+                },
+            );
+            let (_, toggle) = split_tabs(layout.squad_tabs);
+            let mut frame = |events| {
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(layout.screen),
+                        events,
+                        ..default()
+                    },
+                    |_| console_toggle(&ctx, toggle, &mut collapsed),
+                );
+                output.textures_delta.clear();
+            };
+            let pos = toggle.center();
+            let click = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(vec![]);
+            frame(vec![egui::Event::PointerMoved(pos)]);
+            frame(vec![click(true)]);
+            frame(vec![click(false)]);
+            assert_eq!(collapsed, expected);
+        }
+    }
+
+    #[test]
     fn eight_tabs_fit_with_cards_open_and_still_scroll_on_tiny_screens() {
         let ctx = egui::Context::default();
         theme::apply(&ctx, true, None);
@@ -373,7 +448,9 @@ mod tests {
                     ..Default::default()
                 },
             );
-            let available = layout.squad_tabs.width();
+            let (tabs, toggle) = split_tabs(layout.squad_tabs);
+            assert!(layout.squad_tabs.contains_rect(toggle) && tabs.right() < toggle.left());
+            let available = tabs.width();
             let last = frame(available, vec![]);
             assert!(last.right() <= available, "screen {width}: {last:?}");
         }

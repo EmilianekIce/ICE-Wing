@@ -40,6 +40,7 @@ use super::icons::Sym;
 use super::layout::Layout;
 use super::theme;
 use super::widgets::{self as w, Unit};
+use crate::data_update::{AppSettings, CameraControls};
 use crate::game::{Game, GameCmd, GameInbox, TOAST_SECONDS, Toast};
 use crate::move_preview::AlignPreview;
 use crate::pack::Pack;
@@ -248,6 +249,8 @@ impl TargetClick {
 #[derive(Resource, Debug, Default)]
 pub struct ConsoleState {
     pub tab: Tab,
+    /// Zwinięta przez gracza. Wybór statku i zawartość zakładek pozostają aktywne.
+    pub collapsed: bool,
     /// Zakładka ostatnio wybrana przez gracza (domyślna poza Planning/Activation/Engagement).
     pub last_used: Tab,
     view: Option<View>,
@@ -267,7 +270,7 @@ pub struct ConsoleState {
     pub picked: Option<(ObjectId, Maneuver)>,
     pub detail: Option<(ObjectId, Detail)>,
     pub(super) action_menu: Option<std::sync::Arc<super::action_bar::ActionMenu>>,
-    /// Klawisze konsoli z tej klatki (`Space`, `A`, `Esc`).
+    /// Polecenia konsoli z tej klatki (tarcza, atak, anulowanie).
     pub keys: Vec<UiCmd>,
     pub(crate) ability: super::ability::Picking,
     /// Kliknięte cele na stole (wrzuca `table.rs`).
@@ -436,6 +439,7 @@ pub fn next_tab(cur: Tab, last_used: Tab, prev: Option<View>, now: Option<View>,
 /// Gra i stan konsoli w czasie rysowania sekcji; polecenia i komunikaty idą po rysowaniu.
 pub struct Ctx<'a> {
     pub s: &'a Session,
+    pub controls: CameraControls,
     pub names: &'a t::PlayerNames,
     pub cs: &'a mut ConsoleState,
     pub pack: &'a Pack,
@@ -488,6 +492,7 @@ pub fn with_ctx<R>(world: &mut World, f: impl FnOnce(&mut Ctx) -> R) -> Option<R
                 let pack = world.resource::<Pack>();
                 let mut cx = Ctx {
                     s,
+                    controls: world.resource::<AppSettings>().camera_controls,
                     names: &game.names,
                     cs: &mut cs,
                     pack,
@@ -579,14 +584,25 @@ fn table_selection(world: &World) -> Option<ObjectId> {
         .and_then(|s| s.game)
 }
 
-/// Konsola widoczna (P-D2, flaga układu `console`): wybrany statek, który jest w grze, albo
-/// aktywny widok zastępujący (także bez wybranego statku).
+/// Rozliczenie ataku zajmuje konsolę. Akcja lub atak przyznane przez kartę
+/// mogą wymagać jej przycisków po wybraniu odpowiedniego statku.
+pub(super) fn can_collapse(st: &GameState, id: ObjectId) -> bool {
+    use rules::ability::Wait;
+    st.attack.is_none()
+        && !matches!(
+            st.abilities.runs.last().and_then(|f| f.wait.as_ref()),
+            Some((_, Wait::Action { ship, .. } | Wait::Attack { ship, .. })) if *ship == id
+        )
+}
+
+/// Widok zastępujący ma pierwszeństwo, także bez wyboru lub po zwinięciu.
 pub fn shown(world: &World) -> bool {
+    let collapsed = world.resource::<ConsoleState>().collapsed;
     let ship = table_selection(world).is_some_and(|id| {
         world
             .resource::<Game>()
             .state()
-            .is_some_and(|st| st.ship(id).is_some())
+            .is_some_and(|st| st.ship(id).is_some() && (!collapsed || !can_collapse(st, id)))
     });
     ship || world
         .get_resource::<ConsoleTakeovers>()
@@ -753,7 +769,7 @@ fn prepare(cx: &mut Ctx, selected: Option<ObjectId>, pending_select: bool) -> Op
             }
             UiCmd::ArmAttack => {
                 if let Some(id) = ship {
-                    super::more::arm_weapon(cx, Pick::Attack(id));
+                    super::more::arm_weapon(cx, super::more::attack_pick(st, id));
                 }
             }
             UiCmd::Cancel => {
@@ -1371,8 +1387,11 @@ mod tests {
         .unwrap();
         let ship = st.ships.get_mut(&1).unwrap();
         ship.card = Some(testships::test_card("Test", 3, &["Double Turret Arc"]));
-        for target in 2..20 {
-            ship.tokens.insert(Token::Lock { target }, 1);
+        for source in 2..20 {
+            let mut other = st.ships[&1].clone();
+            other.owner = PlayerId::Guest;
+            other.tokens.insert(Token::Lock { target: 1 }, 1);
+            st.ships.insert(source, other);
         }
         let ctx = egui::Context::default();
         ctx.set_fonts(theme::fonts(None));
@@ -1504,7 +1523,7 @@ mod tests {
 
     #[test]
     fn higher_priority_takeover_wins() {
-        let world = World::new();
+        let mut world = World::new();
         let mut t = ConsoleTakeovers::default();
         assert!(t.active(&world).is_none());
         let mk = |id, priority, active: fn(&World) -> bool| Takeover {
@@ -1518,6 +1537,15 @@ mod tests {
         t.add(mk("off", 50, |_| false));
         t.add(mk("same", 9, |_| true));
         assert_eq!(t.active(&world).map(|x| x.id), Some("high"));
+        world.insert_resource(Selection::default());
+        world.insert_resource(ConsoleState {
+            collapsed: true,
+            ..default()
+        });
+        assert!(!shown(&world));
+        world.insert_resource(t);
+        assert!(shown(&world));
+        assert!(world.resource::<ConsoleState>().collapsed);
     }
 
     #[test]

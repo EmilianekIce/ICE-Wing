@@ -233,7 +233,7 @@ pub(crate) fn longer_slam(m: &mut Maneuver) {
     }
 }
 
-pub(crate) fn bank_decloak(state: &GameState, id: ObjectId) -> bool {
+pub fn bank_decloak(state: &GameState, id: ObjectId) -> bool {
     state.ship(id).is_some_and(|s| {
         hooks::last(state, id, s, |h| (*h == Hook::BankDecloak).then_some(())).is_some()
     })

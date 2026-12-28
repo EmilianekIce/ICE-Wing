@@ -1,0 +1,14 @@
+// Pair with uip-arc-guest.ron. Guest acknowledges the primary arc and its
+// cancellation before the host previews Dorsal Turret. Nothing is declared.
+(host: true, steps: [
+    Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 78.0, distance: 620.0),
+    Squad("uip-nym-gunner.json"), WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: -100000, heading: 0))),
+    WaitSeq(4), Act(AddToken(ship: 1, token: Lock(target: 2))),
+    Act(SetPhase(phase: Engagement, round: 1)), WaitSeq(6), LiveRules(true),
+    OpenMenu(1), Sleep(200), Key("Shift+A"),
+    ExpectOverlay("bands"), ExpectBands([(Front,1), (Front,2), (Front,3)]),
+    WaitPointers(1), Key("Esc"), ExpectOverlay("none"), WaitPointers(2),
+    ClickCard(ship: 1, slot: Upgrade(1)), ExpectOverlay("bands"),
+    ExpectBands([(Front,1), (Front,2)]), WaitPointers(3), PrintHash, Sleep(1500),
+])

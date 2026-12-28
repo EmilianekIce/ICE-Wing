@@ -9,6 +9,7 @@
 # -Obstacles dodaje wybor z obu list XWS, rzut i rozstawienie szesciu przeszkod.
 # -FromSetup importuje obie listy ze zwyklymi zasadami i oddaje graczom rozstawienie.
 # -Chat sprawdza rozmowe i dwie maty hosta przy roznych ustawieniach graczy.
+# -ArcPreview sprawdza podglad luku, anulowanie i przelaczenie na Dorsal Turret.
 param(
     [string]$Exe = (Join-Path $PSScriptRoot '../../target/debug/icewing.exe'),
     [string]$Pack = (Join-Path $PSScriptRoot '../../pack'),
@@ -16,6 +17,7 @@ param(
     [switch]$Capture,
     [switch]$FromSetup,
     [switch]$Chat,
+    [switch]$ArcPreview,
     [switch]$Obstacles,
     [switch]$Devices,
     [switch]$Buoys,
@@ -26,8 +28,8 @@ param(
     [switch]$Detonations
 )
 $ErrorActionPreference = 'Stop'
-if (([int]$Chat.IsPresent + [int]$FromSetup.IsPresent + [int]$RazorCrest.IsPresent + [int]$Docking.IsPresent + [int]$Commandos.IsPresent + [int]$Buoys.IsPresent + [int]$Remotes.IsPresent + [int]$Devices.IsPresent + [int]$Obstacles.IsPresent + [int]$Detonations.IsPresent) -gt 1) {
-    throw 'Choose only one of -Chat, -FromSetup, -RazorCrest, -Docking, -Commandos, -Buoys, -Remotes, -Devices, -Obstacles and -Detonations.'
+if (([int]$ArcPreview.IsPresent + [int]$Chat.IsPresent + [int]$FromSetup.IsPresent + [int]$RazorCrest.IsPresent + [int]$Docking.IsPresent + [int]$Commandos.IsPresent + [int]$Buoys.IsPresent + [int]$Remotes.IsPresent + [int]$Devices.IsPresent + [int]$Obstacles.IsPresent + [int]$Detonations.IsPresent) -gt 1) {
+    throw 'Choose only one of -ArcPreview, -Chat, -FromSetup, -RazorCrest, -Docking, -Commandos, -Buoys, -Remotes, -Devices, -Obstacles and -Detonations.'
 }
 $app = (Resolve-Path -LiteralPath $Exe).Path
 $packDir = (Resolve-Path -LiteralPath $Pack).Path
@@ -44,6 +46,9 @@ if ($FromSetup) {
 } elseif ($Chat) {
     $scenario = 'training-chat'
     $seq = 8
+} elseif ($ArcPreview) {
+    $scenario = 'uip-arc'
+    $seq = 6
 }
 foreach ($role in 'host','guest') {
     $scriptFile = Join-Path $PSScriptRoot "$scenario-$role.ron"
@@ -78,7 +83,7 @@ foreach ($role in 'host','guest') {
         # Obie strony musza zdazyc z PrintHash takze przy kompilacji grafiki.
         # W -Chat oba skrypty czekaja po PrintHash. Zrzucamy oba stoly
         # od razu po skryptach, dopoki obaj gracze sa polaczeni.
-        $frame = if ($Chat) { '90' } elseif ($role -eq 'host') { '1200' } else { '1400' }
+        $frame = if ($Chat -or $ArcPreview) { '90' } elseif ($role -eq 'host') { '1200' } else { '1400' }
         $options += @('--size','1280x720','--exit-after',$frame,'--screenshot',('"{0}.png"' -f $dir))
         $launch.WindowStyle = 'Hidden'
     } else {

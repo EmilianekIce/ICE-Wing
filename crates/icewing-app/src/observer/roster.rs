@@ -441,6 +441,9 @@ fn resources(ship: &Ship) -> Vec<w::UnitGroup> {
 fn token_counts(row: &Row<'_>) -> Vec<(Sym, u16)> {
     let mut groups = std::collections::BTreeMap::<Sym, u16>::new();
     for (token, n) in &row.ship.tokens {
+        if matches!(token, icewing_core::state::Token::Lock { .. }) {
+            continue;
+        }
         let entry = groups.entry(Sym::token(token)).or_default();
         *entry = entry.saturating_add(*n);
     }

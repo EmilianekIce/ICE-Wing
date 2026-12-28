@@ -11,7 +11,7 @@ use super::hotkeys::{self, Panel, UiCmd};
 use super::settings::SettingsFile;
 use super::theme::{self, Theme};
 use super::widgets::{self as w, Glyph};
-use crate::data_update::AppSettings;
+use crate::data_update::{AppSettings, CameraControls};
 use crate::game::Game;
 use crate::text as t;
 
@@ -36,7 +36,7 @@ pub fn describe(cmd: UiCmd) -> &'static str {
 
 /// Wiersze ściągi z tabeli klawiszy: `1`..`8` jako jeden wiersz `1-8`, drugi klawisz tego
 /// samego polecenia (`NumpadEnter`) pominięty.
-pub fn key_rows() -> Vec<(String, &'static str)> {
+pub fn key_rows(mode: CameraControls) -> Vec<(String, &'static str)> {
     let mut rows: Vec<(String, &'static str)> = Vec::new();
     let mut seen: Vec<UiCmd> = Vec::new();
     let digits: Vec<&str> = hotkeys::BINDINGS
@@ -44,7 +44,7 @@ pub fn key_rows() -> Vec<(String, &'static str)> {
         .filter(|b| matches!(b.cmd, UiCmd::SelectOwn(_)))
         .map(|b| b.name)
         .collect();
-    for b in hotkeys::BINDINGS {
+    for b in hotkeys::bindings(mode) {
         match b.cmd {
             UiCmd::SelectOwn(_) => {
                 if !seen.iter().any(|c| matches!(c, UiCmd::SelectOwn(_))) {
@@ -92,7 +92,11 @@ fn row(ui: &mut Ui, th: &Theme, key: &str, what: &str, key_w: f32) {
 }
 
 /// Okno ściągi.
-pub fn help_window(mut contexts: EguiContexts, mut overlays: ResMut<Overlays>) -> Result {
+pub fn help_window(
+    mut contexts: EguiContexts,
+    mut overlays: ResMut<Overlays>,
+    settings: Res<AppSettings>,
+) -> Result {
     if !overlays.help {
         return Ok(());
     }
@@ -119,13 +123,18 @@ pub fn help_window(mut contexts: EguiContexts, mut overlays: ResMut<Overlays>) -
         ui.columns(2, |cols| {
             cols[0].spacing_mut().item_spacing.y = th.sp.xs;
             w::caption(&mut cols[0], t::HELP_KEYS);
-            for (k, what) in key_rows() {
-                row(&mut cols[0], th, &k, what, 84.0);
+            for (k, what) in key_rows(settings.camera_controls) {
+                row(&mut cols[0], th, &k, what, 96.0);
             }
             cols[1].spacing_mut().item_spacing.y = th.sp.xs;
             w::caption(&mut cols[1], t::HELP_MOUSE);
             for (k, what) in t::MOUSE_HELP {
                 row(&mut cols[1], th, k, what, 120.0);
+            }
+            if settings.camera_controls == CameraControls::Tts {
+                for (k, what) in t::TTS_HELP {
+                    row(&mut cols[1], th, k, what, 120.0);
+                }
             }
         });
     });
@@ -142,7 +151,16 @@ mod tests {
 
     #[test]
     fn rows_cover_every_command_once() {
-        let rows = key_rows();
+        let rows = key_rows(CameraControls::Tts);
+        assert!(
+            rows.iter()
+                .any(|r| r.0 == "Shift+A" && r.1 == t::KEY_ATTACK)
+        );
+        assert!(
+            key_rows(CameraControls::Orbit)
+                .iter()
+                .any(|r| r.0 == "A" && r.1 == t::KEY_ATTACK)
+        );
         assert_eq!(rows[0].0, "1-8");
         assert_eq!(rows.iter().filter(|r| r.1 == t::KEY_SELECT_OWN).count(), 1);
         assert_eq!(rows.iter().filter(|r| r.1 == t::KEY_NEXT_PHASE).count(), 1);

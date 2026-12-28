@@ -38,7 +38,7 @@ pub(crate) mod models;
 pub(crate) mod turrets;
 
 /// Ruch kursora (px), po którym wciśnięty przycisk zaczyna przeciąganie.
-const DRAG_THRESHOLD_PX: f32 = 5.0;
+pub(crate) const DRAG_THRESHOLD_PX: f32 = 5.0;
 /// Obrót statku klawiszem Q/E w czasie przeciągania (stopnie).
 const DRAG_ROTATE_DEG: f32 = 15.0;
 /// Po tylu sekundach poza z przeciągania ustępuje stanowi, jeśli nic już nie czeka na `Commit`.
@@ -1143,7 +1143,7 @@ fn drive_game_poses(
 }
 
 /// Kursor i punkt stołu (Bevy, wierzch maty `scene::MAT_SURFACE_Y`) pod nim.
-fn cursor_on_table(
+pub(crate) fn cursor_on_table(
     window: &Window,
     camera: &Camera,
     cam: &GlobalTransform,

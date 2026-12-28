@@ -222,7 +222,7 @@ pub fn primary(s: &Session, id: ObjectId) -> Option<(String, Action)> {
     }
 }
 
-/// Wykonanie przycisku głównego (klik albo `Space`): odsłonięcie idzie przez sekret sesji.
+/// Wykonanie przycisku głównego (klik albo skrót): odsłonięcie idzie przez sekret sesji.
 pub fn run_primary(cx: &mut Ctx, id: ObjectId) {
     let Some((_, a)) = primary(cx.s, id) else {
         return;
@@ -333,15 +333,16 @@ pub fn status_and_primary(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
     {
         // `Execute 3` + symbol manewru (pełna nazwa w podpowiedzi): długie nazwy, np.
         // "3 Segnor's loop (turn) left", nachodziłyby na zakładki.
+        let key = super::hotkeys::hint(cx.controls, super::hotkeys::UiCmd::Primary);
         let resp = match &a {
             Action::ExecuteManeuver { maneuver, .. } => ui
                 .add(
                     w::button(Kind::Primary, &label)
                         .sym_after(Sym::maneuver(maneuver), th.col.on_accent)
-                        .key("Space"),
+                        .key(key),
                 )
                 .on_hover_text(t::execute_tip(maneuver)),
-            _ => ui.add(w::button(Kind::Primary, &label).key("Space")),
+            _ => ui.add(w::button(Kind::Primary, &label).key(key)),
         };
         if resp.clicked() {
             run_primary(cx, id);

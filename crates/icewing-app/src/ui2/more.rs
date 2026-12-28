@@ -1,6 +1,6 @@
 //! Zakładki `Attack` i `More` konsoli statku (krok UI.4).
 //!
-//! `Attack`: przyciski `Attack` (potem klik w cel na stole, klawisz `A`) i `Pass` tylko
+//! `Attack`: przyciski `Attack` (potem klik w cel na stole) i `Pass` tylko
 //! w kolejce walki tego statku; poza nią lista broni do odczytu. Walka zastępuje konsolę jako
 //! `Takeover`. `More` (D2: rzeczy rzadkie, zawsze dostępne): `Other maneuver` (manewry
 //! zamienne z kart i manewr spoza tarczy w wybranym kolorze), `All moves`, `All actions`
@@ -12,10 +12,11 @@ use icewing_core::action::{Action, ActionError};
 use icewing_core::geometry::{ObjectId, allows_partial};
 use icewing_core::rules::{self, Weapon};
 use icewing_core::squad::Difficulty;
-use icewing_core::state::Phase;
+use icewing_core::state::{GameState, Phase};
 
 use super::action_bar::{self, BarItem, Item};
 use super::console::{self, Ctx, Pick, SectionCx};
+use super::hotkeys::{self, UiCmd};
 use super::theme;
 use super::widgets::{self as w, Kind};
 use crate::abilities_ui;
@@ -36,7 +37,16 @@ fn engagement_step(cx: &Ctx, id: ObjectId) -> bool {
         && rules::is_current(st, id)
 }
 
-/// `Attack` (przycisk albo `A`): uzbraja wybór celu na stole; drugi raz rozbraja. Gdy zasady
+/// Gdy wywołana zdolność wymaga jednej konkretnej broni z karty,
+/// przycisk i skrót działają jak klik tej karty, również dla podglądu łuku.
+pub(super) fn attack_pick(st: &GameState, ship: ObjectId) -> Pick {
+    match rules::ability::only_bonus_weapon(st, ship) {
+        Some(Weapon::Card { card }) => Pick::CardAttack { ship, card },
+        _ => Pick::Attack(ship),
+    }
+}
+
+/// `Attack` (przycisk albo skrót): uzbraja wybór celu na stole; drugi raz rozbraja. Gdy zasady
 /// przebiegu nie pozwalają (faza, kolejka, rozbrojenie), toast.
 pub fn arm_weapon(cx: &mut Ctx, pick: Pick) {
     let id = pick.ship();
@@ -81,13 +91,19 @@ fn attack_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
     let Some(ship) = st.ship(id) else {
         return;
     };
-    let mut weapons = rules::weapons(ship);
-    weapons.retain(|(weapon, _)| matches!(weapon, Weapon::Primary { .. }));
     let bonus = rules::ability::attack_grant(st, id).is_some();
     let step = bonus || engagement_step(cx, id);
     ui.spacing_mut().item_spacing.y = th.sp.sm;
     if step {
-        let armed = cx.cs.pick == Some(Pick::Attack(id));
+        let pick = attack_pick(st, id);
+        let armed = cx.cs.pick == Some(pick);
+        let card_label = match pick {
+            Pick::CardAttack { card, .. } => {
+                let name = t::card_name(st, id, icewing_core::signal::CardSlot::Upgrade(card));
+                Some(format!("{} · {name}", t::ATTACK))
+            }
+            _ => None,
+        };
         let kind = if super::dice::required_roll(st).is_some() {
             Kind::Secondary
         } else {
@@ -96,10 +112,14 @@ fn attack_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = th.sp.sm;
             if ui
-                .add(w::button(kind, t::ATTACK).key("A").selected(armed))
+                .add(
+                    w::button(kind, card_label.as_deref().unwrap_or(t::ATTACK))
+                        .key(hotkeys::hint(cx.controls, UiCmd::ArmAttack))
+                        .selected(armed),
+                )
                 .clicked()
             {
-                arm_weapon(cx, Pick::Attack(id));
+                arm_weapon(cx, pick);
             }
             if !bonus
                 && ui.add(w::button(Kind::Secondary, t::PASS)).clicked()
@@ -115,7 +135,12 @@ fn attack_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
                     .color(th.col.accent),
             );
         }
+        if card_label.is_some() {
+            return;
+        }
     }
+    let mut weapons = rules::weapons(ship);
+    weapons.retain(|(weapon, _)| matches!(weapon, Weapon::Primary { .. }));
     if weapons.is_empty() {
         return;
     }
@@ -184,6 +209,32 @@ pub fn more_section(world: &mut World, ui: &mut Ui, sc: &SectionCx) {
     console::with_ctx(world, |cx| more_ui(ui, cx, sc));
 }
 
+/// Stały skrót do tekstu zdolności przy ruchu. Tak jak klik karty pilota
+/// nie sprawdza sukcesu ruchu ani stresu przed decyzją gracza.
+fn decloak_abilities(st: &GameState, ship: ObjectId) -> impl Iterator<Item = (&str, Action)> {
+    use icewing_core::ability::{Ev, Mode, Subject, When};
+    use icewing_core::signal::CardSlot;
+
+    let card = CardSlot::ShipAbility;
+    st.ship(ship)
+        .and_then(|s| rules::ability::program(st, s, card))
+        .into_iter()
+        .flat_map(|p| p.abilities.iter().enumerate())
+        .filter(|(_, a)| {
+            a.mode == Mode::May && matches!(a.when, When::Event(Ev::Decloaked, Subject::This))
+        })
+        .map(move |(i, a)| {
+            (
+                a.label.as_str(),
+                Action::UseCardAbility {
+                    ship,
+                    card,
+                    ability: i as u8,
+                },
+            )
+        })
+}
+
 fn more_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
     let th = theme::of(ui);
     let id = sc.ship;
@@ -242,10 +293,28 @@ fn more_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
                 let st = cx.s.state();
                 if st.phase == Phase::System {
                     w::section(ui, sec_id("all_moves", id), "Decloak", false, |ui| {
+                        use crate::ship_moves::MoveSet;
+                        let template = if rules::ability::bank_decloak(st, id) {
+                            MoveSet::EchoDecloak
+                        } else {
+                            MoveSet::Decloak
+                        };
                         for g in move_groups(cx.pack, &st.ships[&id]) {
-                            use crate::ship_moves::MoveSet;
-                            if matches!(g.set, MoveSet::Decloak | MoveSet::EchoDecloak) {
-                                action_bar::group_row(ui, cx, id, &g, true);
+                            if g.set == template {
+                                action_bar::group_row(ui, cx, id, &g, false);
+                            }
+                        }
+                        for (label, action) in decloak_abilities(st, id) {
+                            if ui
+                                .add(w::button(Kind::Secondary, label).small())
+                                .on_hover_text(t::card_name(
+                                    st,
+                                    id,
+                                    icewing_core::signal::CardSlot::ShipAbility,
+                                ))
+                                .clicked()
+                            {
+                                cx.propose(action);
                             }
                         }
                     });
@@ -413,4 +482,103 @@ fn all_actions(ui: &mut Ui, cx: &mut Ctx, id: ObjectId) {
         action_bar::click(cx, id, it, &groups);
     }
     action_bar::detail_ui(ui, cx, id, &groups);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use icewing_core::action::{AbilityInput, ShipAction};
+    use icewing_core::geometry::{ActionMove, Direction, Pose};
+    use icewing_core::signal::CardSlot;
+    use icewing_core::state::{ActionKind, PlayerId, Token};
+    use icewing_core::{GameId, apply};
+
+    #[test]
+    #[ignore = "wymaga ICEWING_TEST_PACK z kartami XWA"]
+    fn phantom_shortcut_uses_the_same_optional_evade_as_the_pilot_card() {
+        let dir = std::path::PathBuf::from(std::env::var_os("ICEWING_TEST_PACK").unwrap());
+        let pack = crate::pack::Pack::new(None, icewing_update::Store::from_bundle(&dir).unwrap());
+        let host = PlayerId::Host;
+        for (pilot, action_move) in [
+            ("imdaartestpilot", ActionMove::DecloakForward),
+            (
+                "echo",
+                ActionMove::EchoDecloakForward {
+                    direction: Direction::Right,
+                },
+            ),
+        ] {
+            let list = include_str!("../../../../docs/scripts/uip-phantom.json")
+                .replace("imdaartestpilot", pilot);
+            let (_, resolved) =
+                icewing_data::squad::import(&list, pack.data().unwrap(), None).unwrap();
+            let mut st = GameState::new(GameId([7; 16]));
+            for action in [
+                Action::SpawnSquad {
+                    player: host,
+                    squad: resolved.squad,
+                },
+                Action::SetPose {
+                    object: 1,
+                    pose: Pose::default(),
+                },
+                Action::SetPhase {
+                    phase: Phase::System,
+                    round: 1,
+                },
+                Action::AddToken {
+                    ship: 1,
+                    token: Token::Cloak,
+                },
+            ] {
+                apply(&mut st, host, &action).unwrap();
+            }
+            let shortcuts = decloak_abilities(&st, 1).collect::<Vec<_>>();
+            let [(label, click)] = shortcuts.as_slice() else {
+                panic!("one decloak ability")
+            };
+            let menu = abilities_ui::dock_buttons(&st, &pack, &st.ships[&1], CardSlot::Pilot);
+            let item = menu.iter().find(|item| item.label == *label).unwrap();
+            assert_eq!(click, &abilities_ui::use_action(1, CardSlot::Pilot, item));
+            let click = click.clone();
+            let before = st.clone();
+            assert!(apply(&mut st, host, &click).is_err());
+            assert_eq!(st, before);
+            let mv = Action::ExecuteActionMove {
+                ship: 1,
+                action_move,
+            };
+            assert_eq!(rules::ability::bank_decloak(&st, 1), pilot == "echo");
+            rules::validate_live(&st, host, &mv).unwrap();
+            apply(&mut st, host, &mv).unwrap();
+            assert_eq!(st.ships[&1].token_count(Token::Evade), 0);
+            rules::validate_live(&st, host, &click).unwrap();
+            apply(&mut st, host, &click).unwrap();
+            assert_eq!(
+                action_bar::fixed_grant(&st, 1),
+                Some((&[ActionKind::Evade][..], Difficulty::White))
+            );
+            let mut skip = st.clone();
+            apply(
+                &mut skip,
+                host,
+                &Action::AbilityInput {
+                    input: AbilityInput::Done,
+                },
+            )
+            .unwrap();
+            assert_eq!(skip.ships[&1].token_count(Token::Evade), 0);
+            assert!(skip.abilities.waiting().is_none());
+            let evade = Action::PerformAction {
+                ship: 1,
+                action: ShipAction::Evade,
+                difficulty: Difficulty::White,
+            };
+            rules::validate_live(&st, host, &evade).unwrap();
+            apply(&mut st, host, &evade).unwrap();
+            assert_eq!(st.ships[&1].token_count(Token::Evade), 1);
+            assert!(st.abilities.waiting().is_none());
+            st.validate().unwrap();
+        }
+    }
 }

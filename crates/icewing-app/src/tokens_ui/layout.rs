@@ -255,7 +255,8 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let places = run(&[a, b]);
-        assert_eq!(places.len(), 6); // po dwa takie same oraz obie połówki namierzenia
+        assert_eq!(places.len(), 5); // po dwa takie same oraz TL przy celu
+        assert_eq!(places.iter().filter(|(id, _)| *id == 1).count(), 2);
         assert_eq!(places, run(&[b, a]));
         assert_eq!(places.iter().filter(|(_, f)| f.center.x == 30.).count(), 2);
         let mut occupied = vec![a.1, b.1];

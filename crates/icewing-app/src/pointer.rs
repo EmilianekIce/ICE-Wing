@@ -60,6 +60,8 @@ impl LivePointer {
         match self.signal {
             Signal::Arrow { .. } | Signal::Segment { .. } => 5.0,
             Signal::Spot { .. } | Signal::Ship { .. } | Signal::Card { .. } => 4.0,
+            // Odświeżane co sekundę. Zgaśnie też po utracie zamknięcia przez limit wskazań.
+            Signal::AttackArc { .. } => 3.0,
         }
     }
 }
@@ -76,6 +78,16 @@ impl Pointers {
     /// Dodaje znacznik, jeśli wskazuje coś, co istnieje w stanie gry; przy więcej niż
     /// [`MAX_PER_PLAYER`] znacznikach tego gracza najstarszy odpada.
     pub fn add(&mut self, state: &GameState, from: PlayerId, signal: Signal) {
+        if let Signal::AttackArc { seq, preview } = signal {
+            if seq != state.seq {
+                return;
+            }
+            self.live
+                .retain(|p| p.from != from || !matches!(p.signal, Signal::AttackArc { .. }));
+            if preview.is_none() {
+                return;
+            }
+        }
         if !signal_valid(state, &signal) {
             debug!("signal from {from:?} skipped (unknown ship or card): {signal:?}");
             return;
@@ -99,6 +111,9 @@ pub fn signal_valid(state: &GameState, signal: &Signal) -> bool {
     match *signal {
         Signal::Spot { .. } => true,
         Signal::Segment { .. } => crate::measure::free_measure(state),
+        Signal::AttackArc { seq, preview } => {
+            seq == state.seq && state.attack.is_none() && preview.is_some()
+        }
         Signal::Ship { ship } => state.ship(ship).is_some(),
         Signal::Arrow { from, to } => {
             from != to && state.ship(from).is_some() && state.ship(to).is_some()
@@ -395,8 +410,8 @@ fn draw_pointers(
             Signal::Segment { ax, ay, bx, by } => {
                 gizmos.line(table_point(ax, ay), table_point(bx, by), color);
             }
-            // Ramka karty: nakładka kart (`CardsUi::pulse`).
-            Signal::Card { .. } => {}
+            // Ramka karty i pasma broni mają własne nakładki.
+            Signal::Card { .. } | Signal::AttackArc { .. } => {}
         }
     }
     // Gumka w trakcie przeciągania ze statku (tylko u wskazującego).

@@ -1,7 +1,8 @@
 //! Miarki i łuki (etap 11): nakładka łuku i pasm zasięgu statku, linie do celów z numerem
 //! zasięgu, wolna miarka (dwa kliknięcia) i linijka zasięgu 1-3 przykładana do krawędzi maty.
 //!
-//! Miarki są lokalne. Osobne narzędzie rozstawiania satelitów przekazuje kliknięcie
+//! Podgląd łuku broni widzą obaj gracze. Pozostałe miarki są lokalne.
+//! Osobne narzędzie rozstawiania satelitów przekazuje kliknięcie
 //! jako akcję do sesji. Przycisk "Show opponent" wysyła linie ramkami
 //! `Signal::Segment` (krok 10b.5), które oba programy rysują przez kilka sekund. Miarki mierzą
 //! tylko to, co stoi na stole (bez pozycji po ruchu). Łuki włącza menu statku (sekcja
@@ -40,6 +41,7 @@ use icewing_core::state::{GameState, PlayerId, Ship as StateShip};
 
 use crate::coords::{MAT_SIZE_MM, core_mm_to_bevy, pose_to_transform};
 use crate::game::{Game, GameCmd, GameInbox, GameSet, Toast};
+use crate::pointer::Pointers;
 use crate::text as t;
 use crate::ui2::console::{self, ConsoleExt, ConsoleState, Pick, Section, SectionCx, Tab};
 use crate::ui2::hotkeys;
@@ -49,6 +51,8 @@ use crate::ui2::widgets::{self as w, Kind};
 pub mod devices;
 pub mod obstacles;
 mod placement;
+mod preview;
+pub(crate) use preview::display_overlay;
 
 /// Wysokość rysunku nad matą (mm), pod znacznikami wskazań.
 const DRAW_Y: f32 = 2.8;
@@ -662,12 +666,11 @@ pub fn session_overlay(session: &icewing_net::Session, cs: &ConsoleState) -> Opt
     auto_overlay(st, cs)
 }
 
-/// Nakładka ze stanu konsoli (lokalnego: widzi ją tylko wybierający) i gry. Uzbrojony atak:
+/// Nakładka ze stanu konsoli i gry. Uzbrojony atak:
 /// łuk broni wybranej w konsoli, a bez wyboru (`Auto`) łuk pierwszej broni statku (statek bez
 /// broni: przód). Wybór celu akcji: granica zasięgu tej akcji
 /// ([`rules::action_range`]). Rozbrojenie (deklaracja, `Esc`, zmiana statku, fazy,
 /// kolejki) zdejmuje wybór w konsoli, więc nakładka gaśnie razem z nim.
-// Atak widzą obaj gracze niezależnie od lokalnego wyboru.
 pub fn auto_overlay(state: &GameState, cs: &ConsoleState) -> Option<AutoOverlay> {
     if state.devices.choice.is_some() {
         return None;
@@ -694,61 +697,53 @@ pub fn auto_overlay(state: &GameState, cs: &ConsoleState) -> Option<AutoOverlay>
             range: range.unwrap_or((1, 3)),
         });
     }
-    let attack = state.attack.as_ref().map(|a| a.attacker).or(match cs.pick {
-        Some(Pick::Attack(id)) => Some(id),
-        _ => None,
-    });
-    if let Some(ship) =
-        attack.filter(|&id| state.devices.remote(id).is_some_and(|d| d.kind.is_team()))
-    {
+    if let Some(a) = &state.attack {
+        return attack_bands(state, a.attacker, Some(a.weapon), true);
+    }
+    match cs.pick? {
+        Pick::CardAttack { ship, card } => {
+            attack_bands(state, ship, Some(Weapon::Card { card }), false)
+        }
+        Pick::Attack(ship) => attack_bands(
+            state,
+            ship,
+            cs.weapon.filter(|w| matches!(w, Weapon::Primary { .. })),
+            false,
+        ),
+        Pick::Action { ship, kind, .. } => Some(AutoOverlay::Limit {
+            ship,
+            range: rules::action_range(state, ship, kind)?,
+        }),
+    }
+}
+
+/// Wspólna geometria dla wyboru broni po obu stronach i zadeklarowanego ataku.
+fn attack_bands(
+    state: &GameState,
+    ship: ObjectId,
+    weapon: Option<Weapon>,
+    declared: bool,
+) -> Option<AutoOverlay> {
+    if state.devices.remote(ship).is_some_and(|d| d.kind.is_team()) {
         return Some(AutoOverlay::Bands {
             ship,
             sectors: vec![Sector::Front],
             range: (1, 2),
         });
     }
-    if let Some(a) = &state.attack {
-        let attacker = state.ship(a.attacker)?;
-        let weapon = rules::weapon(attacker, a.weapon);
-        let arc = weapon.map_or(ArcKind::Front, |w| w.arc);
-        return Some(AutoOverlay::Bands {
-            ship: a.attacker,
-            sectors: arc.sectors(attacker.turret),
-            range: weapon.map_or((1, 3), |w| (w.min_range, w.max_range)),
-        });
-    }
-    match cs.pick? {
-        Pick::CardAttack { ship, card } => {
-            let s = state.ship(ship)?;
-            let w = rules::weapon(s, Weapon::Card { card })?;
-            Some(AutoOverlay::Bands {
-                ship,
-                sectors: w.arc.sectors(s.turret),
-                range: (w.min_range, w.max_range),
-            })
-        }
-        Pick::Attack(ship) => {
-            let s = state.ship(ship)?;
-            let arc = cs
-                .weapon
-                .and_then(|w| rules::weapon(s, w))
-                .or_else(|| {
-                    rules::weapons(s)
-                        .into_iter()
-                        .find_map(|(w, st)| matches!(w, Weapon::Primary { .. }).then_some(st))
-                })
-                .map_or(ArcKind::Front, |w| w.arc);
-            Some(AutoOverlay::Bands {
-                ship,
-                sectors: arc.sectors(s.turret),
-                range: (1, 3),
-            })
-        }
-        Pick::Action { ship, kind, .. } => Some(AutoOverlay::Limit {
-            ship,
-            range: rules::action_range(state, ship, kind)?,
-        }),
-    }
+    let s = state.ship(ship)?;
+    let stats = match weapon {
+        Some(w @ Weapon::Card { .. }) if !declared => Some(rules::weapon(s, w)?),
+        Some(w) => rules::weapon(s, w),
+        None => rules::weapons(s)
+            .into_iter()
+            .find_map(|(w, stats)| matches!(w, Weapon::Primary { .. }).then_some(stats)),
+    };
+    Some(AutoOverlay::Bands {
+        ship,
+        sectors: stats.map_or(ArcKind::Front, |w| w.arc).sectors(s.turret),
+        range: stats.map_or((1, 3), |w| (w.min_range.max(1), w.max_range)),
+    })
 }
 
 /// Co narysować dla nakładki z silnika (mm rdzenia, bez Bevy).
@@ -950,7 +945,11 @@ pub fn measure_section(
             let on = m.arc == Some((id, arc));
             if ui
                 .selectable_label(on, arc_label(arc))
-                .on_hover_text(t::MEASURE_HINT)
+                .on_hover_text(if arc == ArcKind::Full {
+                    t::MEASURE_FULL_HINT
+                } else {
+                    t::MEASURE_HINT
+                })
                 .clicked()
             {
                 m.toggle_arc(id, arc);
@@ -1141,6 +1140,7 @@ impl Plugin for MeasurePlugin {
                     obstacles::draw,
                     devices::sync,
                     devices::draw,
+                    preview::publish,
                     sync_auto_overlay,
                     draw_satellites,
                     draw_measure,
@@ -1283,10 +1283,13 @@ fn auto_line_color() -> Color {
 }
 
 /// Stawia albo zdejmuje pasma nakładki z silnika, gdy zmieni się klucz rysunku.
+#[allow(clippy::too_many_arguments)] // zasoby systemu Bevy
 fn sync_auto_overlay(
     mut commands: Commands,
     game: Res<Game>,
     console: Res<ConsoleState>,
+    measure: Res<Measure>,
+    pointers: Res<Pointers>,
     mut view: ResMut<AutoOverlayView>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -1296,7 +1299,7 @@ fn sync_auto_overlay(
     let overlay = game
         .session
         .as_ref()
-        .and_then(|s| session_overlay(s, &console));
+        .and_then(|s| display_overlay(s, &console, &measure, &pointers));
     let key = state.zip(overlay).and_then(|(st, o)| {
         let (pose, size, turret) = if let Some(s) = st.ship(o.ship()) {
             (s.pose, Some(s.size), s.turret)

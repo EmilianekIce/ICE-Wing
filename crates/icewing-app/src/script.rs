@@ -102,7 +102,8 @@
 //! czyta ani nie pisze), `Key("Tab")` naciska klawisz z tabeli `ui2::hotkeys::BINDINGS`
 //! (`1`-`8`, `Tab`, `Shift+Tab`, `Enter`, `Ctrl+Z`, `C`, `H`, `J` ...) tak jak gracz.
 //!
-//! Nakładki (krok UI.6): `UiOpen("settings")` (także `menu`, `controls`, `none`). Kroki
+//! Nakładki (krok UI.6): `UiOpen("settings")` (także `menu`, `controls`, `none`).
+//! Konsola: `UiOpen("console.collapse")`, `UiOpen("console.expand")`. Kroki
 //! `Setting` i `UiOpen` gracza działają także bez sesji (skrypt bez `host`: ekran startowy).
 
 use std::time::Duration;
@@ -891,6 +892,29 @@ fn exec(
             if icewing_core::rules::action_range(s.state(), *ship, *action).is_none() {
                 return Err(format!("ArmAction: {action:?} has no target"));
             }
+            if *action == ActionKind::Coordinate {
+                if !idle(s) {
+                    return Ok(Outcome::Wait);
+                }
+                let bar = if rules::action_window(s.state(), *ship) {
+                    rules::available_actions(s.state(), *ship)
+                } else {
+                    rules::action_bar(s.state(), *ship)
+                };
+                let entry = bar
+                    .iter()
+                    .find(|e| e.kind == (*action).into())
+                    .ok_or("ArmAction: no coordinate on the bar")?;
+                cx.select.0 = Some(*ship);
+                cx.console.tab_request = Some(Tab::Fly);
+                return Ok(
+                    match crate::ui2::action_bar::arm_coordinate(s, cx.console, *ship, entry.color)?
+                    {
+                        Some(a) => Outcome::Then(Step::Act(a)),
+                        None => Outcome::Done,
+                    },
+                );
+            }
             cx.select.0 = Some(*ship);
             cx.console.pick = Some(Pick::Action {
                 ship: *ship,
@@ -981,7 +1005,7 @@ fn exec(
             if !cx.echo {
                 return Err("ExpectBands requires a local player".into());
             }
-            let mut got = crate::measure::session_overlay(s, cx.console)
+            let mut got = crate::measure::display_overlay(s, cx.console, cx.measure, cx.pointers)
                 .and_then(|o| crate::measure::auto_shape(s.state(), o))
                 .ok_or("ExpectBands: no overlay")?
                 .fills;
@@ -1001,7 +1025,12 @@ fn exec(
                     "ExpectOverlay: unknown overlay '{name}' (none, bands, limit)"
                 ));
             }
-            let now = crate::measure::overlay_name(crate::measure::session_overlay(s, cx.console));
+            let now = crate::measure::overlay_name(crate::measure::display_overlay(
+                s,
+                cx.console,
+                cx.measure,
+                cx.pointers,
+            ));
             return Ok(if now == name {
                 Outcome::Done
             } else {
@@ -1661,6 +1690,12 @@ fn run_game_steps(
                     settings::set(&mut app_settings, name, value)
                         .map_err(|e| format!("Setting: {e}")),
                 ),
+                Step::UiOpen(name)
+                    if matches!(name.as_str(), "console.collapse" | "console.expand") =>
+                {
+                    console.collapsed = name == "console.collapse";
+                    Some(Ok(()))
+                }
                 Step::UiOpen(name) => Some(
                     overlays
                         .open_named(name)

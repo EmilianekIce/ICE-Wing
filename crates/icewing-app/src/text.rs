@@ -280,7 +280,14 @@ pub const SET_ADVANCED: &str = "Diagnostics and network";
 pub const SET_ADVANCED_HINT: &str = "Show FPS, connection details, local network options and card data versions. Game rules stay the same.";
 pub const CLOSE: &str = "Close";
 pub const HELP_KEYS: &str = "Keys";
-pub const HELP_MOUSE: &str = "Mouse";
+pub const HELP_MOUSE: &str = "Mouse and camera";
+pub const SET_CAMERA: &str = "Camera controls";
+pub const SET_CAMERA_HINT: &str = "TTS uses WASD to pan and Space to reset the view. Orbit restores the original mouse controls and shortcuts. Press F1 for the current keys.";
+pub const TTS_HELP: [(&str, &str); 3] = [
+    ("W A S D", "Pan the camera"),
+    ("Z / middle click", "Zoom to the pointer or return"),
+    ("Space", "Reset the view to your side"),
+];
 /// Mysz i klawisze spoza tabeli `ui2::hotkeys::BINDINGS` (kamera, przeciąganie, wskazywanie).
 pub const MOUSE_HELP: [(&str, &str); 8] = [
     ("Left click", "Select a ship"),
@@ -908,7 +915,9 @@ pub fn card_name(state: &GameState, ship: ObjectId, slot: CardSlot) -> String {
                     }
                 },
             ),
-        CardSlot::ShipAbility => "ship ability".into(),
+        CardSlot::ShipAbility => card
+            .and_then(|c| c.ship_ability_name.clone())
+            .unwrap_or_else(|| "ship ability".into()),
         CardSlot::Obstacle(kind) => obstacle_kind(kind).into(),
         CardSlot::Tractor => "Tractor".into(),
         CardSlot::Device(kind) => kind.name().into(),
@@ -1557,6 +1566,15 @@ pub fn describe(
                 out.push((LineKind::Alert, format!("{name} destroyed and removed")));
                 None
             }
+            Event::ActionFailed {
+                ship,
+                action: ShipAction::CoordinateNoTarget,
+                difficulty,
+            } => Some(format!(
+                "{} · {}",
+                ship_label(state, *ship),
+                coordinate_failed(*difficulty)
+            )),
             Event::ActionFailed { ship, action, .. } => Some(format!(
                 "{} failed {}",
                 ship_label(state, *ship),
@@ -1932,6 +1950,7 @@ pub fn rejected(state: &GameState, error: &ActionError) -> String {
     match error {
         ActionError::Rule(r) => format!("Rules: {}", rule_reason(state, r)),
         ActionError::InvalidSquad => "Squad cards do not match the game’s card data".into(),
+        ActionError::CoordinateTargetRequired => "Choose a friendly target in range".into(),
         ActionError::AbilityDenied { reason } => {
             use icewing_core::action::AbilityDeny::*;
             match reason {
@@ -1954,6 +1973,14 @@ pub fn rejected(state: &GameState, error: &ActionError) -> String {
             .into()
         }
         other => format!("Action rejected: {other}"),
+    }
+}
+
+pub fn coordinate_failed(difficulty: Difficulty) -> &'static str {
+    match difficulty {
+        Difficulty::Red => "Coordinate failed. No valid target in range. +1 stress.",
+        Difficulty::Purple => "Coordinate failed. No valid target in range. -1 Force.",
+        _ => "Coordinate failed. No valid target in range.",
     }
 }
 
@@ -2661,8 +2688,8 @@ pub fn ship_ref(state: &GameState, id: ObjectId) -> String {
 
 // --- Miarki i łuki (etap 11) -----------------------------------------------------------------
 
-pub const MEASURE_HINT: &str =
-    "Arcs and range bands are drawn only on your screen; Show opponent sends the lines.";
+pub const MEASURE_HINT: &str = "Both players see this firing arc and its range bands.";
+pub const MEASURE_FULL_HINT: &str = "Only you see the full range circles.";
 /// Rząd obrotu wieżyczki w zakładce `Attack` (P-D8).
 pub const TURRET: &str = "Turret";
 pub const RULER: &str = "Ruler";
@@ -2877,6 +2904,8 @@ pub const WEAPONS: &str = "Weapons";
 pub const TOKENS_ON_SHIP: &str = "On this ship";
 pub const HIDE_OPP_SQUAD: &str = "Hide the opponent's squad";
 pub const SHOW_OPP_SQUAD: &str = "Show the opponent's squad";
+pub const HIDE_SHIP_CONTROLS: &str = "Collapse ship controls";
+pub const SHOW_SHIP_CONTROLS: &str = "Expand ship controls";
 
 /// Podpowiedź plakietki inicjatywy w konsoli.
 pub fn initiative_tip(init: u8) -> String {

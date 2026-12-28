@@ -1339,6 +1339,10 @@ mod tests {
             assert_eq!(card_click_for(&st, &pack, Guest, key), CardClick::Nothing);
             assert_eq!(card_click_for(&st, &pack, Host, key), CardClick::Attack(1));
             let pick = Pick::CardAttack { ship: 1, card: 1 };
+            assert_eq!(
+                crate::ui2::more::attack_pick(&st, 1),
+                if bonus { pick } else { Pick::Attack(1) }
+            );
             assert!(pick_window(&st, Host, pick));
             let mut console = ConsoleState::default();
             console.pick = Some(pick);

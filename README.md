@@ -28,7 +28,11 @@ Ships bank into turns, turrets track their firing arcs and wingtip cannons fire 
 
 **Sound is independent.** Keep the clatter of dice and the click of a target lock even with animations off. In **Settings → Sound**, five sliders let you balance ships and combat, bombs and mines, dice rolls, tokens and locks, and interface sounds. Use **Test** to hear each group or set **Master volume** to zero to mute the game.
 
-Both players use the host's playmat. Joining a game keeps your own mat preference for the next time you host. Lighting, dice styles and interface scale are personal. Right-drag to orbit the table, scroll to zoom, press **F** to focus on a selected ship or **T** for a top-down view.
+Both players use the host's playmat. Joining a game keeps your own mat preference for the next time you host. Lighting, dice styles, interface scale and camera controls are personal.
+
+**TTS** is the default camera layout in 0.6.0. Pan with **WASD** or a middle drag, rotate with a right drag and zoom toward the pointer with the wheel. Press **Z** or click the middle button to zoom in and again to return. **Space** resets the view to your side. Use **Shift+Space** to reveal or execute a dial and **Shift+A** to attack.
+
+Choose **Settings → Camera controls → Orbit** to restore the previous mouse controls, **Space** for the dial and **A** for attacks. In either mode, press **F** to focus on a selected ship or **T** for a top-down view.
 
 ## Choose your shot
 
@@ -99,7 +103,7 @@ Both players click **Next phase** or press **Enter** to advance. The first click
 
 The 75-minute clock starts in the first **System** phase. Either player can click the clock to pause or resume it for both players. Disconnecting also pauses the clock. A manual pause stays in effect across reconnections and saved games. At **TIME UP**, finish the current round together.
 
-The bottom strip shows tokens and faceup damage on every friendly ship. Hover over a token to see its count and details, including the ships involved in a lock.
+The bottom strip shows tokens and faceup damage on every friendly ship. Click the arrow at the right of this strip to collapse or restore the ship controls. The selected ship and its cards stay in view. A red lock marker appears only on the target. Hover over it to identify both ships. You can still spend your lock in the dice panel.
 
 The **FIRST** marker identifies the first player. At equal initiative, that player finishes all their ships before the opponent acts, in both Activation and Engagement. You choose the order of your own ships within that group.
 
@@ -110,6 +114,13 @@ The **FIRST** marker identifies the first player. At equal initiative, that play
 - **End** — Both players see the points earned this round, including objectives and the points awarded for each damaged or lost ship. Click the score to review earlier rounds. Resolve any pending end-of-round effects. In the 50-point missions, the game checks for elimination, the score threshold and the 12-round limit.
 
 **Attack targets** lists legal ships and remote objects for your weapon, along with range and obstruction. Select a row or click the target on the table.
+
+### Changes in 0.6.0
+
+- Both players see the firing arc while you choose a target. Your target list stays private. Press **Esc** to close the preview.
+- After Captain Nym's primary attack, click **Veteran Turret Gunner**, then **Attack · Dorsal Turret** or the turret card. Choose a target in the turret arc at range 1–2.
+- On a TIE/ph Phantom, open **More → Decloak** in System. After a successful move, click **Evade after decloaking** and choose **Perform Evade** or **Skip Evade**.
+- With **Squad Leader**, click the red **Coordinate** icon. If there is no legal recipient, the attempt still costs the action and one stress. Otherwise, select the recipient and choose a shared action under **Fly → Actions**.
 
 <details>
 <summary>Mission objectives and scoring</summary>
@@ -177,13 +188,14 @@ Add `-Capture` to verify the starting state and both replays without opening int
 
 [All releases](https://github.com/EmilianekIce/ICE-Wing/releases) · [Latest release notes](https://github.com/EmilianekIce/ICE-Wing/releases/latest)
 
-Both players need the same protocol and card data. Use 0.5.1 on both sides for browser and desktop play. This version can resume games from 0.3.0, 0.3.1 and 0.4.0. Older versions cannot open format 27 saves.
+Both players need the same protocol and card data. Use **0.6.0** on both sides, whether you play in a browser, on Windows or on Linux. Protocol 33 is incompatible with the protocol 32 clients in 0.5.0 and 0.5.1. Version 0.6.0 writes save format 27 and also reads formats 25 and 26. Use 0.6.0 to reopen games that include a failed Coordinate attempt without a target.
 
 <details>
 <summary>Check compatibility by version</summary>
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Browser and portable release 0.6.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.6.0) | `icewing/33` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.5.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.5.1) | `icewing/32` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.5.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.5.0) | `icewing/32` | 27, reads 25 and 26 | Yes |
 | [Portable release 0.4.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.4.0) | `icewing/29` | 26, reads 25 | Yes |
@@ -192,7 +204,7 @@ Both players need the same protocol and card data. Use 0.5.1 on both sides for b
 | [Portable release 0.2.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.1) | `icewing/27` | 24 | Yes |
 | [Portable release 0.2.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.0) | `icewing/27` | 24 | Yes |
 | [Portable release 0.1.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.1.0) | `icewing/26` | 23 | No |
-| [Build from source](#build-from-source) (development) | `icewing/32` | 27, reads 25 and 26 | Yes |
+| [Build from source](#build-from-source) | `icewing/33` | 27, reads 25 and 26 | Yes |
 
 For earlier saves and replays, open the matching version with `--offline`. Multiplayer still works with that flag. The updater keeps the old executable next to the new one in a folder ending in the previous version number.
 

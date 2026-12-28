@@ -1,6 +1,6 @@
 # ICE-Wing in a desktop browser
 
-The browser builds the same Rust client as Windows and Linux. It uses WebAssembly, WebGPU or WebGL 2, Web Audio and the usual ICE-Wing invite codes. Versions 0.5.0 and 0.5.1 use protocol 32 on all three platforms. Players on 0.4.0 need to update before joining.
+The browser runs the same Rust client as Windows and Linux. It uses WebAssembly, WebGPU or WebGL 2, Web Audio and the usual ICE-Wing invite codes. **Version 0.6.0 uses protocol 33** on all three platforms. Both players need to update to 0.6.0 to play together if either has updated. Versions 0.5.0 and 0.5.1 use protocol 32. Save format 27 is unchanged. Use 0.6.0 to reopen games that include a failed Coordinate attempt without a target.
 
 ## Play
 

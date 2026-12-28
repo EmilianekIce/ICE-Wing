@@ -32,8 +32,8 @@ use super::widgets::{self as w, Glyph, Kind, button};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::data_update::WindowSettings;
 use crate::data_update::{
-    AppSettings, CardData, CardView, CheckState, DiceSkin, FILL_PCT, GraphicsPreset,
-    GraphicsSettings, LIGHT_PCT, MAT_STARS, SUN_ELEVATION, auto_scale_pct,
+    AppSettings, CameraControls, CardData, CardView, CheckState, DiceSkin, FILL_PCT,
+    GraphicsPreset, GraphicsSettings, LIGHT_PCT, MAT_STARS, SUN_ELEVATION, auto_scale_pct,
 };
 use crate::game::Game;
 use crate::pack::{MatEntry, Pack};
@@ -296,6 +296,13 @@ pub fn set(s: &mut AppSettings, name: &str, value: &str) -> Result<(), String> {
         "player_name" => s.player_name = value.trim().to_string(),
         "show_journal" => s.show_journal = parse_bool(value)?,
         "advanced" => s.advanced = parse_bool(value)?,
+        "camera_controls" => {
+            s.camera_controls = match value.trim().to_ascii_lowercase().as_str() {
+                "tts" => CameraControls::Tts,
+                "orbit" => CameraControls::Orbit,
+                v => return Err(format!("camera_controls: '{v}' (tts|orbit)")),
+            }
+        }
         "card_view" => {
             s.card_view = match value.trim() {
                 "names" => CardView::Names,
@@ -632,6 +639,16 @@ pub fn settings_window(
                         } else {
                             ui.data_mut(|d| d.remove::<String>(id));
                         }
+                    });
+                    setting_row(ui, t::SET_CAMERA, Some(t::SET_CAMERA_HINT), |ui| {
+                        segmented(
+                            ui,
+                            &mut s.camera_controls,
+                            &[
+                                (CameraControls::Tts, "TTS"),
+                                (CameraControls::Orbit, "Orbit"),
+                            ],
+                        );
                     });
                     bool_row(
                         ui,
@@ -1245,6 +1262,11 @@ mod tests {
         set(&mut s, "hover_cards", "false").unwrap();
         set(&mut s, "ui_scale_pct", "125").unwrap();
         set(&mut s, "player_name", " Wedge ").unwrap();
+        set(&mut s, "camera_controls", "Orbit").unwrap();
+        assert_eq!(s.camera_controls, CameraControls::Orbit);
+        assert!(set(&mut s, "camera_controls", "unknown").is_err());
+        set(&mut s, "camera_controls", "TTS").unwrap();
+        assert_eq!(s.camera_controls, CameraControls::Tts);
         set(&mut s, "graphics.preset", "High").unwrap();
         set(&mut s, "graphics.shadows", "off").unwrap();
         set(&mut s, "graphics.bloom", "auto").unwrap();

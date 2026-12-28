@@ -1,6 +1,6 @@
 # Play a match and check synchronization
 
-Use two copies of ICE-Wing 0.5.1 with **protocol 32** and **save format 27**. Release 0.4.0 uses protocol 29 and must be paired with another copy of that release. Both players need the same base pack. Version 0.5.1 opens formats 25 and 26 as well. See the [network protocol](protocol.md) for version history.
+Use **0.6.0** on both sides for these checks. The browser, Windows and Linux builds use **protocol 33** and **save format 27**. Releases 0.5.0 and 0.5.1 use protocol 32 and cannot join a 0.6.0 game. Both players need the same base pack. See the [network protocol](protocol.md) for version history.
 
 [Connect](#connect-two-players) · [Set up the table](#set-up-a-mission-with-obstacles) · [Play a round](#play-a-round) · [Check combat](#resolve-an-attack) · [Reconnect](#reconnect-and-resume) · [Run the scripts](#automated-interface-and-save-checks)
 
@@ -119,22 +119,30 @@ Developers can build a private executable with a custom mix by setting `ICEWING_
 
 ## Player controls
 
-These shortcuts apply to the player window. Click outside chat and other text fields before testing them. Press `F1` for the in-game reference.
+These shortcuts apply to the player window. Click outside chat and other text fields before testing them. Press `F1` for the in-game reference. The default **TTS** layout follows the [Tabletop Simulator camera controls](https://kb.tabletopsimulator.com/player-guides/basic-controls/). Switch layouts in **Settings → Camera controls**.
 
 | Task | Control |
 | --- | --- |
 | Select a ship | Left click, or `1`–`8` for your own ships in initiative order |
 | Cycle through ships | `Tab` or `Shift+Tab` |
 | Scroll the pilot tabs in a narrow window | Drag the bottom strip or use the mouse wheel over it |
-| Reveal and execute a dial | `Space` once per step |
-| Start an attack | `A`, then click a target |
+| Collapse or expand ship controls | Click the arrow at the right of the bottom pilot strip |
+| Reveal and execute a dial | `Shift+Space` once per step in TTS, `Space` in Orbit |
+| Start an attack | `Shift+A` in TTS, `A` in Orbit, then click a target |
 | Cancel a selection, deselect or open the game menu | `Esc` |
 | Advance the phase | `Enter` |
 | Request an undo | `Ctrl+Z` |
 | Toggle cards, card previews on hover, or the Journal tab | `C`, `H` or `J` respectively |
 | Orbit, pan or zoom | Right drag, middle drag or mouse wheel |
+| Pan with the keyboard in TTS | `WASD` |
+| Zoom to the pointer and back in TTS | `Z` or middle click |
+| Reset the view to your side in TTS | `Space` |
 | Top view or focus on the selected ship | `T` or `F` |
 | Point something out | Hold `Alt` and click the table, a ship or a card. Drag from ship to ship for an arrow. |
+
+As the guest, rotate the view and pan left with `A`. Check that this leaves Attack closed. With a dial ready to reveal, `Space` should reset the view to your side and keep the dial secret. Try scrolling over the table and over a panel. Only the table should zoom toward the pointer. Switch to Orbit and restart. Check that the wheel now zooms toward the center and the button hints match `F1`.
+
+Collapse the ship controls and check that the selection, cards and tokens stay visible. The combat panel still opens during an attack. After combat, click the up arrow to restore the controls. For scripted checks use `UiOpen("console.collapse")` and `UiOpen("console.expand")` after selecting a ship.
 
 A shared pointer should disappear after a few seconds without changing `seq` or the state hash. Check this while both players are idle.
 
@@ -142,8 +150,11 @@ A shared pointer should disappear after a few seconds without changing `seq` or 
 
 ## Check the action bar, tractor tokens and bombs
 
+- Run [Stygium Array](scripts/uip-phantom.ron). In System, open **More → Decloak**. Try **Evade after decloaking** before moving, then after a successful decloak. Compare **Perform Evade** with **Skip Evade**. Try the same ability from the pilot card. Echo uses bank templates.
+
 - Run [Ancient Knowledge scoring](scripts/uip-knowledge.ron). After scoring four objective points, close the score window and click **Choose ship**. Click **Discard** on a ship with Knowledge. The opponent should only see who is choosing. Undo should restore the choice. At two points neither side discards.
 - Run [the TIE Advanced v1 roll](scripts/uip-linked-roll.ron). The ship starts with one barrel roll icon. After the roll the only action left should be a red Focus. Undo restores the previous choices.
+- Run [Squad Leader at range 2](scripts/uip-squad-leader.ron) and [just beyond range 2](scripts/uip-squad-leader-fail.ron). Click the red **Coordinate** icon under **Fly → Actions**. When Soontir Fel is in range, choose him and check that he can Focus but cannot Boost. When no eligible ship is in range, the attempt should fail immediately. The Black Squadron Ace gains one stress either way. Undo should restore the action and remove that stress.
 - Run [Thweek in the System Phase](scripts/uip-tractor-thweek.ron). Click the pilot and choose **Gain tractor** in a fresh game. The player assigning the token chooses whether to move the ship the first time it reaches its size threshold each round. Try staying put, boosting and rolling. When an opponent moves the ship, its owner can then rotate it 90° for a stress token.
 - Equip Captain Nym with Havoc, Proton Bombs, Skilled Bombardier, Trajectory Simulator and Genius. In System choose **Device: speed -1** on Skilled Bombardier, then click Trajectory Simulator. A single bomb should launch forward with the 4 straight template. On a separate round without a device use, complete a full maneuver and choose **Device: speed +1** before Genius. The bomb should drop behind the ship using the 2 straight template. The sensor works only in System. Nym still decides whether to prevent detonation separately.
 - Run [Nym with Thermal Detonators](scripts/uip-device-nym-bombardier.ron). The first detonator should launch forward with the 4 straight template and the second should drop behind the ship with the 2 straight template. Repeat manually, selecting the second device for both the shorter template and the launch. Try selecting those modifiers in either order before placing the pair. Only the selected device should launch forward. **Clear** cancels the selected modifier.
@@ -153,7 +164,7 @@ A shared pointer should disappear after a few seconds without changing `seq` or 
 - Both players must choose **Next phase**. Have one player click twice, then send a chat message. Check that the phase waits for the other player. Move a ship during setup to check that both confirmations clear.
 - Enter the End phase together. Check the breakdown on both screens. A ship worth 11 points that first awards 5 points should award the remaining 6 when lost in a later round. Check the total again after undoing and re-entering the phase. Click the score during planning to inspect earlier rounds. Use `uip-round-points.ron` to check the panel on a contested satellite.
 - Check that the clock stays at **75:00** throughout setup and the first Planning phase. In the first System phase click the clock to pause. Both players and the observer should see **PAUSED**. Reconnect while paused, then resume from the other window. Repeat with a saved game. A disconnect during normal play pauses the clock automatically until reconnection. During Planning in round two the clock should keep running. At zero, finish the current round manually.
-- Give a ship a focus token and a lock, then select another ship. The first ship's bottom tab should still show both tokens. Check their counts and hover descriptions against the opponent's strip. Spend a token and check that it disappears on both screens.
+- Give a ship a focus token and a lock, then select another ship. Check for focus on the first ship and a red lock only on the target, both on the table and on the strips. Hover over the lock to verify its source. Spend it to reroll dice and check that it disappears on both screens.
 - Check **FIRST** against the dice result. At equal initiative, activate all of that player's ships before the opponent activates theirs. Check the same order during Engagement, including passes. Ships destroyed at that initiative retain simultaneous fire.
 - Hover over overlapping groups of tokens. Check their owners, the ship holding each lock and the locked object. Watch the observer window as the ships move.
 
@@ -170,6 +181,10 @@ Players decide when to use optional effects. Click a pilot or upgrade card to tr
 The free **Measure** tab is available during setup. In a round, check that the relevant range or arc overlay closes when the targeting step ends. A barrel roll offers alignment choices without a preview of the ship's final position.
 
 ### Resolve an attack
+
+Run `./docs/scripts/local-match.ps1 -Capture -ArcPreview -Pack <pack>` to check two clients. The guest verifies three primary bands, cancellation and two turret bands. Both copies and both replays must end at the same hash on entry 6. Only the attacker sees the target list. Repeat with the guest attacking.
+
+Run [Captain Nym with Veteran Turret Gunner](scripts/uip-nym-gunner.ron). After the three-die primary attack, click the gunner and **Attack · Dorsal Turret**. At range 2 check for two attack dice. Repeat with the turret rotated to face a second target. **Skip bonus attack** ends the opportunity.
 
 1. Compare **Attack targets** with the table. Check ships and remotes for the selected weapon, range, **In bullseye** or **Outside bullseye**, and **Clear** or **Obstructed**. If both lines appear, their bullseye status should match. Try clicking an out-of-arc or out-of-range target on the table. The game should explain the refusal. Choose a legal row and compare the weapon, range and dice counts. When equally short lines differ in obstruction, choose the obstructed row or use `Shift` while clicking on the table.
    After a partial maneuver, check that ships touching at the guides have range 0. A two-die primary attack should still roll two dice.
@@ -276,7 +291,7 @@ The script verifies the adapter and graphics preset in the log. It measures two 
 
 ## Historical test cases
 
-The following cases preserve the earlier test plans for comparison. Their old menu labels, manual editing controls and unrestricted undo behavior belong to previous builds. Use the current steps above when testing protocol 27.
+The following cases preserve the earlier test plans for comparison. Their old menu labels, manual editing controls and unrestricted undo behavior belong to previous builds. Use the current steps above when testing 0.6.0.
 
 ### Stage 7 — connection and data versions
 

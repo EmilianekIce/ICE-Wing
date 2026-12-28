@@ -7,10 +7,8 @@
 //! zdarzenie `Tab` jest zjadane przed przebiegiem egui. Utrata fokusu okna zeruje stan
 //! klawiszy w Bevy (`KeyboardFocusLost`), więc po `Alt+Tab` nic nie zostaje wciśnięte.
 //!
-//! W UI.2 działają: `1`-`8`, `Tab`/`Shift+Tab`, `Enter`, `Ctrl+Z`, `C`, `H`, `J`; od UI.4
-//! `Space` (przycisk główny `Fly`), `A` (uzbrojenie `Attack`) i `Esc` (rozbrojenie, potem
-//! zdjęcie wyboru) idą do konsoli statku. `F`, `F1` i `Esc` bez wyboru dostają działanie
-//! w UI.6/UI.7; `T`, `Q`/`E` zostają w `camera.rs` i `table.rs`.
+//! W trybie TTS kamera zajmuje `A` i `Space`. Skróty uzbrojenia ataku i tarczy wymagają
+//! wówczas Shift. Skrypty wywołują polecenia gry po nazwach z obu układów.
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -24,7 +22,7 @@ use super::console::ConsoleState;
 use super::selection::{self, Selected};
 use super::widgets::tab_after_key;
 use crate::camera::FocusRequest;
-use crate::data_update::AppSettings;
+use crate::data_update::{AppSettings, CameraControls};
 use crate::game::{Game, GameCmd, GameInbox};
 use crate::hud::undo_state;
 use crate::measure::obstacles::Grab;
@@ -140,10 +138,23 @@ pub const BINDINGS: &[Binding] = &[
     key(KeyCode::F1, "F1", UiCmd::Help),
 ];
 
-/// Polecenie klawisza o nazwie z tabeli (wielkość liter bez znaczenia), np. dla kroku `Key`.
+/// Aktualne skróty dla klawiatury, ściągi i przycisków konsoli.
+pub fn bindings(mode: CameraControls) -> impl Iterator<Item = Binding> {
+    BINDINGS.iter().copied().map(move |b| match (mode, b.cmd) {
+        (CameraControls::Tts, UiCmd::Primary) => shift(b.chord.key, "Shift+Space", b.cmd),
+        (CameraControls::Tts, UiCmd::ArmAttack) => shift(b.chord.key, "Shift+A", b.cmd),
+        _ => b,
+    })
+}
+
+pub fn hint(mode: CameraControls, cmd: UiCmd) -> &'static str {
+    bindings(mode).find(|b| b.cmd == cmd).map_or("", |b| b.name)
+}
+
+/// Krok `Key` uruchamia polecenie gry niezależnie od ustawień kamery w profilu.
 pub fn cmd_for_name(name: &str) -> Option<UiCmd> {
-    BINDINGS
-        .iter()
+    bindings(CameraControls::Orbit)
+        .chain(bindings(CameraControls::Tts))
         .find(|b| b.name.eq_ignore_ascii_case(name.trim()))
         .map(|b| b.cmd)
 }
@@ -170,6 +181,7 @@ impl UiCmds {
 pub fn read_keys(
     keys: Res<ButtonInput<KeyCode>>,
     egui_input: Res<EguiWantsInput>,
+    settings: Res<AppSettings>,
     window: Query<&Window, With<PrimaryWindow>>,
     mut cmds: ResMut<UiCmds>,
 ) {
@@ -181,7 +193,7 @@ pub fn read_keys(
     if keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]) {
         return;
     }
-    for b in BINDINGS {
+    for b in bindings(settings.camera_controls) {
         if keys.just_pressed(b.chord.key) && b.chord.ctrl == ctrl && b.chord.shift == shift {
             cmds.0.push(b.cmd);
         }
@@ -300,6 +312,24 @@ mod tests {
         assert_eq!(cmd_for_name("ctrl+z"), Some(UiCmd::Undo));
         assert_eq!(cmd_for_name("9"), None);
         assert_eq!(cmd_for_name("Z"), None);
+    }
+
+    #[test]
+    fn tts_reserves_pan_and_reset_without_changing_script_commands() {
+        for (cmd, orbit, tts) in [
+            (UiCmd::Primary, "Space", "Shift+Space"),
+            (UiCmd::ArmAttack, "A", "Shift+A"),
+        ] {
+            assert_eq!(hint(CameraControls::Orbit, cmd), orbit);
+            assert_eq!(hint(CameraControls::Tts, cmd), tts);
+            assert_eq!(cmd_for_name(orbit), Some(cmd));
+            assert_eq!(cmd_for_name(tts), Some(cmd));
+        }
+        for b in bindings(CameraControls::Tts) {
+            if matches!(b.chord.key, KeyCode::Space | KeyCode::KeyA) {
+                assert!(b.chord.shift);
+            }
+        }
     }
 
     #[test]

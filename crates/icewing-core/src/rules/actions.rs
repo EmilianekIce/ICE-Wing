@@ -38,7 +38,8 @@
 //!   namierzenie). Wyjątki kart (R3 Astromech) (c): `AddToken`.
 //! - JAM-1 (`JamRule.cs:34-60`): wrogi statek w zasięgu 1 albo 2 w łuku bullseye (zasięg
 //!   baza-baza i pas bullseye z `rules\targeting.rs`, etap 11).
-//! - RR COORDINATE: inny własny statek w zasięgu 1-2; jego akcję gracz klika osobno.
+//! - RR COORDINATE, FAIL: inny własny statek w zasięgu 1-2, jego akcję gracz klika osobno.
+//!   Przy braku legalnego odbiorcy próba zużywa akcję i koszt koloru.
 //! - RR RELOAD: ulepszenie torpedy, rakiety albo urządzenia z ładunkami poniżej limitu odzyskuje
 //!   1 ładunek; statek dostaje żeton rozbrojenia.
 //! - RR CLOAK: statek z peleryną nie wykonuje akcji peleryny.
@@ -622,6 +623,36 @@ pub(super) fn may_coordinate(state: &GameState, id: ObjectId, target: ObjectId) 
     allowed
 }
 
+/// Specjalna koordynacja oddziału komandosów z karty. Ten sam pomiar
+/// rozstrzyga też, czy wolno zgłosić brak legalnego celu.
+fn coordinate_team(
+    state: &GameState,
+    id: ObjectId,
+    ship: &Ship,
+    target: ObjectId,
+) -> Result<(), ActionError> {
+    if !state
+        .devices
+        .remote(target)
+        .is_some_and(|t| t.owner == ship.owner && t.kind.is_team())
+        || hooks::last(state, id, ship, |h| {
+            (*h == Hook::CoordinateTeam).then_some(())
+        })
+        .is_none()
+    {
+        return Err(ActionError::InvalidActionTarget(target));
+    }
+    let range = range_for(state, id, ActionKind::Coordinate, Some(target), false)
+        .ok_or(ActionError::InvalidActionTarget(target))?;
+    if !super::devices::lock_distance(state, target, ship)
+        .and_then(super::range_band)
+        .is_some_and(|r| (1..=range.max).contains(&r))
+    {
+        return Err(RuleError::ActionOutOfRange { ship: id, target }.into());
+    }
+    Ok(())
+}
+
 /// Warunki formalne celu i karty akcji.
 fn check_target(
     state: &GameState,
@@ -656,24 +687,16 @@ fn check_target(
                 return Err(ActionError::InvalidLockTarget(target));
             }
         }
-        ShipAction::Coordinate { target }
-            if state
-                .devices
-                .remote(target)
-                .is_some_and(|t| t.owner == ship.owner && t.kind.is_team())
-                && hooks::last(state, id, ship, |h| {
-                    (*h == Hook::CoordinateTeam).then_some(())
-                })
-                .is_some() =>
+        ShipAction::CoordinateNoTarget
+            if state.ships.keys().any(|&t| coordinate_target(state, id, t))
+                || state.devices.tokens.iter().any(|t| {
+                    t.kind.is_team() && coordinate_team(state, id, ship, t.id).is_ok()
+                }) =>
         {
-            let range = range_for(state, id, ActionKind::Coordinate, Some(target), false)
-                .ok_or(ActionError::InvalidActionTarget(target))?;
-            if !super::devices::lock_distance(state, target, ship)
-                .and_then(super::range_band)
-                .is_some_and(|r| (1..=range.max).contains(&r))
-            {
-                return Err(RuleError::ActionOutOfRange { ship: id, target }.into());
-            }
+            return Err(ActionError::CoordinateTargetRequired);
+        }
+        ShipAction::Coordinate { target } if state.devices.remote(target).is_some() => {
+            coordinate_team(state, id, ship, target)?;
         }
         ShipAction::Jam { target } | ShipAction::Coordinate { target } => {
             let other = state
@@ -746,12 +769,21 @@ pub(crate) fn perform(
     check_target(state, id, ship, action)?;
     let kind = action.kind();
     let difficulty = action_difficulty(state, id, kind, difficulty);
-    let mut fx = Effects {
-        events: vec![Event::ActionPerformed {
+    let event = if action == ShipAction::CoordinateNoTarget {
+        Event::ActionFailed {
             ship: id,
             action,
             difficulty,
-        }],
+        }
+    } else {
+        Event::ActionPerformed {
+            ship: id,
+            action,
+            difficulty,
+        }
+    };
+    let mut fx = Effects {
+        events: vec![event],
         ops: vec![UndoOp::ActionPerformed { ship: id, kind }],
     };
     if let Some((
@@ -858,7 +890,10 @@ pub(crate) fn perform(
             fx.ops.push(UndoOp::Turret { ship: id, from, to });
             fx.events.push(Event::TurretRotated { ship: id, from, to });
         }
-        ShipAction::Coordinate { .. } | ShipAction::Reposition(_) | ShipAction::Slam(_) => {}
+        ShipAction::Coordinate { .. }
+        | ShipAction::CoordinateNoTarget
+        | ShipAction::Reposition(_)
+        | ShipAction::Slam(_) => {}
     }
     Ok((fx.events, fx.ops))
 }

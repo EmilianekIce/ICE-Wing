@@ -68,15 +68,15 @@ fn has_variant(
     kind: ActionKind,
     difficulty: Difficulty,
 ) -> bool {
-    let legal = |action| {
+    let can_attempt = |action| {
         let intent = Action::PerformAction {
             ship: id,
             action,
             difficulty,
         };
         rules::validate(st, ship.owner, &intent).is_ok()
-            && check_target(st, id, ship, action).is_ok()
     };
+    let legal = |action| can_attempt(action) && check_target(st, id, ship, action).is_ok();
     let reposition =
         |mv| rules::action_template_allowed(st, id, mv) && legal(ShipAction::Reposition(mv));
     let ships = st.ships.keys().copied().filter(|&t| t != id);
@@ -94,9 +94,9 @@ fn has_variant(
             .chain(devices)
             .chain(st.obstacles.tokens.iter().map(|t| t.id))
             .any(|target| legal(ShipAction::Lock { target })),
-        ActionKind::Coordinate => ships
-            .chain(devices)
-            .any(|target| legal(ShipAction::Coordinate { target })),
+        // RR Coordinate: brak celu po pomiarze oznacza nieudaną próbę.
+        // Nie ujawniamy zasięgu przez samą widoczność ikony.
+        ActionKind::Coordinate => can_attempt(ShipAction::CoordinateNoTarget),
         ActionKind::Jam => st
             .ships
             .keys()
