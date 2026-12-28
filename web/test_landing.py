@@ -25,15 +25,19 @@ def check(browser, server, site):
     api = "https://api.github.com/repos/EmilianekIce/ICE-Wing/**"
     page.route(api, lambda r: r.fulfill(json=item if r.request.url.endswith("/latest") else releases))
     page.goto(server.url)
-    expect(page.locator(".hero .browser-note")).to_be_in_viewport()
-    expect(page.locator(".hero .browser-note")).to_contain_text("low graphics quality")
-    expect(page.locator(".platforms strong")).to_contain_text("Not recommended")
-    expect(page.locator("header a[href='play/']")).to_have_count(0)
-    page.locator("#download a[href='play/']").click()
+    play = page.locator("header a[href='play/']:visible")
+    expect(play).to_have_text("Play in browser")
+    expect(play).to_be_in_viewport(ratio=1)
+    expect(page.locator("#download a[href='play/']")).to_have_text("Play in browser")
+    expect(page.locator(".platforms")).to_contain_text("WebGPU or WebGL 2")
+    expect(page.locator("main")).not_to_contain_text("low graphics quality")
+    expect(page.locator(".platforms")).not_to_contain_text("Not recommended")
+    play.click()
     expect(page).to_have_url(server.url + "play/")
     expect(page.locator("#launch")).to_be_visible()
-    expect(page.locator("#key")).to_contain_text("low graphics quality")
-    expect(page.locator("#key a")).to_have_attribute("href", "../#download")
+    expect(page.locator("#quality")).to_be_visible()
+    expect(page.locator("#play")).to_be_enabled()
+    expect(page.locator("#key")).not_to_contain_text("low graphics quality")
     page.locator("footer a[href='../']").click()
     expect(page).to_have_url(server.url)
     expect(page.locator(".hero")).to_be_visible()
@@ -107,8 +111,14 @@ def check(browser, server, site):
     for i, name in enumerate(files):
         expect(page.locator("[data-download]").nth(i)).to_have_attribute(
             "href", f"{repo}/releases/latest/download/{name}")
-    for width in (320, 390, 800, 1060, 1061, 1280, 1920):
+    for width in (320, 390, 570, 571, 800, 1060, 1061, 1280, 1920):
         page.set_viewport_size({"width": width, "height": 800})
+        if width <= 570:
+            page.locator("#menu").click()
+        expect(play).to_have_count(1)
+        expect(play).to_be_in_viewport(ratio=1)
+        if width <= 570:
+            page.keyboard.press("Escape")
         expect(page.locator(".walkthrough article a.shot")).to_have_count(4 if width <= 1060 else 0)
         expect(page.locator(".gallery a.shot")).to_have_count(0 if width <= 1060 else 4)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
@@ -178,7 +188,7 @@ def check_touch(browser, server):
     page.context.grant_permissions(["clipboard-read", "clipboard-write"])
     page.route("https://api.github.com/**", lambda r: r.fulfill(status=403))
     page.goto(server.url + "?lang=pl")
-    expect(page.locator(".hero .browser-note")).to_be_in_viewport(ratio=1)
+    expect(page.locator("#menu")).to_be_in_viewport(ratio=1)
     expect(page.locator("html")).to_have_attribute("lang", "en")
     expect(page.locator("#language")).to_have_count(0)
     cdp = page.context.new_cdp_session(page)
@@ -201,6 +211,11 @@ def check_touch(browser, server):
     page.locator("#menu").tap()
     page.locator("#links a[href='#updates']").tap()
     expect(page.locator("#updates h2")).to_be_in_viewport()
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.locator("#menu").tap()
+    page.locator("#links a[href='play/']").tap()
+    expect(page).to_have_url(server.url + "play/")
+    expect(page.locator("#status")).to_contain_text("keyboard")
     page.close()
 
 

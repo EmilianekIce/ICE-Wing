@@ -40,11 +40,10 @@ p { margin: 0 }
 #status:empty { display: none }
 #software { max-width: 32rem; color: #ffcb6e; text-wrap: balance; font-size: .95rem }
 #key { color: #ffcb6e; font-weight: 600; font-size: 1.12rem }
-#key p { max-width: 30rem; margin: .35rem auto 1.15rem; font-size: .9rem; font-weight: 400; color: #d7e6f4; text-wrap: balance }
+#quality-info { max-width: 30rem; margin: .6rem auto 1.15rem; font-size: .9rem; font-weight: 400; color: #d7e6f4; text-wrap: balance }
 #key label { color: #a7d6fd; font-size: .95rem; margin-right: .55rem }
 #quality { font: 600 .94rem/1.5 "Segoe UI", system-ui, sans-serif; padding: .55rem .8rem; color: #f0f7ff; background: #101f33; border: 1px solid #47719c; border-radius: 6px; max-width: 100% }
 #quality:focus-visible { outline: 2px solid #ffbc45; outline-offset: 3px }
-#key #quality-info { margin: .6rem auto 0 }
 button {
   display: inline-block;
   color: #170f02;

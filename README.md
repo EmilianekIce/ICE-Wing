@@ -2,13 +2,13 @@
 
 **Play X-Wing 2.5 online with a friend.** Set your dials in secret and watch your squad fly across a shared 3D table.
 
-### [⬇&nbsp;Download for Windows](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-windows-x86_64.exe) &emsp; [⬇&nbsp;Download for Linux](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-linux-x86_64)
+### [Play in browser](https://emilianekice.github.io/ICE-Wing/play/) &emsp; [⬇&nbsp;Download for Windows](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-windows-x86_64.exe) &emsp; [⬇&nbsp;Download for Linux](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-linux-x86_64)
 
 **Latest 64-bit release** · One file with all game assets · No account required · [Start a match](#start-a-match) · [Linux setup](#launch-on-linux)
 
 [Take the interactive tour](https://emilianekice.github.io/ICE-Wing/) · [Watch gameplay](https://emilianekice.github.io/ICE-Wing/about/assets/gameplay.mp4?v=4) · [What's new](https://emilianekice.github.io/ICE-Wing/#updates)
 
-You can still [play in your browser](https://emilianekice.github.io/ICE-Wing/play/). **We don’t recommend the browser version because of its low graphics quality.** For the best experience, download the Windows or Linux app. [Browser guide](docs/web.md)
+Play in a desktop browser with WebGPU or WebGL 2, a keyboard and a mouse or trackpad. Press **Enter** to start. [Browser guide](docs/web.md)
 
 ![Wedge Antilles fires past the Millennium Falcon as violet lightning spreads across a TIE Defender’s shields.](docs/screenshots/dogfight.jpg)
 
@@ -48,7 +48,7 @@ ICE-Wing checks your actions, explains why a move is illegal and resolves mandat
 
 ## Start a match
 
-1. **Get the game.** Download one file above and save it in a writable folder. The download includes the cards, ship models and playmats. On Windows, double-click the downloaded `.exe`. On Linux, [run these two commands](#launch-on-linux). Allow about 600 MB of extra space for the first launch, plus room for updates. Players on Windows, Linux and [desktop browsers](docs/web.md) can play together. Use the same game version and card data.
+1. **Get the game.** [Open ICE-Wing in your browser](https://emilianekice.github.io/ICE-Wing/play/) or download one file above and save it in a writable folder. The download includes the cards, ship models and playmats. On Windows, double-click the downloaded `.exe`. On Linux, [run these two commands](#launch-on-linux). Allow about 600 MB of extra space for the first launch, plus room for updates. Players on Windows, Linux and [desktop browsers](docs/web.md) can play together. Use the same game version and card data.
 2. **Invite a friend.** Enter your names. One player selects **Host a game → Copy invite code** and sends the code privately. The other opens **Join a game** and pastes it. Keep the default settings so the peer-to-peer connection can fall back to a relay if needed.
 3. **Bring your squad.** Copy the full squad URL from [YASB](https://yasb.app/) and paste it into **Import squad**. The game also accepts **Export → XWS** from YASB or Launch Bay Next in the same field. Check the preview and click **Place squad**. Both lists stay hidden until both players confirm. For a first game, try the [Rebel patrol](docs/scripts/training-rebels.json) and [Imperial patrol](docs/scripts/training-empire.json).
 4. **Pick the mission.** The host chooses one of five XWA 50-point missions or clicks **Random mission**. Roll for first player, place the objectives and obstacles, then deploy your ships. [See the setup walkthrough](docs/playtest.md#set-up-a-mission-with-obstacles).
