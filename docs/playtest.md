@@ -1,6 +1,6 @@
 # Play a match and check synchronization
 
-Use two copies of ICE-Wing 0.5.0 with **protocol 32** and **save format 27**. Release 0.4.0 uses protocol 29 and must be paired with another copy of that release. Both players need the same base pack. Version 0.5.0 opens formats 25 and 26 as well. See the [network protocol](protocol.md) for version history.
+Use two copies of ICE-Wing 0.5.1 with **protocol 32** and **save format 27**. Release 0.4.0 uses protocol 29 and must be paired with another copy of that release. Both players need the same base pack. Version 0.5.1 opens formats 25 and 26 as well. See the [network protocol](protocol.md) for version history.
 
 [Connect](#connect-two-players) · [Set up the table](#set-up-a-mission-with-obstacles) · [Play a round](#play-a-round) · [Check combat](#resolve-an-attack) · [Reconnect](#reconnect-and-resume) · [Run the scripts](#automated-interface-and-save-checks)
 
@@ -142,6 +142,7 @@ A shared pointer should disappear after a few seconds without changing `seq` or 
 
 ## Check the action bar, tractor tokens and bombs
 
+- Run [Ancient Knowledge scoring](scripts/uip-knowledge.ron). After scoring four objective points, close the score window and click **Choose ship**. Click **Discard** on a ship with Knowledge. The opponent should only see who is choosing. Undo should restore the choice. At two points neither side discards.
 - Run [the TIE Advanced v1 roll](scripts/uip-linked-roll.ron). The ship starts with one barrel roll icon. After the roll the only action left should be a red Focus. Undo restores the previous choices.
 - Run [Thweek in the System Phase](scripts/uip-tractor-thweek.ron). Click the pilot and choose **Gain tractor** in a fresh game. The player assigning the token chooses whether to move the ship the first time it reaches its size threshold each round. Try staying put, boosting and rolling. When an opponent moves the ship, its owner can then rotate it 90° for a stress token.
 - Equip Captain Nym with Havoc, Proton Bombs, Skilled Bombardier, Trajectory Simulator and Genius. In System choose **Device: speed -1** on Skilled Bombardier, then click Trajectory Simulator. A single bomb should launch forward with the 4 straight template. On a separate round without a device use, complete a full maneuver and choose **Device: speed +1** before Genius. The bomb should drop behind the ship using the 2 straight template. The sensor works only in System. Nym still decides whether to prevent detonation separately.
@@ -170,7 +171,7 @@ The free **Measure** tab is available during setup. In a round, check that the r
 
 ### Resolve an attack
 
-1. Compare **Attack targets** with the table. Check ships and remotes for the selected weapon, range and **Clear** or **Obstructed**. Try clicking an out-of-arc or out-of-range target on the table. The game should explain the refusal. Choose a legal row and compare the weapon, range and dice counts. When equally short lines differ in obstruction, choose the obstructed row or use `Shift` while clicking on the table.
+1. Compare **Attack targets** with the table. Check ships and remotes for the selected weapon, range, **In bullseye** or **Outside bullseye**, and **Clear** or **Obstructed**. If both lines appear, their bullseye status should match. Try clicking an out-of-arc or out-of-range target on the table. The game should explain the refusal. Choose a legal row and compare the weapon, range and dice counts. When equally short lines differ in obstruction, choose the obstructed row or use `Shift` while clicking on the table.
    After a partial maneuver, check that ships touching at the guides have range 0. A two-die primary attack should still roll two dice.
 2. The attacker clicks **Roll** for the red dice. The defender modifies attack dice first, then the attacker. Check the pilots and IDs in the top bar against the red attacker and green defender on the table. The arrow appears when there is space between them.
    With **Proton Torpedoes** or **Adv. Proton Torpedoes**, the first hit automatically becomes a critical hit in the attacker's window. With multiple hits, check that only one changes and the game skips die selection. Repeat with no initial hits and use a lock or focus to get one. Check that the conversion happens once, including on the last charge. The attacker still clicks **Done**.

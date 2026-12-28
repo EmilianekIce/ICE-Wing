@@ -19,10 +19,19 @@ pub(super) fn weapon(
 struct Shot {
     click: TargetClick,
     range: u8,
+    bullseye: bool,
     obstacles: Vec<ObjectId>,
 }
 
 impl Shot {
+    fn arc_label(&self) -> &'static str {
+        if self.bullseye {
+            "In bullseye"
+        } else {
+            "Outside bullseye"
+        }
+    }
+
     fn line(&self) -> &'static str {
         if self.obstacles.is_empty() {
             "Clear"
@@ -59,6 +68,7 @@ impl Key {
             Event::Engaged { dice: Some(d), .. } => Some(Shot {
                 click,
                 range: d.range,
+                bullseye: d.bullseye,
                 obstacles: d.obstructed_by,
             }),
             _ => None,
@@ -115,7 +125,7 @@ fn row(ui: &mut Ui, shot: &Shot, st: &GameState, names: &t::PlayerNames) -> egui
     let label = t::ship_label(st, id);
     let line = shot.line();
     let (r, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), 34.), egui::Sense::click());
+        ui.allocate_exact_size(vec2(ui.available_width(), 46.), egui::Sense::click());
     let ink = if shot.obstacles.is_empty() {
         th.col.success
     } else {
@@ -131,21 +141,32 @@ fn row(ui: &mut Ui, shot: &Shot, st: &GameState, names: &t::PlayerNames) -> egui
             th.col.raised
         },
     );
-    let title = w::fit_name(p, &label, th.body_strong(), th.col.text, r.width() - 128.);
+    let title = w::fit_name(p, &label, th.body_strong(), th.col.text, r.width() - 48.);
     p.galley(
-        r.left_center() + vec2(th.sp.sm, -title.size().y * 0.5),
+        r.left_top() + vec2(th.sp.sm, 14. - title.size().y * 0.5),
         title,
         th.col.text,
     );
     p.text(
-        r.right_center() - vec2(100., 0.),
-        egui::Align2::CENTER_CENTER,
+        r.right_top() + vec2(-th.sp.sm, 14.),
+        egui::Align2::RIGHT_CENTER,
         format!("R{}", shot.range),
         th.body_strong(),
         th.col.text,
     );
     p.text(
-        r.right_center() - vec2(th.sp.sm, 0.),
+        r.left_bottom() + vec2(th.sp.sm, -13.),
+        egui::Align2::LEFT_CENTER,
+        shot.arc_label(),
+        th.small_strong(),
+        if shot.bullseye {
+            th.col.accent
+        } else {
+            th.col.text_muted
+        },
+    );
+    p.text(
+        r.right_bottom() - vec2(th.sp.sm, 13.),
         egui::Align2::RIGHT_CENTER,
         line,
         th.small_strong(),
@@ -153,7 +174,11 @@ fn row(ui: &mut Ui, shot: &Shot, st: &GameState, names: &t::PlayerNames) -> egui
     );
     response.on_hover_ui(|ui| {
         ui.label(t::target_label(names, st, id));
-        ui.label(format!("Range {} · {line}", shot.range));
+        ui.label(format!(
+            "Range {} · {} · {line}",
+            shot.range,
+            shot.arc_label()
+        ));
         for &object in &shot.obstacles {
             ui.label(t::target_label(names, st, object));
         }
@@ -311,9 +336,9 @@ mod tests {
         assert_eq!(
             list.shots
                 .iter()
-                .map(|s| (s.click.target, s.range, s.line()))
+                .map(|s| (s.click.target, s.range, s.line(), s.bullseye))
                 .collect::<Vec<_>>(),
-            [(2, 2, "Clear"), (3, 1, "Clear")]
+            [(2, 2, "Clear", true), (3, 1, "Clear", true)]
         );
         assert_eq!(before, state_hash(&st));
         let rear = Key {
@@ -341,8 +366,22 @@ mod tests {
         let cannon = special.build(&st);
         assert_eq!(cannon.shots.len(), 1);
         assert_eq!(cannon.shots[0].click.target, 2);
+        assert_eq!(cannon.shots[0].arc_label(), "In bullseye");
         st.ships.get_mut(&1).unwrap().engaged = true;
         assert!(key.build(&st).shots.is_empty());
+    }
+
+    #[test]
+    fn legal_front_arc_shot_can_be_outside_bullseye() {
+        let (mut st, key) = setup();
+        st.ships.get_mut(&2).unwrap().pose = Pose::from_mm(100., 120., 0.);
+        let list = key.build(&st);
+        assert_eq!(list.shots.len(), 1);
+        let shot = &list.shots[0];
+        assert_eq!(shot.arc_label(), "Outside bullseye");
+        let weapon = weapon(&st, key.pick, shot.click.target, key.chosen);
+        icewing_core::apply(&mut st, key.me, &shot.click.attack(1, weapon)).unwrap();
+        assert_eq!(st.attack.unwrap().bullseye, shot.bullseye);
     }
 
     #[test]
@@ -354,6 +393,7 @@ mod tests {
                 shift: true,
             },
             range: 2,
+            bullseye: false,
             obstacles: vec![10_001],
         };
         let ctx = egui::Context::default();
@@ -411,6 +451,8 @@ mod tests {
             let attack = game.attack.unwrap();
             assert_eq!(attack.obstructed, shot.click.shift);
             assert_eq!(attack.range, shot.range);
+            assert!(shot.bullseye);
+            assert_eq!(attack.bullseye, shot.bullseye);
         }
         icewing_core::apply(
             &mut st,

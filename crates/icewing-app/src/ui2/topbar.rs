@@ -149,6 +149,15 @@ pub fn status_line(
     if let Some(n) = note {
         return (StatusKind::Note, n.to_string());
     }
+    if let Some(player) = state.mission.must_forget() {
+        return (
+            StatusKind::Blocked,
+            format!(
+                "{} chooses a ship to discard Ancient Knowledge",
+                names.get(player)
+            ),
+        );
+    }
     if let Some(choice) = &state.devices.choice
         && !state.abilities.busy()
         && state.pending.is_empty()
@@ -526,11 +535,14 @@ fn top_bar(
         } else {
             "Mission · XWA 50P"
         })
-        .id(Id::new(if choosing {
-            "mission_choice"
+        // A scrolled score history must not hide a new mandatory choice.
+        .id(if forgetting {
+            Id::new(("discard_knowledge", st.game_id, st.round))
+        } else if choosing {
+            Id::new("mission_choice")
         } else {
-            "mission_score"
-        }))
+            Id::new("mission_score")
+        })
         .order(egui::Order::Foreground)
         .open(&mut overlays.mission)
         .resizable(false)
@@ -968,19 +980,29 @@ fn mission_panel(
     ui.add_space(th.sp.sm);
     if st.mission.finished() {
         ui.label("Final score · The player who ended the game can undo that step.");
-    } else if st.mission.must_forget() == Some(me) {
-        ui.label(t::FORGET_KNOWLEDGE);
-        for (&ship, s) in &st.ships {
-            if s.owner == me
-                && st.mission.knows(ship)
-                && ui
-                    .add(button(Kind::Secondary, &t::ship_label(st, ship)))
+    } else if let Some(player) = st.mission.must_forget() {
+        if player == me {
+            ui.label(t::FORGET_KNOWLEDGE);
+            for (&ship, s) in &st.ships {
+                if s.owner != me || !st.mission.knows(ship) {
+                    continue;
+                }
+                let label = format!("Discard  ·  {}", t::ship_label(st, ship));
+                if ui
+                    .add(button(Kind::Primary, &label).min_width(ui.available_width()))
                     .clicked()
-            {
-                out.push(GameCmd::Propose(Action::ForgetKnowledge { ship }));
-                ui.close_kind(egui::UiKind::Window);
+                {
+                    out.push(GameCmd::Propose(Action::ForgetKnowledge { ship }));
+                    ui.close_kind(egui::UiKind::Window);
+                }
             }
+        } else {
+            ui.label(format!(
+                "Waiting for {} to choose a ship to discard Ancient Knowledge.",
+                names.get(player)
+            ));
         }
+        ui.separator();
     } else if scenario == Scenario::Manual
         && st.phase == Phase::End
         && (2..=mission::LAST_ROUND).contains(&st.round)
@@ -1271,6 +1293,12 @@ fn right_group(
         roll_button(st, me)
     };
     match roll {
+        _ if st.mission.must_forget() == Some(me) && !overlays.mission => {
+            if ui.add(button(Kind::Primary, "Choose ship")).clicked() {
+                overlays.obstacles = false;
+                overlays.mission = true;
+            }
+        }
         _ if st.mission_rolling() => {
             ui.label(DRAWING_MISSION);
             ui.spinner();
@@ -1525,38 +1553,91 @@ mod tests {
         st
     }
 
+    fn mission_frame(
+        ctx: &egui::Context,
+        st: &GameState,
+        me: PlayerId,
+        events: Vec<egui::Event>,
+    ) -> (std::collections::BTreeMap<String, egui::Pos2>, Vec<GameCmd>) {
+        let mut out = Vec::new();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1280., 720.));
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            mission_panel(ui, st, me, &Default::default(), true, false, &mut out);
+        });
+        output.textures_delta.clear();
+        let labels = output
+            .shapes
+            .iter()
+            .filter_map(|s| {
+                let egui::Shape::Text(t) = &s.shape else {
+                    return None;
+                };
+                let r = egui::Rect::from_min_size(t.pos, t.galley.size());
+                (screen.contains_rect(r) && s.clip_rect.contains(r.center()))
+                    .then(|| (t.galley.text().to_owned(), r.center()))
+            })
+            .collect::<std::collections::BTreeMap<_, _>>();
+        (labels, out)
+    }
+
+    #[test]
+    fn only_the_scorer_can_click_a_ship_to_discard_knowledge() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, true, None);
+        for scorer in PlayerId::ALL {
+            let mut st = two_ships(Phase::End);
+            st.round = 2;
+            st.mission.scenario = Scenario::AncientKnowledge;
+            // Rendering fixture for the pending decision. Both sides have Knowledge.
+            let mut mission = serde_json::to_value(&st.mission).unwrap();
+            mission["caches"]["knowledge"] = serde_json::json!([1, 2]);
+            mission["caches"]["forget"] = serde_json::json!(scorer);
+            st.mission = serde_json::from_value(mission).unwrap();
+            let frame = |me, events| mission_frame(&ctx, &st, me, events);
+            let waiting = frame(scorer.opponent(), vec![]).0;
+            assert!(
+                waiting
+                    .keys()
+                    .any(|label| label.starts_with("Waiting for "))
+            );
+            assert!(!waiting.keys().any(|label| label.starts_with("Discard")));
+            let labels = frame(scorer, vec![]).0;
+            let ship = u32::from(scorer.index()) + 1;
+            assert_eq!(
+                labels.keys().filter(|l| l.starts_with("Discard")).count(),
+                1
+            );
+            let pos = labels[&format!("Discard  ·  #{ship} Kestrel")];
+            let event = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            frame(scorer, vec![egui::Event::PointerMoved(pos), event(true)]);
+            let (_, out) = frame(scorer, vec![event(false)]);
+            assert!(
+                matches!(out.as_slice(), [GameCmd::Propose(Action::ForgetKnowledge {ship: id})] if *id == ship)
+            );
+            apply(&mut st, scorer, &Action::ForgetKnowledge { ship }).unwrap();
+            assert_eq!(st.mission.must_forget(), None);
+            assert!(!st.mission.knows(ship));
+            assert!(st.mission.knows(3 - ship));
+        }
+    }
+
     #[test]
     fn random_mission_click_starts_a_shared_roll_and_both_players_see_the_result() {
         let [host, guest] = PlayerId::ALL;
         let mut st = GameState::new(GameId([7; 16]));
         let ctx = egui::Context::default();
         theme::apply(&ctx, true, None);
-        let frame = |st: &GameState, me, events| {
-            let mut out = Vec::new();
-            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1280., 720.));
-            let input = egui::RawInput {
-                screen_rect: Some(screen),
-                events,
-                ..Default::default()
-            };
-            let mut output = ctx.run_ui(input, |ui| {
-                mission_panel(ui, st, me, &Default::default(), true, false, &mut out);
-            });
-            output.textures_delta.clear();
-            let labels = output
-                .shapes
-                .iter()
-                .filter_map(|s| {
-                    let egui::Shape::Text(t) = &s.shape else {
-                        return None;
-                    };
-                    let r = egui::Rect::from_min_size(t.pos, t.galley.size());
-                    (screen.contains_rect(r) && s.clip_rect.contains(r.center()))
-                        .then(|| (t.galley.text().to_owned(), r.center()))
-                })
-                .collect::<std::collections::BTreeMap<_, _>>();
-            (labels, out)
-        };
+        let frame = |st: &GameState, me, events| mission_frame(&ctx, st, me, events);
         let click = |st: &GameState, label: &str| {
             let pos = frame(st, host, vec![]).0[label];
             let event = |pressed| egui::Event::PointerButton {

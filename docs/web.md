@@ -1,6 +1,6 @@
 # ICE-Wing in a desktop browser
 
-The browser builds the same Rust client as Windows and Linux. It uses WebAssembly, WebGPU, Web Audio and the usual ICE-Wing invite codes. Version 0.5.0 uses protocol 32 on all three platforms. Players on 0.4.0 need to update before joining.
+The browser builds the same Rust client as Windows and Linux. It uses WebAssembly, WebGPU, Web Audio and the usual ICE-Wing invite codes. Versions 0.5.0 and 0.5.1 use protocol 32 on all three platforms. Players on 0.4.0 need to update before joining.
 
 ## Play
 

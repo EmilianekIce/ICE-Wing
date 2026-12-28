@@ -30,7 +30,7 @@ Both players use the host's playmat. Joining a game keeps your own mat preferenc
 
 ## Choose your shot
 
-Select a weapon to see **legal targets, range and obstruction**. Here Luke has three ships in arc. Two equally short lines reach Captain Oicunn at range 2. One clips the asteroid. The other gives Luke a clear shot. Click the row you want.
+Select a weapon to see **legal targets, range, bullseye and obstruction**. Each row says **In bullseye** or **Outside bullseye**, independently of **Clear** or **Obstructed**. Here Luke has three ships in arc. Two equally short lines reach Captain Oicunn at range 2. One clips the asteroid. The other gives Luke a clear shot. Click the row you want.
 
 ![Luke’s firing arc covers three Imperial ships. The attack panel lists both a clear and an obstructed shot at Captain Oicunn.](docs/screenshots/attack-targets.jpg)
 
@@ -122,7 +122,7 @@ Each mission scores objectives from round two. For multiple objectives, alternat
 | Assault at the Satellite Array | Place four more satellites. Medium and large ships count twice for control at range 0–1. |
 | Scramble the Transmissions | Use **Scramble** to take control of a satellite until another ship captures it. |
 | Salvage Mission | Use **Tow** to carry a crate. When you drop it, your opponent sees the placement area on the table. **Place cache** shows the crate outline and checks the chosen spot. |
-| Ancient Knowledge | Spend a charge to **Transmit**. Knowledge can be spent in combat. When you score four objective points, choose a ship to lose knowledge. |
+| Ancient Knowledge | Spend a charge to **Transmit**. Knowledge can be spent in combat. After scoring four objective points in a round, click **Discard** on one of your ships in the score window. **Choose ship** reopens the decision. |
 
 The score panel separates ship points, half points, deficit and objective points. See the [rules notes](docs/rules-notes.md) for implementation details.
 
@@ -175,13 +175,14 @@ Add `-Capture` to verify the starting state and both replays without opening int
 
 [All releases](https://github.com/EmilianekIce/ICE-Wing/releases) · [Latest release notes](https://github.com/EmilianekIce/ICE-Wing/releases/latest)
 
-Both players need the same protocol and card data. Use 0.5.0 on both sides for browser and desktop play. This version can resume games from 0.3.0, 0.3.1 and 0.4.0. Older versions cannot open format 27 saves.
+Both players need the same protocol and card data. Use 0.5.1 on both sides for browser and desktop play. This version can resume games from 0.3.0, 0.3.1 and 0.4.0. Older versions cannot open format 27 saves.
 
 <details>
 <summary>Check compatibility by version</summary>
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Browser and portable release 0.5.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.5.1) | `icewing/32` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.5.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.5.0) | `icewing/32` | 27, reads 25 and 26 | Yes |
 | [Portable release 0.4.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.4.0) | `icewing/29` | 26, reads 25 | Yes |
 | [Portable release 0.3.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.3.1) | `icewing/28` | 25 | Yes |

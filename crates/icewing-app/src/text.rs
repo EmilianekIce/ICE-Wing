@@ -363,7 +363,8 @@ pub const ASSAULT_SCORING: &str = "From round 2, score 2 points for controlling 
 pub const SCRAMBLE_SCORING: &str = "From round 2, use Scramble at range 0–1 to take control. Score 2 points for controlling satellites or 4 for controlling more than your opponent.";
 pub const KNOWLEDGE_SCORING: &str = "From round 2, Transmit at range 0–1 uses a data cache charge. Score 2 points for having Ancient Knowledge or 4 for having it on more ships than your opponent.";
 pub const SALVAGE_SCORING: &str = "From round 2, use Tow at range 0–1 to collect a supply cache. Score 2 points for towing caches or 4 for towing more than your opponent.";
-pub const FORGET_KNOWLEDGE: &str = "You scored 4 points. Choose a ship to lose Ancient Knowledge.";
+pub const FORGET_KNOWLEDGE: &str =
+    "You scored 4 points. Choose one ship below to discard Ancient Knowledge.";
 
 pub fn jettison(cache: u8) -> String {
     format!("Jettison #{cache}")
