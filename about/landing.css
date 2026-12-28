@@ -147,7 +147,10 @@ summary::after { content: '+'; margin-left: auto; color: var(--dim); font: 400 1
 #download { position: relative; isolation: isolate; background: linear-gradient(90deg,#030814ee,#081220bf),url(assets/orbit.webp) center / cover }
 .handoff { display: none }
 .platforms .btn { width: 100% }
+.platforms [data-download] { padding-inline: clamp(14px, 1.65vw, 26px); gap: .55em }
+.platforms [data-file-version] { font-size: .86rem; font-variant-numeric: tabular-nums }
 .platforms small { font-size: .78rem; opacity: .75; margin-left: auto }
+.platforms small:empty { display: none }
 .platforms div { min-width: 0 }
 pre { margin: 0; overflow-x: auto; font-size: .88rem; color: #cbdced }
 #release-list { margin: 46px 0 30px }

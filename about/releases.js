@@ -1,7 +1,8 @@
-// The HTML links to /latest/download work even if both requests fail.
+// The download links follow GitHub's Latest selection even if the API is offline.
 (() => {
     const repo = "EmilianekIce/ICE-Wing";
     const github = `https://github.com/${repo}/`;
+    const api = `https://api.github.com/repos/${repo}/releases`;
     const snapshot = new URL("releases.json", document.currentScript.src);
     const list = document.querySelector("#release-list");
     const status = document.querySelector("#release-status");
@@ -81,28 +82,27 @@
     }
 
     function downloads(item) {
-        document.querySelectorAll("[data-version]").forEach(node => node.textContent = item.tag_name);
+        document.querySelectorAll("[data-version]").forEach(node => node.textContent = item?.tag_name || "Releases");
         for (const [platform, name] of Object.entries(files)) {
-            const asset = item.assets?.find(file => file?.name === name);
-            const url = `${github}releases/download/${encodeURIComponent(item.tag_name)}/${name}`;
-            if (asset?.browser_download_url !== url) continue;
-            document.querySelectorAll(`[data-download="${platform}"]`).forEach(link => link.href = url);
-            if (asset.size > 0) {
-                document.querySelectorAll(`[data-size="${platform}"]`).forEach(node => {
-                    node.textContent = `${Math.round(asset.size / 1e6)} MB`;
-                });
-            }
+            const link = document.querySelector(`[data-download="${platform}"]`);
+            const asset = item?.assets?.find(file => file?.name === name);
+            // A release may be published before the upload of both builds finishes.
+            const missing = item && !asset;
+            link.href = `${github}releases/latest` + (missing ? "" : `/download/${name}`);
+            link.querySelector("[data-file-version]").textContent = missing ? "View release ↗" : item?.tag_name || "Latest";
+            link.querySelector("[data-size]").textContent = asset?.size > 0 ? `${Math.round(asset.size / 1e6)} MB` : "";
         }
     }
 
-    async function read(url) {
+    async function read(url, single = false) {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 5000);
         try {
-            const response = await fetch(url, { signal: controller.signal, credentials: "omit" });
+            const response = await fetch(url, { signal: controller.signal, credentials: "omit", cache: "no-cache" });
             if (!response.ok) return [];
             const data = await response.json();
-            return data.filter(item => item && !item.draft && !item.prerelease &&
+            const items = single ? [data] : data;
+            return items.filter(item => item && !item.draft && !item.prerelease &&
                 typeof item.tag_name === "string" && item.tag_name && Number.isFinite(Date.parse(item.published_at)) &&
                 (!item.name || typeof item.name === "string") &&
                 (!item.body || typeof item.body === "string") && (!item.assets || Array.isArray(item.assets)))
@@ -114,10 +114,18 @@
         }
     }
 
-    async function load() {
-        const live = await read(`https://api.github.com/repos/${repo}/releases?per_page=6`);
+    // The most recently published notes need not be the release marked Latest.
+    let lastCheck = 0;
+    async function refreshDownloads() {
+        if (Date.now() - lastCheck < 60000) return;
+        lastCheck = Date.now();
+        const [latest] = await read(api + "/latest", true);
+        downloads(latest);
+    }
+
+    async function loadNotes() {
+        const live = await read(api + "?per_page=6");
         const entries = live.length ? live : await read(snapshot);
-        if (live.length) downloads(live[0]);
         if (entries.length) list.replaceChildren(...entries.map(release));
         const date = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" });
         list.querySelectorAll("time").forEach(node => node.textContent = date.format(new Date(node.dateTime)));
@@ -130,5 +138,15 @@
         }
     }
 
-    load();
+    refreshDownloads();
+    loadNotes();
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) refreshDownloads();
+    });
+    addEventListener("pageshow", event => {
+        if (event.persisted) refreshDownloads();
+    });
+    setInterval(() => {
+        if (!document.hidden) refreshDownloads();
+    }, 300000);
 })();

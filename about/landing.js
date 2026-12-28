@@ -307,7 +307,7 @@
     };
 
     $("#copy-link").onclick = async () => {
-        const url = new URL(location.pathname, location.origin);
+        const url = new URL("./", location.href);
         url.hash = "download";
         const status = $("#link-status");
         try {
@@ -319,7 +319,7 @@
     };
 
     all("[data-squad]").forEach(button => {
-        const file = "assets/training-" + button.dataset.squad + ".json";
+        const file = "about/assets/training-" + button.dataset.squad + ".json";
         button.onclick = async () => {
             try {
                 const response = await fetch(file);
