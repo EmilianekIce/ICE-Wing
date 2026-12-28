@@ -2,7 +2,9 @@
 
 The browser runs the same Rust client as Windows and Linux. It uses WebAssembly, WebGPU or WebGL 2, Web Audio and the usual ICE-Wing invite codes.
 
-**Version 0.6.0 uses protocol 33** on all three platforms. If one player uses 0.6.0, the other must update too. Versions 0.5.0 and 0.5.1 use protocol 32. Save format 27 is unchanged. Use 0.6.0 to reopen games that include a failed Coordinate attempt without a target.
+**Versions 0.6.1 and 0.6.0 use protocol 33** on all three platforms. Both players need matching card data. Versions 0.5.0 and 0.5.1 use protocol 32. Save format 27 is unchanged. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
+
+Reload the game to use the 0.6.1 guest fixes. A long transfer can keep going as long as data arrives within the connection limits. During play, the status bar shows how long you have been waiting if the host takes more than half a second to confirm an action.
 
 ## Play
 

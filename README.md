@@ -30,7 +30,7 @@ Ships bank into turns, turrets track their firing arcs and wingtip cannons fire 
 
 Both players use the host's playmat. Joining a game keeps your own mat preference for the next time you host. Lighting, dice styles, interface scale and camera controls are personal.
 
-**TTS** is the default camera layout in 0.6.0. Pan with **WASD** or a middle drag, rotate with a right drag and zoom toward the pointer with the wheel. Press **Z** or click the middle button to zoom in and again to return. **Space** resets the view to your side. Use **Shift+Space** to reveal or execute a dial and **Shift+A** to attack.
+**TTS** is the default camera layout. Pan with **WASD** or a middle drag, rotate with a right drag and zoom toward the pointer with the wheel. Press **Z** or click the middle button to zoom in and again to return. **Space** resets the view to your side. Use **Shift+Space** to reveal or execute a dial and **Shift+A** to attack.
 
 Choose **Settings → Camera controls → Orbit** to restore the previous mouse controls, **Space** for the dial and **A** for attacks. In either mode, press **F** to focus on a selected ship or **T** for a top-down view.
 
@@ -115,6 +115,12 @@ The **FIRST** marker identifies the first player. At equal initiative, that play
 
 **Attack targets** lists legal ships and remote objects for your weapon, along with range and obstruction. Select a row or click the target on the table.
 
+### Changes in 0.6.1
+
+- When **0-0-0** or **Asajj Ventress** targets one of your ships, the decision shows its number and name. The table highlights that ship while you decide.
+- Press **J** to open **Journal**. Each faceup damage card gets its own red entry showing its title and the ship that received it. The entry stays visible even if the card repairs itself immediately.
+- Guests can finish downloading a long game over a slow connection. After joining, the table opens at the current position. If the host takes more than half a second to confirm an action, the status bar shows how long you have been waiting.
+
 ### Changes in 0.6.0
 
 - Both players see the firing arc while you choose a target. Your target list stays private. Press **Esc** to close the preview.
@@ -188,13 +194,14 @@ Add `-Capture` to verify the starting state and both replays without opening int
 
 [All releases](https://github.com/EmilianekIce/ICE-Wing/releases) · [Latest release notes](https://github.com/EmilianekIce/ICE-Wing/releases/latest)
 
-Both players need the same protocol and card data. Use **0.6.0** on both sides, whether you play in a browser, on Windows or on Linux. Protocol 33 is incompatible with the protocol 32 clients in 0.5.0 and 0.5.1. Version 0.6.0 writes save format 27 and also reads formats 25 and 26. Use 0.6.0 to reopen games that include a failed Coordinate attempt without a target.
+Both players need the same protocol and card data. Versions 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Use **0.6.1** on both sides for all the fixes. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.6.1 writes save format 27 and also reads formats 25 and 26. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
 <details>
 <summary>Check compatibility by version</summary>
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Browser and portable release 0.6.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.6.1) | `icewing/33` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.6.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.6.0) | `icewing/33` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.5.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.5.1) | `icewing/32` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.5.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.5.0) | `icewing/32` | 27, reads 25 and 26 | Yes |

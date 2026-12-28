@@ -1,6 +1,6 @@
 # Play a match and check synchronization
 
-Use **0.6.0** on both sides for these checks. The browser, Windows and Linux builds use **protocol 33** and **save format 27**. Releases 0.5.0 and 0.5.1 use protocol 32 and cannot join a 0.6.0 game. Both players need the same base pack. See the [network protocol](protocol.md) for version history.
+Use **0.6.1** on both sides for these checks. The browser, Windows and Linux builds use **protocol 33** and **save format 27**. Releases 0.5.0 and 0.5.1 use protocol 32 and cannot join a 0.6.1 game. Both players need the same base pack. See the [network protocol](protocol.md) for version history.
 
 [Connect](#connect-two-players) · [Set up the table](#set-up-a-mission-with-obstacles) · [Play a round](#play-a-round) · [Check combat](#resolve-an-attack) · [Reconnect](#reconnect-and-resume) · [Run the scripts](#automated-interface-and-save-checks)
 
@@ -293,7 +293,7 @@ The script verifies the adapter and graphics preset in the log. It measures two 
 
 ## Historical test cases
 
-The following cases preserve the earlier test plans for comparison. Their old menu labels, manual editing controls and unrestricted undo behavior belong to previous builds. Use the current steps above when testing 0.6.0.
+The following cases preserve the earlier test plans for comparison. Their old menu labels, manual editing controls and unrestricted undo behavior belong to previous builds. Use the current steps above when testing 0.6.1.
 
 ### Stage 7 — connection and data versions
 
