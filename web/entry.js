@@ -26,9 +26,45 @@ let code;
 let client;
 const packets = [];
 
+// winit sizes the drawing buffer from the canvas's CSS content box × DPR.
+// Scale its parent back to the viewport so pointer offsets and rendering use
+// the same coordinates. Preserve the aspect ratio, including on ultrawide screens.
+function configureResolution(software) {
+  const surface = canvas.parentElement;
+  let budget;
+  function resize() {
+    const pixels = innerWidth * innerHeight * devicePixelRatio ** 2;
+    const scale = pixels > budget ? Math.sqrt(budget / pixels) : 1;
+    surface.style.width = surface.style.height = scale === 1 ? "" : scale * 100 + "%";
+    surface.style.transform = scale === 1 ? "" : "scale(" + 1 / scale + ")";
+  }
+  globalThis.icewingSoftware = () => software;
+  globalThis.icewingResolution = (low, potato, lobby) => {
+    let next = Infinity;
+    if (low) {
+      next = potato || software ? 1280 * 720 : 1920 * 1080;
+      // Allow for a close-up with the mat filling the entire frame.
+      if (software && !lobby) next = 800 * 450;
+    }
+    if (budget === next) return;
+    budget = next;
+    resize();
+  };
+  window.addEventListener("resize", resize);
+  // Moving the window to another display can change DPR alone.
+  function watchDpr() {
+    matchMedia("(resolution: " + devicePixelRatio + "dppx)").addEventListener("change", () => {
+      resize();
+      watchDpr();
+    }, { once: true });
+  }
+  watchDpr();
+  globalThis.icewingResolution(true, false, !observer);
+}
+
 function fail(message) {
   fatal = true;
-  key.hidden = progress.hidden = true;
+  key.hidden = progress.hidden = $("software").hidden = true;
   launch.hidden = false;
   status.textContent = message;
   if (observer) {
@@ -65,15 +101,23 @@ function prompt() {
   key.hidden = switchRenderer.hidden = !!problem;
 }
 
-// Only probe a throwaway canvas. Bevy must create the context on the game canvas.
-function canUseWebGL2() {
+// Test a throwaway canvas. Bevy creates the context on the game canvas.
+function probeWebGL2() {
+  let gl;
   try {
-    const gl = document.createElement("canvas").getContext("webgl2");
-    if (!gl || gl.isContextLost()) return false;
-    gl.getExtension("WEBGL_lose_context")?.loseContext();
-    return true;
+    gl = document.createElement("canvas").getContext("webgl2");
+    if (!gl || gl.isContextLost()) return;
+    // Use this optional hint only for this decision. Never retain the device name.
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    const renderer = info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL);
+    if (!renderer) return "unknown";
+    return /swiftshader|llvmpipe|softpipe|swrast|software rasterizer|microsoft basic render driver|mesa offscreen/i.test(renderer)
+      ? "software" : "accelerated";
   } catch {
-    return false;
+    // Privacy settings can disable the renderer hint on a working context.
+    if (gl) return "unknown";
+  } finally {
+    try { gl?.getExtension("WEBGL_lose_context")?.loseContext(); } catch {}
   }
 }
 
@@ -86,14 +130,23 @@ async function selectClient() {
         navigator.gpu?.requestAdapter({ powerPreference: "high-performance" }),
         new Promise(resolve => { timer = setTimeout(resolve, 8000); })
       ]);
-      if (adapter) return release;
+      if (adapter) {
+        const fallback = adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter;
+        if (!fallback) return { client: release };
+        // WebGL 2 can still have hardware acceleration. Even with both on
+        // SwiftShader it has lower frame times during camera movement.
+        const gl = probeWebGL2();
+        if (gl && gl !== "unknown") return { client: release.webgl2, software: gl === "software" };
+        return { client: release, software: true };
+      }
     } catch {
       // Some browser/driver combinations reject the request instead of returning null.
     } finally {
       clearTimeout(timer);
     }
   }
-  if (canUseWebGL2()) return release.webgl2;
+  const gl = probeWebGL2();
+  if (gl) return { client: release.webgl2, software: gl === "software" };
 }
 
 async function start(shared) {
@@ -104,12 +157,15 @@ async function start(shared) {
   key.hidden = true;
   progress.hidden = false;
   status.textContent = "Checking graphics support…";
-  client = await selectClient();
-  if (!client) {
+  const selected = await selectClient();
+  if (!selected) {
     return fail(compat
       ? "This browser could not open a WebGL 2 context. Try automatic graphics selection or the desktop app."
       : "This page could not access a WebGPU adapter or open a WebGL 2 context. Try another desktop browser or the desktop app.");
   }
+  client = selected.client;
+  configureResolution(!!selected.software);
+  $("software").hidden = !selected.software;
   switchRenderer.hidden = true;
   canvas.dataset.renderer = client === release ? "webgpu" : "webgl2";
   const backend = client === release ? "WebGPU" : "WebGL 2";
@@ -117,7 +173,8 @@ async function start(shared) {
   let received = 0;
   let previous = -1;
   async function load(name, type) {
-    const response = await fetch("./" + name);
+    // Binaries and on-demand media live next to this module, one level above play/.
+    const response = await fetch(new URL(name, import.meta.url));
     if (!response.ok) throw new Error("Could not load " + name + " (" + response.status + ")");
     const count = new TransformStream({
       transform(chunk, controller) {
@@ -160,7 +217,7 @@ async function start(shared) {
     },
     icewingExists: name => files.has(name),
     icewingFiles: dir => Object.keys(index).filter(k => k.startsWith(dir + "/")).map(k => k.slice(dir.length + 1)),
-    icewingAssetRoot: () => release.root,
+    icewingAssetRoot: () => new URL(release.root, import.meta.url).pathname,
     icewingMode: () => mode,
     icewingReady() {
       if (fatal) return;

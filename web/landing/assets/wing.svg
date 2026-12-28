@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="228" height="197" viewBox="14 27 228 197">
+  <title>ICE-Wing</title>
+  <defs>
+    <g id="wing">
+      <path fill="#c6f4ff" d="M14 65 88 92 97 136 41 102Z"/>
+      <path fill="#68cbff" d="M14 65 97 136 41 102Z"/>
+      <path fill="#79deff" d="M45 122 101 153 112 192 67 152Z"/>
+      <path fill="#3498eb" d="M45 122 112 192 67 152Z"/>
+    </g>
+  </defs>
+  <use xlink:href="#wing"/>
+  <use xlink:href="#wing" transform="translate(256 0) scale(-1 1)"/>
+  <path fill="#f3fdff" d="M128 27 156 112 128 224 100 112Z"/>
+  <path fill="#69d6ff" d="M128 27 156 112 128 224 128 127Z"/>
+  <path fill="#2b8ce5" d="M100 112 128 134 156 112 128 224Z"/>
+</svg>

@@ -212,6 +212,7 @@ fn orbit_input(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     motion: Res<AccumulatedMouseMotion>,
+    #[cfg(target_arch = "wasm32")] mut cursor: MessageReader<CursorMoved>,
     scroll: Res<AccumulatedMouseScroll>,
     egui_input: Res<EguiWantsInput>,
     window: Single<&Window>,
@@ -224,6 +225,12 @@ fn orbit_input(
         return;
     };
     let pointer_free = !egui_input.wants_pointer_input();
+    // Przesunięcie kursora w układzie płótna uwzględnia DPI i skalowanie CSS.
+    // Surowy ruch myszy pozostaje właściwy dla obrotu niezależnego od rozmiaru okna.
+    #[cfg(target_arch = "wasm32")]
+    let pan: Vec2 = cursor.read().filter_map(|e| e.delta).sum();
+    #[cfg(not(target_arch = "wasm32"))]
+    let pan = motion.delta;
 
     if keys.just_pressed(KeyCode::KeyT) && !egui_input.wants_keyboard_input() {
         zoom.goal = None;
@@ -232,7 +239,8 @@ fn orbit_input(
         return;
     }
     if zoom.goal.is_none()
-        && (!pointer_free || (motion.delta == Vec2::ZERO && scroll.delta.y == 0.))
+        && (!pointer_free
+            || (motion.delta == Vec2::ZERO && pan == Vec2::ZERO && scroll.delta.y == 0.))
     {
         return;
     }
@@ -245,12 +253,12 @@ fn orbit_input(
         cam.heading += delta.x * ROTATE_SPEED;
         cam.pitch += delta.y * ROTATE_SPEED;
     }
-    if mouse.pressed(MouseButton::Middle) && delta != Vec2::ZERO {
+    if pointer_free && mouse.pressed(MouseButton::Middle) && pan != Vec2::ZERO {
         // Przesuw "chwytający": punkt pod kursorem jedzie razem z myszą.
         let mm_per_px = 2.0 * cam.distance * (FOV_Y / 2.0).tan() / window.height().max(1.0);
         let right = Vec3::new(cam.heading.cos(), 0.0, cam.heading.sin());
         let forward = Vec3::new(cam.heading.sin(), 0.0, -cam.heading.cos());
-        cam.focus += (-right * delta.x + forward * delta.y) * mm_per_px;
+        cam.focus += (-right * pan.x + forward * pan.y) * mm_per_px;
         let half = MAT_SIZE_MM;
         cam.focus.x = cam.focus.x.clamp(-half, half);
         cam.focus.z = cam.focus.z.clamp(-half, half);

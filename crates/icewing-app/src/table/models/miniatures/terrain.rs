@@ -145,7 +145,16 @@ fn rock(def: &ObstacleDef, phase: f32) -> Mesh {
         perimeter += a.distance(b);
     }
     let area = area.abs() * 0.5;
-    let step = (area / 765.).sqrt();
+    // Na CPU większa część ścianek byłaby mniejsza od piksela. Uprość
+    // jedynie dekoracyjną bryłę, żeton i obrys reguł pochodzą z def.
+    let density = 765.;
+    #[cfg(target_arch = "wasm32")]
+    let density = if crate::web::software_renderer() {
+        160.
+    } else {
+        density
+    };
+    let step = (area / density).sqrt();
     let inset = area * 0.052 / perimeter;
     let shape = Rock {
         step,

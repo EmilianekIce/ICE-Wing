@@ -7,6 +7,7 @@
 * { box-sizing: border-box }
 body, main, canvas, #launch { margin: 0; width: 100%; height: 100% }
 body { position: fixed; inset: 0; overflow: hidden }
+main { transform-origin: top left }
 canvas { display: block; outline: none; touch-action: none }
 #paste-tip {
   position: absolute;
@@ -27,7 +28,7 @@ canvas { display: block; outline: none; touch-action: none }
   display: grid;
   place-items: center;
   text-align: center;
-  background: radial-gradient(ellipse at 50% 30%, #0717286b, #040c19e8 80%), var(--sky) center 42% / cover, #070e19;
+  background: radial-gradient(ellipse at 50% 30%, #0717286b, #040c19e8 80%), url('sky.jpg') center 42% / cover, #070e19;
 }
 .intro { width: min(94%, 38rem); margin: 1rem auto 0 }
 .intro img { display: block; margin: auto; filter: drop-shadow(0 0 32px #3798fe45) }
@@ -37,7 +38,10 @@ p { margin: 0 }
 #state { display: grid; align-content: start; gap: .9rem; min-height: 9rem; margin-top: clamp(2rem,8vh,5rem); justify-items: center }
 #status { max-width: 32rem; margin: auto; line-height: 1.65; color: #d7e6f4; text-wrap: balance }
 #status:empty { display: none }
-#key { padding: .8em 2em; color: #ffcb6e; font-weight: 600; font-size: 1.12rem }
+#software { max-width: 32rem; color: #ffcb6e; text-wrap: balance; font-size: .95rem }
+#key { color: #ffcb6e; font-weight: 600; font-size: 1.12rem }
+#key p { max-width: 30rem; margin: 0 auto 1.25rem; font-size: 1rem; font-weight: 400; color: #d7e6f4; text-wrap: balance }
+#key a { display: block; margin-top: .35rem }
 kbd, button {
   display: inline-block;
   color: #170f02;
@@ -55,7 +59,13 @@ progress { appearance: none; width: min(76%, 22rem); height: 5px; background: #2
 progress::-webkit-progress-bar { background: #214063 }
 progress::-webkit-progress-value { background: #ffbc45 }
 progress::-moz-progress-bar { background: #ffbc45 }
-footer { position: absolute; bottom: 1.3rem; width: 100%; padding: 0 2rem; display: flex; justify-content: space-between; color: #8ea6be; font-size: .83rem }
+footer { position: absolute; bottom: 1.3rem; width: 100%; padding: 0 2rem; display: flex; gap: .6rem 1.6rem; align-items: center; flex-wrap: wrap; color: #8ea6be; font-size: .83rem }
+#controls { margin-right: auto }
+footer a[href="../"] { color: #a7d6fd }
+@media (max-width: 560px) {
+  footer { justify-content: center }
+  #controls { width: 100%; margin: 0 }
+}
 a { color: inherit; text-underline-offset: .26em }
 #state a { color: #a7d6fd; font-size: .9rem }
 a:hover, #state a:hover { color: #fff }

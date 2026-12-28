@@ -628,6 +628,16 @@ pub(super) fn draw(
     mut installed: Local<bool>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?.clone();
+    // Po ograniczeniu bufora 3D okno obserwatora może mieć np. 504 px
+    // wysokości przy DPR=2. Zachowaj miejsce na cały panel sterowania.
+    #[cfg(target_arch = "wasm32")]
+    if let Some(size) = camera.0.physical_target_size() {
+        let native = ctx.native_pixels_per_point().unwrap_or(1.);
+        let zoom = (size.y as f32 / 640. / native).clamp(0.1, 1.);
+        if (ctx.zoom_factor() - zoom).abs() > 1e-3 {
+            ctx.set_zoom_factor(zoom);
+        }
+    }
     if !*installed {
         let mut defs = theme::fonts(font.0.as_deref().map(Vec::as_slice));
         roster::install_fonts(&ctx, &mut defs, &pack);
@@ -666,7 +676,12 @@ pub(super) fn draw(
             lower(&p, bottom, f, &view);
             let selected = roster::paint(&ctx, f, sides, lens.focus, lens.flipped, &view.recent);
             let (c, t) = *camera;
-            let project = |v| c.world_to_viewport(t, v).ok().map(at);
+            let dpi = c.target_scaling_factor().unwrap_or(1.);
+            let project = |v| {
+                c.world_to_viewport(t, v)
+                    .ok()
+                    .map(|p| crate::coords::viewport_to_egui(p, dpi, scale))
+            };
             let clicked = board(&p.with_clip_rect(mat), &view, &mut lens, project, &ships);
             if let Some(id) = selected
                 .or(clicked)

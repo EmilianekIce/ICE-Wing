@@ -55,6 +55,39 @@ def build_code(bindgen, dest, renderer):
                    check=True)
 
 
+def stage_landing(out):
+    """Serve the tour at the project root and keep existing media URLs stable."""
+    about = out / "about"
+    assets = about / "assets"
+    assets.mkdir(parents=True, exist_ok=True)
+    landing = HERE / "landing"
+    for name in ("landing.css", "landing.js", "releases.js", "releases.json"):
+        shutil.copyfile(landing / name, about / name)
+    for name in ("orbit.webp", "xwing.webp", "fighter.webp", "freighter.webp", "wing.svg",
+                 "Inter-Regular.woff2", "Inter-SemiBold.woff2", "OFL.txt", "gameplay.mp4",
+                 "plan-flight.jpg"):
+        shutil.copyfile(landing / "assets" / name, assets / name)
+    for name in ("dogfight", "tabletop", "attack-targets", "combat-dice", "observer"):
+        shutil.copyfile(ROOT / "docs/screenshots" / f"{name}.jpg", assets / f"{name}.jpg")
+    for faction in ("empire", "rebels"):
+        name = f"training-{faction}.json"
+        shutil.copyfile(ROOT / "docs/scripts" / name, assets / name)
+    shutil.copyfile(landing / "about.html", about / "index.html")
+    shutil.copyfile(landing / "index.html", out / "index.html")
+
+
+def stage_launcher(out, boot, sky):
+    """Publish the launcher under play/ while keeping shared files at their build URLs."""
+    script = "const release = " + json.dumps(boot) + ";\n" + (HERE / "entry.js").read_text("utf-8")
+    js = write_static(out, "entry.js", script.encode("utf-8"))
+    # Resolve the mat relative to the stylesheet at the site root, including on Pages.
+    styles = (HERE / "site.css").read_text("utf-8").replace("sky.jpg", f"{boot['root']}/media/mats/{sky}")
+    css = write_static(out, "site.css", styles.encode("utf-8"))
+    html = (HERE / "index.html").read_text("utf-8").replace("entry.js", js).replace("site.css", css)
+    (out / "play").mkdir(exist_ok=True)
+    (out / "play/index.html").write_bytes(html.encode("utf-8"))
+
+
 def stage(pack, generated, out, notices=None):
     if pack == out or pack in out.parents or out in pack.parents:
         raise ValueError("Keep the site and input pack in separate directories")
@@ -114,17 +147,12 @@ def stage(pack, generated, out, notices=None):
         **client("webgpu"),
         "webgl2": client("webgl2"),
     }
-    # Publish the entry point last to avoid mixing assets from different builds.
-    script = "const release = " + json.dumps(boot) + ";\n" + (HERE / "entry.js").read_text("utf-8")
-    js = write_static(out, "entry.js", script.encode("utf-8"))
-    css = write_static(out, "site.css", (HERE / "site.css").read_bytes())
     shutil.copyfile(ROOT / "crates/icewing-app/assets/icewing.svg", out / "icewing.svg")
     source = pack / "media/mats/standard-02-dark-blue-nebula.jpg"
     if not source.exists():
         source = next((pack / "media/mats").glob("*.jpg"))
-    html = (HERE / "index.html").read_text("utf-8").replace("entry.js", js).replace("site.css", css)
-    html = html.replace("sky.jpg", f"{root}/media/mats/{source.name}")
-    (out / "index.html").write_text(html, encoding="utf-8")
+    stage_launcher(out, boot, source.name)
+    stage_landing(out)
     print(f"{out}\nWebGPU {boot['bytes'] / 1e6:.2f} MB or WebGL 2 "
           f"{boot['webgl2']['bytes'] / 1e6:.2f} MB at launch + JS, {len(media)} on-demand files")
     return boot

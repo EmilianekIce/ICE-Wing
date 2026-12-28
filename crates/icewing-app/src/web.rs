@@ -13,6 +13,10 @@ extern "C" {
     pub fn asset_root() -> String;
     #[wasm_bindgen(js_name = icewingReady)]
     fn reveal();
+    #[wasm_bindgen(js_name = icewingResolution)]
+    pub fn set_resolution(low: bool, potato: bool, lobby: bool);
+    #[wasm_bindgen(js_name = icewingSoftware)]
+    pub fn software_renderer() -> bool;
     #[wasm_bindgen(js_name = icewingPaste)]
     pub fn paste(field: &str, clicked: bool) -> Option<String>;
     #[wasm_bindgen(js_name = icewingSelectAll)]

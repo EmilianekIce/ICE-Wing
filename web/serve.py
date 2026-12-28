@@ -24,7 +24,7 @@ class StaticSite(SimpleHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Cache-Control", "no-cache" if self.path in ("/", "/index.html")
+        self.send_header("Cache-Control", "no-cache" if self.path.partition("?")[0].endswith(("/", ".html"))
                          else "private, max-age=3600")
         super().end_headers()
 
@@ -50,12 +50,12 @@ if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--site", default=Path(__file__).resolve().parents[1] / "dist/web")
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--open", action="store_true", help="Open the browser automatically")
+    parser.add_argument("--open", action="store_true", help="Open the game in the browser automatically")
     args = parser.parse_args()
     with Preview(args.site, args.port) as http:
-        print(f"ICE-Wing is ready at {http.url}  |  Ctrl+C to stop", flush=True)
+        print(f"ICE-Wing at {http.url}  |  Play at {http.url}play/  |  Ctrl+C to stop", flush=True)
         if args.open:
-            webbrowser.open(http.url)
+            webbrowser.open(http.url + "play/")
         try:
             http.serve_forever()
         except KeyboardInterrupt:

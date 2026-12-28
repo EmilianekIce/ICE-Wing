@@ -8,9 +8,14 @@ from playwright.sync_api import sync_playwright
 from serve import Preview
 
 
-def launch_browser(pw):
+def launch_browser(pw, scale=1, renderer="auto"):
     return pw.chromium.launch(headless=True, args=[
         "--enable-unsafe-webgpu", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
+        # With both software backends available the automatic choice is WebGL 2.
+        *(["--disable-webgl"] if renderer == "webgpu" else []),
+        # winit reads devicePixelContentBoxSize. Emulating DPR on the page alone
+        # changes pointer coordinates without changing those physical pixels.
+        f"--force-device-scale-factor={scale}",
     ])
 
 
@@ -18,7 +23,7 @@ def check_browser(browser, url, output, save, renderer="auto", expect_ships=Fals
     errors = []
     ship_models = set()
     dice_textures = set()
-    start_url = url + ("?renderer=webgl2" if renderer == "webgl2" else "")
+    start_url = url + "play/" + ("?renderer=webgl2" if renderer == "webgl2" else "")
 
     def response(r):
         if not r.url.startswith(url):
@@ -66,7 +71,9 @@ def check_browser(browser, url, output, save, renderer="auto", expect_ships=Fals
         assert not any(u.endswith(".bin") for u in requests), label
         page.close()
 
-    ctx = browser.new_context(viewport={"width": 1280, "height": 720})
+    # Also exercise winit and real egui clicks with CSS scaling on a HiDPI display.
+    ctx = browser.new_context(viewport={"width": 1280, "height": 720},
+                              device_scale_factor=2 if renderer == "webgl2" else 1)
     ctx.add_init_script("""{
         const get = HTMLCanvasElement.prototype.getContext;
         HTMLCanvasElement.prototype.getContext = function(type, ...rest) {
@@ -96,6 +103,8 @@ def check_browser(browser, url, output, save, renderer="auto", expect_ships=Fals
     page.keyboard.press("Enter")
     selected = check_canvas(page, renderer)
     page.wait_for_timeout(2700)
+    if page.evaluate("icewingSoftware()"):
+        assert page.evaluate("[icewing.width, icewing.height]") == [1280, 720]
     assert not errors, errors[:3]
     assert page.evaluate("icewingExists('pack/media/index.json')")
     assert page.evaluate("icewingFiles('pack/data').length") > 5
@@ -133,8 +142,11 @@ def check_browser(browser, url, output, save, renderer="auto", expect_ships=Fals
             }""", [mode, payload])
         viewer = popup.value
         check_canvas(viewer, selected)
+        assert viewer.url == url + "play/" + ("?renderer=webgl2" if selected == "webgl2" else "") + "#observer"
         viewer.keyboard.press("End")
         viewer.wait_for_timeout(8000)
+        if viewer.evaluate("icewingSoftware()"):
+            assert viewer.evaluate("[icewing.width, icewing.height]") == [800, 450]
         assert viewer.evaluate("icewingMode()") == mode
         assert page.evaluate("icewingWatching()")
         assert viewer.evaluate("icewingRead('pack/manifest.json').length") > 100
@@ -154,7 +166,7 @@ if __name__ == "__main__":
     cli.add_argument("--output", type=Path, default=Path("scratch/web/smoke"))
     cli.add_argument("--save", type=Path, help="Local synthetic match fixture for replay")
     cli.add_argument("--renderer", choices=("auto", "webgpu", "webgl2"), default="auto",
-                     help="Require WebGPU on automatic startup or force WebGL 2 via the URL")
+                     help="Test automatic selection, WebGPU without WebGL, or the WebGL 2 URL")
     cli.add_argument("--expect-ships", action="store_true", help="Require a replay that loads ship models")
     args = cli.parse_args()
     if args.expect_ships and not args.save:
@@ -162,7 +174,7 @@ if __name__ == "__main__":
     args.output.mkdir(parents=True, exist_ok=True)
     with Preview(args.site, 0) as server, sync_playwright() as pw:
         Thread(target=server.serve_forever, daemon=True).start()
-        browser = launch_browser(pw)
+        browser = launch_browser(pw, 2 if args.renderer == "webgl2" else 1, args.renderer)
         try:
             check_browser(browser, server.url, args.output, args.save, args.renderer, args.expect_ships)
         finally:

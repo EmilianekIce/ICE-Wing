@@ -1851,10 +1851,17 @@ fn setup_trays(
             layer.clone(),
         ));
     }
+    let supersample = VIEW_SUPERSAMPLE;
+    #[cfg(target_arch = "wasm32")]
+    let supersample = if crate::web::software_renderer() {
+        1.0
+    } else {
+        supersample
+    };
     let mut make = || {
         let mut image = Image::new_target_texture(
-            (VIEW_W * VIEW_SUPERSAMPLE) as u32,
-            (VIEW_H * VIEW_SUPERSAMPLE) as u32,
+            (VIEW_W * supersample) as u32,
+            (VIEW_H * supersample) as u32,
             if WEBGL2 {
                 TextureFormat::Rgba8UnormSrgb
             } else {
@@ -1908,6 +1915,9 @@ fn tray_cameras(
                     .spawn((
                         Name::new("Kamera tacki"),
                         Camera3d::default(),
+                        // Przeglądarka nie potrzebuje dodatkowego MSAA na tackach.
+                        #[cfg(target_arch = "wasm32")]
+                        Msaa::Off,
                         Camera {
                             order: -1 - tray.index() as isize,
                             is_active: active,

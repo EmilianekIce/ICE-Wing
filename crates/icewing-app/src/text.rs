@@ -223,6 +223,11 @@ pub const SET_SSAO_HINT: &str = "Darkens creases and contact points. Replaces MS
      textures get slightly softer. Off unless you turn it on.";
 pub const QUALITY_POTATO: &str = "Potato";
 pub const QUALITY_MEDIUM: &str = "Medium";
+#[cfg(target_arch = "wasm32")]
+pub const SET_QUALITY_HINT: &str = "Auto uses Low in the browser. Low limits resolution and skips edge smoothing. \
+     Software rendering simplifies the table. Medium restores full resolution and adds shadows, reflections and edge smoothing. \
+     High adds sharper shadows, a larger mat texture and glow.";
+#[cfg(not(target_arch = "wasm32"))]
 pub const SET_QUALITY_HINT: &str = "Potato: everything off, for the weakest graphics. Low: no \
      shadows or reflections. Medium: shadows and reflections. High: sharper shadows, larger mat \
      texture and glow. Auto: High on a dedicated graphics card, Medium on integrated graphics.";

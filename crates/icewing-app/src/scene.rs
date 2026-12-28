@@ -7,7 +7,8 @@
 //! zintegrowana `Medium`, nieznana `Low`; w trybie skryptu i zrzutu `Auto` = `Low`), osobne
 //! przełączniki cieni, odbić, poświaty i SSAO (SSAO tylko na wyraźne włączenie) oraz światło:
 //! siła słońca, doświetlenie cieni, azymut i wysokość słońca ([`light_rig`]). `Low`: bez cieni,
-//! IBL, lakieru, HDR, bloomu i SSAO, z MSAA 4x i tonemappingiem TonyMcMapface. `Potato`
+//! IBL, lakieru, HDR, bloomu i SSAO, z tonemappingiem TonyMcMapface. W przeglądarce
+//! MSAA 4x i mapy normalnych stołu włączamy od `Medium`, na pulpicie od `Low`. `Potato`
 //! dodatkowo bez MSAA, tła z mgławicą, kontry i map normalnych, mata 1024 px.
 //!
 //! Efekty siedzą na kamerze stołu (encja z [`OrbitCamera`]), nie w zasobach globalnych, więc
@@ -52,6 +53,8 @@ use crate::game::{Game, GameSet};
 use crate::media::{MediaLoads, add_mipmaps};
 use crate::pack::{MatEntry, Pack};
 
+#[cfg(target_arch = "wasm32")]
+mod web_mat;
 #[cfg(target_arch = "wasm32")]
 mod web_ssao;
 
@@ -122,13 +125,22 @@ const TABLE_MM: f32 = 6000.0;
 const TABLE_FADE_FROM_MM: f32 = 650.0;
 const TABLE_FADE_TO_MM: f32 = 1900.0;
 /// Drewno blatu (UI.7e): kafel powtarzany `TABLE_TILE_MM` x `TABLE_TILE_MM` z `TABLE_PLANKS`
-/// deskami wzdłuż X, tekstura `TABLE_TEX` px (0,63 mm na teksel) z mapą normalnych.
+/// deskami wzdłuż X, tekstura `TABLE_TEX` px z mapą normalnych.
 const TABLE_TILE_MM: f32 = 1280.0;
-const TABLE_TEX: usize = 2048;
+// W WASM tworzenie tła i blatu blokuje główny wątek przed pierwszą klatką.
+const TABLE_TEX: usize = if cfg!(target_arch = "wasm32") {
+    1024
+} else {
+    2048
+};
 const TABLE_PLANKS: usize = 8;
 
 /// Niebo (tło) i źródło mapy otoczenia: bok ściany sześcianu (px).
-const SKY_FACE: usize = 1024;
+const SKY_FACE: usize = if cfg!(target_arch = "wasm32") {
+    512
+} else {
+    1024
+};
 const ENV_FACE: usize = 256;
 /// Mgławica liczona w niskiej rozdzielczości i rozciągana (jest gładka).
 const NEBULA_FACE: usize = 96;
@@ -245,6 +257,10 @@ pub struct ScenePlugin {
 
 impl Plugin for ScenePlugin {
     fn build(&self, app: &mut App) {
+        #[cfg(target_arch = "wasm32")]
+        if crate::web::software_renderer() {
+            web_mat::install(app);
+        }
         #[cfg(target_arch = "wasm32")]
         if !WEBGL2 {
             web_ssao::install(app);
@@ -383,6 +399,22 @@ pub struct Gfx {
 }
 
 impl Gfx {
+    fn software_low(&self) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        return !self.table_detail()
+            && !self.bloom
+            && !self.ssao
+            && !self.shadows
+            && !self.reflections
+            && crate::web::software_renderer();
+        #[cfg(not(target_arch = "wasm32"))]
+        false
+    }
+
+    fn table_detail(&self) -> bool {
+        !self.potato && (!cfg!(target_arch = "wasm32") || self.medium || self.high)
+    }
+
     /// `auto`: jakość z wykrycia sprzętu dla `Auto` ([`auto_preset`]). Domyślnie: cienie
     /// i odbicia od `Medium`, poświata w `High`. SSAO tylko na wyraźne włączenie (UI.7e): w Bevy
     /// wymaga wyłączenia MSAA, a zastępcze SMAA zmiękcza krawędzie, przy niewielkim zysku na
@@ -485,6 +517,9 @@ struct KeyLight;
 #[derive(Component)]
 struct RimLight;
 
+#[derive(Component)]
+struct TableBackground;
+
 #[allow(clippy::too_many_arguments)] // parametry systemu Bevy
 fn setup_scene(
     mut commands: Commands,
@@ -512,6 +547,7 @@ fn setup_scene(
     });
     commands.spawn((
         Name::new("Blat"),
+        TableBackground,
         Mesh3d(meshes.add(table_mesh())),
         MeshMaterial3d(table_material.clone()),
         Transform::from_xyz(0.0, MAT_SURFACE_Y - MAT_THICK_MM, 0.0),
@@ -538,6 +574,8 @@ fn setup_scene(
     });
     commands.spawn((
         Name::new("Mata"),
+        #[cfg(target_arch = "wasm32")]
+        web_mat::MatSurface,
         Mesh3d(meshes.add(mat_top_mesh())),
         MeshMaterial3d(mat_material.clone()),
         Transform::from_xyz(0.0, MAT_SURFACE_Y, 0.0),
@@ -556,6 +594,7 @@ fn setup_scene(
     ));
     commands.spawn((
         Name::new("Mata - cień na blacie"),
+        TableBackground,
         Mesh3d(meshes.add(mat_ao_mesh())),
         MeshMaterial3d(materials.add(StandardMaterial {
             base_color: Color::BLACK,
@@ -858,10 +897,10 @@ fn resolve_gfx(
         return;
     }
     let device = adapter.map(|a| format!("{:?}", a.device_type));
-    let next = support.apply(Gfx::resolve(
-        &settings.graphics,
-        auto_preset(device.as_deref(), headless.0),
-    ));
+    // Typ urządzenia w przeglądarce zależy od backendu, nawet na tym samym GPU.
+    let conservative = headless.0 || cfg!(target_arch = "wasm32");
+    let auto = auto_preset(device.as_deref(), conservative);
+    let next = support.apply(Gfx::resolve(&settings.graphics, auto));
     if *gfx != next {
         info!("grafika: {next:?}");
         *gfx = next;
@@ -879,28 +918,39 @@ fn resolve_gfx(
 fn apply_gfx(
     mut commands: Commands,
     gfx: Res<Gfx>,
+    #[cfg(target_arch = "wasm32")] game: Res<Game>,
     settings: Res<AppSettings>,
     assets: Option<Res<SceneAssets>>,
     cams: Query<Entity, With<OrbitCamera>>,
     mut lights: Query<&mut DirectionalLight, With<KeyLight>>,
     mut rim: Query<&mut Visibility, With<RimLight>>,
+    #[cfg(target_arch = "wasm32")] mut background: Query<
+        &mut Visibility,
+        (With<TableBackground>, Without<RimLight>),
+    >,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut applied: Local<Option<(Entity, Gfx)>>,
+    mut applied: Local<Option<(Entity, Gfx, bool)>>,
 ) {
     let (Ok(cam), Some(assets)) = (cams.single(), assets) else {
         return;
     };
     let g = *gfx;
-    let prev = match *applied {
-        Some((e, p)) if e == cam => {
-            if p == g {
-                return;
-            }
-            Some(p)
-        }
-        _ => None,
-    };
-    *applied = Some((cam, g));
+    // Nie rysuj stołu pod nieprzezroczystym ekranem startowym. Ta sama kamera
+    // nadal obsługuje egui. Powtórki i obserwator nie mają własnej sesji.
+    #[cfg(target_arch = "wasm32")]
+    let lobby = game.session.is_none() && game.observer.is_none();
+    #[cfg(not(target_arch = "wasm32"))]
+    let lobby = false;
+    if *applied == Some((cam, g, lobby)) {
+        return;
+    }
+    let previous = applied
+        .replace((cam, g, lobby))
+        .filter(|(e, _, _)| *e == cam);
+    let prev = previous.map(|(_, p, _)| p);
+    let lobby_changed = previous.is_none_or(|(_, _, old)| old != lobby);
+    #[cfg(target_arch = "wasm32")]
+    crate::web::set_resolution(!g.table_detail(), g.potato, lobby);
     let rig = light_rig(&settings.graphics);
     for mut l in &mut lights {
         if l.shadow_maps_enabled != g.shadows {
@@ -910,12 +960,25 @@ fn apply_gfx(
     let changed = |f: fn(&Gfx) -> bool| prev.is_none_or(|p| f(&p) != f(&g));
     let mut c = commands.entity(cam);
     if prev.is_none() {
-        // Tonemapping we wszystkich trybach (w Bevy domyślny dla `Camera3d`, tu jawnie; koszt
-        // to jedno próbkowanie tablicy na piksel, więc zostaje także w `Potato`).
-        c.insert((
-            Tonemapping::TonyMcMapface,
-            bevy::render::camera::MipBias(MIP_BIAS),
-        ));
+        c.insert(bevy::render::camera::MipBias(MIP_BIAS));
+        #[cfg(not(target_arch = "wasm32"))]
+        c.insert(Tonemapping::TonyMcMapface);
+    }
+    #[cfg(target_arch = "wasm32")]
+    if changed(Gfx::software_low) {
+        use bevy::core_pipeline::tonemapping::DebandDither;
+        if g.software_low() {
+            c.insert((Tonemapping::None, DebandDither::Disabled));
+        } else {
+            c.insert((Tonemapping::TonyMcMapface, DebandDither::Enabled));
+        }
+        for mut visibility in &mut background {
+            *visibility = if g.software_low() {
+                Visibility::Hidden
+            } else {
+                Visibility::Inherited
+            };
+        }
     }
     if changed(|g| g.high) {
         // Filtr cieni: Gauss (miękkie, bez ząbków) w `High`, sprzętowy 2x2 (jedno próbkowanie)
@@ -926,9 +989,18 @@ fn apply_gfx(
             ShadowFilteringMethod::Hardware2x2
         });
     }
-    if changed(|g| g.potato) {
+    #[cfg(target_arch = "wasm32")]
+    if lobby_changed {
+        use bevy::camera::visibility::RenderLayers;
+        if lobby {
+            c.insert(RenderLayers::none());
+        } else {
+            c.remove::<RenderLayers>();
+        }
+    }
+    if lobby_changed || changed(|g| g.potato) || changed(Gfx::software_low) {
         // `Potato`: tło jednolite (`ClearColor`), jedno światło, bez map normalnych.
-        if g.potato {
+        if g.potato || lobby || g.software_low() {
             c.remove::<Skybox>();
         } else {
             c.insert(Skybox {
@@ -944,12 +1016,14 @@ fn apply_gfx(
                 Visibility::Inherited
             };
         }
+    }
+    if changed(Gfx::table_detail) {
         for (material, normal) in [
             (&assets.table_material, &assets.table_normal),
             (&assets.mat_material, &assets.fabric_normal),
         ] {
             if let Some(mut m) = materials.get_mut(material) {
-                m.normal_map_texture = (!g.potato).then(|| normal.clone());
+                m.normal_map_texture = g.table_detail().then(|| normal.clone());
             }
         }
     }
@@ -1011,28 +1085,26 @@ fn apply_gfx(
             }
         }
     }
-    if changed(|g| g.ssao) || changed(|g| g.potato) {
+    if lobby_changed || changed(|g| g.ssao) || changed(|g| g.potato) || changed(Gfx::table_detail) {
         // SSAO w Bevy wymaga wyłączonego MSAA; krawędzie wygładza wtedy SMAA. `Potato`: bez
         // wygładzania. Próba P.10 (zrzuty 2560x1440, bliski i daleki kadr): MSAA 4x daje
         // najczystsze krawędzie; SMAA zostawia ząbki na długich krawędziach skrzydeł i kropkuje
         // krawędź maty; TAA zmiękcza tekstury kadłubów i podstawek, a przy obrocie kamery
         // rozmywa nadruki podstawek i obwódki kolejki (gizmo bez wektorów ruchu), więc odpada;
         // wyostrzanie CAS wyciąga splot tkaniny maty, więc też nie.
-        match (g.potato, g.ssao) {
-            (true, _) => {
-                c.remove::<Smaa>().insert(Msaa::Off);
-            }
-            (false, true) => {
-                c.insert((
-                    Msaa::Off,
-                    Smaa {
-                        preset: SmaaPreset::High,
-                    },
-                ));
-            }
-            (false, false) => {
-                c.remove::<Smaa>().insert(Msaa::Sample4);
-            }
+        if g.ssao && !g.potato && !lobby {
+            c.insert((
+                Msaa::Off,
+                Smaa {
+                    preset: SmaaPreset::High,
+                },
+            ));
+        } else {
+            c.remove::<Smaa>().insert(if g.table_detail() && !lobby {
+                Msaa::Sample4
+            } else {
+                Msaa::Off
+            });
         }
     }
 }

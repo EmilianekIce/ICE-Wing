@@ -4,19 +4,21 @@ The browser builds the same Rust client as Windows and Linux. It uses WebAssembl
 
 ## Play
 
-[Play on GitHub Pages](https://emilianekice.github.io/ICE-Wing/) or open the [local preview](http://127.0.0.1:8765/) while it is running. Use a current desktop browser with WebGPU or WebGL 2, a keyboard and a mouse or trackpad. Press **Enter** to launch, enter a name and choose **Host a game** or **Join a game**. The first launch checks the graphics adapter before downloading the program. A phone or a touch-only device should stop on the welcome screen. The input check is a convenience and cannot verify physical hardware.
+[Play on GitHub Pages](https://emilianekice.github.io/ICE-Wing/play/) or open the [local preview](http://127.0.0.1:8765/play/) while it is running. Use a current desktop browser with WebGPU or WebGL 2, a keyboard and a mouse or trackpad. Press **Enter** to launch, enter a name and choose **Host a game** or **Join a game**. The first launch checks the graphics adapter before downloading the program. A phone or a touch-only device should stop on the welcome screen. The input check is a convenience and cannot verify physical hardware.
 
 - Keep both players on the same protocol and card data. The browser build uses the card snapshot packaged with the site. Reload after a site update. With desktop players, leave **Local network only** off so the invitation contains an iroh relay address. An internet connection is required to play together.
 - Paste the invite or a YASB squad URL with Ctrl+V or ⌘V. If the **Paste** button cannot access your clipboard, click the field first and use the keyboard shortcut.
-- Use **Settings → Graphics** to select Auto, Potato, Low, Medium or High and tune the effects. If a browser cannot identify its adapter, Auto starts conservatively. Try Low for slower GPUs. The browser controls the window size and refresh rate.
+- Use **Settings → Graphics** to adjust the quality. In the browser, Auto uses Low. Low skips 4× MSAA and the surface detail maps on the table and mat. With graphics acceleration, Low limits the canvas to about 2.1 million pixels (1920×1080 at 16:9) and Potato to about 0.9 million (1280×720). The canvas still fills the window. Medium and High restore native resolution and edge smoothing.
 - Allow pop-ups for the game site to open replays or the public observer view in a separate window. Capture that window in OBS. The observer receives public frames through a local message channel.
 - Settings, saves and reconnection keys stay in the current site's storage. Use the same browser profile and URL to resume. Clearing site data or ending a private browsing session can discard saves and keys. Browser and desktop profiles are separate. Avoid playing two simultaneous matches in one profile.
 
 ## Graphics on Linux and other desktops
 
-After you press **Enter**, the site requests a WebGPU adapter. If the browser does not provide one, the site checks WebGL 2 and starts the compatible client automatically. Only the selected client downloads. Both use the same models, game rules, card data, network protocol and saved games.
+After you press **Enter**, the site requests a WebGPU adapter. If the browser does not provide one, the site checks WebGL 2. When WebGPU reports a fallback adapter, the site prefers WebGL 2 if it can identify the WebGL renderer. This includes SwiftShader, which ran more smoothly with WebGL 2 in our camera tests. If WebGL 2 is unavailable or its renderer is hidden, the site keeps the working WebGPU adapter. Only the selected client downloads. Both use the same game rules, card data, network protocol and saved games.
 
-If WebGPU starts but the table fails to appear, choose **Try WebGL 2 compatibility mode** on the welcome screen or [open WebGL 2 directly](https://emilianekice.github.io/ICE-Wing/?renderer=webgl2). Press **Enter** again. The regular site address restores automatic selection. In WebGL 2, the game uses a single shadow cascade, disables ambient occlusion and limits glow and high resolution textures according to the graphics device. Your saved WebGPU preferences stay intact.
+If you see a software rendering warning, keep **Auto** and the default lighting for smoother play. On a CPU, Auto, Low and Potato limit the drawing buffer to 1280×720 in the lobby and 800×450 at the table, including replays, at 16:9. Other aspect ratios use the same pixel budgets. Text may look softer. The game skips the wooden table and sky, draws the mat directly from its texture and simplifies the decorative rocks. The shapes used for movement and collisions stay the same. Custom lighting or extra effects can slow the game down. For a performance report, include the browser, operating system, graphics preset and whether the slowdown starts in the lobby or on the table.
+
+If WebGPU starts but the table fails to appear, choose **Try WebGL 2 compatibility mode** on the welcome screen or [open WebGL 2 directly](https://emilianekice.github.io/ICE-Wing/play/?renderer=webgl2). Press **Enter** again. Open `play/` without the query to restore automatic selection. In WebGL 2, the game uses a single shadow cascade, disables ambient occlusion and limits glow and high resolution textures according to the graphics device. Your saved WebGPU preferences stay intact.
 
 A browser can report hardware acceleration while declining an adapter request from a particular page. If neither renderer opens, try a current desktop browser or the [Linux or Windows download](https://github.com/EmilianekIce/ICE-Wing/releases/latest). WebGL 1 alone cannot run the game.
 
@@ -34,13 +36,32 @@ python web/serve.py --site dist/web --open
 
 The build compiles two separate WebAssembly modules. Bevy selects the renderer at compile time. To reuse wasm-bindgen outputs, pass `--generated DIR` with `webgpu/` and `webgl2/` subdirectories, each containing its own `icewing.js` and `icewing_bg.wasm`.
 
-The Windows shortcut [Play-ICE-Wing.cmd](../web/Play-ICE-Wing.cmd) also opens a built site. Keep the preview process running and press Ctrl+C when finished. It serves static files on the loopback interface. Double-clicking index.html cannot load the game modules.
+The Windows shortcut [Play-ICE-Wing.cmd](../web/Play-ICE-Wing.cmd) opens the game directly at `play/` on a built site. Keep the preview process running and press Ctrl+C when finished. It serves static files on the loopback interface. Double-clicking index.html cannot load the game modules.
 
 The development server binds only to 127.0.0.1. Another player needs their own copy or the public site URL. Game traffic uses iroh relays independently of where the page is hosted. No central game service, account, API credential or Cloudflare setup is required.
 
+## Project presentation and downloads
+
+The [project presentation](https://emilianekice.github.io/ICE-Wing/) is the home page. The game and observer use [play/](https://emilianekice.github.io/ICE-Wing/play/). Old `about/` links redirect to the home page with their original query and section. Bookmarks such as `?renderer=webgl2` and observer popups from the old launcher redirect to `play/`. The presentation is in English even for old links with a language parameter. Shared binaries and media keep their original URLs.
+
+Native scrolling controls a single flight from the opening scene to the footer. The selected ship follows the spaces between sections, with a different route on narrow screens. Scrolling back reverses the flight and the star field. The page ends at the footer. Use the pause button in the header or the system preference for reduced motion to disable page animation.
+
+`stage_launcher` in `web/build.py` writes `play/index.html`. The `stage_landing` step writes the root page and the redirect, keeping the styles, scripts, screenshots, video and practice squads under `about/`. After building the new layout once, run these commands from the repository root to refresh just the presentation.
+
+```sh
+python -c "from pathlib import Path; from web.build import stage_landing; stage_landing(Path('dist/web'))"
+python web/serve.py --site dist/web
+```
+
+Open [the local presentation](http://127.0.0.1:8765/). Each download button shows the version and size from GitHub’s `releases/latest` API. The page checks again every five minutes while visible and on return after at least a minute. The buttons use [permanent download URLs](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) so GitHub selects the release marked Latest when clicked. If the API is unavailable the buttons show “Latest”. A missing platform build links to the release page.
+
+The changelog independently requests up to three stable releases in their original language. If GitHub is unavailable or rate-limited, the page uses `about/releases.json` for the notes and labels the last verified version “Last checked”. Refresh the fallback at release time with the public `tag_name`, `name`, `published_at` and `body` fields of the latest three stable releases. Mark only the entry verified against GitHub’s `releases/latest` endpoint with `"latest": true`. Check both file names against `web/landing/releases.js` and the HTML links.
+
+The 20-second clip uses game demonstrations and a local test match. Playback starts with sound on request. The game effects follow visible maneuvers, shots and impacts. Keep static views of the controls quiet when editing the clip. The ship renders use models and textures from the game pack against a generated space background. See the [third-party credits](third-party-assets.md) and the [Inter license](../web/landing/assets/OFL.txt). Keep invitation codes, profiles and private player names out of replacement footage.
+
 ## Static hosting
 
-Upload the contents of a clean output directory to a trusted HTTPS origin. A subdirectory works. The game needs only static file hosting. Keep the original file names, including .nojekyll. Serve JavaScript as text/javascript. The .bin files contain compressed bytes decoded by the client. Serve them as ordinary files without adding a gzip Content-Encoding header to the already compressed data. Revalidate index.html and cache the content-addressed assets. Use a fresh output directory for releases so old assets from local iterations are excluded.
+Upload the contents of a clean output directory to a trusted HTTPS origin. A subdirectory works. The game needs only static file hosting. Keep the original file names, including .nojekyll. Serve JavaScript as text/javascript. The .bin files contain compressed bytes decoded by the client. Serve them as ordinary files without adding a gzip Content-Encoding header to the already compressed data. Revalidate both the home and game HTML files and cache the content-addressed assets. Use a fresh output directory for releases so old assets from local iterations are excluded.
 
 The browser downloads rules, card data, small synchronous resources and compiled code at launch. Most textures, cards and ship models load when needed. The observer can reuse the already compiled module and immutable bundle without receiving the player's live memory. If the host enforces a content security policy, permit WebAssembly compilation, same-origin asset fetches and the iroh HTTPS and secure WebSocket endpoints. Host the game on an origin you trust because scripts on that origin share browser storage.
 
@@ -54,10 +75,19 @@ cargo clippy --locked -p icewing-app --target wasm32-unknown-unknown --features 
 python -m pip install playwright
 python -m playwright install chromium
 python web/test_graphics.py --site dist/web
+python web/test_landing.py --site dist/web
 python web/smoke.py --site dist/web --renderer webgpu
 python web/smoke.py --site dist/web --renderer webgl2
 ```
 
 For a replay with ship models, add `--save path/to/synthetic.icesave --expect-ships` to each smoke test. The tests use two simulated touch devices and a fresh Chromium profile with software graphics. They exercise input, interface audio, graphics selection, local settings and the optional replay window. They do not measure hardware frame rates.
+
+To measure software rendering, use a synthetic save with the first pilot from each squad still on the table at the last event. Run each test on its own. The benchmark verifies SwiftShader and checks for visible camera motion before timing three six-second runs per scene. It measures the intervals between game draws in WebGL 2 or canvas texture acquisitions in WebGPU. These timings do not include presentation on a physical display.
+
+```sh
+python -m pip install Pillow
+python web/bench.py --save path/to/synthetic.icesave --renderer webgl2
+python web/bench.py --save path/to/synthetic.icesave --renderer webgpu
+```
 
 For a network test, use separate browser profiles, or use one browser and an online desktop client. Host a game, copy the invitation, join, and paste [Rebels](scripts/yasb-rebels.txt) and [Empire](scripts/yasb-empire.txt) in the two import windows. Both squads should appear together. Check the [mission, reroll and obstacle steps](playtest.md#set-up-a-mission-with-obstacles). Reload the guest and join again with the same code. Verify that the guest catches up to the host.
