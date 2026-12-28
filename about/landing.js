@@ -280,6 +280,12 @@
     motion.addEventListener("change", () => setMotion(motion.matches));
     setMotion(animated);
 
+    // Let deep links land immediately. A smooth scroll that starts during
+    // layout can stop far above its target when the gallery moves on mobile.
+    addEventListener("load", () => {
+        requestAnimationFrame(() => document.documentElement.classList.add("ready"));
+    }, {once: true});
+
     const viewer = $("#viewer");
     const video = $("video");
     const photo = $("#viewer img");
