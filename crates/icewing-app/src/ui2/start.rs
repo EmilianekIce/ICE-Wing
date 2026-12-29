@@ -294,7 +294,7 @@ fn update_notice(
             };
             ui.label(w::caption_text(ui, "Application update").color(color));
             if let Status::Downloading { percent, .. } = status {
-                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(
                         RichText::new(format!("{percent}%"))
                             .font(th.body_strong())
@@ -323,7 +323,7 @@ fn update_notice(
         ui.add_space(th.sp.md);
         ui.allocate_ui_with_layout(
             vec2(ui.available_width(), th.size.control_h),
-            egui::Layout::right_to_left(Align::Center),
+            egui::Layout::right_to_left(egui::Align::Center),
             |ui| {
                 ui.add(button(Kind::Primary, action).min_width(96.))
                     .clicked()
