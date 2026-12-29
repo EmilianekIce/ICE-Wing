@@ -3,7 +3,7 @@
 Solo play is available from ICE-Wing 0.7.0. Version 0.8.0 adds Master, the expanded opponent roster and adjustable response time.
 
 1. Select **Play with a bot**, choose the **opponent’s** squad and difficulty, set **Bot pace**, then click **Start game**.
-2. Open **Import squad**. Pick a practice squad or paste your own YASB link or XWS. Check the points in the preview and place the squad.
+2. Open **Import squad**. Select **Random faction** or one of the seven factions and click **Random squad** for a 50-point list. You can also paste your own YASB link or XWS. Check the preview and place the squad.
 3. Choose or draw the mission. Select your three obstacles and roll for the first player. Place objectives, obstacles and ships when it is your turn.
 4. Set your dials and confirm Planning. The game rolls for initiative once both sides confirm. Reveal your maneuvers and take or skip actions as usual. In combat, use **Done** for your own windows.
 5. To pause the opponent, pause the match clock. To come back later, open the same profile and choose **History → Continue** for your game. If it is your latest unfinished game, you can also use **Continue** at the bottom of the main menu.
@@ -37,12 +37,14 @@ Crossing an asteroid and landing on it have different consequences. The search e
 
 | Tab | What you can play against |
 | --- | --- |
-| **Patrols** | The original [Imperial patrol](scripts/solo-empire.json) with six ships or the [Rebel patrol](scripts/solo-rebels.json) with four. |
-| **Random** | [28 practice squads](scripts/solo/practice), four for each faction, ranging from three ships to eight. |
+| **Random** | Generate a new 50-point squad from a random faction or any faction you choose. |
+| **Practice** | [28 practice squads](scripts/solo/practice), four for each faction, ranging from three ships to eight. |
 | **Tournament** | [28 squads](scripts/solo/tournaments) from 13 events in the [ListFortress archive](https://listfortress.com/), across all seven factions. |
 | **YASB / XWS** | Paste a YASB squad link, one XWS JSON object or a JSON array of 1–128 XWS objects up to 256 KiB combined. |
 
-Use **Any faction** or choose a faction. The selector draws once. **Draw again** avoids the current entry when possible. You can also choose an entry by name. Open **Squad details** to inspect pilots, upgrades, obstacles and warnings. **Copy XWS** lets you fly the same list yourself. For a useful drill, play both sides of one matchup on the same mission.
+**Random** chooses the faction first, with equal chances for each, then combines pilots from the practice and tournament lists. Each pilot keeps an equipment set from one of those lists. The game uses current card costs, checks the complete squad for restrictions and includes three obstacles. **Draw again** changes the lineup. Your faction choice at the table is independent of the bot's choice.
+
+In the other collections you can draw by faction or choose an entry by name. Open **Squad details** to inspect pilots, upgrades, obstacles and warnings. **Copy XWS** lets you keep the exact roster or fly it yourself.
 
 The built-in pools are offline snapshots. The active pack must import a roster at 50 points without warnings for it to appear. Both pools were checked against XWA 50P-2.2. In your own pool, unreadable entries are skipped and legal-format warnings remain visible. Missing or invalid obstacle sets use three default asteroids. The same importer handles both players.
 
@@ -65,10 +67,11 @@ For the full squad comparison, set `ICEWING_EFFECTIVE_DIR` to an installed **eff
 
 ```powershell
 cargo test --locked -p icewing-ai -- --include-ignored
+cargo test --locked -p icewing-app --bin icewing -- game::solo::random:: game::solo::arena::generated_squads --ignored --nocapture
 cargo test --locked -p icewing-app --bin icewing -- game::solo::arena::play_all_missions --ignored --nocapture
 ```
 
-This runs all five missions with Expert on each patrol against each lower level. For the new pools, run the paired Master and Expert comparison. The default runs 56 games across all five missions. Set `ICEWING_AI_MISSION` to an index from 0 to 4 to run every roster on that mission with rotated matchups. A full pass is 280 games.
+The generator test checks at least 500 distinct pilot lineups per faction against XWA 50P-2.2. The arena runs seven games with generated squads. The separate `play_all_missions` test uses the two original saved-game fixtures to compare Expert against each lower level. For the practice and tournament pools, run the paired Master and Expert comparison. The default runs 56 games across all five missions. Set `ICEWING_AI_MISSION` to an index from 0 to 4 to run every roster on that mission with rotated matchups. A full pass is 280 games.
 
 ```powershell
 try {

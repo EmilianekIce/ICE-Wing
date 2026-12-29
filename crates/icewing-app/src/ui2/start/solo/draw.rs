@@ -1,7 +1,7 @@
 //! Pick a list locally, before creating either session. Never draw again on
 //! subsequent frames or when resuming the game.
-use super::{Kind, Mode, button, egui, t, w};
-use crate::game::solo::{lists, tournaments};
+use super::{Kind, Mode, Pack, button, egui, t, w};
+use crate::game::solo::{lists, random, random::index, tournaments};
 use crate::ui2::game_menu::COPIED_SECS;
 use egui::Ui;
 use icewing_core::xws::MAX_LIST_BYTES;
@@ -9,6 +9,61 @@ use icewing_data::{PackData, squad::import};
 use std::collections::BTreeSet;
 
 const MAX_SQUADS: usize = 128;
+
+#[derive(Default)]
+pub(super) struct Generated {
+    faction: Option<&'static str>,
+    data_hash: Option<[u8; 32]>,
+    copied_until: f64,
+    xws: String,
+    error: Option<String>,
+}
+
+impl Generated {
+    pub(super) fn show(&mut self, ui: &mut Ui, pack: &Pack) -> Result<&str, String> {
+        let data = pack.data().ok_or(t::NO_DATA_FOR_IMPORT)?;
+        ui.horizontal_wrapped(|ui| {
+            let changed = crate::ui2::import::faction_picker(ui, &mut self.faction);
+            let redraw = ui
+                .add(button(Kind::Secondary, "Draw again").small())
+                .clicked();
+            if changed || redraw || self.data_hash != Some(pack.active.data_hash) {
+                self.data_hash = Some(pack.active.data_hash);
+                self.copied_until = 0.;
+                self.error = match random::draw(data, self.faction, &self.xws) {
+                    Ok(text) => {
+                        self.xws = text;
+                        None
+                    }
+                    Err(error) => Some(error),
+                };
+            }
+            if self.error.is_none() {
+                let now = ui.input(|i| i.time);
+                if copy_xws(ui, &self.xws, now < self.copied_until) {
+                    self.copied_until = now + COPIED_SECS;
+                }
+            }
+        });
+        if let Some(error) = &self.error {
+            return Err(error.clone());
+        }
+        Ok(&self.xws)
+    }
+}
+
+fn copy_xws(ui: &mut Ui, text: &str, copied: bool) -> bool {
+    let label = if copied { t::INVITE_COPIED } else { "Copy XWS" };
+    if ui
+        .add(button(Kind::Secondary, label).small().min_width(92.))
+        .on_hover_text("Paste this squad into Import squad to fly it yourself.")
+        .clicked()
+    {
+        ui.ctx().copy_text(text.to_owned());
+        return true;
+    }
+    false
+}
 
 struct Entry {
     name: String,
@@ -159,13 +214,7 @@ impl Draw {
             let copied = self
                 .copied
                 .is_some_and(|(i, until)| i == self.selected && now < until);
-            let label = if copied { t::INVITE_COPIED } else { "Copy XWS" };
-            if ui
-                .add(button(Kind::Secondary, label).small().min_width(92.))
-                .on_hover_text("Paste this squad into Import squad to fly it yourself.")
-                .clicked()
-            {
-                ui.ctx().copy_text(self.entries[self.selected].xws.clone());
+            if copy_xws(ui, &self.entries[self.selected].xws, copied) {
                 self.copied = Some((self.selected, now + COPIED_SECS));
             }
         });
@@ -179,17 +228,6 @@ impl Draw {
             );
         }
         &self.entries[self.selected].xws
-    }
-}
-
-// Uniform selection with independent system randomness, outside match RNG.
-fn index(n: usize) -> usize {
-    let limit = u32::MAX - u32::MAX % n as u32;
-    loop {
-        let value = u32::from_le_bytes(icewing_net::random_bytes());
-        if value < limit {
-            return value as usize % n;
-        }
     }
 }
 

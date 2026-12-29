@@ -17,3 +17,17 @@ CREATE TABLE IF NOT EXISTS settings (
     secret TEXT NOT NULL
 );
 INSERT OR IGNORE INTO settings VALUES (1, hex(randomblob(32)));
+
+-- Additive upgrade. Existing reports without a row are open and unanswered.
+CREATE TABLE IF NOT EXISTS report_updates (
+    report_id INTEGER PRIMARY KEY REFERENCES reports(id),
+    reply TEXT NOT NULL CHECK (length(reply) <= 3000),
+    fixed INTEGER NOT NULL CHECK (fixed IN (0, 1)),
+    revision INTEGER NOT NULL CHECK (revision > 0)
+);
+
+-- No row means editing is disabled. Never store the bookmark itself here.
+CREATE TABLE IF NOT EXISTS editor_access (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    digest BLOB NOT NULL CHECK (length(digest) = 32)
+);

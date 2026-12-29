@@ -236,6 +236,24 @@ fn resume_after_both_players_commit_private_dials() {
 }
 
 #[test]
+#[ignore = "requires ICEWING_EFFECTIVE_DIR pointing to XWA 50P-2.2"]
+fn generated_squads_finish_and_replay() {
+    let dir = PathBuf::from(std::env::var_os("ICEWING_EFFECTIVE_DIR").unwrap());
+    let data = PackData::load(&dir).unwrap();
+    for (i, faction) in random::factions().into_iter().enumerate() {
+        let left = random::draw(&data, Some(faction), "").unwrap();
+        let right = random::draw(&data, None, &left).unwrap();
+        println!("{left} vs {right}");
+        duel(
+            &data,
+            mission::XWA_MISSIONS[i % mission::XWA_MISSIONS.len()],
+            [Level::Pilot, Level::Ace],
+            [&left, &right],
+        );
+    }
+}
+
+#[test]
 #[ignore = "requires ICEWING_EFFECTIVE_DIR pointing to an installed card version"]
 fn play_all_missions() {
     let dir = PathBuf::from(std::env::var_os("ICEWING_EFFECTIVE_DIR").unwrap());

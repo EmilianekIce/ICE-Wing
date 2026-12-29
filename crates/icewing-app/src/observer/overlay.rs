@@ -47,14 +47,14 @@ pub(super) fn bounds(w: f32, h: f32, clean: bool) -> Rect {
     Rect::from_center_size(Vec2::new(w * 0.5, y), Vec2::splat(edge))
 }
 
-// On completed local replays the last dice trays give way to a full-width
+// When viewing local replay statistics, the dice trays give way to a full-width
 // score and statistics strip. Keep the mat square and entirely above it.
 const STACK_BELOW: f32 = 520.;
 fn stats_height(partial: bool) -> f32 {
     if partial { 184. } else { 162. }
 }
 
-pub(super) fn final_bounds(w: f32, h: f32, scale: f32, partial: bool) -> Rect {
+pub(super) fn stats_bounds(w: f32, h: f32, scale: f32, partial: bool) -> Rect {
     let mat = bounds(w, h, false);
     let stacked = w < STACK_BELOW * scale;
     let strip = (stats_height(partial) + if stacked { 72. } else { 0. }) * scale;
@@ -290,7 +290,7 @@ fn lower(p: &Painter, r: R, f: &Frame, d: &Director) {
     p.rect_filled(r, 0., PANEL);
     p.hline(r.x_range(), r.top(), Stroke::new(1., LINE));
     let combat = f.attack.as_ref();
-    let card = if let Some(totals) = d.final_stats() {
+    let card = if let Some(totals) = d.visible_stats() {
         let card = score_and_stats(p, r, f, totals);
         u = (card.height() / 134.).min(1.3);
         card
@@ -419,7 +419,7 @@ fn score_and_stats(p: &Painter, r: R, f: &Frame, totals: &Totals) -> R {
     let area = R::from_center_size(stats.center(), size);
     panel_at(
         p.ctx(),
-        egui::Id::new("replay-final-dice"),
+        egui::Id::new("replay-dice-stats"),
         area,
         egui::Frame::new().fill(PANEL).inner_margin(8),
         |ui| {
@@ -664,6 +664,9 @@ fn control_overlay(ctx: &egui::Context, v: &mut Director, lens: &mut Lens) {
                 {
                     v.seek(cursor);
                 }
+                if v.replay {
+                    ui.checkbox(&mut v.show_stats, "S   Show dice luck throughout replay");
+                }
             }
             if ui
                 .checkbox(&mut v.auto, "A   Follow active ships")
@@ -735,7 +738,7 @@ pub(super) fn draw(
     let mat = R::from_min_max(at(lens.rect.min), at(lens.rect.max));
     let p = ctx.layer_painter(egui::LayerId::background());
     let side = mat.left().max(0.);
-    let summary = view.final_stats().is_some();
+    let summary = view.visible_stats().is_some();
     let side_bottom = if summary {
         mat.bottom()
     } else {
@@ -805,7 +808,7 @@ mod tests {
             (1366., 768., 1.5),
             (780., 1688., 2.),
         ] {
-            let mat = final_bounds(w, h, dpi, true);
+            let mat = stats_bounds(w, h, dpi, true);
             let strip = (h - mat.max.y) / dpi;
             assert!(strip >= stats_height(true) - 0.1);
             assert!(mat.min.y > 0. && mat.min.x > 0.);

@@ -61,7 +61,7 @@ Reopen **Tutorial** from the main menu or **☰ → Tutorial** at the table. Dur
 
 Public search uses community relays. [Read what gets shared](docs/web.md#public-matchmaking) before joining. If search is unavailable, you can still exchange a private code.
 
-**Practicing solo?** Choose [**Play with a bot**](docs/solo.md), select the bot’s squad and difficulty, then click **Start game**. Import your own squad at the table.
+**Practicing solo?** Choose [**Play with a bot**](docs/solo.md). In **Random**, pick a faction or leave **Random faction** selected. Click **Draw again** for a new 50-point opponent. Choose the difficulty and click **Start game**. At the table, open **Import squad** to draw your own **Random squad** or paste a list.
 
 ICE-Wing reads YASB links offline using the card data selected for the match. If an ID is missing or the matching card sources are unavailable, paste the XWS export instead.
 
@@ -71,7 +71,7 @@ ICE-Wing reads YASB links offline using the card data selected for the match. If
 
 [Read and post public bug reports](https://icewing.net/bugs) without an account. Reports appear immediately. Leave out personal details, invite codes and observer links.
 
-In 0.8.2, open **☰ → Report a bug** during a match. Enter a title and describe what happened. **Publish report** posts the text with the displayed game version, platform and protocol. The game sends no logs, chat or saves. Version 0.8.1 still opens GitHub, so use the website to report without signing in.
+In 0.8.2 or later, open **☰ → Report a bug** during a match. Enter a title and describe what happened. **Publish report** posts the text with the displayed game version, platform and protocol. The game sends no logs, chat or saves. Version 0.8.1 still opens GitHub, so use the website to report without signing in.
 
 ### Launch on Linux
 
@@ -127,6 +127,13 @@ The **FIRST** marker identifies the first player. At equal initiative, that play
 - **End** — Both players see the points earned this round, including objectives and the points awarded for each damaged or lost ship. Click the score to review earlier rounds. Resolve any pending end-of-round effects. In the 50-point missions, the game checks for elimination, the score threshold and the 12-round limit.
 
 **Attack targets** lists legal ships and remote objects for your weapon, along with range and obstruction. Select a row or click the target on the table.
+
+### Changes in 0.8.3
+
+- Click **Stats** next to the clock to check **Dice luck** at any time, including after time runs out. In a **History** replay, press **S** to see rolls up to the current event.
+- **Tactical Officer** adds a white **Coordinate** button alongside the ship's red one. Choose the red action to take a stress or the white one to coordinate without that cost.
+- In **Play with a bot**, generate a 50-point squad for either side from any of the seven factions. The original two preset patrols remain available to older saves.
+- During deployment, drag a ship close to a friendly row or a 20 mm gap to snap into position. Hold **Shift** to place it freely.
 
 ### Changes in 0.8.2
 
@@ -201,6 +208,8 @@ Select an objective or obstacle to see where its **center** can go. The teal are
 
 The entire [obstacle outline](docs/obstacle-geometry.md) must be more than 200 mm from the edges and more than 100 mm from other obstacles. Keep mission objectives clear. Deploy ships within range 1 of your edge in ascending initiative order, with the first player breaking ties. Choose the initial turret direction in **Attack**.
 
+Drag a ship close to the same row as one of your deployed ships to line up their fronts or centers. Leave about one maneuver template's width between the bases and they snap to a 20 mm gap. Hold **Shift** while dragging for free placement. **Q** and **E** rotate the ship.
+
 If equally short firing lines differ in obstruction, click the target for a clear line or **Shift**-click for an obstructed line. Multiple obstacles on the same line do not multiply the defense bonus. Faceup damage appears above the pilot card. Use **Repair** when the card permits it.
 
 </details>
@@ -239,13 +248,14 @@ Add `-Capture` to verify the starting state and both replays without opening int
 
 [All releases](https://github.com/EmilianekIce/ICE-Wing/releases) · [Latest release notes](https://github.com/EmilianekIce/ICE-Wing/releases/latest)
 
-Both players need the same protocol and card data. Version 0.8.2 uses protocol 34 for Tallon Roll placement on Windows, Linux and the web. Both players need the update. Versions 0.8.1, 0.8.0, 0.7.1, 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Update both clients to 0.8.0 or later to use the Salvage fix. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.8.2 writes save format 27 and also reads formats 25 and 26. Use 0.8.2 or later for saves with the new Tallon Roll choice. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
+Both players need the same protocol and card data. Versions 0.8.2 and 0.8.3 use protocol 34 for Tallon Roll placement on Windows, Linux and the web. Players on these two versions can play together. Versions 0.8.1, 0.8.0, 0.7.1, 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Update both clients to 0.8.0 or later to use the Salvage fix. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.8.3 writes save format 27 and also reads formats 25 and 26. Use 0.8.2 or later for saves with the new Tallon Roll choice. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
 <details>
 <summary>Check compatibility by version</summary>
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Browser and portable release 0.8.3](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.3) | `icewing/34` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.8.2](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.2) | `icewing/34` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.8.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.1) | `icewing/33` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.8.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.0) | `icewing/33` | 27, reads 25 and 26 | Yes |

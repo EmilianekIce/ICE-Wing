@@ -1,13 +1,13 @@
 use super::{EguiClipboard, GameCmd, Kind, Pack, big_button, button, t, theme, w};
 use crate::data_update::BotPace;
-use crate::game::solo::{Config, LEVELS, Squadron};
+use crate::game::solo::{Config, LEVELS};
 use crate::squad_ui::ImportState;
 use bevy_egui::egui::{self, RichText, Ui};
 use icewing_ai::Level;
 use icewing_core::{rules::obstacle::valid_selection, xws::Resolved};
 
 mod draw;
-use draw::Draw;
+use draw::{Draw, Generated};
 
 fn description(level: Level) -> &'static str {
     match level {
@@ -24,7 +24,7 @@ fn description(level: Level) -> &'static str {
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
     #[default]
-    Patrol,
+    Random,
     Practice,
     Tournament,
     Import,
@@ -41,7 +41,7 @@ struct Pool {
 pub(super) struct Menu {
     level: Level,
     mode: Mode,
-    patrol: Squadron,
+    generated: Generated,
     // Keep an independent import cache. The player's own Import squad
     // window never supplies a list or a filter to the opponent.
     input: String,
@@ -88,17 +88,7 @@ impl Menu {
     fn select(&mut self, ui: &mut Ui, pack: &Pack) -> Result<(), String> {
         let input = self.input.trim().trim_start_matches('\u{feff}').trim();
         let text = match self.mode {
-            Mode::Patrol => {
-                egui::ComboBox::from_id_salt("ai_squad")
-                    .width(ui.available_width())
-                    .selected_text(self.patrol.label())
-                    .show_ui(ui, |ui| {
-                        for squad in [Squadron::Empire, Squadron::Rebels] {
-                            ui.selectable_value(&mut self.patrol, squad, squad.label());
-                        }
-                    });
-                self.patrol.xws()
-            }
+            Mode::Random => self.generated.show(ui, pack)?,
             Mode::Import if !input.starts_with('[') => input,
             mode => {
                 let input = if mode == Mode::Import { input } else { "" };
@@ -139,8 +129,8 @@ impl Menu {
         w::caption(ui, "Opponent’s squad");
         ui.horizontal_wrapped(|ui| {
             for (mode, label) in [
-                (Mode::Patrol, "Patrols"),
-                (Mode::Practice, "Random"),
+                (Mode::Random, "Random"),
+                (Mode::Practice, "Practice"),
                 (Mode::Tournament, "Tournament"),
                 (Mode::Import, "YASB / XWS"),
             ] {
@@ -168,7 +158,9 @@ impl Menu {
                     "Draw a tournament squad from ListFortress or choose one below.",
                 );
             }
-            Mode::Patrol => {}
+            Mode::Random => {
+                w::muted(ui, "Generate a 50-point squad with equipped pilots.");
+            }
         }
         let result = self.select(ui, pack);
         let selected = match result {
@@ -208,11 +200,7 @@ impl Menu {
             return None;
         }
         let (list, resolved) = chosen?;
-        Some(GameCmd::Solo(if self.mode == Mode::Patrol {
-            Config::patrol(self.level, self.patrol)
-        } else {
-            Config::imported(self.level, list, resolved)
-        }))
+        Some(GameCmd::Solo(Config::imported(self.level, list, resolved)))
     }
 }
 
@@ -280,6 +268,21 @@ mod tests {
         pack: &Pack,
         label: &str,
     ) -> (Option<GameCmd>, Option<String>) {
+        click_in(label, |ui| {
+            menu.show(
+                ui,
+                pack,
+                &mut EguiClipboard::default(),
+                &mut BotPace::default(),
+                None,
+            )
+        })
+    }
+
+    fn click_in(
+        label: &str,
+        mut show: impl FnMut(&mut Ui) -> Option<GameCmd>,
+    ) -> (Option<GameCmd>, Option<String>) {
         let ctx = egui::Context::default();
         theme::apply(&ctx, true, None);
         let mut frame = |events| {
@@ -292,15 +295,7 @@ mod tests {
                 ..Default::default()
             };
             let mut command = None;
-            let mut out = ctx.run_ui(input, |ui| {
-                command = menu.show(
-                    ui,
-                    pack,
-                    &mut EguiClipboard::default(),
-                    &mut BotPace::default(),
-                    None,
-                );
-            });
+            let mut out = ctx.run_ui(input, |ui| command = show(ui));
             out.textures_delta.clear();
             let center = out.shapes.iter().find_map(|s| {
                 let egui::Shape::Text(txt) = &s.shape else {
@@ -391,8 +386,21 @@ mod tests {
             panic!("valid XWS should enable Start game");
         };
         assert_eq!(link, xws);
-        for mode in [Mode::Practice, Mode::Tournament] {
+        let mut player = crate::ui2::import::PlayerDraw::default();
+        let mut own = ImportState::default();
+        click_in("Random squad", |ui| {
+            player.show(ui, &pack, &mut own);
+            None
+        });
+        own.refresh(&pack);
+        let (_, r) = own.result().unwrap().as_ref().unwrap();
+        assert_eq!(r.squad.points, 50);
+        assert!(r.warnings.is_empty());
+        for mode in [Mode::Random, Mode::Practice, Mode::Tournament] {
             menu.mode = mode;
+            if mode == Mode::Random {
+                click_button(&mut menu, &pack, "Draw again");
+            }
             let copy = click_button(&mut menu, &pack, "Copy XWS").1.unwrap();
             let (list, resolved) =
                 icewing_data::squad::import(&copy, pack.data().unwrap(), None).unwrap();

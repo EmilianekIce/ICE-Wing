@@ -53,6 +53,8 @@ Use these shortcuts **in the observer window**.
 
 Only the separate local player tools have a timeline. **Space** pauses, **←** and **→** step through events, **R** repeats recent plays and **Home** or **End** jumps to the beginning or end. **1**, **2** and **3** select half, normal or double speed.
 
+When replaying a local save, press **S** or select **Show dice luck throughout replay** under **Tab** to replace the dice trays with both players’ statistics. They cover rolls up to the current event, including when you rewind an unfinished match. The final score of a completed match always includes these statistics.
+
 In the new menu, either player can open **History** in the header and click **Replay** on a local save. In 0.6.1, the host finds **Replay** under **Continue**. The observer reconstructs public events from the snapshot in the save. Playback uses its own timing, so pauses between decisions and the length of animations can differ from the original match.
 
 After the players synchronize, ICE-Wing stores their names in an `.iceplayers` file alongside the save. If no matching file is available, the replay uses **Red Squadron** and **Blue Squadron**.

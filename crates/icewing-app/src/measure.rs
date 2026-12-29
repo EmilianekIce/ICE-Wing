@@ -29,7 +29,7 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy_egui::input::EguiWantsInput;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
-use icewing_core::action::Action;
+use icewing_core::action::{Action, ShipAction};
 use icewing_core::geometry::{BaseSize, ObjectId, Pose};
 use icewing_core::rules::mission::{self, Scenario};
 use icewing_core::rules::{
@@ -37,7 +37,7 @@ use icewing_core::rules::{
     point_range, sector_cone, targets_in_arc,
 };
 use icewing_core::signal::Signal;
-use icewing_core::state::{GameState, PlayerId, Ship as StateShip};
+use icewing_core::state::{ActionKind, GameState, PlayerId, Ship as StateShip};
 
 use crate::coords::{MAT_SIZE_MM, core_mm_to_bevy, pose_to_transform};
 use crate::game::{Game, GameCmd, GameInbox, GameSet, Toast};
@@ -651,6 +651,23 @@ pub fn pick_window(st: &GameState, me: PlayerId, pick: Pick) -> bool {
         },
         Pick::Action {
             ship,
+            kind: ActionKind::Coordinate,
+            difficulty,
+        } => {
+            // Stres lub zmiana koloru może unieważnić tylko jedną z dwóch
+            // koordynacji. Nie przełączamy trwającego wyboru na inną akcję.
+            if rules::action_difficulty(st, ship, ActionKind::Coordinate, difficulty) != difficulty
+            {
+                return false;
+            }
+            Action::PerformAction {
+                ship,
+                action: ShipAction::CoordinateNoTarget,
+                difficulty,
+            }
+        }
+        Pick::Action {
+            ship,
             kind,
             difficulty,
         } => {
@@ -663,15 +680,19 @@ pub fn pick_window(st: &GameState, me: PlayerId, pick: Pick) -> bool {
             else {
                 return false;
             };
-            Action::PerformAction {
-                ship,
-                action,
-                difficulty,
-            }
+            return rules::validate_live(
+                st,
+                me,
+                &Action::PerformAction {
+                    ship,
+                    action,
+                    difficulty,
+                },
+            )
+            .is_ok();
         }
     };
-    rules::validate_live(st, me, &probe).is_ok()
-        && (matches!(pick, Pick::Action { .. }) || rules::validate(st, me, &probe).is_ok())
+    rules::validate_live(st, me, &probe).is_ok() && rules::validate(st, me, &probe).is_ok()
 }
 
 pub fn session_overlay(session: &icewing_net::Session, cs: &ConsoleState) -> Option<AutoOverlay> {

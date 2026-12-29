@@ -103,7 +103,7 @@
 //! (`1`-`8`, `Tab`, `Shift+Tab`, `Enter`, `Ctrl+Z`, `C`, `H`, `J` ...) tak jak gracz.
 //!
 //! Nakładki (krok UI.6): `UiOpen("settings")` (także `menu`, `controls`, `none`).
-//! Ekran startowy z botem i rozpiską turniejową otwiera `UiOpen("solo.tournament")`.
+//! Ekran z botem otwiera `UiOpen("solo.random")` albo `UiOpen("solo.tournament")`.
 //! Konsola: `UiOpen("console.collapse")`, `UiOpen("console.expand")`. Kroki
 //! `Setting` i `UiOpen` gracza działają także bez sesji (skrypt bez `host`: ekran startowy).
 
@@ -1737,6 +1737,10 @@ fn run_game_steps(
                     if matches!(name.as_str(), "console.collapse" | "console.expand") =>
                 {
                     console.collapsed = name == "console.collapse";
+                    Some(Ok(()))
+                }
+                Step::UiOpen(name) if name == "solo.random" => {
+                    start.open_random();
                     Some(Ok(()))
                 }
                 Step::UiOpen(name) if name == "solo.tournament" => {

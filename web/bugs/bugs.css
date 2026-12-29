@@ -27,7 +27,7 @@ header {
               url(assets/ice-rise.webp) center 72% / cover;
 }
 nav, .intro, main { width: min(91%, 1140px); margin: auto }
-nav, .heading, article div {
+nav, .heading, .meta, .actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -73,12 +73,35 @@ button:disabled { opacity: .6; cursor: default }
 .heading { padding-bottom: 17px; border-bottom: 1px solid var(--line) }
 #status:not(:empty) { padding: 38px 16px; text-align: center; background: var(--panel); border-radius: 8px; margin-top: 20px }
 article { padding: 22px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
-article div { font-size: .83rem; color: var(--muted) }
-article span { color: var(--ice); font-weight: 600; font-variant-numeric: tabular-nums }
+.meta { justify-content: flex-start; flex-wrap: wrap; font-size: .83rem; color: var(--muted); gap: 6px 10px }
+.number { color: var(--ice); font-weight: 600; font-variant-numeric: tabular-nums }
+time { margin-left: auto }
+.badge {
+  display: inline-flex; align-items: center; gap: 6px; border-radius: 20px; padding: 2px 10px;
+  font-size: .78rem; font-weight: 600; color: #ffce8a; background: #ffbe551a;
+}
+.badge::before { content: ""; width: 6px; height: 6px; background: currentColor; border-radius: 50% }
+.fixed { color: #86eabe; background: #5ae6a41a }
+.reply { margin-top: 16px; padding: 10px 16px 14px; border-left: 3px solid var(--ice); background: var(--panel) }
+.reply strong { color: var(--ice); font-size: .84rem }
+.reply p { margin-top: 4px }
 h3 { font-size: 1.16rem; line-height: 1.4; margin: 8px 0 }
 article p { color: #c9d6e8; white-space: pre-wrap }
 #older { margin-top: 14px }
-#result.error, #status.error, output.error { color: #ffaba9 }
+.editing .intro > p:first-of-type, .editing .jump, .editing main > section:first-child { display: none }
+.editing main { display: block }
+.editing nav, .editing .intro, .editing main { max-width: 800px }
+#public-link { display: inline-block; margin-top: 9px; color: var(--ice) }
+#public-link[hidden] { display: none }
+.edit { margin-top: 8px }
+.editor { margin-top: 16px }
+.editor textarea { margin-top: 8px; min-height: 6rem; font-weight: 400 }
+.actions { flex-wrap: wrap; gap: 8px 18px }
+.actions label { display: flex; align-items: center; gap: 9px; margin: 0 auto 0 0; cursor: pointer }
+.actions input { margin: 0; width: 19px; height: 19px; cursor: pointer; accent-color: var(--ice) }
+.actions button[type=submit] { width: auto; margin: 0; padding: 12px 16px }
+.feedback:not(:empty) { margin-top: 12px; font-size: .92rem }
+#result.error, #status.error, #access.error, .feedback.error, output.error { color: #ffaba9 }
 @media (max-width: 780px) {
   main { grid-template-columns: 1fr; gap: 28px }
   .intro { padding-bottom: 26px }

@@ -293,7 +293,7 @@ pub const TTS_HELP: [(&str, &str); 3] = [
     ("Space", "Reset the view to your side"),
 ];
 /// Mysz i klawisze spoza tabeli `ui2::hotkeys::BINDINGS` (kamera, przeciąganie, wskazywanie).
-pub const MOUSE_HELP: [(&str, &str); 8] = [
+pub const MOUSE_HELP: [(&str, &str); 9] = [
     ("Left click", "Select a ship"),
     (
         "Shift + left click",
@@ -302,6 +302,10 @@ pub const MOUSE_HELP: [(&str, &str); 8] = [
     (
         "Left drag",
         "Move a ship or adjust the most recent obstacle during setup",
+    ),
+    (
+        "Shift + drag",
+        "Move a ship without snapping to a row or a 20 mm gap",
     ),
     ("Right drag", "Orbit the camera"),
     ("Middle drag", "Pan the camera"),

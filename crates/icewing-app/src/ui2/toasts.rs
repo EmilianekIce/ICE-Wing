@@ -215,7 +215,14 @@ fn toasts(
     }
     // Przy rozliczaniu rundy poprzednie wpisy dziennika nadal są widoczne.
     // Zmieść je obok podsumowania, na wąskim ekranie daj pierwszeństwo oknu.
-    if overlays.mission
+    if overlays.stats
+        && let Some(stats) = ctx.memory(|m| m.area_rect(super::topbar::luck::popup_id()))
+        && region.intersects(stats)
+    {
+        let space = (layout.center.bottom() - region.bottom()).max(0.);
+        let offset = (stats.bottom() + th.sp.sm - region.top()).min(space);
+        region = region.translate(egui::vec2(0., offset));
+    } else if overlays.mission
         && let Some(score) = ctx.memory(|m| m.area_rect(Id::new("mission_score")))
         && region.intersects(score)
     {
@@ -260,7 +267,7 @@ fn toasts(
             .fixed_pos(pos)
             .constrain(false)
             .interactable(false)
-            .order(if overlays.mission {
+            .order(if overlays.mission || overlays.stats {
                 egui::Order::Middle
             } else {
                 egui::Order::Foreground

@@ -1,0 +1,15 @@
+// Keep Stats open through the start of combat. The live panel should have
+// three red dice for the host and two green dice for the guest.
+(host: true, bot: true, steps: [
+    Squad("uip-ability-guest.json"),
+    Guest(Squad("uip-ability-guest.json")),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: -100000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 0, y: 100000, heading: 180000)))),
+    Act(SetPhase(phase: Engagement, round: 1)),
+    UiOpen("stats"),
+    Engage(ship: 1, target: 2),
+    CombatNext, Guest(CombatNext), ExpectAttackDice(3),
+    CombatNext, Guest(CombatNext), CombatNext,
+    Sleep(12), PrintHash,
+])

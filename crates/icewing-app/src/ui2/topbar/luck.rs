@@ -1,4 +1,4 @@
-//! Podsumowanie końcowe stołu i lokalnej powtórki.
+//! Podgląd rzutów w trakcie gry, w wyniku końcowym i w lokalnej powtórce.
 use bevy_egui::egui::{self, Align2, Rect, RichText, Sense, Ui, pos2, vec2};
 use icewing_core::state::{DieColor, DieFace};
 
@@ -6,6 +6,34 @@ use crate::{
     game::dice_stats::{Counts, Totals},
     ui2::{theme, widgets as w},
 };
+
+pub(crate) fn popup_id() -> egui::Id {
+    egui::Id::new("live_dice_stats")
+}
+
+/// Independent of the mission window, the clock and the current combat step.
+pub(super) fn button(ui: &mut Ui, open: &mut bool, totals: &Totals, names: [&str; 2]) {
+    let response = ui.add(
+        w::button(w::Kind::Secondary, "Stats")
+            .small()
+            .selected(*open),
+    );
+    if response.clicked() {
+        *open = !*open;
+    }
+    egui::Popup::from_response(&response)
+        .id(popup_id())
+        .gap(theme::of(ui).sp.md)
+        .open_bool(open)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_width((ui.ctx().content_rect().width() - 36.).clamp(1., 400.));
+            panel(ui, totals, names);
+        });
+    if !*open {
+        response.on_hover_text("Check both players’ combat dice at any time.");
+    }
+}
 
 pub(crate) fn panel(ui: &mut Ui, totals: &Totals, names: [&str; 2]) {
     let tip = "Average points per combat die before modifiers. Each reroll counts again. The difference from the die’s average is in percentage points (pp).";
@@ -112,4 +140,84 @@ pub(crate) fn panel(ui: &mut Ui, totals: &Totals, names: [&str; 2]) {
             w::muted(ui, "Only rolls after the saved snapshot are available.");
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::dice_stats::DiceStats;
+    use icewing_core::{Event, PlayerId, state::RollSpec};
+
+    #[test]
+    fn stats_toggle_opens_before_the_first_roll_and_updates_while_open() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, true, None);
+        let mut open = false;
+        let mut stats = DiceStats::default();
+        let frame = |open: &mut bool, stats: &DiceStats, events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1280., 720.))),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.horizontal(|ui| button(ui, open, stats.totals(), ["Red", "Blue"]));
+                },
+            );
+            output.textures_delta.clear();
+            output
+                .shapes
+                .iter()
+                .filter_map(|s| {
+                    let egui::Shape::Text(t) = &s.shape else {
+                        return None;
+                    };
+                    let center = t.pos + t.galley.size() * 0.5;
+                    s.clip_rect
+                        .contains(center)
+                        .then(|| (t.galley.text().to_owned(), center))
+                })
+                .collect::<std::collections::BTreeMap<_, _>>()
+        };
+        let labels = frame(&mut open, &stats, vec![]);
+        assert!(!labels.contains_key("DICE LUCK"));
+        let pos = labels["Stats"];
+        let toggle = |open: &mut bool, stats: &DiceStats| {
+            for pressed in [true, false] {
+                let click = egui::Event::PointerButton {
+                    pos,
+                    pressed,
+                    button: egui::PointerButton::Primary,
+                    modifiers: Default::default(),
+                };
+                frame(open, stats, vec![egui::Event::PointerMoved(pos), click]);
+            }
+        };
+        toggle(&mut open, &stats);
+        assert!(open);
+        let labels = frame(&mut open, &stats, vec![]);
+        for name in ["DICE LUCK", "Red", "Blue", "Red dice", "Green dice", "—"] {
+            assert!(labels.contains_key(name), "{name}: {labels:?}");
+        }
+        stats.observe(&[
+            Event::RollCommitted {
+                roll: 1,
+                owner: PlayerId::Host,
+                spec: RollSpec::Attack { count: 2 },
+            },
+            Event::DiceRolled {
+                roll: 1,
+                owner: PlayerId::Host,
+                color: DieColor::Red,
+                faces: vec![DieFace::Crit, DieFace::Hit],
+            },
+        ]);
+        let labels = frame(&mut open, &stats, vec![]);
+        assert!(labels.contains_key("90.0%"));
+        assert!(labels.contains_key("2 dice  +45.0 pp"));
+        toggle(&mut open, &stats);
+        assert!(!open);
+        assert!(!frame(&mut open, &stats, vec![]).contains_key("DICE LUCK"));
+    }
 }

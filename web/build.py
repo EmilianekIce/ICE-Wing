@@ -69,12 +69,14 @@ def launcher_pack(out):
     return root[1] if root else ""
 
 
-def stage_landing(out, media_root=None):
+def stage_landing(out, media_root=None, *, google_verification=None):
     """Serve the tour at the project root and keep existing media URLs stable."""
     about = out / "about"
     assets = about / "assets"
     assets.mkdir(parents=True, exist_ok=True)
     landing = HERE / "landing"
+    for name in ("robots.txt", "sitemap.xml", "404.html"):
+        shutil.copyfile(landing / name, out / name)
     for name in ("landing.css", "landing.js", "flyby.js", "releases.js", "releases.json"):
         shutil.copyfile(landing / name, about / name)
     for name in ("ice-wing.jpg", "ice-rise.webp", "ice-rise-tall.webp", "ice-rise-square.webp",
@@ -92,6 +94,12 @@ def stage_landing(out, media_root=None):
         shutil.copyfile(ROOT / "docs/scripts" / name, assets / name)
     shutil.copyfile(landing / "about.html", about / "index.html")
     page = (landing / "index.html").read_text("utf-8")
+    # Keep owner verification out of redistributable builds and forks.
+    if google_verification is not None:
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", google_verification):
+            raise ValueError("Invalid Google site verification value")
+        tag = f'<meta name="google-site-verification" content="{google_verification}">'
+        page = page.replace("</head>", f"  {tag}\n</head>", 1)
     root = media_root if media_root is not None else launcher_pack(out)
     (out / "index.html").write_bytes(page.replace('data-pack=""', f'data-pack="{root}"').encode("utf-8"))
     shutil.copyfile(HERE / "bugs/index.html", out / "bugs.html")
@@ -103,9 +111,12 @@ def stage_landing(out, media_root=None):
 
 
 def stage_headers(out):
-    """Keep content-addressed game files across launches on Cloudflare Pages."""
+    """Only the production home page belongs in search. Cache hashed assets separately."""
+    # Pages applies rules in order. Keep the default on pages.dev and on future files.
+    # The API is a Function and must set its own header.
     lines = ["/*", "  Referrer-Policy: no-referrer", "  X-Content-Type-Options: nosniff",
-             "  X-Frame-Options: SAMEORIGIN", ""]
+             "  X-Frame-Options: SAMEORIGIN", "  X-Robots-Tag: noindex, nofollow, nosnippet", "",
+             "https://icewing.net/", "  ! X-Robots-Tag", ""]
     for path in sorted(out.iterdir()):
         if re.fullmatch(r"[a-z]+-[0-9a-f]{16}(?:\.[a-z0-9]+)?", path.name):
             route = "/" + path.name + ("/*" if path.is_dir() else "")

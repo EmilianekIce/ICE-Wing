@@ -27,7 +27,7 @@ use super::{
     public::{self, Frame},
 };
 use crate::{
-    game::dice_stats::DiceStats,
+    game::dice_stats::{DiceStats, Totals},
     game::{self, AnimRequest, Game, Shot},
     pack::Pack,
     text::PlayerNames,
@@ -56,13 +56,28 @@ impl Projection {
         save: icewing_core::save::SaveFile,
         names: &PlayerNames,
         limit: usize,
-        mut stats: Option<&mut DiceStats>,
+        totals: Option<&mut VecDeque<Totals>>,
     ) -> io::Result<(Self, VecDeque<Packet>)> {
+        // Only local saves collect statistics. Match each snapshot of the
+        // totals to the visible frame, since some entries have no frame.
+        let mut stats = totals.map(|timeline| {
+            let stats = DiceStats::from_snapshot(&save.snapshot);
+            timeline.clear();
+            timeline.push_back(stats.totals().clone());
+            (stats, timeline)
+        });
         let mut view = Self::new(save.snapshot, names);
         view.legacy_until = save.legacy_setup_until;
         let mut frames = VecDeque::from([view.current()]);
         for entry in &save.log_since_snapshot {
-            if let Some(update) = view.step_with_stats(entry, names, stats.as_deref_mut())? {
+            let collector = stats.as_mut().map(|(stats, _)| stats);
+            if let Some(update) = view.step_with_stats(entry, names, collector)? {
+                if let Some((stats, timeline)) = &mut stats {
+                    if timeline.len() == limit {
+                        timeline.pop_front();
+                    }
+                    timeline.push_back(stats.totals().clone());
+                }
                 if frames.len() == limit {
                     frames.pop_front();
                 }

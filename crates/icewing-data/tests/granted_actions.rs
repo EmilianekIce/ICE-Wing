@@ -163,6 +163,71 @@ fn vizier_coordinates_then_thrawn_jams_after_the_target_acts() {
 
 #[test]
 #[ignore = "wymaga danych efektywnych (ICEWING_EFFECTIVE_DIR)"]
+fn tactical_officer_adds_white_coordinate_without_removing_the_red_action() {
+    use icewing_core::{fair::dial_commit, geometry::Maneuver};
+    let mut setup = GameState::new(GameId([45; 16]));
+    spawn(
+        &mut setup,
+        &data(),
+        Host,
+        include_str!("../../../docs/scripts/uip-ability-action-colors.json"),
+    );
+    setup.ships.get_mut(&1).unwrap().pose = Pose::new(0, -230_000, 0);
+    let maneuver = Maneuver::straight(1);
+    let nonce = [0; 32];
+    setup.phase = Phase::Planning;
+    play(
+        &mut setup,
+        Action::DialCommit {
+            ship: 1,
+            commit: dial_commit(&maneuver, &nonce),
+        },
+    );
+    setup.phase = Phase::Activation;
+    for (x, action) in [
+        (150_000, ShipAction::Coordinate { target: 2 }),
+        (350_000, ShipAction::CoordinateNoTarget),
+    ] {
+        setup.ships.get_mut(&2).unwrap().pose = Pose::new(x, -120_000, 0);
+        let mut st = setup.clone();
+        let mut log = vec![
+            play(
+                &mut st,
+                Action::DialReveal {
+                    ship: 1,
+                    maneuver,
+                    nonce,
+                },
+            ),
+            play(&mut st, Action::ExecuteManeuver { ship: 1, maneuver }),
+        ];
+        for color in [Red, White] {
+            let colors: Vec<_> = rules::available_actions(&st, 1)
+                .into_iter()
+                .filter(|e| e.kind == ActionKind::Coordinate.into())
+                .map(|e| e.color)
+                .collect();
+            assert_eq!(colors, [Red, White]);
+            log.push(play(&mut st, perform(1, action, color)));
+            assert_eq!(
+                st.ships[&1].token_count(Token::Stress),
+                u16::from(color == Red)
+            );
+            assert_eq!(rules::action_required(&st), None);
+            assert!(rules::available_actions(&st, 1).is_empty());
+            assert_eq!(
+                rules::coordinate_action(&st),
+                (action != ShipAction::CoordinateNoTarget).then_some((1, 2))
+            );
+            log.push(play(&mut st, Action::Undo));
+            assert_eq!(st.ships[&1].token_count(Token::Stress), 0);
+        }
+        assert_eq!(replay(setup.clone(), &log).unwrap(), st);
+    }
+}
+
+#[test]
+#[ignore = "wymaga danych efektywnych (ICEWING_EFFECTIVE_DIR)"]
 fn squad_leader_costs_one_stress_on_both_sides_of_the_range_two_boundary() {
     use icewing_core::{fair::dial_commit, geometry::Maneuver};
     let data = data();

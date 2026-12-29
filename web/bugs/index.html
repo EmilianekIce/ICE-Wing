@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#040810">
   <meta name="referrer" content="no-referrer">
-  <meta name="robots" content="noindex">
+  <meta name="robots" content="noindex, nofollow, nosnippet">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>Bug reports · ICE-Wing</title>
   <link rel="icon" href="icewing.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="about/bugs.css?v=1">
-  <script defer src="about/bugs.js?v=1"></script>
+  <link rel="stylesheet" href="about/bugs.css?v=2">
+  <script defer src="about/bugs.js?v=2"></script>
 </head>
 <body>
   <header>
@@ -22,6 +22,8 @@
       <h1>Bug reports</h1>
       <p>Read and report issues in ICE-Wing. No account needed.</p>
       <a class="jump" href="#reports">View latest reports ↓</a>
+      <p id="access" role="status" hidden></p>
+      <a id="public-link" href="bugs" target="_blank" rel="noopener" hidden>Open public page ↗</a>
     </div>
   </header>
   <main>
@@ -52,5 +54,19 @@
       <button id="older" type="button" hidden>Show older reports</button>
     </section>
   </main>
+  <template id="editor">
+    <form class="editor" autocomplete="off">
+      <label>Public reply
+        <textarea rows="4" placeholder="Leave blank for no reply."></textarea>
+      </label>
+      <output aria-live="off"></output>
+      <div class="actions">
+        <label><input type="checkbox"> Fixed</label>
+        <button type="button">Cancel</button>
+        <button type="submit">Save changes</button>
+      </div>
+      <p class="feedback" role="status"></p>
+    </form>
+  </template>
 </body>
 </html>

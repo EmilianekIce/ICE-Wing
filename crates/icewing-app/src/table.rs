@@ -32,6 +32,7 @@ use crate::ui2::theme;
 mod broadcast;
 mod configuration;
 mod effects;
+mod formation;
 mod landing;
 pub(crate) use effects::shot_audio;
 pub(crate) mod models;
@@ -1380,6 +1381,15 @@ fn pick_and_drag(
             at.x = at.x.clamp(-limit, limit);
             at.z = at.z.clamp(-limit, limit);
             at.y = 0.0;
+            // Za każdym razem wychodzimy od kursora i miejsca chwytu. Puszczenie
+            // wyśle tę samą pozę, którą widział gracz i sprawdził obrys strefy.
+            if let Some(id) = d.game
+                && let Some(s) = game.as_ref().and_then(|g| g.session.as_ref())
+            {
+                let raw = dragged_pose(at, d.heading_deg);
+                let pose = formation::snap(s.state(), s.me(), id, raw, &keys);
+                at = pose_transform(pose).translation;
+            }
             *transform = Transform::from_translation(at)
                 .with_rotation(heading_deg_to_rotation(d.heading_deg));
         }

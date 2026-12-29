@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 
 mod catalog;
 mod pace;
+pub(crate) mod random;
 mod tournaments;
 
 pub use pace::Prompt;
@@ -42,9 +43,9 @@ pub const LEVELS: [Level; 5] = [
     Level::Master,
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Squadron {
-    #[default]
+// Older saves can still need the original opponent before squad exchange.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Squadron {
     Empire,
     Rebels,
 }
@@ -82,20 +83,7 @@ enum Source {
     },
 }
 
-impl Default for Config {
-    fn default() -> Self {
-        Self::patrol(Level::default(), Squadron::default())
-    }
-}
-
 impl Config {
-    pub fn patrol(level: Level, squad: Squadron) -> Self {
-        Self {
-            level,
-            source: Source::Patrol(squad),
-        }
-    }
-
     pub fn imported(level: Level, list: &SquadList, resolved: &Resolved) -> Self {
         Self {
             level,
@@ -478,10 +466,14 @@ mod tests {
             ticket_file: None,
         };
         let mut game = Game::default();
-        let (mut host, path) = start(&mut game, &settings, None, &pack, Config::default()).unwrap();
-        assert_eq!(Config::from_path(&path), Some(Config::default()));
+        let xws = random::draw(pack.data().unwrap(), Some("galacticempire"), "").unwrap();
+        let (list, opponent) =
+            icewing_data::squad::import(&xws, pack.data().unwrap(), None).unwrap();
+        let config = Config::imported(Level::default(), &list, &opponent);
+        let (mut host, path) = start(&mut game, &settings, None, &pack, config).unwrap();
+        assert!(Config::from_path(&path).is_some());
         let guest = game.bot.as_mut().unwrap();
-        assert!(guest.pending_squad().is_some());
+        assert_eq!(guest.pending_squad(), Some(&opponent.squad));
         host.poll();
         assert!(host.state().ships.is_empty());
         assert!(host.ticket().is_none());
@@ -497,7 +489,11 @@ mod tests {
             host.poll();
         }
         assert!(host.state().squads_ready());
-        assert_eq!(host.state().ships.len(), 10);
+        assert_eq!(host.state().ships.len(), 4 + opponent.squad.ships.len());
+        assert_eq!(
+            host.state().player(PlayerId::Guest).squad,
+            Some(opponent.squad.info())
+        );
         assert_eq!(host.confirmed_hash(), guest.confirmed_hash());
         assert!(!dir.join("host.key").exists());
         drop((host, game));
@@ -511,7 +507,10 @@ mod tests {
         assert_eq!(Config::from_path(&profile.host_save(game)), None);
         for level in LEVELS {
             for squad in [Squadron::Empire, Squadron::Rebels] {
-                let config = Config::patrol(level, squad);
+                let config = Config {
+                    level,
+                    source: Source::Patrol(squad),
+                };
                 assert_eq!(
                     Config::from_path(&config.save_path(&profile, game)),
                     Some(config)

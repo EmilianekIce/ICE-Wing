@@ -80,6 +80,11 @@ pub struct StartUi {
 }
 
 impl StartUi {
+    pub(crate) fn open_random(&mut self) {
+        self.section = Some(Section::Bot);
+        self.solo = solo::Menu::default();
+    }
+
     pub(crate) fn open_tournament(&mut self) {
         self.section = Some(Section::Bot);
         self.solo.open_tournament();

@@ -114,6 +114,7 @@ pub struct Overlays {
     pub update_preview: Option<crate::app_update::Status>,
     pub watch: bool,
     pub(super) report: bool,
+    pub(super) stats: bool,
     pub mission: bool,
     pub obstacles: bool,
     /// Rozwiń listę mat w ustawieniach w najbliższej klatce (krok `UiOpen("settings.mat")`).
@@ -133,7 +134,7 @@ pub(crate) fn table_input(overlays: Res<Overlays>) -> bool {
 }
 
 impl Overlays {
-    /// Otwiera nakładkę po nazwie (krok skryptu `UiOpen`): `menu`, `report`, `settings`,
+    /// Otwiera nakładkę po nazwie (krok skryptu `UiOpen`): `menu`, `report`, `stats`, `settings`,
     /// `settings.mat` (ustawienia z rozwiniętą listą mat), `controls`, `tutorial`, `none` (zamyka
     /// wszystkie).
     pub fn open_named(&mut self, name: &str) -> Result<(), String> {
@@ -141,6 +142,7 @@ impl Overlays {
             "menu" => self.menu = true,
             "watch" => self.watch = true,
             "report" => self.report = true,
+            "stats" => self.stats = true,
             "mission" => {
                 self.mission = true;
                 self.obstacles = false;
@@ -171,6 +173,7 @@ impl Overlays {
                 self.menu = false;
                 self.watch = false;
                 self.report = false;
+                self.stats = false;
                 self.mission = false;
                 self.obstacles = false;
                 self.settings = false;
@@ -180,7 +183,7 @@ impl Overlays {
             }
             other => {
                 return Err(format!(
-                    "unknown window '{other}' (menu|watch|report|mission|obstacles|settings|settings.mat|controls|tutorial|none)"
+                    "unknown window '{other}' (menu|watch|report|stats|mission|obstacles|settings|settings.mat|controls|tutorial|none)"
                 ));
             }
         }
@@ -204,7 +207,9 @@ impl Overlays {
 
     /// `Esc`: zamyka najwyższą nakładkę; zwraca, czy coś zamknął.
     fn close_top(&mut self, import: &mut ImportState) -> bool {
-        if self.help {
+        if self.stats {
+            self.stats = false;
+        } else if self.help {
             self.help = false;
         } else if self.report {
             self.report = false;
@@ -269,7 +274,7 @@ pub fn overlay_keys(
             overlays.help = !overlays.help;
             true
         }
-        UiCmd::Cancel if cards.pinned_lost.take().is_some() => false,
+        UiCmd::Cancel if !overlays.stats && cards.pinned_lost.take().is_some() => false,
         UiCmd::Cancel => {
             !overlays.esc(&mut import, menu_allowed) && !overlays.cancel_placement(&mut measure)
         }
@@ -279,6 +284,7 @@ pub fn overlay_keys(
                 && !overlays.settings
                 && !overlays.help
                 && !overlays.watch
+                && !overlays.stats
                 && !overlays.mission
                 && !overlays.obstacles
                 && cards.menu.is_none()
@@ -924,6 +930,7 @@ mod tests {
             "tutorial",
             "report",
             "watch",
+            "stats",
             "mission",
             "obstacles",
             "none",
@@ -944,6 +951,10 @@ mod tests {
     #[test]
     fn open_by_name() {
         let mut o = Overlays::default();
+        o.open_named("stats").unwrap();
+        assert!(o.stats);
+        assert!(o.esc(&mut ImportState::default(), true));
+        assert!(!o.stats && !o.menu);
         o.open_named("report").unwrap();
         assert!(o.report);
         assert!(o.esc(&mut ImportState::default(), true));

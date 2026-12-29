@@ -254,6 +254,7 @@ fn top_bar(
 ) -> Result {
     let Some(s) = game.session.as_ref() else {
         overlays.menu_button = None;
+        overlays.stats = false;
         overlays.mission = false;
         overlays.obstacles = false;
         *choices = Default::default();
@@ -342,6 +343,12 @@ fn top_bar(
                     if clock::show(ui, s) {
                         out.push(GameCmd::PauseClock(!s.clock_paused()));
                     }
+                    luck::button(
+                        ui,
+                        &mut overlays.stats,
+                        game.dice_stats.totals(),
+                        PlayerId::ALL.map(|p| game.names.get(p)),
+                    );
                     if !s.clock_paused() && let Some(prompt) = game.solo.as_ref().and_then(|ai| ai.prompt(st.seq)) {
                         ui.push_id(("bot_step", st.game_id, st.seq), |ui| bot_step(ui, prompt, st, &mut out));
                     }
@@ -553,7 +560,7 @@ fn top_bar(
             });
         });
     });
-    let covered = import.open || super::obstacles::covered(&overlays);
+    let covered = overlays.stats || import.open || super::obstacles::covered(&overlays);
     if overlays.obstacles && !covered {
         super::obstacles::window(&ctx, &mut overlays.obstacles, choices.editing(), |ui| {
             if let Some(tool) = choices.panel(ui, st, s.me(), &game.names, &mut out) {
@@ -1741,7 +1748,7 @@ mod tests {
     }
 
     #[test]
-    fn both_players_see_dice_luck_only_after_confirming_the_last_round() {
+    fn the_final_score_also_includes_dice_luck_for_both_players() {
         let ctx = egui::Context::default();
         theme::apply(&ctx, true, None);
         let mut st = two_ships(Phase::End);

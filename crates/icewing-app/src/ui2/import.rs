@@ -10,13 +10,62 @@ use icewing_core::xws::{Resolved, SquadList};
 use super::game_menu::{modal, raise};
 use super::theme::{self, Theme};
 use super::widgets::{self as w, Glyph, Kind, button};
-use crate::game::{Game, GameCmd, GameInbox};
+use crate::game::{Game, GameCmd, GameInbox, solo::random};
 use crate::pack::Pack;
 use crate::squad_ui::ImportState;
 use crate::text as t;
 
 /// Szerokość okna.
 const IMPORT_W: f32 = 600.0;
+
+pub(super) fn faction_picker(ui: &mut Ui, faction: &mut Option<&'static str>) -> bool {
+    let before = *faction;
+    egui::ComboBox::from_id_salt("random_squad_faction")
+        .width(182.)
+        .truncate()
+        .selected_text(faction.map_or("Random faction", t::faction))
+        .show_ui(ui, |ui| {
+            ui.selectable_value(faction, None, "Random faction");
+            for f in random::factions() {
+                ui.selectable_value(faction, Some(f), t::faction(f));
+            }
+        });
+    *faction != before
+}
+
+#[derive(Default)]
+pub(crate) struct PlayerDraw {
+    faction: Option<&'static str>,
+    error: Option<String>,
+}
+
+impl PlayerDraw {
+    pub(super) fn show(&mut self, ui: &mut Ui, pack: &Pack, st: &mut ImportState) {
+        let Some(data) = pack.data() else { return };
+        ui.horizontal_wrapped(|ui| {
+            if faction_picker(ui, &mut self.faction) {
+                self.error = None;
+            }
+            if ui
+                .add(button(Kind::Secondary, "Random squad").small())
+                .on_hover_text("Replace the text below with a 50-point squad.")
+                .clicked()
+            {
+                match random::draw(data, self.faction, &st.text) {
+                    Ok(text) => {
+                        st.text = text;
+                        st.set = None;
+                        self.error = None;
+                    }
+                    Err(error) => self.error = Some(error),
+                }
+            }
+        });
+        if let Some(error) = &self.error {
+            ui.colored_label(theme::of(ui).col.warning, error);
+        }
+    }
+}
 
 #[allow(clippy::too_many_arguments)] // parametry systemu Bevy
 pub fn import_window(
@@ -26,8 +75,10 @@ pub fn import_window(
     mut st: ResMut<ImportState>,
     mut inbox: ResMut<GameInbox>,
     mut clipboard: ResMut<EguiClipboard>,
+    mut draw: Local<PlayerDraw>,
 ) -> Result {
     if !st.open {
+        draw.error = None;
         return Ok(());
     }
     let Some(s) = game.session.as_ref() else {
@@ -75,19 +126,7 @@ pub fn import_window(
         );
         ui.add_space(th.sp.sm);
         if game.solo.is_some() && !placed {
-            use crate::game::solo::Squadron;
-            ui.horizontal(|ui| {
-                w::caption(ui, "Practice squads");
-                for squad in [Squadron::Rebels, Squadron::Empire] {
-                    if ui
-                        .add(button(Kind::Secondary, squad.label()).small())
-                        .clicked()
-                    {
-                        st.text = squad.xws().into();
-                        st.set = None;
-                    }
-                }
-            });
+            draw.show(ui, &pack, &mut st);
             ui.add_space(th.sp.sm);
         }
         egui::ScrollArea::vertical()

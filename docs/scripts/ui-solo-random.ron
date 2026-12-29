@@ -1,0 +1,6 @@
+(
+    steps: [
+        Setting("player_name", "Pilot"),
+        UiOpen("solo.random"),
+    ],
+)

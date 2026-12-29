@@ -1,8 +1,8 @@
 //! Pasek akcji statku w konsoli (krok UI.4; akcje z 12a, ruchy z akcji z `ship_moves`).
 //!
 //! W Actions widać tylko akcje, które można obecnie zadeklarować. Wpisy
-//! łączone pojawiają się po pierwszej akcji. Różne szablony i koszty
-//! tej samej akcji wybiera się spod wspólnego symbolu.
+//! łączone pojawiają się po pierwszej akcji. Koordynacja ma osobny
+//! przycisk dla każdego koloru. Inne warianty mają wspólny symbol.
 //! Cele akcji scenariusza poznajemy dopiero po zadeklarowaniu próby.
 //!
 //! Kierunek i wyrównanie ruchu wybiera gracz. Po wybraniu SLAM klika manewr na całej
@@ -512,41 +512,7 @@ fn bar_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
     let mut clicked = None;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(th.sp.sm, th.sp.xs + 2.0);
-        for (i, it) in menu.items.iter().enumerate() {
-            let sym = item_sym(it.item);
-            if menu.items[..i]
-                .iter()
-                .any(|prev| item_sym(prev.item) == sym)
-            {
-                continue;
-            }
-            let variants = || menu.items.iter().filter(|v| item_sym(v.item) == sym);
-            let name = item_name(it.item, &menu.groups, it.difficulty);
-            let response = w::token_button(
-                Id::new(("ui2_bar", id, i)),
-                sym,
-                th.difficulty(it.difficulty),
-                &name,
-            )
-            .side(30.0)
-            .show(ui);
-            if sym == Sym::Focus {
-                mark(ui, Target::Focus, response.rect);
-            }
-            if variants().nth(1).is_some() {
-                egui::Popup::menu(&response).show(|ui| {
-                    for v in variants() {
-                        let name = item_name(v.item, &menu.groups, v.difficulty);
-                        if ui.button(name).clicked() {
-                            clicked = Some(*v);
-                            ui.close();
-                        }
-                    }
-                });
-            } else if response.clicked() {
-                clicked = Some(*it);
-            }
-        }
+        clicked = action_buttons(ui, id, &menu.items, &menu.groups);
         for (label, action) in &menu.cards {
             if ui.add(w::button(Kind::Secondary, label).small()).clicked() {
                 cx.propose(action.clone());
@@ -572,6 +538,53 @@ fn bar_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
     if let Some(it) = clicked {
         click(cx, id, it, &menu.groups);
     }
+}
+
+fn action_buttons(
+    ui: &mut Ui,
+    id: ObjectId,
+    items: &[BarItem],
+    groups: &[MoveGroup],
+) -> Option<BarItem> {
+    let th = theme::of(ui);
+    let mut clicked = None;
+    for (i, it) in items.iter().enumerate() {
+        let sym = item_sym(it.item);
+        // Tactical Officer dodaje białą koordynację obok czerwonej z paska statku.
+        let same_button = |v: &BarItem| {
+            item_sym(v.item) == sym && (sym != Sym::Coordinate || v.difficulty == it.difficulty)
+        };
+        if items[..i].iter().any(same_button) {
+            continue;
+        }
+        let variants = || items.iter().filter(|v| same_button(v));
+        let name = item_name(it.item, groups, it.difficulty);
+        let response = w::token_button(
+            Id::new(("ui2_bar", id, i)),
+            sym,
+            th.difficulty(it.difficulty),
+            &name,
+        )
+        .side(30.0)
+        .show(ui);
+        if sym == Sym::Focus {
+            mark(ui, Target::Focus, response.rect);
+        }
+        if variants().nth(1).is_some() {
+            egui::Popup::menu(&response).show(|ui| {
+                for v in variants() {
+                    let name = item_name(v.item, groups, v.difficulty);
+                    if ui.button(name).clicked() {
+                        clicked = Some(*v);
+                        ui.close();
+                    }
+                }
+            });
+        } else if response.clicked() {
+            clicked = Some(*it);
+        }
+    }
+    clicked
 }
 
 fn scenario_button(ui: &mut Ui) -> bool {
@@ -1174,6 +1187,111 @@ mod tests {
     fn active_items(st: &GameState) -> Vec<BarItem> {
         let mut groups = move_groups(&crate::pack::Pack::default(), &st.ships[&1]);
         bar_items(st, 1, &mut groups)
+    }
+
+    #[test]
+    fn both_coordinate_colors_are_visible_and_clicked_directly() {
+        let st = opened_bar(
+            "[(kind:Standard(Coordinate),color:Red),
+              (kind:Standard(Coordinate),color:White),
+              (kind:Standard(Coordinate),color:White)]",
+        );
+        let items = active_items(&st);
+        let ctx = egui::Context::default();
+        ctx.set_fonts(theme::fonts(None));
+        let frame = |events| {
+            let mut clicked = None;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        clicked = action_buttons(ui, 1, &items, &[]);
+                    });
+                },
+            );
+            output.textures_delta.clear();
+            (clicked, output.shapes)
+        };
+        let (_, shapes) = frame(vec![]);
+        let icons: Vec<_> = shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == Sym::Coordinate.glyph().1 => {
+                    Some((t.pos + t.galley.size() * 0.5, t.fallback_color))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(icons.len(), 2);
+        for ((pos, color), difficulty) in
+            icons.into_iter().zip([Difficulty::Red, Difficulty::White])
+        {
+            assert_eq!(color, theme::get().difficulty(difficulty));
+            let event = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            frame(vec![egui::Event::PointerMoved(pos), event(true)]);
+            assert_eq!(
+                frame(vec![event(false)]).0,
+                Some(BarItem {
+                    item: Item::Act(ActionKind::Coordinate),
+                    difficulty
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn coordinate_target_pick_expires_with_its_color() {
+        use Difficulty::{Red, White};
+        let mut st = opened_bar(
+            "[(kind:Standard(Coordinate),color:Red),(kind:Standard(Coordinate),color:White)]",
+        );
+        let check = |st: &GameState, colors: &[Difficulty]| {
+            let items = active_items(st);
+            for difficulty in [Red, White] {
+                let pick = Pick::Action {
+                    ship: 1,
+                    kind: ActionKind::Coordinate,
+                    difficulty,
+                };
+                let available = colors.contains(&difficulty);
+                assert_eq!(
+                    crate::measure::pick_window(st, PlayerId::Host, pick),
+                    available
+                );
+                assert_eq!(
+                    items.contains(&BarItem {
+                        item: Item::Act(ActionKind::Coordinate),
+                        difficulty,
+                    }),
+                    available
+                );
+            }
+        };
+        check(&st, &[Red, White]);
+        run(
+            &mut st,
+            Action::AddToken {
+                ship: 1,
+                token: Token::Stress,
+            },
+        );
+        check(&st, &[]);
+        st.ships.get_mut(&1).unwrap().card.as_mut().unwrap().program =
+            ron::from_str("(passives:[(hook:WhiteWhileStressed)])").unwrap();
+        check(&st, &[White]);
+        run(&mut st, Action::Undo);
+        check(&st, &[Red, White]);
+        st.ships.get_mut(&1).unwrap().card.as_mut().unwrap().program =
+            ron::from_str("(passives:[(hook:ActionColorFrom(Coordinate,Red,White))])").unwrap();
+        check(&st, &[White]);
     }
 
     #[test]

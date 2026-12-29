@@ -20,10 +20,7 @@ use std::sync::{Arc, mpsc};
 
 use crate::{
     args::Args,
-    game::{
-        AnimRequest, DeviceFx, Game, Shot,
-        dice_stats::{DiceStats, Totals},
-    },
+    game::{AnimRequest, DeviceFx, Game, Shot, dice_stats::Totals},
     pack::Pack,
     profile::Profile,
     text::PlayerNames,
@@ -128,7 +125,8 @@ struct Director {
     shown: Option<Arc<Packet>>,
     replay: bool,
     // Local save only. Never include these in public packets.
-    final_totals: Option<Totals>,
+    replay_totals: VecDeque<Totals>,
+    show_stats: bool,
     paused: bool,
     catching_up: bool,
     elapsed: f32,
@@ -193,20 +191,31 @@ impl Director {
         self.history.len().saturating_sub(1)
     }
     fn load_replay(&mut self, save: SaveFile, names: &PlayerNames) -> io::Result<()> {
-        let mut stats = DiceStats::from_snapshot(&save.snapshot);
-        let (_, frames) = bridge::Projection::history(save, names, usize::MAX, Some(&mut stats))?;
-        self.final_totals = frames
-            .back()
-            .filter(|p| p.frame.result.is_some())
-            .map(|_| stats.totals().clone());
+        let mut totals = VecDeque::new();
+        let (_, frames) = bridge::Projection::history(save, names, usize::MAX, Some(&mut totals))?;
+        self.replay_totals = totals;
         self.replay = true;
         self.history = frames.into_iter().map(Arc::new).collect();
         Ok(())
     }
-    fn final_stats(&self) -> Option<&Totals> {
-        self.final_totals
+    fn visible_stats(&self) -> Option<&Totals> {
+        if !self.replay || self.clean {
+            return None;
+        }
+        let current = self.history.get(self.cursor)?;
+        // A seek from the director panel can precede the next table redraw.
+        // Never put later dice on an earlier frame, even for one UI pass.
+        if self
+            .shown
             .as_ref()
-            .filter(|_| self.replay && self.cursor == self.last() && !self.clean)
+            .is_some_and(|p| !Arc::ptr_eq(p, current))
+        {
+            return None;
+        }
+        let finished = self.cursor == self.last() && current.frame.result.is_some();
+        self.replay_totals
+            .get(self.cursor)
+            .filter(|_| self.show_stats || finished)
     }
     fn seek(&mut self, index: usize) {
         if self.live_only {
@@ -462,6 +471,9 @@ fn controls(keys: Res<ButtonInput<KeyCode>>, mut d: ResMut<Director>, mut lens: 
     if d.live_only {
         return;
     }
+    if d.replay && press(KeyCode::KeyS) {
+        d.show_stats = !d.show_stats;
+    }
     let pos = d.cursor;
     if press(KeyCode::Space) {
         if d.paused {
@@ -605,15 +617,15 @@ fn advance(
     let w = window.physical_width() as f32;
     let h = window.physical_height() as f32;
     viewer.next(time.delta_secs());
-    lens.rect = if let Some(totals) = viewer.final_stats() {
+    viewer.present(&mut game, &mut lens, &mut cut);
+    lens.rect = if let Some(totals) = viewer.visible_stats() {
         let scale = contexts
             .ctx_mut()
             .map_or(window.scale_factor(), |ctx| ctx.pixels_per_point());
-        overlay::final_bounds(w, h, scale, totals.partial)
+        overlay::stats_bounds(w, h, scale, totals.partial)
     } else {
         overlay::bounds(w, h, viewer.clean)
     };
-    viewer.present(&mut game, &mut lens, &mut cut);
 }
 pub fn run(mut app: App, args: &Args, pack_dir: Option<PathBuf>, profile: Profile) -> ExitCode {
     let mut viewer = Director {
@@ -806,7 +818,7 @@ mod tests {
     }
 
     #[test]
-    fn dice_luck_is_visible_only_at_the_confirmed_end_of_a_local_replay() {
+    fn replay_stats_follow_the_cursor_and_open_automatically_at_the_final_score() {
         use crate::{
             game::GameCmd,
             script::{Script, Step},
@@ -881,17 +893,50 @@ mod tests {
         let names = PlayerNames::default();
         viewer.load_replay(save.clone(), &names).unwrap();
         viewer.live();
-        let totals = viewer.final_stats().unwrap();
+        let totals = viewer.visible_stats().unwrap();
         assert_eq!(totals.players(DieColor::Red).map(|c| c.dice), [3, 0]);
         assert_eq!(totals.players(DieColor::Green).map(|c| c.dice), [0, 2]);
         viewer.seek(viewer.last() - 1);
-        assert!(viewer.final_stats().is_none());
+        assert!(viewer.visible_stats().is_none());
         viewer.live();
-        assert!(viewer.final_stats().is_some());
+        assert!(viewer.visible_stats().is_some());
         save.log_since_snapshot.pop();
         viewer.load_replay(save, &names).unwrap();
         viewer.live();
-        assert!(viewer.final_stats().is_none());
+        assert!(viewer.visible_stats().is_none());
+        viewer.show_stats = true;
+        assert_eq!(viewer.replay_totals.len(), viewer.history.len());
+        let dice = |viewer: &Director| {
+            [DieColor::Red, DieColor::Green].map(|color| {
+                viewer
+                    .visible_stats()
+                    .unwrap()
+                    .players(color)
+                    .map(|c| c.dice)
+            })
+        };
+        assert_eq!(dice(&viewer), [[3, 0], [0, 2]]);
+        let attack_only = (0..viewer.last())
+            .find(|&frame| {
+                viewer.seek(frame);
+                dice(&viewer) == [[3, 0], [0, 0]]
+            })
+            .expect("attack visible before the defense roll");
+        viewer.seek(0);
+        assert_eq!(dice(&viewer), [[0, 0], [0, 0]]);
+        let mut game = Game::default();
+        let mut lens = test_lens();
+        let mut cut = crate::table::ObserverCut(false);
+        viewer.present(&mut game, &mut lens, &mut cut);
+        viewer.seek(attack_only);
+        assert!(viewer.visible_stats().is_none());
+        viewer.present(&mut game, &mut lens, &mut cut);
+        assert_eq!(dice(&viewer), [[3, 0], [0, 0]]);
+        viewer.clean = true;
+        assert!(viewer.visible_stats().is_none());
+        viewer.clean = false;
+        viewer.replay = false;
+        assert!(viewer.visible_stats().is_none());
     }
 
     fn test_lens() -> Lens {

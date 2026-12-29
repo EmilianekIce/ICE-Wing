@@ -2,7 +2,7 @@
 
 The browser runs the same Rust client as Windows and Linux. It uses WebAssembly, WebGPU or WebGL 2, Web Audio and the usual ICE-Wing invite codes.
 
-The [public game](https://icewing.net/play/) uses protocol 34 in 0.8.2 for Tallon Roll placement. Releases 0.6.0 through 0.8.1 use protocol 33. Both players need matching protocols and card data. Versions 0.5.0 and 0.5.1 use protocol 32. Save format 27 is unchanged. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
+The [public game](https://icewing.net/play/) uses protocol 34 in 0.8.2 and 0.8.3 for Tallon Roll placement. Releases 0.6.0 through 0.8.1 use protocol 33. Both players need matching protocols and card data. Versions 0.5.0 and 0.5.1 use protocol 32. Save format 27 is unchanged. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
 Reload the game to get the 0.7.1 tutorial. Choose **Tutorial** on the launch page to start a practice round. At a live table, **Tutorial** opens a separate window. Allow pop-ups for the site if the browser blocks it. A long transfer can keep going as long as data arrives within the connection limits. During play, the status bar shows how long you have been waiting if the host takes more than half a second to confirm an action.
 
@@ -86,7 +86,7 @@ The solo and matchmaking scenes use WebGL 2 to rotate the Vulture and the TIE in
 `stage_launcher` in `web/build.py` writes `play/index.html`. The `stage_landing` step writes the root page and the redirect, keeping the styles, scripts, screenshots, video and practice squads under `about/`. After building the new layout once, run these commands from the repository root to refresh just the presentation.
 
 ```sh
-python -c "from pathlib import Path; from web.build import stage_landing; stage_landing(Path('dist/web'))"
+python -c "from pathlib import Path; from web.build import stage_landing, stage_headers; site = Path('dist/web'); stage_landing(site); stage_headers(site)"
 python web/serve.py --site dist/web
 ```
 
@@ -96,24 +96,50 @@ The changelog independently requests up to three stable releases in their origin
 
 The 20-second clip uses game demonstrations and a local test match. Playback starts with sound on request. The game effects follow visible maneuvers, shots and impacts. Keep static views of the controls quiet when editing the clip. The ship renders use models and textures from the game pack. See the [third-party credits](third-party-assets.md) and the [Inter license](../web/landing/assets/OFL.txt). Keep invitation codes, profiles and private player names out of replacement footage.
 
+## Search indexing
+
+Only [the home page](https://icewing.net/) belongs in search. Its canonical URL and the only entry in [the sitemap](https://icewing.net/sitemap.xml) must match. Keep the sitemap declaration in `robots.txt` and let crawlers fetch other paths so they can read [Google's noindex directive](https://developers.google.com/search/docs/crawling-indexing/block-indexing). The top-level `404.html` prevents Pages from serving the home page for unknown paths.
+
+The generated [Pages headers](https://developers.cloudflare.com/pages/configuration/headers/) exclude all static responses from search by default. Keep the exception for the exact production home page after the wildcard rule. The game, report page (including the editor) and old presentation redirect also carry a robots meta tag. The reports Function sets its own `X-Robots-Tag` on all JSON responses, including replies, pagination and errors. Anyone with the public URL can still read reports. Only the editor key authorizes changes.
+
+For the production deployment only, pass the current Search Console tag's `content` value to `stage_landing(site, google_verification=value)` before generating the manifest. Run `stage_headers(site)` too. Keep this value out of downloadable builds. Check the home page still contains the verification tag after publishing. Only submit the root URL and the one-entry sitemap to Search Console. Never submit the editor bookmark to any external tool.
+
+Run [the local Pages test](../web/test_bugs.py) on a full export. After deployment, check the canonical home page returns 200 without `noindex`, the sitemap is XML and the static paths, technical host and public JSON responses include `noindex`. Check with GET because the API rejects HEAD. Recheck old cached files after a header change. Older Pages deployments keep their own Functions and headers, even when the main domain has moved on.
+
 ## Public bug reports
 
-[Bug reports](https://icewing.net/bugs) is a public list with a form. Reports appear immediately, newest first. Anyone can read or post without an account. There is no approval queue, status, edit or delete endpoint. Report text stays public, so leave out personal details, invite codes and observer links. The game adds the displayed version, platform and protocol to the description only when the player chooses **Publish report**.
+[Bug reports](https://icewing.net/bugs) is a public list with a form. Reports appear immediately, newest first. Anyone can read or post without an account. Each report shows **Open** or **Fixed** and an optional public reply from ICE-Wing. The original report stays public and cannot be changed through the API. Leave out personal details, invite codes and observer links. The game adds the displayed version, platform and protocol to the description only when the player chooses **Publish report**.
 
 The static page uses [one Pages Function](../web/functions/api/bugs.js) and a D1 database. The website and the game use the same JSON API.
 
-- `GET /api/bugs` returns `reports` and `next`. For older entries call `GET /api/bugs?before=<next>` until `next` is null. Each page contains at most 20 reports. The query reads at most 21 results by primary key, with no total count or offset scan.
+- `GET /api/bugs` returns `reports` and `next`. For older entries call `GET /api/bugs?before=<next>` until `next` is null. Each page contains at most 20 reports. The query looks up at most 21 reports and their updates by primary key. Reports without updates have `reply: ""`, `fixed: false` and `revision: 0`. Valid editor requests also get a top-level `editor: true`.
 - `POST /api/bugs` accepts a JSON object with a title of 1–120 characters and a description of 1–3000 characters. HTTP 201 returns the report with a numeric ID and UTC timestamp. Exact duplicates return 409. The game and website keep a draft after a failed request. Check the list before resending if the response was lost.
+- `PATCH /api/bugs` requires editor access and a JSON object with exactly `id`, `revision`, `reply` (0–3000 characters) and `fixed` (boolean). HTTP 200 returns the updated report. A missing or invalid key gives 403, a missing report gives 404 and a stale revision gives 409. The server checks the revision in the write statement and increments it on success.
 - Reports are plain text. The service uses a separate keyed tag of the connecting IP to enforce a one-minute cooldown. A new valid submission clears expired tags. The reports database stores no raw IP, chat, logs, saves or player IDs. Cloudflare sees web requests. People behind one IP share the limit. The limit cannot prevent distributed spam.
 
 The [build script](../web/build.py) stages `bugs.html`, its assets and `_routes.json`. Only `/api/bugs` invokes a Function. Page views, downloads of game assets and matches do not require a database call. The game works even when bug reporting is unavailable. See [Pages pricing](https://developers.cloudflare.com/pages/functions/pricing/), [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) and [database limits](https://developers.cloudflare.com/d1/platform/limits/). Monitor actual requests, rows read and written, and database size in Cloudflare.
+
+### Editor bookmark
+
+Open the private bookmark and choose **Reply & status**. Save a single public reply, mark **Fixed**, or do both at once. Edit the same reply later, clear it to remove it or uncheck **Fixed** to reopen the report. Use **Open public page** for a link to share with players.
+
+Anyone with the bookmark can edit all reports. The page reads the random key from the URL fragment and sends it only in the `Authorization` header of same-origin API requests. The bookmark stays in the address bar and may be saved by browser history or bookmark sync. Keep it out of screenshots, logs, Git, chat and published files. The database holds only its SHA-256 digest. Editing stays disabled until the administrator installs a verifier.
+
+To issue or replace the production bookmark, run the following in PowerShell from the checked Pages deployment directory after applying the schema. Use the actual path to [editor_link.py](../web/bugs/editor_link.py) and a new filename in a private folder outside the repo. The script creates a Windows shortcut and prints only the SQL for its verifier. Check the destination database before executing it.
+
+```powershell
+$sql = python /path/to/web/bugs/editor_link.py "$env:LOCALAPPDATA\ICE-Wing-editor.url"
+if ($LASTEXITCODE -eq 0) { wrangler d1 execute BUGS --remote --command $sql }
+```
+
+The new verifier invalidates the previous link. To disable editing without issuing another bookmark, run `DELETE FROM editor_access WHERE id = 1` on the same D1 binding. Ordinary site deployments preserve access.
 
 ### Deploy an update to Pages
 
 Use a clean deployment directory with separate `site/` (the checked public export, including `_headers` and `_routes.json`) and `functions/` (copy [web/functions](../web/functions)). Run Wrangler from their parent directory. Keep Wrangler config, local state, database files and tests outside `site/`. Keep the existing binding for the production project. A dashboard drag-and-drop upload omits the Function.
 
 1. Download the current configuration with `wrangler pages download config icewing`. Verify `pages_build_output_dir` points to `./site` and the D1 binding `BUGS` uses the existing database `icewing-bugs`. For a separate instance, create its own D1 database and bind that instead. Keep previews isolated from the production database.
-2. On initial setup only, run `wrangler d1 execute BUGS --remote --file <path-to-web/bugs/schema.sql>` for the intended database. A normal deployment reuses existing entries and the secret.
+2. On initial setup and when upgrading the original public list, apply [schema.sql](../web/bugs/schema.sql) to the intended database before deploying the Function. Use `wrangler d1 execute BUGS --remote --file <path-to-web/bugs/schema.sql>`. The new `report_updates` and `editor_access` tables are separate from existing reports. Reapplying the schema preserves entries and keys.
 3. Check the export, compare its manifest with the previous version and test locally. For production use `wrangler pages deploy site --project-name icewing --branch main`. Verify the home page, `/play/`, `/bugs` and the JSON at `/api/bugs`. Do not submit a test report to the public list.
 
 ### Local database test
@@ -122,11 +148,12 @@ Use a disposable local Pages workspace as above with a local D1 binding named `B
 
 ```sh
 wrangler d1 execute BUGS --local --file /path/to/web/bugs/schema.sql
+wrangler d1 execute BUGS --local --command "INSERT INTO editor_access VALUES (1, X'ee4caa5518a866f33e174d6e71ba3961a86ca00a7486b132e5a9f01bfaa1d794')"
 wrangler d1 execute BUGS --local --command "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<21) INSERT INTO reports(title,description,fingerprint) SELECT 'Example '||i,'Local test only.',randomblob(32) FROM n"
 wrangler pages dev --local --ip 127.0.0.1 --port 8793
 ```
 
-In another terminal at the repository root, run `python web/test_bugs.py`. It submits to loopback only. The static server `web/serve.py` has no database and only previews the page layout.
+The verifier above is for the public test fixture only. Never install it remotely. In another terminal at the repository root, run `python web/test_bugs.py` (optionally with `--browser firefox` or `--browser webkit`). It submits to loopback only. The static server `web/serve.py` has no database and only previews the page layout.
 
 ## Static hosting
 
