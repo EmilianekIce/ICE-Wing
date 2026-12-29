@@ -3,261 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#030912">
   <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>ICE-Wing has moved</title>
+  <link rel="canonical" href="https://icewing.net/">
   <script>
-    // Support bookmarks and observer popups created before the game moved to play/.
-    if (new URLSearchParams(location.search).has("renderer") || location.hash === "#observer") {
-      location.replace("play/" + location.search + location.hash);
-    }
+    const play =
+      new URLSearchParams(location.search).has("renderer") ||
+      location.hash === "#observer" || location.hash === "#practice" ||
+      location.hash.startsWith("#watch=");
+    const target = play ? "https://icewing.net/play/" : "https://icewing.net/";
+    location.replace(target + location.search + location.hash);
   </script>
-  <title>ICE-Wing — X-Wing 2.5 online</title>
-  <meta name="description" content="Play X-Wing 2.5 online with a friend on a shared 3D table. Play in your browser or download ICE-Wing for Windows or Linux.">
-  <meta property="og:title" content="ICE-Wing — X-Wing 2.5 online">
-  <meta property="og:description" content="A shared 3D table for two players. Play in your browser or download ICE-Wing for Windows or Linux.">
-  <meta property="og:image" content="https://emilianekice.github.io/ICE-Wing/about/assets/dogfight.jpg">
-  <link rel="canonical" href="https://emilianekice.github.io/ICE-Wing/">
-  <link rel="icon" href="icewing.svg" type="image/svg+xml">
-  <link rel="preload" href="about/assets/orbit.webp" as="image">
-  <link rel="stylesheet" href="about/landing.css?v=11">
-  <script defer src="about/landing.js?v=8"></script>
-  <script defer src="about/releases.js?v=13"></script>
+  <style>
+    body { background: #070e19; color: #eef7ff; font: 1.125rem/1.6 system-ui, sans-serif; padding: 8vh 6vw; }
+    a { color: #86deff; }
+  </style>
 </head>
-<body id="top">
-  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
-    <defs>
-      <linearGradient id="ice" x2="0" y2="1">
-        <stop stop-color="#fff"/><stop offset=".52" stop-color="#f8fcff"/><stop offset="1" stop-color="#c1d5e7"/>
-      </linearGradient>
-      <symbol id="wordmark" viewBox="0 0 576 78">
-        <g transform="translate(14 0) skewX(-10)" fill="url(#ice)">
-          <path d="M0 0h19v78H0zM44 0h65v17H49v44h60v17H44L30 64V14zM120 0h76v17h-57v13h48v16h-48v15h57v17h-76z"/>
-          <path fill="#66dbff" d="M207 31h38v16h-38z"/>
-          <path d="M251 0h20l11 54 18-54h18l18 54 11-54h20l-19 78h-23l-16-48-16 48h-23zM376 0h19v78h-19zM407 0h20l42 48V0h19v78h-19l-43-48v48h-19z" transform="translate(34 0) scale(.88 1)"/>
-          <path d="M488 0h73v17h-68v44h49V47h-27V31h46v47h-73l-14-14V14z"/>
-        </g>
-      </symbol>
-      <symbol id="down" viewBox="0 0 24 24"><path d="M12 2v13m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
-      <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 3.8v16.4L20 12z"/></symbol>
-      <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7"/></symbol>
-      <symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
-      <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
-      <symbol id="zoom" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
-      <symbol id="github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .4a12 12 0 0 0-3.8 23.4c.6.1.82-.26.82-.58v-2.23c-3.34.72-4.04-1.42-4.04-1.42-.55-1.39-1.34-1.76-1.34-1.76-1.09-.74.08-.73.08-.73 1.21.09 1.85 1.24 1.85 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.31-.54-1.53.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.65.24 2.87.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.62-5.48 5.92.43.37.81 1.1.81 2.23v3.29c0 .32.22.69.82.58A12 12 0 0 0 12 .4z"/></symbol>
-    </defs>
-  </svg>
-
-  <header>
-    <div class="wrap bar">
-      <a class="brand" href="#top" aria-label="ICE-Wing"><img width="46" height="40" alt="" src="about/assets/wing.svg"><svg><use href="#wordmark"/></svg></a>
-      <button id="menu" aria-label="Menu" aria-expanded="false" aria-controls="links"><svg viewBox="0 0 24 24"><path d="M2 5h20M2 12h20M2 19h20"/></svg></button>
-      <nav id="links">
-        <a href="#about">Overview</a>
-        <a href="#round">Gameplay</a>
-        <a href="#start">Get started</a>
-        <a href="#download">Download</a>
-        <a href="#updates">Changelog</a>
-        <a href="https://github.com/EmilianekIce/ICE-Wing" class="github"><svg><use href="#github"/></svg>GitHub<svg><use href="#external"/></svg></a>
-        <a class="btn outline mobile-play" href="play/"><svg><use href="#play"/></svg><span>Play in browser</span></a>
-      </nav>
-      <div class="tools">
-        <button id="motion" aria-pressed="true" aria-label="Page motion" title="Pause page motion">
-          <svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>
-          <svg><use href="#play"/></svg>
-        </button>
-        <a class="btn outline" href="play/"><svg><use href="#play"/></svg><span>Play in browser</span></a>
-      </div>
-    </div>
-  </header>
-
+<body>
   <main>
-    <section class="hero">
-      <div class="sky" aria-hidden="true"></div>
-      <div class="fleet" aria-hidden="true">
-        <img class="distant one" src="about/assets/fighter.webp" alt="">
-        <img class="distant two" src="about/assets/fighter.webp" alt="">
-        <div class="ship active"><i></i><i></i><img src="about/assets/xwing.webp" alt="" fetchpriority="high"></div>
-        <div class="ship"><img src="about/assets/fighter.webp" alt=""></div>
-        <div class="ship"><img src="about/assets/freighter.webp" alt=""></div>
-      </div>
-      <div class="wrap hero-copy">
-        <p class="label">X-Wing 2.5 online simulator</p>
-        <h1 aria-label="ICE-Wing"><svg viewBox="0 0 576 78"><use href="#wordmark"/></svg></h1>
-        <p class="lead">Take command of your squadron and face a friend across a shared 3D table. You call the shots. ICE‑Wing handles the rules.</p>
-        <div class="actions">
-          <a class="btn primary" href="#download"><svg><use href="#down"/></svg><span>Download game</span></a>
-          <a href="about/assets/gameplay.mp4?v=4" class="watch"><span class="play"><svg><use href="#play"/></svg></span><span>Watch gameplay</span></a>
-        </div>
-        <div class="meta"><a data-version href="#updates">GitHub Releases</a><span>Browser / Windows / Linux</span><span>Free &amp; open source</span></div>
-      </div>
-      <div class="wrap instruments">
-        <a href="#about" class="scroll" aria-label="Discover ICE-Wing"><svg><use href="#arrow"/></svg><span>Discover ICE-Wing</span></a>
-        <div class="selector">
-          <div class="readout" aria-live="polite" aria-atomic="true"><span id="model">T-65 X-wing</span><span class="meter"><b>01</b><i></i>03</span></div>
-          <button id="previous" aria-label="Previous ship"><svg><use href="#arrow"/></svg></button>
-          <button id="next" aria-label="Next ship"><svg><use href="#arrow"/></svg></button>
-        </div>
-      </div>
-    </section>
-
-    <section class="wrap intro section" id="about">
-      <div>
-        <p class="label">The game</p>
-        <h2>Two players, one table.</h2>
-        <p>X-Wing is a tactical miniatures game. Each of you commands a squadron of starfighters. Outguess your opponent, line up shots and score points by destroying ships and completing mission objectives.</p>
-        <p>ICE-Wing brings that table online. Play a friend for free with a private invite code. The ships, dice, cards and playmats are all included. No account needed.</p>
-      </div>
-      <a class="screen watch scene" href="about/assets/gameplay.mp4?v=4" aria-label="Play the gameplay video with sound">
-        <img src="about/assets/dogfight.jpg" width="1920" height="1056" loading="lazy" alt="">
-        <span class="play"><svg><use href="#play"/></svg></span>
-        <span class="runtime">00:20 &nbsp; / &nbsp; SOUND ON</span>
-      </a>
-    </section>
-
-    <section id="round" class="section">
-      <div class="wrap">
-        <p class="label">A round of play</p>
-        <h2>What does semi-automatic mean?</h2>
-        <p class="deck">ICE-Wing won’t suggest tactics or remind you to use optional abilities. Click a pilot or upgrade card to activate its ability. The game checks the conditions, explains illegal plays and resolves mandatory effects automatically. When a decision or a roll is needed, it waits for the right player.</p>
-        <div class="tour">
-          <div class="walkthrough">
-            <article>
-              <span class="phase">01</span>
-              <h3>Set your dials</h3>
-              <p>Open <strong>Fly</strong> and secretly set a maneuver dial for each ship. Will you clear that asteroid? Commit without a preview. Once you reveal and execute the maneuver, the game moves your ship and checks for collisions.</p>
-            </article>
-            <article>
-              <span class="phase">02</span>
-              <h3>Take an action</h3>
-              <p>Barrel roll out of danger or lock on to a target? The action bar shows legal actions. Choose one or click Skip action. Prefer miniatures on stands and instant moves? Turn off Animations in Settings.</p>
-            </article>
-            <article>
-              <span class="phase">03</span>
-              <h3>Choose your shot</h3>
-              <p>Select a weapon to see legal targets. Check the range, whether an obstacle blocks part of the shot and whether your opponent is in the narrow central arc called the bullseye. You decide who to attack.</p>
-            </article>
-            <article>
-              <span class="phase">04</span>
-              <h3>Roll dice and play cards</h3>
-              <p>Spend your focus now or save it for defence? Use a lock to choose dice to reroll, or click a card to resolve its effect. Both players get a turn to modify the dice. Click Done even if you leave the roll as it is.</p>
-            </article>
-          </div>
-          <div class="gallery">
-            <a class="shot active" href="about/assets/plan-flight.jpg"><img loading="lazy" src="about/assets/plan-flight.jpg" alt="Luke’s Fly tab with the maneuver dial open in Planning"></a>
-            <a class="shot" href="about/assets/tabletop.jpg"><img loading="lazy" src="about/assets/tabletop.jpg" alt="Miniatures after the turn with animations off"></a>
-            <a class="shot" href="about/assets/attack-targets.jpg"><img loading="lazy" src="about/assets/attack-targets.jpg" alt="Firing arc and targets with ranges"></a>
-            <a class="shot" href="about/assets/combat-dice.jpg"><img loading="lazy" src="about/assets/combat-dice.jpg" alt="Attack and defence dice beside the cards"></a>
-            <svg><use href="#zoom"/></svg>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="mission">
-      <div class="flyby" aria-hidden="true">
-        <img src="about/assets/fighter.webp" alt="">
-        <img src="about/assets/fighter.webp" alt="">
-        <img src="about/assets/freighter.webp" alt="">
-      </div>
-      <div class="wrap">
-        <p class="label">Five missions</p>
-        <h2>Chase the target<br>or hold the line?</h2>
-        <p>In Salvage Mission, ships towing supply crates score points from round two onwards. Do you send your fastest pilot after an enemy carrier or stay close to protect your own?</p>
-        <p>Other missions put you in control of satellites, send you searching for ancient knowledge or bring both squadrons into a fight for the centre.</p>
-      </div>
-    </section>
-
-    <section class="section wrap" id="start">
-      <p class="label">Getting started</p>
-      <h2>Your first match</h2>
-      <div class="steps">
-        <article>
-          <h3>Invite a friend</h3>
-          <p>Open the same version and enter your names. One player selects Host a game → Copy invite code and sends it privately. The other pastes it into Join a game.</p>
-          <a class="textlink" href="play/"><span>Play in browser</span> ↗</a>
-        </article>
-        <article>
-          <h3>Bring your squad</h3>
-          <p>Paste a squad link from YASB or a list in XWS format into Import squad. Try the two practice squads below. Both lists stay hidden until you both confirm with Place squad.</p>
-          <div class="copies"><button class="textlink" data-squad="rebels">Copy Rebels</button><button class="textlink" data-squad="empire">Copy Empire</button></div>
-          <span id="copied" role="status"></span>
-        </article>
-        <article>
-          <h3>Set up the mission</h3>
-          <p>The host chooses one of five missions or clicks Random mission. Roll for first player, place objectives and obstacles, then deploy your ships. Press F1 for the controls.</p>
-          <a class="textlink" href="https://github.com/EmilianekIce/ICE-Wing/blob/main/docs/playtest.md"><span>Two-player guide</span> ↗</a>
-        </article>
-      </div>
-      <div class="observer">
-        <a href="about/assets/observer.jpg" class="still scene"><img src="about/assets/observer.jpg" width="1280" height="720" loading="lazy" alt="The public observer view"><svg><use href="#zoom"/></svg></a>
-        <div>
-          <p class="label">Beyond the table</p>
-          <h2>Share the match</h2>
-          <p>Either player can choose Share observer link in the game menu. Viewers watch live in a browser with their own camera. Chat and hidden dials stay private.</p>
-          <p>Need a break? Click the clock to pause for both players. The game saves automatically. To resume later, the host selects Continue and sends a fresh invite.</p>
-        </div>
-      </div>
-    </section>
-
-    <section id="download" class="section">
-      <div class="wrap">
-        <p class="label">ICE-Wing <a data-version href="https://github.com/EmilianekIce/ICE-Wing/releases/latest">Releases ↗</a></p>
-        <h2>Choose your platform</h2>
-        <div class="handoff">
-          <p>Playing requires a computer. Save the download link for later or send it to your other device.</p>
-          <button class="textlink" id="copy-link">Copy download page link</button>
-          <span id="link-status" role="status"></span>
-        </div>
-        <p class="deck">Play together across platforms. The desktop game comes in one file with all assets. Save it in a writable folder and allow about 600 MB of extra space at first launch, plus room for updates.</p>
-        <div class="platforms">
-          <div>
-            <a class="btn primary" href="https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-windows-x86_64.exe" data-download="windows"><svg><use href="#down"/></svg>Windows <span data-file-version>Latest</span> <small data-size="windows"></small></a>
-            <p>64-bit PC (x86-64). Double-click the downloaded .exe to start.</p>
-          </div>
-          <div>
-            <a class="btn primary" href="https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-linux-x86_64" data-download="linux"><svg><use href="#down"/></svg>Linux <span data-file-version>Latest</span> <small data-size="linux"></small></a>
-            <p>x86-64 with Vulkan. In the download folder run</p>
-            <pre><code>chmod +x ICE-Wing-linux-x86_64
-./ICE-Wing-linux-x86_64</code></pre>
-          </div>
-          <div>
-            <a class="btn outline" href="play/"><svg><use href="#play"/></svg><span>Play in browser</span></a>
-            <p>Use a computer with WebGPU or WebGL 2, a keyboard and a mouse or trackpad. Press Enter to start.</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section id="updates" class="section wrap">
-      <p class="label">GitHub Releases</p>
-      <h2>Changelog</h2>
-      <p>The latest release notes from the project repository.</p>
-      <p id="release-status" role="status" hidden></p>
-      <div id="release-list"></div>
-      <a class="textlink" href="https://github.com/EmilianekIce/ICE-Wing/releases"><span>All releases</span> ↗</a>
-    </section>
+    <h1>ICE-Wing has moved</h1>
+    <p><a href="https://icewing.net/" rel="noreferrer">Go to icewing.net</a></p>
   </main>
-
-  <footer>
-    <div class="wrap">
-      <a class="brand" href="#top" aria-label="ICE-Wing"><img width="46" height="40" alt="" src="about/assets/wing.svg"><svg><use href="#wordmark"/></svg></a>
-      <p>An independent, open-source fan project in testing. Some card combinations still need playtesting. Star Wars and X-Wing belong to their respective owners.</p>
-      <div class="links">
-        <a href="https://github.com/EmilianekIce/ICE-Wing">GitHub ↗</a>
-        <a href="https://github.com/EmilianekIce/ICE-Wing/issues">Report an issue</a>
-        <a href="https://github.com/EmilianekIce/ICE-Wing/blob/main/docs/third-party-assets.md">Credits</a>
-        <a href="LICENSE">GPL-3.0</a>
-      </div>
-    </div>
-  </footer>
-
-  <div class="space" aria-hidden="true"><canvas class="starfield"></canvas></div>
-  <div class="flight" aria-hidden="true"></div>
-
-  <dialog id="viewer" aria-label="ICE-Wing">
-    <button aria-label="Close" autofocus><svg><use href="#close"/></svg></button>
-    <video src="about/assets/gameplay.mp4?v=4" controls playsinline loop preload="none" poster="about/assets/dogfight.jpg" hidden></video>
-    <img hidden alt="">
-  </dialog>
 </body>
 </html>

@@ -4,10 +4,26 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>ICE-Wing — Project home</title>
-  <link rel="canonical" href="../">
-  <script>location.replace("../" + location.search + location.hash);</script>
-  <noscript><meta http-equiv="refresh" content="0;url=../"></noscript>
+  <meta name="robots" content="noindex">
+  <title>ICE-Wing has moved</title>
+  <link rel="canonical" href="https://icewing.net/">
+  <script>
+    const play =
+      new URLSearchParams(location.search).has("renderer") ||
+      location.hash === "#observer" || location.hash === "#practice" ||
+      location.hash.startsWith("#watch=");
+    const target = play ? "https://icewing.net/play/" : "https://icewing.net/";
+    location.replace(target + location.search + location.hash);
+  </script>
+  <style>
+    body { background: #070e19; color: #eef7ff; font: 1.125rem/1.6 system-ui, sans-serif; padding: 8vh 6vw; }
+    a { color: #86deff; }
+  </style>
 </head>
-<body><a href="../">Go to the ICE-Wing home page</a></body>
+<body>
+  <main>
+    <h1>ICE-Wing has moved</h1>
+    <p><a href="https://icewing.net/" rel="noreferrer">Go to icewing.net</a></p>
+  </main>
+</body>
 </html>
