@@ -63,7 +63,24 @@ if (compat) {
   $("compat").href = switchRenderer.href = "./";
   $("compat").textContent = switchRenderer.textContent = "Use automatic graphics selection";
 }
-const pointer = matchMedia("(any-pointer: fine)");
+// An input preference never changes the device reported to a match partner.
+// Keep it stable through rotation, desktop mode on a tablet and attaching a mouse.
+const phone = /ICEWingAndroid\/|iPhone|iPod|iPad|Android|Windows Phone/i.test(navigator.userAgent)
+  || navigator.userAgentData?.mobile === true || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const touch = $("touch");
+touch.checked = phone || matchMedia("(pointer: coarse)").matches ||
+  (navigator.maxTouchPoints > 0 && !matchMedia("(any-pointer: fine)").matches);
+$("layout-option").hidden = phone;
+globalThis.icewingPhone = () => phone;
+globalThis.icewingTouch = () => phone || touch.checked;
+function applyLayout() {
+  document.body.classList.toggle("touch", icewingTouch());
+}
+applyLayout();
+touch.onchange = () => {
+  applyLayout();
+  prompt();
+};
 let ready = false;
 let starting = false;
 let fatal = false;
@@ -75,7 +92,8 @@ const observer = remote || popup;
 const practice = location.hash === "#practice" && !!window.opener;
 let mode = remote ? location.hash.slice(1) : practice ? "practice" : "play";
 globalThis.icewingObserverLink = token => {
-  const url = new URL("./", location.href);
+  const url = new URL("./", location.hostname === "appassets.androidplatform.net"
+    ? "https://icewing.net/play/" : location.href);
   url.hash = "watch=" + token;
   return url.href;
 };
@@ -122,7 +140,7 @@ function configureResolution(software) {
     }, { once: true });
   }
   watchDpr();
-  globalThis.icewingResolution(software ? (observer ? 450 : 720) : 1080);
+  globalThis.icewingResolution(icewingTouch() ? 600 : software ? (observer ? 450 : 720) : 1080);
 }
 
 function fail(message) {
@@ -148,9 +166,6 @@ function checkDevice() {
   if (!globalThis.WebAssembly || !globalThis.DecompressionStream)
     return "This browser cannot load ICE-Wing. Please update your browser.";
   if (remote) return;
-  if (/iPhone|iPod|Android.*Mobile|Windows Phone/i.test(navigator.userAgent))
-    return "Play on a computer or Chromebook with a keyboard and mouse or trackpad.";
-  if (!pointer.matches) return "Connect a mouse or trackpad and a keyboard to play.";
   try {
     localStorage.setItem("icewing:test", "1");
     localStorage.removeItem("icewing:test");
@@ -166,7 +181,8 @@ function prompt() {
   key.hidden = navigation.hidden = !!problem;
   if (problem) settings(false);
   $("resume").hidden = !!problem || !hasResume();
-  $("controls").textContent = problem ? "Keyboard & mouse or trackpad" : "Enter · Open game menu";
+  $("controls").textContent = problem ? "" : icewingTouch()
+    ? "Tap to select · Two fingers to pan and zoom" : "Enter · Open game menu";
 }
 
 // Test a throwaway canvas. Bevy creates the context on the game canvas.
@@ -234,6 +250,7 @@ async function start(shared) {
   const problem = checkDevice();
   if (problem) return remote || practice ? fail(problem) : prompt();
   starting = true;
+  applyLayout();
   hideMenu();
   progress.hidden = false;
   status.textContent = "Checking graphics support…";
@@ -241,7 +258,7 @@ async function start(shared) {
   if (!selected) {
     return fail(compat
       ? "This browser could not open a WebGL 2 context. Try automatic graphics selection or the desktop app."
-      : "This page could not access a WebGPU adapter or open a WebGL 2 context. Try another desktop browser or the desktop app.");
+      : "This browser could not start WebGPU or WebGL 2. Try another browser with graphics acceleration or the desktop app.");
   }
   client = selected.client;
   configureResolution(!!selected.software);
@@ -330,11 +347,94 @@ canvas.addEventListener("webglcontextlost", () => fail("The browser lost its Web
 canvas.addEventListener("contextmenu", e => e.preventDefault());
 canvas.addEventListener("wheel", e => e.preventDefault(), { passive: false });
 
+// A real text control lets the OS handle IME, selection and long-press paste.
+// Only commit to the originating egui field, and never forward its clipboard
+// events to bevy_egui as a second paste.
+const editor = $("editor");
+const input = $("game-text");
+const keyboard = createKeyboard(editor, input);
+const nativeKeyboard = location.origin === "https://appassets.androidplatform.net"
+  && navigator.userAgent.includes("ICEWingAndroid/");
+let editing;
+let completed;
+for (const name of ["cut", "copy", "paste", "keydown", "keyup", "input"]) {
+  editor.addEventListener(name, e => e.stopPropagation());
+}
+editor.addEventListener("close", () => {
+  keyboard.close();
+  if (!$("copy-tip").hidden) {
+    input.readOnly = false;
+    $("copy-tip").hidden = true;
+    editor.querySelector("[value=apply]").hidden = false;
+    editor.querySelector("[value=cancel]").textContent = "Cancel";
+  } else if (editor.returnValue === "apply") {
+    completed = { id: editing, text: input.value };
+  }
+  editing = undefined;
+  input.value = "";
+  canvas.focus({ preventScroll: true });
+});
+globalThis.icewingNativeText = text => {
+  if (!nativeKeyboard || editing === undefined || editor.open) return;
+  if (typeof text === "string") completed = { id: editing, text };
+  editing = undefined;
+  canvas.focus({ preventScroll: true });
+};
+function openEditor(value) {
+  if (nativeKeyboard && window.prompt("ICE-Wing:edit:1", value) === "pending") return;
+  input.value = value;
+  editor.returnValue = "";
+  keyboard.open({enabled: icewingTouch()});
+  editor.showModal();
+  input.focus({ preventScroll: true });
+  input.select();
+}
+globalThis.icewingEdit = (id, value) => {
+  if (value !== undefined && editing === undefined && !editor.open) {
+    editing = id;
+    completed = undefined;
+    if (nativeKeyboard) setTimeout(() => openEditor(value), 0);
+    else openEditor(value);
+  }
+  if (completed?.id === id) {
+    const text = completed.text;
+    completed = undefined;
+    return text;
+  }
+};
+
+// Some touch browsers and WebViews cannot write to the clipboard. Only
+// confirm a copy after success, and keep the fallback out of editable fields.
+let tipTimer;
+function clipboardMessage(text, ms) {
+  const tip = $("paste-tip");
+  tip.textContent = text;
+  tip.hidden = false;
+  clearTimeout(tipTimer);
+  tipTimer = setTimeout(() => { tip.hidden = true; }, ms);
+}
+globalThis.icewingCopy = async text => {
+  try {
+    await navigator.clipboard.writeText(text);
+    clipboardMessage("Copied", 2000);
+  } catch {
+    if (editor.open || editing !== undefined) return;
+    $("copy-tip").hidden = false;
+    editor.querySelector("[value=apply]").hidden = true;
+    editor.querySelector("[value=cancel]").textContent = "Close";
+    input.readOnly = true;
+    input.value = text;
+    editor.showModal();
+    input.focus();
+    input.select();
+  }
+};
+
 // Keep the browser's real clipboard events, which bevy_egui already receives
 // on document. A shortcut must never type the literal 'v' into an invite.
 let selectAll = false;
 window.addEventListener("keydown", e => {
-  if (!ready || e.isComposing || e.altKey || !(e.ctrlKey || e.metaKey)) return;
+  if (!ready || editor.open || e.isComposing || e.altKey || !(e.ctrlKey || e.metaKey)) return;
   switch (e.code) {
     case "KeyA":
       selectAll = true;
@@ -354,7 +454,6 @@ globalThis.icewingSelectAll = () => {
 // Read the system clipboard only for an explicit Paste click. Ctrl+V also
 // works when the site has no permission to read the clipboard programmatically.
 let paste;
-let tipTimer;
 globalThis.icewingPaste = (field, clicked) => {
   if (clicked) {
     const request = paste = { field };
@@ -366,11 +465,8 @@ globalThis.icewingPaste = (field, clicked) => {
     }).catch(() => {
       if (paste !== request) return;
       paste = undefined;
-      const tip = $("paste-tip");
-      tip.textContent = "Click the text field and press Ctrl+V or ⌘V to paste.";
-      tip.hidden = false;
-      clearTimeout(tipTimer);
-      tipTimer = setTimeout(() => { tip.hidden = true; }, 4500);
+      clipboardMessage(icewingTouch() ? "Tap the field and use Paste on the ICE-Wing keyboard."
+        : "Click the text field and press Ctrl+V or ⌘V to paste.", 4500);
     });
   }
   if (paste?.field === field && paste.text !== undefined) {
@@ -493,7 +589,6 @@ if (remote) {
       start().catch(problem);
     };
   }
-  pointer.addEventListener("change", prompt);
   window.addEventListener("keydown", e => {
     if (!e.isTrusted || starting || fatal || e.repeat || e.isComposing || e.target.closest("a, button, select")) return;
     if (e.key === "Enter" && !e.altKey && !e.ctrlKey && !e.metaKey) {

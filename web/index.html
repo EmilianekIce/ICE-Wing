@@ -15,6 +15,23 @@
     <canvas id="icewing" tabindex="0" aria-label="ICE-Wing game table"></canvas>
     <output id="paste-tip" role="status" hidden></output>
   </main>
+  <dialog id="editor" aria-label="Edit game text">
+    <form method="dialog">
+      <label id="copy-tip" for="game-text" hidden>Press and hold the text, then choose Copy.</label>
+      <div class="editor-field">
+        <textarea id="game-text" aria-label="Game text" rows="3" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+        <div id="caret-layer" aria-hidden="true" hidden><span></span><i></i><span></span></div>
+      </div>
+      <output id="key-status" role="status" hidden></output>
+      <div class="editor-actions">
+        <button value="cancel">Cancel</button>
+        <button id="key-paste" type="button" hidden>Paste</button>
+        <button id="key-system" type="button" hidden>System</button>
+        <button value="apply">Apply</button>
+      </div>
+      <div id="keypad" role="group" aria-label="ICE-Wing keyboard" hidden></div>
+    </form>
+  </dialog>
   <section id="launch" aria-labelledby="title">
     <div class="shell">
       <header>
@@ -55,6 +72,7 @@
         <a id="desktop" href="../#download" hidden>Download for Windows or Linux</a>
       </div>
       <div id="preferences" hidden>
+        <label id="layout-option"><input id="touch" type="checkbox"> Touch layout</label>
         <label for="quality">Graphics at launch</label>
         <select id="quality" aria-describedby="quality-info">
           <option value="">Saved settings</option>

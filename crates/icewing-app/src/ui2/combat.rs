@@ -202,6 +202,34 @@ fn panel(world: &mut World, ui: &mut Ui) {
             cmd: None,
             error: None,
         };
+        if crate::mobile::touch_ui() {
+            egui::ScrollArea::vertical()
+                .id_salt(("touch_combat", a.seq, a.step))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    // Keep the manual Roll / Done button beside the phase. Leave
+                    // room for at least three 42 pt dice in each tray.
+                    ui.spacing_mut().item_spacing = vec2(6., 3.);
+                    ui.spacing_mut().interact_size.y = 20.;
+                    ui.set_width((ui.available_width() - 8.).max(1.));
+                    if ui.available_width() >= 304. {
+                        ui.columns(2, |cols| {
+                            if cols[0].vertical_centered(|ui| p.progress(ui)).inner {
+                                cols[1].vertical_centered(|ui| p.controls(ui));
+                            }
+                        });
+                        ui.columns(2, |cols| {
+                            p.side(&mut cols[0], a.attacker, a.attack_roll, TrayId::Attack);
+                            p.side(&mut cols[1], a.defender, a.defense_roll, TrayId::Defense);
+                        });
+                    } else {
+                        ui.vertical_centered(|ui| p.center(ui));
+                        p.side(ui, a.attacker, a.attack_roll, TrayId::Attack);
+                        p.side(ui, a.defender, a.defense_roll, TrayId::Defense);
+                    }
+                });
+            return (p.cmd, p.error);
+        }
         let (width, mid, side) = combat_columns(ui.available_width());
         egui::ScrollArea::both()
             .auto_shrink([false, false])
@@ -250,6 +278,12 @@ fn panel(world: &mut World, ui: &mut Ui) {
 
 impl Panel<'_> {
     fn center(&mut self, ui: &mut Ui) {
+        if self.progress(ui) {
+            self.controls(ui);
+        }
+    }
+
+    fn progress(&self, ui: &mut Ui) -> bool {
         let a = self.st.attack.as_ref().unwrap();
         let th = theme::get();
         ui.add_space(5.0);
@@ -277,7 +311,7 @@ impl Panel<'_> {
         );
         ui.label(RichText::new(t::combat_step(a.step)).font(th.font_strong(14.)));
         if rules::ability::blocks_attack(self.st).is_some() {
-            return;
+            return false;
         }
         if self.ready
             && a.step.unpaired()
@@ -296,7 +330,15 @@ impl Panel<'_> {
         {
             ui.label(RichText::new(t::combat_result(&r)).font(th.small_strong()));
         }
-        ui.add_space(6.0);
+        true
+    }
+
+    fn controls(&mut self, ui: &mut Ui) {
+        let a = self.st.attack.as_ref().unwrap();
+        let th = theme::get();
+        if !crate::mobile::touch_ui() {
+            ui.add_space(6.0);
+        }
         if super::dice::required_roll(self.st).is_some() {
             return;
         }
@@ -387,7 +429,9 @@ impl Panel<'_> {
         let inner = ui.available_width() - frame.total_margin().sum().x;
         frame.show(ui, |ui| {
             ui.set_width(inner);
-            ui.set_min_height(146.);
+            if !crate::mobile::touch_ui() {
+                ui.set_min_height(146.);
+            }
             self.tray(ui, id, roll, tray);
         });
     }
@@ -454,7 +498,7 @@ impl Panel<'_> {
                 ui.add(
                     egui::Image::new((v.texture(tray), size)).corner_radius(th.control_radius()),
                 );
-            } else {
+            } else if !crate::mobile::touch_ui() {
                 let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
                 ui.painter()
                     .rect_filled(rect, th.control_radius(), color.gamma_multiply(0.12));
@@ -483,7 +527,8 @@ impl Panel<'_> {
                             } else {
                                 egui::Sense::hover()
                             };
-                            let (rect, r) = ui.allocate_exact_size(vec2(26., 26.), sense);
+                            let side = if crate::mobile::touch_ui() { 42. } else { 26. };
+                            let (rect, r) = ui.allocate_exact_size(vec2(side, side), sense);
                             let r = if can_pick {
                                 r.on_hover_cursor(egui::CursorIcon::PointingHand)
                             } else {
@@ -594,11 +639,12 @@ impl Panel<'_> {
                 } else {
                     String::new()
                 };
-                if ui
-                    .add(button(Kind::Ghost, &text).small().sym(sym, color))
-                    .on_hover_text(label)
-                    .clicked()
-                {
+                let btn = if crate::mobile::touch_ui() {
+                    button(Kind::Secondary, &text).min_width(44.)
+                } else {
+                    button(Kind::Ghost, &text).small()
+                };
+                if ui.add(btn.sym(sym, color)).on_hover_text(label).clicked() {
                     use_source(source);
                 }
             };

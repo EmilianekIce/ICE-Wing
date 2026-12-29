@@ -48,6 +48,7 @@ pub mod start;
 pub mod theme;
 pub mod toasts;
 pub mod topbar;
+mod touch;
 mod tutorial;
 pub mod widgets;
 
@@ -73,7 +74,7 @@ impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(UiClock {
             frozen: self.frozen,
-            enabled: true,
+            enabled: !crate::mobile::touch_ui(),
         })
         .init_resource::<icons::UiImages>()
         .init_resource::<icons::SymbolFont>()
@@ -201,6 +202,11 @@ fn compute_layout(world: &mut World) {
     let game = world.resource::<Game>();
     let in_game = game.session.is_some() && !game.joining();
     let selected = world.resource::<Selected>().ship();
+    if crate::mobile::touch_ui() {
+        let next = touch::compute(world, &ctx, selected);
+        world.resource_mut::<Layout>().set_if_neq(next);
+        return;
+    }
     let flags = LayoutFlags {
         journal: in_game
             && (world.resource::<AppSettings>().show_journal

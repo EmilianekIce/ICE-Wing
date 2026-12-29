@@ -98,7 +98,7 @@ pub fn note_start(inbox: Res<GameInbox>, mut st: ResMut<StartUi>) {
         match c {
             GameCmd::Host { .. } | GameCmd::Solo(_) => st.last = Some(StartKind::Host),
             GameCmd::Practice => st.last = Some(StartKind::Tutorial),
-            GameCmd::Search(_) => st.last = Some(StartKind::Matchmaking),
+            GameCmd::Search(..) => st.last = Some(StartKind::Matchmaking),
             GameCmd::Join { ticket } => {
                 st.last = Some(StartKind::Join {
                     bad_code: ticket.trim().parse::<Ticket>().is_err(),
@@ -189,7 +189,7 @@ fn big_button(ui: &mut Ui, kind: Kind, text: &str, width: f32, disabled: Option<
 fn field<'a>(text: &'a mut String, hint: &str, th: &Theme, width: f32) -> egui::TextEdit<'a> {
     egui::TextEdit::singleline(text)
         .font(th.body())
-        .margin(vec2(10.0, 7.0))
+        .margin(vec2(10., if crate::mobile::touch_ui() { 12. } else { 7. }))
         .desired_width(width)
         .hint_text(RichText::new(hint).color(th.col.text_faint))
 }
@@ -197,9 +197,15 @@ fn field<'a>(text: &'a mut String, hint: &str, th: &Theme, width: f32) -> egui::
 /// Pole gwiazd rysowane w punktach UI. Położenia są stałe, przy włączonych
 /// animacjach tylko największe gwiazdy zmieniają jasność.
 fn chart(p: &egui::Painter, r: Rect, th: &Theme) {
-    let beat = anim::pulse(p.ctx());
+    // Keep an idle touch menu still. A pulsing background would request a
+    // repaint every frame, also behind the full-height forms.
+    let (beat, count) = if crate::mobile::touch_ui() {
+        (0.65, 80u32)
+    } else {
+        (anim::pulse(p.ctx()), 240u32)
+    };
     let blue = th.col.info;
-    for i in 1..=240u32 {
+    for i in 1..=count {
         let h = i.wrapping_mul(2654435761);
         let v = h.wrapping_mul(h.rotate_left(11) | 1);
         let c = r.min
@@ -411,7 +417,7 @@ pub fn start_screen(
         if let Some(err) = &game.error {
             let response =
                 super::game_menu::modal(Id::new("practice_error"), None).show(&ctx, |ui| {
-                    ui.set_width(380.);
+                    ui.set_width((ctx.content_rect().width() - 64.).clamp(180., 380.));
                     ui.heading("Could not start the tutorial");
                     ui.label(err);
                     ui.add(button(Kind::Primary, t::CLOSE)).clicked()
@@ -452,7 +458,11 @@ pub fn start_screen(
         }
     }
     if let Some(search) = &game.search {
-        if let Some(cmd) = matchmaking::dialog(&ctx, search.kind, &search.view) {
+        if let Some(cmd) = st.matchmaking.dialog(&ctx, search.kind, &search.view) {
+            // A filter change closes the old contacts before re-announcing.
+            if matches!(cmd, GameCmd::Search(..)) {
+                inbox.0.push(GameCmd::CancelSearch);
+            }
             inbox.0.push(cmd);
         }
         return Ok(());
@@ -578,7 +588,7 @@ pub fn start_screen(
         };
         // Wyszukiwanie może jeszcze wrócić do menu. Listę zapisów odświeżymy
         // dopiero po rozpoczęciu partii, poza oknem decyzji o przyjęciu meczu.
-        st.ready = matches!(c, GameCmd::Search(_));
+        st.ready = matches!(c, GameCmd::Search(..));
         inbox.0.push(c);
     }
     Ok(())
@@ -606,11 +616,21 @@ fn remember_name(net: &mut NetSettings, settings: &mut AppSettings, name: &str) 
 fn name_window(ctx: &egui::Context, th: &Theme, name: &mut String) -> Option<bool> {
     let resp = super::game_menu::modal(Id::new("ui2_start_name"), None).show(ctx, |ui| {
         ui.set_width((ctx.content_rect().width() - 64.).clamp(190., 392.));
-        let close = panels::heading(ui, t::NAME_FIRST_TITLE, th.col.info);
+        let touch = crate::mobile::touch_ui();
+        let title = if touch {
+            "Your name"
+        } else {
+            t::NAME_FIRST_TITLE
+        };
+        let close = panels::heading(ui, title, th.col.info);
         let width = ui.available_width();
         let r = ui.add(field(name, t::NAME_HINT, th, width).char_limit(t::NAME_MAX));
         let active = ui.memory(|mem| mem.allows_interaction(r.layer_id));
-        if active && ui.memory(|m| m.focused().is_none() && !m.had_focus_last_frame(r.id)) {
+        if crate::mobile::edit(&r, name) {
+            *name = t::clip_name(name);
+        }
+        if !touch && active && ui.memory(|m| m.focused().is_none() && !m.had_focus_last_frame(r.id))
+        {
             r.request_focus();
         }
         ui.label(
@@ -650,7 +670,8 @@ fn save_button(ui: &mut Ui, th: &Theme, row: &SaveRow, blocked: Option<&str>) ->
     } else {
         Sense::click()
     };
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, 34.0), sense);
+    let height = if crate::mobile::touch_ui() { 40. } else { 34. };
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, height), sense);
     let ht = anim::open_for(
         ui.ctx(),
         resp.id.with("hover"),
@@ -738,13 +759,26 @@ fn error_card(ui: &mut Ui, th: &Theme, last: Option<StartKind>, raw: &str) -> bo
         ui.label(RichText::new(title).font(th.heading()).color(th.col.text));
     });
     ui.add_space(th.sp.xs);
-    ui.label(RichText::new(body).font(th.body()).color(th.col.text_muted));
+    let details = !matches!(last, Some(StartKind::Tutorial | StartKind::Matchmaking));
+    let touch = crate::mobile::touch_ui();
+    if touch {
+        egui::ScrollArea::vertical()
+            .max_height((ui.ctx().content_rect().height() - 162.).max(60.))
+            .show(ui, |ui| {
+                card_body(ui, th, body);
+                if details {
+                    ui.collapsing(t::ERROR_DETAILS, |ui| card_body(ui, th, raw));
+                }
+            });
+    } else {
+        card_body(ui, th, body);
+    }
     ui.add_space(th.sp.md);
     ui.horizontal(|ui| {
         back = ui
             .add(button(Kind::Primary, t::BACK).min_width(96.0))
             .clicked();
-        if !matches!(last, Some(StartKind::Tutorial | StartKind::Matchmaking)) {
+        if details && !touch {
             ui.add_space(th.sp.sm);
             w::muted(ui, t::ERROR_DETAILS).on_hover_text(raw);
         }
@@ -769,7 +803,12 @@ fn center_card(
             w::panel_frame(th)
                 .inner_margin(egui::Margin::same(th.sp.lg as i8))
                 .show(ui, |ui| {
-                    ui.set_width(CARD_W);
+                    let width = if crate::mobile::touch_ui() {
+                        (center.width() - 48.).clamp(180., CARD_W)
+                    } else {
+                        CARD_W
+                    };
+                    ui.set_width(width);
                     add(ui);
                 });
         })
@@ -842,7 +881,7 @@ fn join_dialog(ctx: &egui::Context, status: &str, note: Option<&str>, error: Opt
             card_title(ui, th, t::JOINING);
             ui.add_space(th.sp.xs);
             ui.horizontal(|ui| {
-                ui.spinner();
+                crate::ui2::widgets::busy(ui);
                 card_body(ui, th, status);
             });
             if let Some(n) = note {
@@ -868,6 +907,7 @@ pub fn empty_state_cards(
     mut overlays: ResMut<Overlays>,
     mut inbox: ResMut<GameInbox>,
     measure: Res<crate::measure::Measure>,
+    controls: Res<crate::mobile::Controls>,
 ) -> Result {
     let Some(s) = game.session.as_ref() else {
         return Ok(());
@@ -875,6 +915,7 @@ pub fn empty_state_cards(
     // Karty nie mogą zakrywać okien rozstawiania ani maty podczas ćwiczeń.
     if overlays.mission
         || overlays.obstacles
+        || (crate::mobile::touch_ui() && controls.page != crate::mobile::Page::Table)
         || matches!(
             measure.tool,
             crate::measure::Tool::Satellite { .. }
@@ -923,109 +964,103 @@ pub fn empty_state_cards(
             layout.console.max.y.max(layout.toasts.max.y + th.sp.sm),
         ),
     );
-    if invite {
-        let r = center_card(&ctx, "ui2_invite_card", region, top + h_inv * 0.5, |ui| {
-            if game.matched {
-                card_title(ui, th, "Match found");
-                ui.add_space(th.sp.xs);
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    card_body(ui, th, "Waiting for your opponent to join…");
-                });
-                return;
-            }
+    let touch = crate::mobile::touch_ui();
+    let compact = touch && layout.screen.height() < 500.;
+    let mut show_invite = |ui: &mut Ui| {
+        if game.matched {
+            card_title(ui, th, "Match found");
+            ui.add_space(th.sp.xs);
+            ui.horizontal(|ui| {
+                crate::ui2::widgets::busy(ui);
+                card_body(ui, th, "Waiting for your opponent to join…");
+            });
+            return;
+        }
+        if !compact {
             card_title(ui, th, t::INVITE_TITLE);
             ui.add_space(th.sp.xs);
             card_body(ui, th, t::INVITE_BODY);
             ui.add_space(th.sp.md);
-            match &game.ticket {
-                Some(tk) => {
-                    ui.horizontal(|ui| {
-                        let copied = now < overlays.copied_until;
-                        let kind = if primary_free {
-                            Kind::Primary
-                        } else {
-                            Kind::Secondary
-                        };
-                        let label = if copied {
-                            t::INVITE_COPIED
-                        } else {
-                            t::COPY_INVITE
-                        };
-                        let mut b = button(kind, label).min_width(150.0);
-                        if copied {
-                            b = b.glyph(Glyph::Check);
-                        }
-                        if ui.add(b).clicked() {
-                            ui.ctx().copy_text(tk.clone());
-                            overlays.copied_until = now + COPIED_SECS;
-                        }
-                        ui.add_space(th.sp.sm);
-                        ui.spinner();
-                        w::muted(ui, t::WAITING_FOR_OPPONENT);
-                    });
-                }
-                None => {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        w::muted(ui, t::PREPARING_INVITE);
-                    });
-                }
+        }
+        match &game.ticket {
+            Some(tk) => {
+                ui.horizontal_wrapped(|ui| {
+                    let copied = now < overlays.copied_until;
+                    let kind = if primary_free {
+                        Kind::Primary
+                    } else {
+                        Kind::Secondary
+                    };
+                    let label = if copied {
+                        t::INVITE_COPIED
+                    } else {
+                        t::COPY_INVITE
+                    };
+                    let mut b = button(kind, label).min_width(150.0);
+                    if copied {
+                        b = b.glyph(Glyph::Check);
+                    }
+                    if ui.add(b).clicked() && w::copy_text(ui, tk) {
+                        overlays.copied_until = now + COPIED_SECS;
+                    }
+                    ui.add_space(th.sp.sm);
+                    crate::ui2::widgets::busy(ui);
+                    w::muted(ui, t::WAITING_FOR_OPPONENT);
+                });
             }
-        });
-        ctx.data_mut(|d| d.insert_temp(Id::new("ui2_invite_h"), r.height()));
-    }
-    if squad {
-        let dy = if invite {
-            top + h_inv + gap + h_imp * 0.5
-        } else {
-            0.0
-        };
-        let primary = primary_free && !invite;
-        let r = center_card(&ctx, "ui2_import_card", region, dy, |ui| {
-            if let Some(list) = s.pending_squad() {
-                card_title(ui, th, "Squad ready");
-                ui.add_space(th.sp.xs);
-                let name = if list.name.trim().is_empty() {
-                    &list.faction
-                } else {
-                    &list.name
-                };
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(format!("{name}  ·  {} pts", list.points))
-                            .font(th.body_strong())
-                            .color(th.col.text),
-                    )
-                    .truncate(),
-                )
-                .on_hover_text(name);
-                let pilots = list
-                    .ships
-                    .iter()
-                    .map(|ship| ship.pilot.name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(&pilots)
-                            .font(th.body())
-                            .color(th.col.text_muted),
-                    )
-                    .truncate(),
-                )
-                .on_hover_text(pilots);
-                ui.add_space(th.sp.sm);
-                card_body(
-                    ui,
-                    th,
-                    "Your squad stays private until your opponent submits theirs.",
-                );
-                return;
+            None => {
+                ui.horizontal(|ui| {
+                    crate::ui2::widgets::busy(ui);
+                    w::muted(ui, t::PREPARING_INVITE);
+                });
             }
+        }
+    };
+    let mut show_squad = |ui: &mut Ui| {
+        if let Some(list) = s.pending_squad() {
+            card_title(ui, th, "Squad ready");
+            ui.add_space(th.sp.xs);
+            let name = if list.name.trim().is_empty() {
+                &list.faction
+            } else {
+                &list.name
+            };
+            ui.add(
+                egui::Label::new(
+                    RichText::new(format!("{name}  ·  {} pts", list.points))
+                        .font(th.body_strong())
+                        .color(th.col.text),
+                )
+                .truncate(),
+            )
+            .on_hover_text(name);
+            let pilots = list
+                .ships
+                .iter()
+                .map(|ship| ship.pilot.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            ui.add(
+                egui::Label::new(
+                    RichText::new(&pilots)
+                        .font(th.body())
+                        .color(th.col.text_muted),
+                )
+                .truncate(),
+            )
+            .on_hover_text(pilots);
+            ui.add_space(th.sp.sm);
+            card_body(
+                ui,
+                th,
+                "Your squad stays private until your opponent submits theirs.",
+            );
+            return;
+        }
+        let has_data = pack.data().is_some();
+        if !compact || !has_data {
             card_title(ui, th, t::IMPORT_CARD_TITLE);
             ui.add_space(th.sp.xs);
-            let has_data = pack.data().is_some();
             card_body(
                 ui,
                 th,
@@ -1036,34 +1071,76 @@ pub fn empty_state_cards(
                 },
             );
             ui.add_space(th.sp.md);
-            let kind = if primary {
-                Kind::Primary
-            } else {
-                Kind::Secondary
-            };
-            if ui
-                .add(
-                    button(kind, t::IMPORT_SQUAD_SHORT)
-                        .min_width(150.0)
-                        .disabled((!has_data).then_some(t::NO_DATA_FOR_IMPORT)),
-                )
-                .clicked()
-            {
-                import.open = true;
-            }
-            if settings.advanced {
-                ui.add_space(th.sp.sm);
-                w::caption(ui, t::ADD_TEST_SHIP);
-                ui.horizontal_wrapped(|ui| {
-                    for (i, ship) in testships::CATALOG.iter().enumerate() {
-                        if ui.add(button(Kind::Ghost, ship.name).small()).clicked() {
-                            out.push(GameCmd::PlaceTestShip(i));
-                        }
+        }
+        let kind = if primary_free && !invite {
+            Kind::Primary
+        } else {
+            Kind::Secondary
+        };
+        if ui
+            .add(
+                button(kind, t::IMPORT_SQUAD_SHORT)
+                    .min_width(150.0)
+                    .disabled((!has_data).then_some(t::NO_DATA_FOR_IMPORT)),
+            )
+            .clicked()
+        {
+            import.open = true;
+        }
+        if settings.advanced {
+            ui.add_space(th.sp.sm);
+            w::caption(ui, t::ADD_TEST_SHIP);
+            ui.horizontal_wrapped(|ui| {
+                for (i, ship) in testships::CATALOG.iter().enumerate() {
+                    if ui.add(button(Kind::Ghost, ship.name).small()).clicked() {
+                        out.push(GameCmd::PlaceTestShip(i));
+                    }
+                }
+            });
+        }
+    };
+    if touch {
+        let mut area = layout.screen;
+        area.min.y = layout.top_bar.bottom() + th.sp.sm;
+        area.max.y -= 60.;
+        let height = (area.height() - 40.).max(60.);
+        center_card(&ctx, "ui2_start_table", area, 0., |ui| {
+            egui::ScrollArea::vertical()
+                .min_scrolled_height(height)
+                .max_height(height)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    if invite {
+                        show_invite(ui);
+                    }
+                    if invite && squad {
+                        w::divider_h(ui);
+                    }
+                    if squad {
+                        show_squad(ui);
                     }
                 });
-            }
         });
-        ctx.data_mut(|d| d.insert_temp(Id::new("ui2_import_h"), r.height()));
+    } else {
+        if invite {
+            let r = center_card(
+                &ctx,
+                "ui2_invite_card",
+                region,
+                top + h_inv * 0.5,
+                show_invite,
+            );
+            ctx.data_mut(|d| d.insert_temp(Id::new("ui2_invite_h"), r.height()));
+        }
+        if squad {
+            let dy = if invite {
+                top + h_inv + gap + h_imp * 0.5
+            } else {
+                0.
+            };
+            let r = center_card(&ctx, "ui2_import_card", region, dy, show_squad);
+            ctx.data_mut(|d| d.insert_temp(Id::new("ui2_import_h"), r.height()));
+        }
     }
     inbox.0.extend(out);
     Ok(())

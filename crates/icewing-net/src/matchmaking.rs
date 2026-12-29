@@ -37,6 +37,27 @@ impl Kind {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Opponents {
+    #[default]
+    All,
+    ExcludePhones,
+}
+
+/// Exchanged privately in the search handshake, never in the public advert.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct Preferences {
+    pub is_phone: bool,
+    pub opponents: Opponents,
+}
+
+impl Preferences {
+    fn compatible(self, other: Self) -> bool {
+        (!other.is_phone || self.opponents == Opponents::All)
+            && (!self.is_phone || other.opponents == Opponents::All)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Advert {
     id: EndpointId,
@@ -121,6 +142,7 @@ pub struct Matchmaker {
 impl Matchmaker {
     pub fn start(
         kind: Kind,
+        preferences: Preferences,
         name: String,
         data: [u8; 32],
         guest_key: &[u8; 32],
@@ -132,7 +154,7 @@ impl Matchmaker {
         let task = async move {
             tokio::select! {
                 _ = stopped => {}
-                result = run(kind, name, data, guest, &shared) => {
+                result = run(kind, preferences, name, data, guest, &shared) => {
                     shared.lock().unwrap().event = Some(result.unwrap_or_else(Event::Failed));
                 }
             }
@@ -218,6 +240,7 @@ struct Queue<'a> {
     endpoint: &'a Endpoint,
     state: &'a Shared,
     kind: Kind,
+    preferences: Preferences,
     name: String,
     data: [u8; 32],
     guest: EndpointId,
@@ -235,6 +258,7 @@ impl Queue<'_> {
 
 async fn run(
     kind: Kind,
+    preferences: Preferences,
     name: String,
     data: [u8; 32],
     guest: EndpointId,
@@ -255,6 +279,7 @@ async fn run(
         endpoint: &endpoint,
         state: shared,
         kind,
+        preferences,
         name,
         data,
         guest,

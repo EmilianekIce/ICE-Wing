@@ -105,7 +105,7 @@ fn speeds(entries: &[(Maneuver, Difficulty)]) -> Vec<u8> {
 /// Wysokość komórki, przy której `rows` wierszy mieści się w `avail` (najwyżej z motywu).
 pub fn cell_height(avail: f32, rows: usize) -> f32 {
     let full = theme::get().size.dial_cell.y;
-    if rows == 0 {
+    if crate::mobile::touch_ui() || rows == 0 {
         return full;
     }
     let n = rows as f32;
@@ -127,10 +127,22 @@ pub fn grid(
     let th = theme::of(ui);
     let cols = columns(entries);
     let rows = speeds(entries);
-    let size = vec2(th.size.dial_cell.x, cell_height(max_h, rows.len()));
+    // Keep speed and direction aligned on narrow phones. Rare, very wide
+    // custom dials can still be scrolled instead of shrinking below 28 pt.
+    let touch = crate::mobile::touch_ui();
+    let gap = if touch { 2. } else { GAP };
+    let width = if touch {
+        let available = ui.available_width().min(ui.clip_rect().width());
+        ((available - SPEED_W) / cols.len() as f32 - gap)
+            .floor()
+            .clamp(28., 56.)
+    } else {
+        th.size.dial_cell.x
+    };
+    let size = vec2(width, cell_height(max_h, rows.len()));
     let mut clicked = None;
     ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing = vec2(GAP, GAP);
+        ui.spacing_mut().item_spacing = vec2(gap, GAP);
         // Wiersz `horizontal` ma co najmniej `interact_size.y` (28 w motywie): tu wysokość
         // komórki, żeby 5-6 prędkości zmieściło się w konsoli.
         ui.spacing_mut().interact_size.y = size.y;

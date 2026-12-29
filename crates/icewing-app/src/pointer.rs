@@ -280,7 +280,7 @@ fn tick_pointers(
         .iter()
         .filter_map(|p| match p.signal {
             Signal::Card { ship, card } => {
-                let k = 0.55 + 0.45 * pulse(frozen, p.age);
+                let k = 0.55 + 0.45 * pulse(frozen || crate::mobile::touch_ui(), p.age);
                 Some((card_key(ship, card), player_egui(p.from).gamma_multiply(k)))
             }
             _ => None,
@@ -374,7 +374,7 @@ fn draw_pointers(
         p
     };
     for p in &pointers.live {
-        let k = pulse(pointers.frozen, p.age);
+        let k = pulse(pointers.frozen || crate::mobile::touch_ui(), p.age);
         let color = mark_color(p.from, k);
         match p.signal {
             Signal::Spot { x, y } => {

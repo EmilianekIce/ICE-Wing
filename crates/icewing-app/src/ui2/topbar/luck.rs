@@ -28,7 +28,13 @@ pub(super) fn button(ui: &mut Ui, open: &mut bool, totals: &Totals, names: [&str
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
             ui.set_width((ui.ctx().content_rect().width() - 36.).clamp(1., 400.));
-            panel(ui, totals, names);
+            if crate::mobile::touch_ui() {
+                egui::ScrollArea::vertical()
+                    .max_height((ui.ctx().content_rect().height() - 112.).max(96.))
+                    .show(ui, |ui| panel(ui, totals, names));
+            } else {
+                panel(ui, totals, names);
+            }
         });
     if !*open {
         response.on_hover_text("Check both players’ combat dice at any time.");
@@ -39,7 +45,8 @@ pub(crate) fn panel(ui: &mut Ui, totals: &Totals, names: [&str; 2]) {
     let tip = "Average points per combat die before modifiers. Each reroll counts again. The difference from the die’s average is in percentage points (pp).";
     let th = theme::of(ui);
     let width = ui.available_width();
-    let label = (width * 0.32).min(108.);
+    let touch = crate::mobile::touch_ui();
+    let label = if touch { 86. } else { (width * 0.32).min(108.) };
     let column = (width - label) / 2.;
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing = vec2(0., th.sp.xs);
@@ -67,7 +74,8 @@ pub(crate) fn panel(ui: &mut Ui, totals: &Totals, names: [&str; 2]) {
                 DieColor::Red => ("Red dice", th.col.danger),
                 DieColor::Green => ("Green dice", th.col.success),
             };
-            let (row, _) = ui.allocate_exact_size(vec2(width, 44.), Sense::hover());
+            let height = if touch { 64. } else { 44. };
+            let (row, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
             let p = ui.painter();
             p.rect_filled(row, th.r.small, th.col.sunken);
             p.rect_filled(
@@ -78,14 +86,14 @@ pub(crate) fn panel(ui: &mut Ui, totals: &Totals, names: [&str; 2]) {
             let x = row.left() + th.sp.sm;
             let expected = Counts::expected(color);
             p.text(
-                pos2(x, row.top() + 13.),
+                pos2(x, row.center().y - 9.),
                 Align2::LEFT_CENTER,
                 title,
                 th.body_strong(),
                 ink,
             );
             p.text(
-                pos2(x, row.bottom() - 12.),
+                pos2(x, row.center().y + 10.),
                 Align2::LEFT_CENTER,
                 format!("Avg. {expected}%"),
                 th.small(),
@@ -107,12 +115,27 @@ pub(crate) fn panel(ui: &mut Ui, totals: &Totals, names: [&str; 2]) {
                     pos2(x, row.top() + 14.),
                     Align2::CENTER_CENTER,
                     format!("{percent:.1}%"),
-                    th.heading(),
+                    if touch && column < 72. {
+                        th.body_strong()
+                    } else {
+                        th.heading()
+                    },
                     th.col.text,
                 );
                 let delta = percent - expected;
                 let unit = if counts.dice == 1 { "die" } else { "dice" };
-                let detail = format!("{} {unit}  {delta:+.1} pp", counts.dice);
+                let detail = if touch {
+                    p.text(
+                        pos2(x, row.center().y + 1.),
+                        Align2::CENTER_CENTER,
+                        format!("{} {unit}", counts.dice),
+                        th.small(),
+                        th.col.text_muted,
+                    );
+                    format!("{delta:+.1} pp")
+                } else {
+                    format!("{} {unit}  {delta:+.1} pp", counts.dice)
+                };
                 let tint = if delta.abs() < 0.05 {
                     th.col.text_muted
                 } else if delta > 0. {
@@ -136,6 +159,9 @@ pub(crate) fn panel(ui: &mut Ui, totals: &Totals, names: [&str; 2]) {
             &format!("Crit / evade {crit}   ·   Hit {hit}   ·   Focus {focus}   ·   Blank {blank}"),
         )
         .on_hover_text(tip);
+        if touch {
+            w::muted(ui, tip);
+        }
         if totals.partial {
             w::muted(ui, "Only rolls after the saved snapshot are available.");
         }

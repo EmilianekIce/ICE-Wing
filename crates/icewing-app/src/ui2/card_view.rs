@@ -299,7 +299,7 @@ impl CardResources<'_> {
     }
 
     fn title(&mut self, ui: &mut Ui, title: RichText, dual: bool) {
-        if dual {
+        if dual && !crate::mobile::touch_ui() {
             ui.scope(|ui| {
                 ui.set_max_width((ui.available_width() - 26.).max(20.));
                 ui.add(egui::Label::new(title).wrap());
@@ -439,6 +439,9 @@ fn text_card(
         ui.set_width(width - th.sp.sm * 2.0);
         ui.spacing_mut().item_spacing.y = th.sp.xs;
         let names = cx.view == CardView::Names;
+        if names && crate::mobile::touch_ui() {
+            ui.set_min_height(44. - frame.total_margin().sum().y);
+        }
         match (key.slot, &ship.card) {
             (CardSlotLocal::Condition(id), _) => {
                 let c = ship

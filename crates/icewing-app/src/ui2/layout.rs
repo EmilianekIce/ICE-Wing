@@ -71,6 +71,9 @@ pub struct LayoutFlags {
 pub struct Layout {
     pub screen: Rect,
     pub top_bar: Rect,
+    /// Nawigacja oraz skróty lub narzędzia nad stołem na ekranie dotykowym.
+    pub touch_nav: Rect,
+    pub touch_overlay: Rect,
     pub dice: Rect,
     pub queue: Rect,
     /// Kolejka jest zwinięta do samych numerów.
@@ -105,9 +108,11 @@ impl Layout {
 
     /// Prostokąty paneli, które zasłaniają stół (wszystko poza `center` i regionem toastów,
     /// który leży w `center`): napisy pod statkami w nich nie są rysowane (P-D5).
-    pub fn blocking(&self) -> [Rect; 8] {
+    pub fn blocking(&self) -> [Rect; 10] {
         [
             self.top_bar,
+            self.touch_nav,
+            self.touch_overlay,
             self.dice,
             self.queue,
             self.journal,
@@ -238,6 +243,8 @@ pub fn compute_open(size: Vec2, flags: LayoutFlags, console_open: f32) -> Layout
     Layout {
         screen,
         top_bar,
+        touch_nav: Rect::NOTHING,
+        touch_overlay: Rect::NOTHING,
         dice,
         queue,
         queue_collapsed,
@@ -259,6 +266,7 @@ pub struct LayoutState {
     pub queue_collapsed: bool,
     /// Czat rozwinięty z przycisku w wąskiej kolumnie.
     pub chat_open: bool,
+    pub touch_hide_queue: bool,
 }
 
 #[cfg(test)]

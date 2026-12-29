@@ -474,7 +474,7 @@ fn all_actions(ui: &mut Ui, cx: &mut Ctx, id: ObjectId) {
                 th.difficulty(Difficulty::White),
                 &name,
             )
-            .side(28.0)
+            .side(if crate::mobile::touch_ui() { 42. } else { 28. })
             .show(ui)
             .clicked()
             {

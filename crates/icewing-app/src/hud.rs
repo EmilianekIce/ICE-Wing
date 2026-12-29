@@ -585,6 +585,22 @@ mod tests {
     }
 
     #[test]
+    fn deployment_labels_stay_clear_of_touch_controls() {
+        let screen = r(0., 0., 600., 980.);
+        let base = r(286., 826., 28., 26.);
+        let label = r(258., 876., 84., 20.);
+        let layout = Layout {
+            screen,
+            touch_nav: r(0., 932., 600., 48.),
+            touch_overlay: r(105., 884., 390., 44.),
+            ..Default::default()
+        };
+        let positions = super::place_labels(&[label], &layout.blocking(), screen, &[base]);
+        let rect = Rect::from_min_size(positions[0].unwrap(), label.size());
+        assert!(rect.bottom() < base.top());
+    }
+
+    #[test]
     fn labels_avoid_a_satellite_or_a_panel_under_the_base() {
         let screen = r(0., 0., 800., 720.);
         let base = r(260., 620., 40., 32.);

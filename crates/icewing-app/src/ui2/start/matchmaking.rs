@@ -4,11 +4,12 @@
 use super::{GameCmd, Kind, RelayChoice, StartUi, button, card_body, card_title, t, theme, w};
 use crate::ui2::game_menu;
 use bevy_egui::egui::{self, Align, Id, RichText, Ui, vec2};
-use icewing_net::matchmaking::{Kind as Mode, Stage, View};
+use icewing_net::matchmaking::{Kind as Mode, Opponents, Stage, View};
 
 #[derive(Default)]
 pub(super) struct Menu {
     pub(super) pending: Option<Mode>,
+    opponents: Opponents,
     /// Zgoda dotyczy tylko tej instancji aplikacji.
     confirmed: bool,
 }
@@ -51,6 +52,47 @@ fn row<R>(ui: &mut Ui, fill: impl FnOnce(&mut Ui) -> R) -> R {
 }
 
 impl Menu {
+    fn filter(&mut self, ui: &mut Ui) -> bool {
+        let before = self.opponents;
+        if crate::mobile::touch_ui() {
+            w::caption(ui, "Opponents");
+            ui.columns(2, |cols| {
+                for (col, (mode, label)) in cols.iter_mut().zip([
+                    (Opponents::All, "All players"),
+                    (Opponents::ExcludePhones, "Exclude phones"),
+                ]) {
+                    let width = col.available_width();
+                    let option = button(Kind::Secondary, label)
+                        .min_width(width)
+                        .selected(self.opponents == mode);
+                    if col
+                        .add(if width < 130. { option.small() } else { option })
+                        .clicked()
+                    {
+                        self.opponents = mode;
+                    }
+                }
+            });
+            return self.opponents != before;
+        }
+        let inline = ui.available_width() >= 360.;
+        if !inline {
+            w::caption(ui, "Opponents");
+        }
+        ui.horizontal_wrapped(|ui| {
+            if inline {
+                w::caption(ui, "Opponents");
+            }
+            ui.radio_value(&mut self.opponents, Opponents::All, "All players");
+            ui.radio_value(
+                &mut self.opponents,
+                Opponents::ExcludePhones,
+                "Exclude phones",
+            );
+        });
+        self.opponents != before
+    }
+
     pub(super) fn menu(
         &mut self,
         ui: &mut Ui,
@@ -67,7 +109,8 @@ impl Menu {
             );
             player(ui, nick);
         });
-        ui.add_space(th.sp.md);
+        self.filter(ui);
+        ui.add_space(th.sp.xs);
         let width = ui.available_width();
         for mode in [Mode::Quick, Mode::Browse, Mode::Host] {
             let style = if mode == Mode::Quick {
@@ -77,7 +120,7 @@ impl Menu {
             };
             if super::big_button(ui, style, label(mode), width, disabled).clicked() {
                 if self.confirmed {
-                    cmd = Some(GameCmd::Search(mode));
+                    cmd = Some(GameCmd::Search(mode, self.opponents));
                 } else {
                     self.pending = Some(mode);
                 }
@@ -116,8 +159,8 @@ impl Menu {
                     card_body(
                         ui,
                         th,
-                        "Other players can see your in-game name and may see your \
-                        IP address. Public games show the host’s name to everyone browsing.",
+                        "Players exchange display names, phone status and filters privately \
+                        before checking for a match. Your opponent may see your IP address.",
                     );
                 });
             ui.add_space(th.sp.sm);
@@ -138,7 +181,7 @@ impl Menu {
         } else if start {
             self.pending = None;
             self.confirmed = true;
-            return Some(GameCmd::Search(mode));
+            return Some(GameCmd::Search(mode, self.opponents));
         }
         None
     }
@@ -154,7 +197,7 @@ fn player(ui: &mut Ui, name: &str) {
 
 fn waiting(ui: &mut Ui, text: &str) {
     ui.horizontal(|ui| {
-        ui.spinner();
+        crate::ui2::widgets::busy(ui);
         card_body(ui, theme::of(ui), text);
     });
 }
@@ -164,123 +207,152 @@ fn tables(ui: &mut Ui, view: &View) -> Option<GameCmd> {
         waiting(ui, "Looking for open tables…");
         w::muted(
             ui,
-            "Hosts with matching game and card versions appear here automatically.",
+            "Tables appear when game and card versions match and both players’ filters allow it.",
         );
         return None;
     }
     let mut command = None;
-    egui::ScrollArea::vertical()
-        .max_height((ui.ctx().content_rect().height() - 210.).clamp(56., 252.))
-        .show(ui, |ui| {
-            for table in &view.tables {
-                ui.push_id(&table.id, |ui| {
-                    row(ui, |ui| {
-                        if ui.add(button(Kind::Secondary, "Request game")).clicked() {
-                            command = Some(GameCmd::ChooseTable(table.id.clone()));
-                        }
-                        ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
-                            player(ui, &table.name);
-                        });
-                    });
-                });
+    for table in &view.tables {
+        ui.push_id(&table.id, |ui| {
+            if ui.available_width() < 300. {
+                player(ui, &table.name);
+                if ui
+                    .add(button(Kind::Secondary, "Request game").min_width(ui.available_width()))
+                    .clicked()
+                {
+                    command = Some(GameCmd::ChooseTable(table.id.clone()));
+                }
+                w::divider_h(ui);
+                return;
             }
+            row(ui, |ui| {
+                if ui.add(button(Kind::Secondary, "Request game")).clicked() {
+                    command = Some(GameCmd::ChooseTable(table.id.clone()));
+                }
+                ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+                    player(ui, &table.name);
+                });
+            });
         });
+    }
     command
 }
 
-pub(super) fn dialog(ctx: &egui::Context, mode: Mode, view: &View) -> Option<GameCmd> {
-    let th = theme::get();
-    let mut cmd = None;
-    let response = game_menu::modal(Id::new("matchmaking"), None).show(ctx, |ui| {
-        ui.set_width((ctx.content_rect().width() - 64.).clamp(240., 440.));
-        ui.horizontal(|ui| {
-            card_title(ui, th, label(mode));
-            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                let seconds = view.elapsed;
-                w::muted(ui, &format!("{}:{:02}", seconds / 60, seconds % 60));
-            });
-        });
-        w::divider_h(ui);
-        ui.add_space(th.sp.xs);
-        match &view.stage {
-            Stage::Connecting => waiting(ui, "Connecting to matchmaking…"),
-            Stage::Searching => match mode {
-                Mode::Quick => waiting(ui, "Looking for an opponent…"),
-                Mode::Host => waiting(ui, "Waiting for a request to join your table…"),
-                Mode::Browse => cmd = tables(ui, view),
-            },
-            Stage::Offer {
-                name,
-                remaining,
-                accepted,
-            } => {
-                let status = match (accepted, mode) {
-                    (true, _) => "Waiting for confirmation",
-                    (false, Mode::Host) => "Request to join",
-                    (false, Mode::Browse) => "Play with this host?",
-                    (false, Mode::Quick) => "Match found",
-                };
-                ui.label(w::caption_text(ui, status).color(th.col.info));
-                row(ui, |ui| {
-                    let color = if *remaining <= 5 {
-                        th.col.warning
-                    } else {
-                        th.col.accent
-                    };
-                    ui.label(
-                        RichText::new(format!("{remaining}s"))
-                            .font(th.body_strong())
-                            .color(color),
-                    );
-                    ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
-                        player(ui, name)
-                    });
+impl Menu {
+    pub(super) fn dialog(
+        &mut self,
+        ctx: &egui::Context,
+        mode: Mode,
+        view: &View,
+    ) -> Option<GameCmd> {
+        let th = theme::get();
+        let mut cmd = None;
+        let response = game_menu::modal(Id::new("matchmaking"), None).show(ctx, |ui| {
+            ui.set_width((ctx.content_rect().width() - 64.).clamp(240., 440.));
+            ui.horizontal(|ui| {
+                card_title(ui, th, label(mode));
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    let seconds = view.elapsed;
+                    w::muted(ui, &format!("{}:{:02}", seconds / 60, seconds % 60));
                 });
-                if !accepted {
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add(button(Kind::Primary, "Accept").min_width(92.))
-                            .clicked()
-                        {
-                            cmd = Some(GameCmd::AnswerMatch(true));
+            });
+            w::divider_h(ui);
+            ui.add_space(th.sp.xs);
+            egui::ScrollArea::vertical()
+                .id_salt((
+                    "search_body",
+                    mode as u8,
+                    matches!(view.stage, Stage::Offer { .. }),
+                ))
+                .max_height((ctx.content_rect().height() - 158.).clamp(64., 320.))
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    if matches!(view.stage, Stage::Connecting | Stage::Searching) && self.filter(ui)
+                    {
+                        cmd = Some(GameCmd::Search(mode, self.opponents));
+                        return;
+                    }
+                    match &view.stage {
+                        Stage::Connecting => waiting(ui, "Connecting to matchmaking…"),
+                        Stage::Searching => match mode {
+                            Mode::Quick => waiting(ui, "Looking for an opponent…"),
+                            Mode::Host => waiting(ui, "Waiting for a request to join your table…"),
+                            Mode::Browse => cmd = tables(ui, view),
+                        },
+                        Stage::Offer {
+                            name,
+                            remaining,
+                            accepted,
+                        } => {
+                            let status = match (accepted, mode) {
+                                (true, _) => "Waiting for confirmation",
+                                (false, Mode::Host) => "Request to join",
+                                (false, Mode::Browse) => "Play with this host?",
+                                (false, Mode::Quick) => "Match found",
+                            };
+                            ui.label(w::caption_text(ui, status).color(th.col.info));
+                            row(ui, |ui| {
+                                let color = if *remaining <= 5 {
+                                    th.col.warning
+                                } else {
+                                    th.col.accent
+                                };
+                                ui.label(
+                                    RichText::new(format!("{remaining}s"))
+                                        .font(th.body_strong())
+                                        .color(color),
+                                );
+                                ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+                                    player(ui, name)
+                                });
+                            });
+                            if !accepted {
+                                ui.horizontal_wrapped(|ui| {
+                                    if ui
+                                        .add(button(Kind::Primary, "Accept").min_width(92.))
+                                        .clicked()
+                                    {
+                                        cmd = Some(GameCmd::AnswerMatch(true));
+                                    }
+                                    if ui.add(button(Kind::Secondary, "Decline")).clicked() {
+                                        cmd = Some(GameCmd::AnswerMatch(false));
+                                    }
+                                });
+                            }
                         }
-                        if ui.add(button(Kind::Secondary, "Decline")).clicked() {
-                            cmd = Some(GameCmd::AnswerMatch(false));
-                        }
-                    });
+                        Stage::Starting => waiting(ui, "Starting the game…"),
+                    }
+                    if view.online == 0
+                        && view.elapsed >= 10
+                        && matches!(view.stage, Stage::Connecting | Stage::Searching)
+                    {
+                        w::muted(
+                            ui,
+                            "No relay is reachable yet. You can still play by invite code.",
+                        );
+                    }
+                });
+            ui.add_space(th.sp.xs);
+            w::divider_h(ui);
+            row(ui, |ui| {
+                if ui.add(button(Kind::Secondary, t::CANCEL)).clicked() {
+                    cmd = Some(GameCmd::CancelSearch);
                 }
-            }
-            Stage::Starting => waiting(ui, "Starting the game…"),
-        }
-        if view.online == 0
-            && view.elapsed >= 10
-            && matches!(view.stage, Stage::Connecting | Stage::Searching)
-        {
-            w::muted(
-                ui,
-                "No relay is reachable yet. You can still play by invite code.",
-            );
-        }
-        ui.add_space(th.sp.xs);
-        w::divider_h(ui);
-        row(ui, |ui| {
-            if ui.add(button(Kind::Secondary, t::CANCEL)).clicked() {
-                cmd = Some(GameCmd::CancelSearch);
-            }
-            let (status, color) = match view.online {
-                0 => ("No relays connected".to_owned(), th.col.text_muted),
-                1 => ("1 relay connected".to_owned(), th.col.success),
-                n => (format!("{n} relays connected"), th.col.success),
-            };
-            ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
-                ui.label(RichText::new(status).font(th.small()).color(color));
+                let (status, color) = match view.online {
+                    0 => ("No relays connected".to_owned(), th.col.text_muted),
+                    1 => ("1 relay connected".to_owned(), th.col.success),
+                    n => (format!("{n} relays connected"), th.col.success),
+                };
+                ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+                    ui.label(RichText::new(status).font(th.small()).color(color));
+                });
             });
         });
-    });
-    if response.should_close() {
-        return Some(GameCmd::CancelSearch);
+        if response.should_close() {
+            return Some(GameCmd::CancelSearch);
+        }
+        cmd
     }
-    cmd
 }
 
 #[cfg(test)]
@@ -352,7 +424,7 @@ mod tests {
         menu.pending = Some(Mode::Quick);
         assert!(matches!(
             click("Find a match", |ui| menu.confirm(ui.ctx(), None)),
-            Some(GameCmd::Search(Mode::Quick))
+            Some(GameCmd::Search(Mode::Quick, Opponents::All))
         ));
         let mut st = StartUi::default();
         assert!(disabled(&st, false, false).is_none());
@@ -365,7 +437,47 @@ mod tests {
     }
 
     #[test]
+    fn phone_filter_survives_consent_and_can_change_during_search() {
+        let mut menu = Menu::default();
+        let view = View {
+            stage: Stage::Searching,
+            online: 1,
+            ..Default::default()
+        };
+        assert!(
+            click("Exclude phones", |ui| {
+                ui.set_width(268.);
+                menu.menu(ui, "Aurora", None)
+            })
+            .is_none()
+        );
+        assert_eq!(menu.opponents, Opponents::ExcludePhones);
+        assert!(menu.pending.is_none());
+        assert!(click("Public games", |ui| menu.menu(ui, "Aurora", None)).is_none());
+        assert!(matches!(
+            click("Browse games", |ui| menu.confirm(ui.ctx(), None)),
+            Some(GameCmd::Search(Mode::Browse, Opponents::ExcludePhones))
+        ));
+        for mode in [Mode::Browse, Mode::Host, Mode::Quick] {
+            assert!(matches!(
+                click(label(mode), |ui| menu.menu(ui, "Aurora", None)),
+                Some(GameCmd::Search(kind, Opponents::ExcludePhones)) if kind == mode
+            ));
+            assert!(matches!(
+                click("All players", |ui| menu.dialog(ui.ctx(), mode, &view)),
+                Some(GameCmd::Search(kind, Opponents::All)) if kind == mode
+            ));
+            assert!(click("All players", |ui| menu.dialog(ui.ctx(), mode, &view)).is_none());
+            assert!(matches!(
+                click("Exclude phones", |ui| menu.dialog(ui.ctx(), mode, &view)),
+                Some(GameCmd::Search(kind, Opponents::ExcludePhones)) if kind == mode
+            ));
+        }
+    }
+
+    #[test]
     fn public_games_and_quick_matches_send_only_the_selected_action() {
+        let mut menu = Menu::default();
         let mut view = View::default();
         let name = "W".repeat(t::NAME_MAX);
         view.tables.push(icewing_net::matchmaking::Table {
@@ -375,7 +487,7 @@ mod tests {
         view.stage = Stage::Searching;
         view.online = 2;
         assert!(matches!(
-            click("Request game", |ui| dialog(ui.ctx(), Mode::Browse, &view)),
+            click("Request game", |ui| menu.dialog(ui.ctx(), Mode::Browse, &view)),
             Some(GameCmd::ChooseTable(id)) if id == "host-id"
         ));
         view.stage = Stage::Offer {
@@ -384,15 +496,15 @@ mod tests {
             accepted: false,
         };
         assert!(matches!(
-            click("Accept", |ui| dialog(ui.ctx(), Mode::Quick, &view)),
+            click("Accept", |ui| menu.dialog(ui.ctx(), Mode::Quick, &view)),
             Some(GameCmd::AnswerMatch(true))
         ));
         assert!(matches!(
-            click("Decline", |ui| dialog(ui.ctx(), Mode::Host, &view)),
+            click("Decline", |ui| menu.dialog(ui.ctx(), Mode::Host, &view)),
             Some(GameCmd::AnswerMatch(false))
         ));
         assert!(matches!(
-            click(t::CANCEL, |ui| dialog(ui.ctx(), Mode::Quick, &view)),
+            click(t::CANCEL, |ui| menu.dialog(ui.ctx(), Mode::Quick, &view)),
             Some(GameCmd::CancelSearch)
         ));
     }

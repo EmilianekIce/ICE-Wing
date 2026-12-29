@@ -56,7 +56,7 @@ impl Artwork {
             include_bytes!("../../../assets/menu/bot.jpg"),
         ];
         Self(std::array::from_fn(|i| {
-            let img = Image::from_buffer(
+            let mut img = Image::from_buffer(
                 images[i],
                 ImageType::Extension("jpg"),
                 CompressedImageFormats::NONE,
@@ -65,9 +65,14 @@ impl Artwork {
                 RenderAssetUsages::MAIN_WORLD,
             )
             .expect("menu artwork");
+            if crate::mobile::touch_ui() {
+                // Reuse the hull texture filter in place. Egui needs only
+                // the first retained level, 600 × 760 for the bundled art.
+                crate::media::mipmaps(&mut img, 768);
+            }
             let size = [img.width() as usize, img.height() as usize];
-            let pixels =
-                egui::ColorImage::from_rgba_premultiplied(size, img.data.as_deref().unwrap());
+            let base = &img.data.as_deref().unwrap()[..size[0] * size[1] * 4];
+            let pixels = egui::ColorImage::from_rgba_premultiplied(size, base);
             ctx.load_texture(MODES[i].title(), pixels, egui::TextureOptions::LINEAR)
         }))
     }
@@ -154,6 +159,32 @@ fn paint_card(p: &Painter, card: Card, index: usize, texture: &TextureHandle, ho
         points.to_vec(),
         Stroke::new(1. + hot, mix(color.gamma_multiply(0.40), color, hot)),
     ));
+    let hint = ["Find an opponent", "Invite a friend", "Choose a difficulty"][index];
+    let label = mode.title().to_uppercase();
+    if crate::mobile::touch_ui() {
+        let detail = r.height() >= 108.;
+        let y = r.bottom() - if detail { 42. } else { 20. };
+        let left = r.left() + 12.;
+        let font = th.font_strong((r.width() * 0.089).clamp(14., 22.).min(r.height() * 0.38));
+        p.text(
+            pos2(left, y),
+            Align2::LEFT_CENTER,
+            label,
+            font,
+            Color::WHITE,
+        );
+        if detail {
+            p.text(
+                pos2(left, r.bottom() - 19.),
+                Align2::LEFT_CENTER,
+                hint,
+                th.body(),
+                th.col.text,
+            );
+        }
+        p.hline(r.x_range(), r.bottom() - 1.5, (3., color));
+        return;
+    }
     let s = (r.width() / 330.).min(r.height() / 440.).clamp(0.48, 1.8);
     let x = card.point(0.10, 0.78).x;
     let y = card.point(0., 0.815 - 0.022 * hot).y;
@@ -164,13 +195,11 @@ fn paint_card(p: &Painter, card: Card, index: usize, texture: &TextureHandle, ho
         let a = end + vec2(offset * s, 0.);
         p.line_segment([a, a + vec2(2. * s, -3. * s)], (2. * s, color));
     }
-    let label = mode.title().to_uppercase();
     let font = th.font_strong(28. * s);
     let mut job = egui::text::LayoutJob::simple_singleline(label, font, Color::WHITE);
     job.sections[0].format.italics = true;
     let text = p.layout_job(job);
     p.galley(pos2(x, y - text.size().y * 0.5), text, Color::WHITE);
-    let hint = ["Find an opponent", "Invite a friend", "Choose a difficulty"][index];
     p.text(
         pos2(x, y + 33. * s),
         Align2::LEFT_CENTER,
@@ -292,6 +321,109 @@ fn modes(ui: &mut Ui, area: Rect, art: &Artwork, active: bool) -> Option<Section
     selected
 }
 
+// On touch the three hit targets stay still, including while a finger is down.
+// Keep a row for each of the header, navigation and (when present) Continue.
+fn touch_rects(area: Rect, resume: bool) -> [Rect; 3] {
+    let rows = area.width() < 556. || area.height() > area.width() * 1.15;
+    let cards = Rect::from_min_max(
+        area.min + vec2(0., 48.),
+        area.max - vec2(0., if resume { 96. } else { 48. }),
+    );
+    std::array::from_fn(|i| {
+        let mut size = cards.size();
+        let axis = usize::from(rows);
+        size[axis] = (size[axis] - 16.) / 3.;
+        let mut start = cards.min;
+        start[axis] += (size[axis] + 8.) * i as f32;
+        Rect::from_min_size(start, size)
+    })
+}
+
+fn touch_home(
+    ui: &mut Ui,
+    screen: Rect,
+    art: &Artwork,
+    save: Option<&super::SaveRow>,
+    blocked: Option<&str>,
+) -> Option<Section> {
+    let th = theme::of(ui);
+    let area = screen.shrink(8.);
+    let row = |ui: &mut Ui, y| {
+        ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(Rect::from_min_size(
+                    pos2(area.left(), y),
+                    vec2(area.width(), 40.),
+                ))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        )
+    };
+    let mut choice = None;
+    let mut header = row(ui, area.top());
+    logo(ui.painter(), area.min + vec2(21., 20.), 30.);
+    ui.painter().text(
+        area.min + vec2(48., 20.),
+        Align2::LEFT_CENTER,
+        t::APP_TITLE.to_uppercase(),
+        th.font_strong(20.),
+        th.col.text,
+    );
+    header.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        w::donate_link(ui.add(button(Kind::Secondary, t::DONATE).min_width(84.)));
+    });
+    for (i, rect) in touch_rects(area, save.is_some()).into_iter().enumerate() {
+        let response = ui.interact(rect, ui.id().with(("mode", i)), Sense::click());
+        let section = MODES[i];
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), section.title())
+        });
+        if response.clicked() {
+            choice = Some(section);
+        }
+        let pressed = if response.is_pointer_button_down_on() {
+            1.
+        } else {
+            0.
+        };
+        paint_card(
+            ui.painter(),
+            Card { rect, slant: 0. },
+            i,
+            &art.0[i],
+            pressed,
+        );
+    }
+    if let Some(save) = save {
+        let mut bar = row(ui, area.bottom() - 88.);
+        if bar
+            .add(button(Kind::Primary, t::CONTINUE).disabled(blocked))
+            .clicked()
+            || super::save_button(&mut bar, th, save, blocked).clicked()
+        {
+            choice = Some(Section::Resume);
+        }
+    }
+    let mut footer = row(ui, area.bottom() - 40.);
+    footer.spacing_mut().item_spacing.x = 6.;
+    for (section, glyph) in [
+        (Section::Tutorial, Glyph::Book),
+        (Section::History, Glyph::Undo),
+        (Section::Settings, Glyph::Sliders),
+    ] {
+        let mut control = button(Kind::Secondary, section.title());
+        if area.width() > 380. {
+            control = control.glyph(glyph);
+        }
+        if footer
+            .add(control.min_width((area.width() - 12.) / 3.))
+            .clicked()
+        {
+            choice = Some(section);
+        }
+    }
+    choice
+}
+
 pub(super) fn show(
     ctx: &egui::Context,
     st: &mut StartUi,
@@ -301,6 +433,11 @@ pub(super) fn show(
     let th = theme::get();
     let screen = ctx.content_rect();
     let active = active && st.section.is_none();
+    if crate::mobile::touch_ui() && !active {
+        // Most first visits open a form directly from /play/. Don't decode
+        // or upload three desktop backgrounds until the menu is visible.
+        return None;
+    }
     let art = st.artwork.get_or_insert_with(|| Artwork::load(ctx));
     let width = (screen.width() * 0.88).min(screen.height() * 1.64);
     let height = (screen.height() * 0.665).min(width * 0.63);
@@ -314,6 +451,10 @@ pub(super) fn show(
             ui.set_min_size(screen.size());
             if !active {
                 ui.disable();
+            }
+            if crate::mobile::touch_ui() {
+                choice = touch_home(ui, screen, art, st.history.latest(), blocked);
+                return;
             }
             let head_h = (area.top() - screen.top()).min(136.);
             let mid = area.top() - head_h * 0.5;
@@ -405,6 +546,21 @@ pub(super) fn show(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn touch_mode_targets_fit_between_the_header_and_both_footer_rows() {
+        for (w, h) in [(320., 320.), (360., 800.), (640., 320.), (900., 440.)] {
+            let area = Rect::from_min_size(Pos2::ZERO, vec2(w, h)).shrink(8.);
+            for resume in [true, false] {
+                let cards = touch_rects(area, resume);
+                for (i, card) in cards.iter().enumerate() {
+                    assert!(card.height() >= 44. && card.width() > 160.);
+                    assert!(card.top() > area.top() + 40.);
+                    assert!(card.bottom() < area.bottom() - if resume { 88. } else { 40. });
+                    assert!(cards[..i].iter().all(|other| !card.intersects(*other)));
+                }
+            }
+        }
+    }
     #[test]
     fn slanted_edges_match_painted_cards_even_mid_transition() {
         let area = Rect::from_min_size(Pos2::ZERO, vec2(1120., 476.));

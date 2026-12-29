@@ -30,6 +30,18 @@ pub(super) fn donate_link(response: Response) -> bool {
     true
 }
 
+/// Return true when the calling widget should display its own confirmation.
+/// On touch screens the launcher confirms asynchronously or offers manual copy.
+pub(super) fn copy_text(ui: &Ui, text: &str) -> bool {
+    #[cfg(target_arch = "wasm32")]
+    if crate::mobile::touch_ui() {
+        crate::web::copy(text);
+        return false;
+    }
+    ui.ctx().copy_text(text.to_owned());
+    true
+}
+
 /// Desktop reads immediately. The browser resolves its permission prompt
 /// asynchronously and returns the result only to the requesting field.
 pub fn pasted_text(
@@ -106,6 +118,17 @@ pub fn muted(ui: &mut Ui, text: &str) -> Response {
 }
 
 // --- Ramki ----------------------------------------------------------------------------------
+
+/// No continuous progress animation on touch screens.
+pub fn busy(ui: &mut Ui) {
+    if crate::mobile::touch_ui() {
+        let (r, _) = ui.allocate_exact_size(vec2(12., 16.), egui::Sense::hover());
+        ui.painter()
+            .circle_filled(r.center(), 3., theme::of(ui).col.accent);
+    } else {
+        ui.spinner();
+    }
+}
 
 /// Rama panelu nad stołem.
 pub fn panel_frame(th: &Theme) -> Frame {
@@ -592,7 +615,10 @@ impl Widget for Button<'_> {
         } else {
             0.0
         };
-        let key = self.key.map(|k| keycap_size(ui, k));
+        let key = self
+            .key
+            .filter(|_| !crate::mobile::touch_ui())
+            .map(|k| keycap_size(ui, k));
         let mut w = pad * 2.0 + galley.size().x;
         if icon_w > 0.0 {
             w += icon_w + if self.text.is_empty() { 0.0 } else { 6.0 };
@@ -1306,13 +1332,49 @@ impl<'a> TokenButton<'a> {
 
 /// Pasek zakładek z przesuwanym podkreśleniem. Zwraca indeks klikniętej zakładki.
 pub fn tab_bar(ui: &mut Ui, id: Id, tabs: &[&str], selected: &mut usize) -> Option<usize> {
+    draw_tabs(ui, id, tabs, selected, false)
+}
+
+/// Fit every pilot tab on one line and give the shortest labels a full tap target.
+pub(super) fn full_width_tab_bar(
+    ui: &mut Ui,
+    id: Id,
+    tabs: &[&str],
+    selected: &mut usize,
+) -> Option<usize> {
+    draw_tabs(ui, id, tabs, selected, true)
+}
+
+fn draw_tabs(
+    ui: &mut Ui,
+    id: Id,
+    tabs: &[&str],
+    selected: &mut usize,
+    stretch: bool,
+) -> Option<usize> {
     let th = theme::of(ui);
-    let pad = th.sp.md;
+    let pad = if stretch { 3. } else { th.sp.md };
+    let compact = stretch && ui.available_width() < 65. * tabs.len() as f32;
+    let font = if compact {
+        th.small_strong()
+    } else {
+        th.body_strong()
+    };
     let galleys: Vec<_> = tabs
         .iter()
-        .map(|t| text_galley(ui, t, th.body_strong(), Color32::PLACEHOLDER))
+        .map(|t| text_galley(ui, t, font.clone(), Color32::PLACEHOLDER))
         .collect();
-    let widths: Vec<f32> = galleys.iter().map(|g| g.size().x + pad * 2.0).collect();
+    let mut widths: Vec<f32> = galleys.iter().map(|g| g.size().x + pad * 2.0).collect();
+    if stretch && !widths.is_empty() {
+        for w in &mut widths {
+            *w = w.max(44.);
+        }
+        let spare = (ui.available_width() - widths.iter().sum::<f32>()).max(0.);
+        let extra = spare / widths.len() as f32;
+        for w in &mut widths {
+            *w += extra;
+        }
+    }
     let total: f32 = widths.iter().sum();
     let (rect, _) = ui.allocate_exact_size(vec2(total, th.size.tab_h), Sense::hover());
     let mut clicked = None;
@@ -1378,7 +1440,8 @@ pub fn section<R>(
         default_open,
     );
     let w = ui.available_width();
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, 22.0), Sense::click());
+    let height = if crate::mobile::touch_ui() { 40. } else { 22. };
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, height), Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     if resp.clicked() {
         state.toggle(ui);
@@ -1552,7 +1615,7 @@ pub fn dial_cell_sized(ui: &mut Ui, id: Id, cell: DialCell, size: Vec2) -> Respo
     };
     let gr = Rect::from_center_size(
         rect.center(),
-        Vec2::splat(rect.height() - 6.0 + 2.0 * ht - 1.5 * pt),
+        Vec2::splat(rect.height().min(rect.width()) - 6.0 + 2.0 * ht - 1.5 * pt),
     );
     paint_sym(p, gr, cell.sym, cell.color.gamma_multiply(fade));
     if cell.enabled {

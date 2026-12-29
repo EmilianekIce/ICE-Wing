@@ -2,6 +2,7 @@
 //! pamiętamy obejrzenie karty i wypróbowanie zegara w tej partii.
 use super::{ConsoleState, Marks, Selected, Target};
 use crate::game::practice::{CardLesson, card_lesson};
+use crate::mobile::Page;
 use crate::ui2::console::Tab;
 use icewing_core::{
     GameId,
@@ -14,6 +15,7 @@ use icewing_net::Session;
 #[derive(Default)]
 pub(in crate::ui2) struct Progress {
     table: Option<GameId>,
+    pub(super) hidden: bool,
     read_card: bool,
     tried_clock: bool,
     furthest: f32,
@@ -43,6 +45,7 @@ impl Progress {
         selected: Selected,
         console: &ConsoleState,
         marks: &Marks,
+        page: Option<Page>,
     ) -> Hint {
         let id = s.state().game_id;
         if self.table != Some(id) {
@@ -51,7 +54,7 @@ impl Progress {
                 ..Self::default()
             };
         }
-        let mut hint = self.step(s, selected, console, marks);
+        let mut hint = self.step(s, selected, console, marks, page);
         // Kolejne decyzje bota przeplatają się z decyzjami gracza.
         // Samo czekanie lub zmiana zakładki nie cofa licznika.
         self.furthest = self.furthest.max(hint.progress);
@@ -65,6 +68,7 @@ impl Progress {
         selected: Selected,
         console: &ConsoleState,
         marks: &Marks,
+        page: Option<Page>,
     ) -> Hint {
         use Target::*;
         let st = s.state();
@@ -84,6 +88,16 @@ impl Progress {
             body,
         };
         let shown = |t| marks.get(t).is_some();
+        let mobile = page.is_some();
+        let text = |desktop, touch| if mobile { touch } else { desktop };
+        let open_pilot = || {
+            hint(
+                0.,
+                None,
+                "Open Pilot",
+                "Tap Pilot on the bottom bar to open the controls. Swipe inside the panel to scroll.",
+            )
+        };
         let waiting = || {
             hint(
                 0.,
@@ -97,7 +111,10 @@ impl Progress {
                 1.,
                 None,
                 "Practice complete",
-                "In a match, click cards for optional abilities without a reminder. Import squad accepts YASB links or XWS. History lists saved games. Press J for the log or F1 for controls.",
+                text(
+                    "In a match, click cards for optional abilities without a reminder. Import squad accepts YASB links or XWS. History lists saved games. Press J for the log or F1 for controls.",
+                    "In a match, tap cards for optional abilities without a reminder. Log shows the game journal and dice. Open History in the main menu for saved games.",
+                ),
             );
         }
         let Some((&ship, _)) = st.ships.iter().find(|(_, u)| u.owner == me) else {
@@ -109,7 +126,10 @@ impl Progress {
                 0.,
                 Some(Clock),
                 "Resume the clock",
-                "Click the timer again to resume. In a match this affects both players. Opening a menu leaves the clock running.",
+                text(
+                    "Click the timer again to resume. In a match this affects both players. Opening a menu leaves the clock running.",
+                    "Open the phase at the top and tap the timer to resume. In a match this affects both players.",
+                ),
             );
         }
         // Luke's pilot ability comes before the other player's attack roll.
@@ -125,6 +145,15 @@ impl Progress {
         if let Some(a) = &st.attack {
             if rules::step_player(st) != Some(me) {
                 return waiting();
+            }
+            if mobile && page != Some(Page::Pilot) && !shown(Roll) && !shown(Damage) && !shown(Done)
+            {
+                return hint(
+                    0.,
+                    None,
+                    "Open Combat",
+                    "Tap Combat on the bottom bar to return to the dice and combat controls.",
+                );
             }
             if shown(Damage) {
                 return hint(
@@ -193,13 +222,18 @@ impl Progress {
                 0.05,
                 Some(Ship),
                 "Select your ship",
-                "Scroll over the mat to zoom. Right-drag to rotate, middle-drag to pan. Click your pilot below or the ship on the mat to open its controls.",
+                text(
+                    "Scroll over the mat to zoom. Right-drag to rotate, middle-drag to pan. Click your pilot below or the ship on the mat to open its controls.",
+                    "Use two fingers to zoom or pan. Tap Luke’s ship on the mat or select him in Ships. Hide this guide to see the table. The book opens it again.",
+                ),
             )
         };
         let controls = |tab| {
             if selected.ship() != Some(ship) {
                 Some(select())
-            } else if console.collapsed {
+            } else if mobile && page != Some(Page::Pilot) {
+                Some(open_pilot())
+            } else if console.collapsed && (!mobile || shown(Expand)) {
                 Some(hint(
                     0.14,
                     Some(Expand),
@@ -245,30 +279,46 @@ impl Progress {
                         0.26,
                         Some(NextPhase),
                         "Confirm your dial",
-                        "Click Next phase at the top or press Enter. Once both players confirm, the app rolls for first player. Your dial stays hidden.",
+                        text(
+                            "Click Next phase at the top or press Enter. Once both players confirm, the app rolls for first player. Your dial stays hidden.",
+                            "Tap Next phase at the top. Once both players confirm, the app rolls for first player. Your dial stays hidden.",
+                        ),
                     );
                 }
-                if let Some(h) = controls(Tab::Fly) {
+                if mobile {
+                    if selected.ship() != Some(ship) {
+                        return select();
+                    }
+                } else if let Some(h) = controls(Tab::Fly) {
                     return h;
                 }
                 if shown(Read) {
                     self.read_card = true;
                 }
                 if dial.is_none() && !self.read_card {
-                    if shown(CardHandle) {
+                    if shown(CardHandle) || (mobile && page != Some(Page::Cards)) {
                         return hint(
                             0.1,
                             Some(CardHandle),
                             "Show the cards",
-                            "Click the arrow on the right or press C to open your pilot’s cards.",
+                            text(
+                                "Click the arrow on the right or press C to open your pilot’s cards.",
+                                "Tap Cards on the bottom bar to open your pilot’s cards.",
+                            ),
                         );
                     }
                     return hint(
                         0.12,
                         Some(Card),
                         "Read your pilot card",
-                        "Hover over Luke’s card on the right to read it. The word “may” means you choose. To use the ability, click the card at the right moment.",
+                        text(
+                            "Hover over Luke’s card on the right to read it. The word “may” means you choose. To use the ability, click the card at the right moment.",
+                            "Hold Luke’s pilot card to read it. The word “may” means you choose. Tap the card at the right moment to use its ability.",
+                        ),
                     );
+                }
+                if mobile && let Some(h) = controls(Tab::Fly) {
+                    return h;
                 }
                 if dial.is_some() {
                     return hint(
@@ -285,11 +335,14 @@ impl Progress {
                     "In Fly, click the straight arrow on row 1. This sets your dial without moving the ship. The app won’t preview its final position.",
                 )
             }
-            Phase::System if !self.tried_clock && shown(Clock) => hint(
+            Phase::System if !self.tried_clock && (shown(Clock) || mobile) => hint(
                 0.3,
                 Some(Clock),
                 "Pause the clock",
-                "Click the timer at the top. It started when both players confirmed their dials. You can pause it while you check a card.",
+                text(
+                    "Click the timer at the top. It started when both players confirmed their dials. You can pause it while you check a card.",
+                    "Open the phase at the top and tap the timer to pause the game. It started when both players confirmed their dials.",
+                ),
             ),
             Phase::System => hint(
                 0.34,
@@ -314,7 +367,10 @@ impl Progress {
                         0.56,
                         Some(NextPhase),
                         "Move on to combat",
-                        "Click Next phase. Before moving on, you can undo a reversible action with Ctrl+Z. Hover over disabled buttons to see why they’re blocked.",
+                        text(
+                            "Click Next phase. Before moving on, you can undo a reversible action with Ctrl+Z. Hover over disabled buttons to see why they’re blocked.",
+                            "Tap Next phase to move on. Before you do, you can undo a reversible action from Tools.",
+                        ),
                     );
                 }
                 let needs_action = rules::action_required(st) == Some(ship);
@@ -326,7 +382,10 @@ impl Progress {
                         0.36,
                         None,
                         "Watch the queue",
-                        "The bot moves first. The queue on the left shows the active ship. Your controls change when it’s your turn.",
+                        text(
+                            "The bot moves first. The queue on the left shows the active ship. Your controls change when it’s your turn.",
+                            "The bot moves first. Ships shows the queue. Your controls change when it’s your turn.",
+                        ),
                     );
                 }
                 if let Some(h) = controls(Tab::Fly) {
@@ -353,7 +412,10 @@ impl Progress {
                         0.5,
                         None,
                         "Finish or cancel",
-                        "Complete your choice or press Esc to return to the action bar. You can skip the action there.",
+                        text(
+                            "Complete your choice or press Esc to return to the action bar. You can skip the action there.",
+                            "Complete your choice or cancel it to return to the action bar. You can skip the action there.",
+                        ),
                     );
                 }
                 if shown(Execute) {
@@ -389,7 +451,10 @@ impl Progress {
                         0.67,
                         Some(Defender),
                         "Choose a target",
-                        "Only after you choose a weapon does the app list legal targets, range and obstruction. Click the target row or the enemy ship. Esc cancels.",
+                        text(
+                            "Only after you choose a weapon does the app list legal targets, range and obstruction. Click the target row or the enemy ship. Esc cancels.",
+                            "Choosing a weapon shows legal targets, range and obstruction. Tap the target row or the enemy ship.",
+                        ),
                     );
                 }
                 if let Some(h) = controls(Tab::Attack) {
@@ -416,20 +481,28 @@ impl Progress {
 }
 
 pub(super) fn card_hint(lesson: CardLesson, selected: bool, marks: &Marks) -> Hint {
+    let mobile = crate::mobile::touch_ui();
+    let text = |desktop, touch| if mobile { touch } else { desktop };
     let (progress, stage, target, title, body) = match lesson {
         CardLesson::OpenFoils(i) => (
             0.38,
             "ACTIVATION",
             Target::Upgrade(i),
             "Click a card to use it",
-            "Before revealing your dial, click Servomotor S-foils on the right. The card flips to Open and your primary attack gets its full dice back.",
+            text(
+                "Before revealing your dial, click Servomotor S-foils on the right. The card flips to Open and your primary attack gets its full dice back.",
+                "Before revealing your dial, tap Servomotor S-foils in Cards. The card flips to Open and your primary attack gets its full dice back.",
+            ),
         ),
         CardLesson::HeightenedPerception(i) => (
             0.58,
             "ENGAGEMENT",
             Target::Upgrade(i),
             "Spend Force with a card",
-            "At the start of combat, click Heightened Perception. The card spends 1 Force for you. Look for initiative 7 in the queue on the left.",
+            text(
+                "At the start of combat, click Heightened Perception. The card spends 1 Force for you. Look for initiative 7 in the queue on the left.",
+                "At the start of combat, tap Heightened Perception. The card spends 1 Force for you. Open Ships to see initiative 7 in the queue.",
+            ),
         ),
         CardLesson::RecoverForce => (
             0.82,
@@ -450,29 +523,45 @@ pub(super) fn card_hint(lesson: CardLesson, selected: bool, marks: &Marks) -> Hi
         return hint(
             Some(Target::Ship),
             "Select Luke",
-            "Click Luke’s ship strip below to get back to his cards.",
+            text(
+                "Click Luke’s ship strip below to get back to his cards.",
+                "Open Ships and select Luke to get back to his cards.",
+            ),
         );
     }
     if marks.get(Target::CardHandle).is_some() {
         return hint(
             Some(Target::CardHandle),
             "Show the cards",
-            "Click the arrow on the right or press C to open Luke’s cards.",
+            text(
+                "Click the arrow on the right or press C to open Luke’s cards.",
+                "Tap Cards on the bottom bar to open Luke’s cards.",
+            ),
         );
     }
     if marks.get(target).is_none_or(|rect| rect.height() < 12.) {
         return hint(
             None,
             "Scroll through your cards",
-            match lesson {
-                CardLesson::RecoverForce => {
-                    "Scroll up in the right panel to find Luke’s pilot card."
+            if mobile {
+                match lesson {
+                    CardLesson::RecoverForce => "Swipe down in Cards to find Luke’s pilot card.",
+                    CardLesson::OpenFoils(_) => "Swipe up in Cards to find Servomotor S-foils.",
+                    CardLesson::HeightenedPerception(_) => {
+                        "Swipe up in Cards to find Heightened Perception."
+                    }
                 }
-                CardLesson::OpenFoils(_) => {
-                    "Scroll through the right panel to find Servomotor S-foils below Luke’s pilot card."
-                }
-                CardLesson::HeightenedPerception(_) => {
-                    "Scroll through the right panel to find Heightened Perception below Luke’s pilot card."
+            } else {
+                match lesson {
+                    CardLesson::RecoverForce => {
+                        "Scroll up in the right panel to find Luke’s pilot card."
+                    }
+                    CardLesson::OpenFoils(_) => {
+                        "Scroll through the right panel to find Servomotor S-foils below Luke’s pilot card."
+                    }
+                    CardLesson::HeightenedPerception(_) => {
+                        "Scroll through the right panel to find Heightened Perception below Luke’s pilot card."
+                    }
                 }
             },
         );

@@ -1,4 +1,4 @@
-# ICE-Wing in a desktop browser
+# ICE-Wing in a browser
 
 The browser runs the same Rust client as Windows and Linux. It uses WebAssembly, WebGPU or WebGL 2, Web Audio and the usual ICE-Wing invite codes.
 
@@ -8,7 +8,7 @@ Reload the game to get the 0.7.1 tutorial. Choose **Tutorial** on the launch pag
 
 ## Play
 
-[Play on icewing.net](https://icewing.net/play/) or open the [local preview](http://127.0.0.1:8765/play/) while it is running. Use a current desktop browser with WebGPU or WebGL 2, a keyboard and a mouse or trackpad. The first launch checks the graphics adapter before downloading the program. A phone or a touch-only device should stop on the welcome screen. The input check is a convenience and cannot verify physical hardware.
+[Play on icewing.net](https://icewing.net/play/) or open the [local preview](http://127.0.0.1:8765/play/) while it is running. Use a current browser with WebGPU or WebGL 2. The launcher checks the graphics adapter before downloading the program. The touch interface and public device filter are available in the local preview and [Android APK](android.md). The published 0.8.4 site predates them.
 
 Choose a mode directly on `/play/` or press **Enter** to open the main menu. Enter a name when prompted.
 
@@ -17,6 +17,22 @@ Choose a mode directly on `/play/` or press **Enter** to open the main menu. Ent
 - [**Play with a bot**](solo.md) lets you choose the opponent's squad and difficulty. Click **Start game** to open the table.
 
 Choose **History** in the header to replay a local match as host or guest. **Continue** at the bottom of the main menu resumes your latest unfinished game as host or against a bot. For older games use **History → Continue**. Guests rejoin with the host's current invitation.
+
+### Touch controls
+
+The preview opens in touch mode on Android and iOS, including tablets. On a PC use **Settings → Touch layout** before launch to choose the same interface. Choosing this layout on a computer does not change how other players see the device.
+
+- Tap a ship to select it. **Prev** and **Next** cycle through your own ships. **Focus** centers the selected ship. Use **Fit** for the whole table, **−** and **+** for zoom. Move two fingers to pan and pinch to zoom. After deployment, swipe with one finger to pan.
+- During deployment, drag the ship or select it, tap **Place** and tap the new center of its base. Tap **Place ×** to cancel. The same formation snap and placement rules apply to both methods.
+- **Ships** shows both squads and the queue. **Pilot** opens the selected ship’s console. **Combat** keeps the usual dice and manual **Done** steps. **Cards** lists the selected ship’s cards. Tap the name to read the text and image, or **Use** to activate a card. **Log** shows messages and recent rolls.
+- **Expand** enlarges the pilot, combat or card panel. **Split** restores the table alongside it. **Table** closes the current panel. In landscape the panel opens on the side when space allows. Selecting a target for an attack or action temporarily clears the panel from the table.
+- Tap the phase for match details and the clock. **Tools** includes rotation, view controls, Undo and Cancel. **Point** works like Alt. **Shift** disables formation snap and selects the alternate attack line. Tap these switches again to turn them off.
+- Tap a text field for the English ICE-Wing keyboard. Use **123** for symbols, double-tap Shift for capitals or hold Backspace to erase. **Apply** confirms the edit and **Cancel** discards it. **Paste** reads the clipboard on request. **System** opens your device keyboard for this edit.
+- In **Play Public**, choose **All players** or **Exclude phones** for Quick match, Public games and Host public game. Both players' filters must match before an offer or table appears. The filter uses the other client's reported device type. It covers the APK and detected mobile browsers, including tablets. Some browsers hide the device type in desktop mode. Older clients count as desktop with All players. Changing the filter restarts the search. Private invitations are unaffected.
+
+The touch layout always shows final positions and roll results immediately. It skips 3D dice, flight effects and interface transitions. It preserves sound, manual choices, match timing and the animation settings used by the desktop layout.
+
+On touch devices **Auto** starts at Low with a 600p pixel budget on accelerated graphics. If sustained frame times are too long, it steps down to Low at 540p, then Potato at 480p and 432p. The interface keeps its size. Low and Potato use a 1024-pixel mat. Ship textures are capped at 256 pixels in touch mode. Cards keep their original resolution. The client can try a higher step again after a stable interval. Use the graphics settings to inspect the actual renderer, resolution and frame rate.
 
 ### Connection and settings
 
@@ -77,11 +93,11 @@ The [project presentation](https://icewing.net/) is the home page. The game and 
 
 The home page links directly to [adaptive bots](https://icewing.net/#solo), [matchmaking](https://icewing.net/#online) and the [live observer](https://icewing.net/#spectate). Compare all five difficulty levels, switch camera views of the same engagement and step through a match from planning to the final dice statistics. The camera examples come from a paused local replay. A shared observer link only shows live play.
 
-The opening scene has two actions. **Download** takes you to the platform choices and **Play in browser** opens the game. The gameplay video is in the **Gameplay** section. The header has a **Page motion** switch on desktop and mobile. The presentation remembers this choice separately from the game settings. The system preference for reduced motion disables animation and hides the switch.
+The opening scene has two actions. **Download** takes you to the platform choices and **Play in browser** opens the game. The gameplay video is in the **Gameplay** section. Mobile browsers use static illustrations, skip the flyby models and wait for you to play the video. Desktop browsers have a **Page motion** switch in the header. The presentation remembers this choice separately from the game settings. The system preference for reduced motion disables animation and hides the switch.
 
-The opening uses one formation throughout. The browser selects a wide, square or portrait sky. Mouse movement changes the viewing angle slightly. Scroll to bank the formation and accelerate towards the horizon. Scrolling back reverses the flight. The opening animation pauses off screen. Farther down the page, scrolling turns the ships and steps through three views of an engagement. Selecting a camera view manually keeps that view for the rest of the visit.
+With motion enabled, the opening uses one formation throughout. The browser selects a wide, square or portrait sky. Mouse movement changes the viewing angle slightly. Scroll to bank the formation and accelerate towards the horizon. Scrolling back reverses the flight. The opening animation pauses off screen. Farther down the page, scrolling turns the ships and steps through three views of an engagement. Selecting a camera view manually keeps that view for the rest of the visit.
 
-The solo and matchmaking scenes use WebGL 2 to rotate the Vulture and the TIE interceptors. The browser loads their meshes and textures from the active game pack as the scenes approach the viewport. The illustrations remain available with reduced motion, an unavailable WebGL context or missing assets. A presentation-only refresh reads the pack name from the launcher under `play/`, so old pack directories can coexist with the current one. A standalone copy without a launcher uses illustrations.
+With motion enabled, the solo and matchmaking scenes use WebGL 2 to rotate the Vulture and the TIE interceptors. The browser loads their meshes and textures from the active game pack as the scenes approach the viewport. The illustrations remain available with reduced motion, an unavailable WebGL context or missing assets. A presentation-only refresh reads the pack name from the launcher under `play/`, so old pack directories can coexist with the current one. A standalone copy without a launcher uses illustrations.
 
 `stage_launcher` in `web/build.py` writes `play/index.html`. The `stage_landing` step writes the root page and the redirect, keeping the styles, scripts, screenshots, video and practice squads under `about/`. After building the new layout once, run these commands from the repository root to refresh just the presentation.
 
@@ -165,6 +181,8 @@ Before publishing, include the matching source, notices and applicable asset per
 
 ## Checks
 
+For the in-game keyboard, run `python web/test_keyboard.py --site dist/mobile-web` with Playwright and a desktop Chromium browser installed. Supply `--executable` to select an installed Chromium binary. The test uses two real window sizes, selects the touch layout, checks that the canvas stays put and verifies Apply, Cancel and field isolation.
+
 ```sh
 cargo clippy --locked -p icewing-app --target wasm32-unknown-unknown --features webgpu --profile web -- -D warnings
 cargo clippy --locked -p icewing-app --target wasm32-unknown-unknown --features webgl2 --profile web -- -D warnings
@@ -177,7 +195,7 @@ python web/smoke.py --site dist/web --renderer webgpu
 python web/smoke.py --site dist/web --renderer webgl2
 ```
 
-For a replay with ship models, add `--save path/to/synthetic.icesave --expect-ships` to each smoke test. The tests use two simulated touch devices and a fresh Chromium profile with software graphics. They exercise input, interface audio, graphics selection, local settings and the optional replay window. They do not measure hardware frame rates.
+For a replay with ship models, add `--save path/to/synthetic.icesave --expect-ships` to each smoke test. The desktop tests use a fresh Chromium profile with software graphics. They exercise input, interface audio, graphics selection, local settings and the optional replay window. They do not measure hardware frame rates. Follow the [physical device checks](android.md#checks-on-real-hardware) separately for touch, text entry and mobile performance.
 
 To measure software rendering, use a synthetic save with the first pilot from each squad still on the table at the last event. Run each test on its own. The benchmark verifies SwiftShader and checks for visible camera motion before timing three six-second runs per scene. It measures the intervals between game draws in WebGL 2 or canvas texture acquisitions in WebGPU. These timings do not include presentation on a physical display.
 

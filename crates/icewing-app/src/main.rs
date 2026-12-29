@@ -18,6 +18,7 @@ mod data_update;
 mod game;
 mod hud;
 mod media;
+mod mobile;
 mod pack;
 #[cfg(feature = "portable")]
 mod portable;
@@ -248,8 +249,17 @@ fn main() -> ExitCode {
         });
 
     let mut app = App::new();
+    app.init_resource::<mobile::Controls>();
     #[cfg(target_arch = "wasm32")]
-    app.add_systems(Last, web::ready);
+    {
+        app.add_systems(Last, web::ready);
+        if mobile::touch_ui() {
+            app.add_systems(
+                PreUpdate,
+                mobile::touch_input.after(bevy_egui::EguiPreUpdateSet::BeginPass),
+            );
+        }
+    }
     #[cfg(any(windows, target_os = "linux"))]
     app.add_systems(PreUpdate, app_icon::set_window_icon);
     if args.view_only() {

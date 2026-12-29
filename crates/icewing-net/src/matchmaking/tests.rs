@@ -23,10 +23,72 @@ fn client<'a>(ep: &'a Endpoint, state: &'a Shared, kind: Kind, name: &str) -> Qu
         endpoint: ep,
         state,
         kind,
+        preferences: Preferences::default(),
         name: name.into(),
         data: [1; 32],
         guest: key(7),
     }
+}
+
+#[test]
+fn both_players_must_accept_the_other_device() {
+    let desktop = Preferences::default();
+    let desktop_only = Preferences {
+        opponents: Opponents::ExcludePhones,
+        ..desktop
+    };
+    let phone = Preferences {
+        is_phone: true,
+        ..desktop
+    };
+    let phone_seeking_desktop = Preferences {
+        is_phone: true,
+        ..desktop_only
+    };
+    for (a, b, allowed) in [
+        (desktop, desktop, true),
+        (desktop, desktop_only, true),
+        (desktop, phone, true),
+        (desktop, phone_seeking_desktop, true),
+        (desktop_only, desktop_only, true),
+        (desktop_only, phone, false),
+        (desktop_only, phone_seeking_desktop, false),
+        (phone, phone, true),
+        (phone, phone_seeking_desktop, false),
+        (phone_seeking_desktop, phone_seeking_desktop, false),
+    ] {
+        assert_eq!(a.compatible(b), allowed);
+        assert_eq!(b.compatible(a), allowed);
+    }
+}
+
+#[tokio::test]
+async fn excluded_phone_never_creates_a_table_or_offer_even_when_dialed_directly() {
+    timeout(Duration::from_secs(10), async {
+        let (ep1, ep2) = tokio::join!(local(), local());
+        for (one, two) in [
+            (Kind::Quick, Kind::Quick),
+            (Kind::Browse, Kind::Host),
+            (Kind::Host, Kind::Browse),
+        ] {
+            let (s1, s2) = (Shared::default(), Shared::default());
+            let mut a = client(&ep1, &s1, one, "Aurora");
+            let mut b = client(&ep2, &s2, two, "Zenith");
+            a.preferences.is_phone = true;
+            b.preferences.opponents = Opponents::ExcludePhones;
+            assert_eq!(a.topic(), b.topic());
+            assert!(matches!(dial(&a, &b).await, (None, None)));
+            assert!(matches!(dial(&b, &a).await, (None, None)));
+            for state in [s1, s2] {
+                let state = state.lock().unwrap();
+                assert!(state.tables.is_empty() && state.contacts.is_empty());
+                assert!(!state.reserved && state.offer.is_none() && state.event.is_none());
+                assert_eq!(state.generation, 0);
+            }
+        }
+    })
+    .await
+    .unwrap();
 }
 
 fn ui(queue: &Queue<'_>) -> Matchmaker {
@@ -100,7 +162,8 @@ async fn quick_and_public_tables_accept_both_directions_and_strip_ip() {
             (Kind::Host, Kind::Browse),
         ] {
             let (s1, s2) = (Shared::default(), Shared::default());
-            let a = client(&ep1, &s1, one, "Aurora");
+            let mut a = client(&ep1, &s1, one, "Aurora");
+            a.preferences.is_phone = true;
             let b = client(&ep2, &s2, two, "Zenith");
             let (u1, u2) = (ui(&a), ui(&b));
             let (left, right) = tokio::select! {

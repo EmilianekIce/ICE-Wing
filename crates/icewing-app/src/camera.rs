@@ -152,6 +152,18 @@ fn top_view_distance() -> f32 {
     MAT_SIZE_MM * 1.1 / 2.0 / (FOV_Y / 2.0).tan()
 }
 
+/// Fit in CSS pixels, including ships waiting just outside the mat. In
+/// landscape the camera controls are beside the table instead of below it.
+fn touch_table_fit(aspect: f32, css_height: f32) -> f32 {
+    let height = css_height.max(250.);
+    let available = if aspect > 1. && (aspect - 1.) * height > 32. {
+        1. - 104. / height
+    } else {
+        (1. - 208. / height) * 0.84
+    };
+    aspect.min(available).max(0.30)
+}
+
 pub struct OrbitCameraPlugin;
 
 impl Plugin for OrbitCameraPlugin {
@@ -306,11 +318,66 @@ fn orbit_input(
     settings: Res<AppSettings>,
     game: Res<Game>,
     mut input: Local<CameraInput>,
+    touch: Option<ResMut<crate::mobile::Controls>>,
+    mut seat: Local<Option<(bool, u32, u32)>>,
     mut cams: Query<(Entity, &mut OrbitCamera, &Camera, &GlobalTransform)>,
 ) {
     let Ok((entity, mut cam, camera, transform)) = cams.single_mut() else {
         return;
     };
+    if crate::mobile::touch_ui()
+        && let Some(mut c) = touch
+    {
+        let guest = game
+            .session
+            .as_ref()
+            .is_some_and(|s| s.me() == PlayerId::Guest);
+        let dims = (
+            guest,
+            window.width().round() as u32,
+            window.height().round() as u32,
+        );
+        let rotate = seat.is_none_or(|old| old.0 != guest || (old.1 > old.2) != (dims.1 > dims.2));
+        *seat = Some(dims);
+        if std::mem::take(&mut c.reset) || rotate {
+            let mut view = OrbitCamera::seat_view(true, guest);
+            #[cfg(target_arch = "wasm32")]
+            let height = crate::web::display_height() / window.scale_factor();
+            #[cfg(not(target_arch = "wasm32"))]
+            let height = window.height();
+            let visible = touch_table_fit(window.width() / window.height().max(1.), height);
+            view.distance = (top_view_distance() / visible).min(MAX_DISTANCE);
+            *cam = view;
+            *input = CameraInput::default();
+            commands.entity(entity).remove::<FocusFly>();
+        }
+        let pan = std::mem::take(&mut c.pan);
+        let pinch = std::mem::take(&mut c.pinch);
+        let orbit = std::mem::take(&mut c.orbit);
+        let zoom = std::mem::take(&mut c.log_zoom);
+        if pan != Vec2::ZERO || orbit != Vec2::ZERO || zoom != 0. {
+            commands.entity(entity).remove::<FocusFly>();
+            let mut view = *cam;
+            view.heading += orbit.x;
+            view.pitch += orbit.y;
+            let mm = 2. * view.distance * (FOV_Y / 2.).tan() / window.height().max(1.);
+            view.pan(Vec2::new(-pan.x, pan.y) * mm);
+            let anchor = if pinch {
+                cursor_on_table(&window, camera, transform).map(|p| p.1)
+            } else {
+                None
+            };
+            view.zoom_to(
+                (view.distance * (-zoom).exp()).clamp(MIN_DISTANCE, MAX_DISTANCE),
+                anchor,
+            );
+            view.focus = view
+                .focus
+                .clamp(Vec3::splat(-MAT_SIZE_MM), Vec3::splat(MAT_SIZE_MM));
+            view.clamp();
+            *cam = view;
+        }
+    }
     let tts = settings.camera_controls == CameraControls::Tts;
     let pointer_free = window.focused && !egui_input.wants_pointer_input();
     let keyboard_free = window.focused
@@ -487,6 +554,17 @@ mod tests {
         ));
         // Wygładzanie `cubic_out`: w połowie czasu dalej niż w połowie drogi.
         assert!(fly_point(&f(0.25), ease).x > 50.0);
+    }
+
+    #[test]
+    fn touch_default_view_fits_table_and_allows_for_controls() {
+        for (w, h) in [(360., 740.), (600., 876.), (600., 1005.), (760., 360.)] {
+            let mat = h * touch_table_fit(w / h, h) / 1.1;
+            assert!(mat <= w && mat <= h - 96.);
+            if w < h {
+                assert!(h * 0.5 + mat * 0.64 <= h - 96.);
+            }
+        }
     }
 
     #[test]

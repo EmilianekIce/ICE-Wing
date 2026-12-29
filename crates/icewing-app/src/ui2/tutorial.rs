@@ -14,6 +14,7 @@ use super::{console::ConsoleState, layout, selection::Selected, theme};
 use crate::camera::OrbitCamera;
 use crate::data_update::AppSettings;
 use crate::game::{Game, GameCmd, GameInbox, TOAST_SECONDS, Toast};
+use crate::mobile::{Controls, touch_ui};
 use crate::practice_window::{self, Standalone};
 use lessons::{Hint, Progress};
 
@@ -139,6 +140,28 @@ fn welcome(ctx: &egui::Context) -> Option<bool> {
     let id = Id::new("tutorial_welcome");
     let th = theme::get();
     let response = modal(id, None).show(ctx, |ui| {
+        if touch_ui() {
+            let width = (ctx.content_rect().width() - 48.).clamp(210., 436.);
+            ui.set_width(width);
+            ui.label(RichText::new("Welcome to ICE-Wing").font(th.font_strong(20.)).color(th.col.shield));
+            let height = (ctx.content_rect().height() - 162.).max(60.);
+            egui::ScrollArea::vertical().max_height(height).show(ui, |ui| {
+                ui.label(RichText::new("Try a practice round?").font(th.heading()));
+                ui.label("Fly Luke’s X-wing, tap cards and roll dice against a bot. You can leave at any time. Practice games aren’t saved.");
+                w::muted(ui, "You can also open Tutorial from either menu.");
+            });
+            let mut answer = None;
+            ui.horizontal(|ui| {
+                let half = (width - ui.spacing().item_spacing.x) * 0.5;
+                for (start, title) in [(true, "Start tutorial"), (false, "Play now")] {
+                    let kind = if start { Kind::Primary } else { Kind::Secondary };
+                    if ui.add(button(kind, title).min_width(half)).clicked() {
+                        answer = Some(start);
+                    }
+                }
+            });
+            return answer;
+        }
         let width = (ctx.content_rect().width() - 64.).clamp(210., 436.);
         ui.set_width(width);
         ui.add_space(th.sp.sm);
@@ -242,12 +265,14 @@ pub(super) fn begin(mut contexts: EguiContexts, game: Res<Game>) -> Result {
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn coach(
     mut contexts: EguiContexts,
     game: Res<Game>,
     selected: Res<Selected>,
     console: Res<ConsoleState>,
     layout: Res<layout::Layout>,
+    controls: Res<Controls>,
     mut overlays: ResMut<Overlays>,
     mut progress: Local<Progress>,
 ) -> Result {
@@ -272,11 +297,20 @@ pub(super) fn coach(
     let marks = ctx
         .data_mut(|d| d.remove_temp::<Marks>(Id::new("practice_targets")))
         .unwrap_or_default();
-    let hint = progress.guide(s, *selected, &console, &marks);
-    if let Some(rect) = hint.target.and_then(|t| marks.get(t)) {
+    let page = touch_ui().then_some(controls.page);
+    let hint = progress.guide(s, *selected, &console, &marks, page);
+    let target = hint.target.and_then(|t| marks.get(t));
+    if let Some(rect) = target
+        && !progress.hidden
+    {
         outline(ctx, rect);
     }
-    if panel(ctx, &layout, hint) {
+    let quit = if touch_ui() {
+        touch_panel(ctx, hint, target, &mut progress.hidden)
+    } else {
+        panel(ctx, &layout, hint)
+    };
+    if quit {
         overlays.tutorial = Tutorial::Exit;
     }
     Ok(())
@@ -323,6 +357,9 @@ pub(super) const PANEL_W: f32 = 284.;
 /// Na małym ekranie powiększenie karty może zasłonić końcówki wierszy
 /// wskazówki. Mieść je między panelem a dokiem, póki karta pozostaje czytelna.
 pub(super) fn zoom_area(layout: &layout::Layout) -> Rect {
+    if touch_ui() {
+        return layout.screen;
+    }
     let mut room = layout.screen;
     room.min.x = layout.center.left() + PANEL_W;
     room.max.x = layout.card_dock.left();
@@ -331,6 +368,104 @@ pub(super) fn zoom_area(layout: &layout::Layout) -> Rect {
     } else {
         layout.screen
     }
+}
+
+// Fit between the two persistent bars. Prefer a corner clear of the current
+// target. A collapsed coach never opens on its own when a lesson changes.
+fn touch_rect(screen: Rect, target: Option<Rect>, hidden: bool) -> Rect {
+    let room = screen.shrink2(vec2(6., 54.));
+    let size = if hidden {
+        vec2(44., 44.)
+    } else {
+        vec2(
+            room.width().min(348.),
+            (room.height() * 0.66).clamp(130., 194.),
+        )
+    };
+    let corners = [
+        room.left_top(),
+        room.right_top() - vec2(size.x, 0.),
+        room.left_bottom() - vec2(0., size.y),
+        room.right_bottom() - size,
+    ];
+    let rects = corners.map(|pos| Rect::from_min_size(pos, size));
+    rects
+        .into_iter()
+        .find(|r| target.is_none_or(|t| !r.intersects(t.expand(5.))))
+        .unwrap_or(rects[0])
+}
+
+fn touch_panel(ctx: &egui::Context, hint: Hint, target: Option<Rect>, hidden: &mut bool) -> bool {
+    let th = theme::get();
+    let rect = touch_rect(ctx.content_rect(), target, *hidden);
+    let mut quit = false;
+    egui::Area::new(Id::new(("touch_tutorial", *hidden)))
+        .order(egui::Order::Foreground)
+        .fixed_pos(rect.min)
+        .show(ctx, |ui| {
+            if *hidden {
+                if ui
+                    .add(
+                        button(Kind::Secondary, "")
+                            .glyph(Glyph::Book)
+                            .min_width(44.),
+                    )
+                    .clicked()
+                {
+                    *hidden = false;
+                }
+                return;
+            }
+            let frame = w::panel_frame(th)
+                .inner_margin(egui::Margin::same(7))
+                .stroke(egui::Stroke::new(1., th.col.shield));
+            let inner = rect.size() - frame.total_margin().sum();
+            frame.show(ui, |ui| {
+                ui.set_width(inner.x);
+                ui.spacing_mut().item_spacing.y = 3.;
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(hint.stage)
+                            .font(th.small_strong())
+                            .color(th.col.shield),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let (kind, title) = if hint.finished() {
+                            (Kind::Primary, "Finish")
+                        } else {
+                            (Kind::Secondary, "Exit")
+                        };
+                        quit = ui.add(button(kind, title).small().min_width(54.)).clicked();
+                        if ui
+                            .add(button(Kind::Ghost, "Hide").small().min_width(54.))
+                            .clicked()
+                        {
+                            *hidden = true;
+                        }
+                    });
+                });
+                let (_, track) = ui.allocate_space(vec2(inner.x, 3.));
+                ui.painter().rect_filled(track, 2., th.col.border);
+                let mut filled = track;
+                filled.set_width(inner.x * hint.progress);
+                ui.painter().rect_filled(filled, 2., th.col.shield);
+                let height = (inner.y - 52.).max(40.);
+                egui::ScrollArea::vertical()
+                    .id_salt(hint.title)
+                    .auto_shrink([false, true])
+                    .min_scrolled_height(height)
+                    .max_height(height)
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(hint.title.replace("Click", "Tap"))
+                                .font(th.font_strong(16.)),
+                        );
+                        let body = hint.body.replace("Click", "Tap").replace("click", "tap");
+                        ui.label(RichText::new(body).font(th.body()).color(th.col.text_muted));
+                    });
+            });
+        });
+    quit
 }
 
 fn panel(ctx: &egui::Context, layout: &layout::Layout, hint: Hint) -> bool {

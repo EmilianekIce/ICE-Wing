@@ -172,6 +172,7 @@ pub fn squad_ui(
     mut select: ResMut<SelectGameShip>,
     mut cards: ResMut<CardsUi>,
     mut console: ResMut<ConsoleState>,
+    controls: Option<ResMut<crate::mobile::Controls>>,
     mut last_tab: Local<(Option<ObjectId>, f32)>,
 ) -> Result {
     let Some(s) = game.session.as_ref() else {
@@ -182,6 +183,13 @@ pub fn squad_ui(
     if !theme::fonts_ready(&ctx) {
         return Ok(());
     }
+    if !layout.squad_tabs.is_positive() {
+        if crate::mobile::touch_ui() {
+            cards.pinned_lost = None;
+        }
+        return Ok(());
+    }
+    let touch = crate::mobile::touch_ui();
     let st = s.state();
     let me = s.me();
     let current = selection::current_ship(&select, *selected);
@@ -260,7 +268,9 @@ pub fn squad_ui(
     let own_lost = lost_ships(st, me).collect::<Vec<_>>();
     let own_count = own.len() + own_lost.len();
     let mut rect = layout.squad_tabs;
-    if current.is_some_and(|id| st.ship(id).is_some() && can_collapse(st, id)) {
+    if !crate::mobile::touch_ui()
+        && current.is_some_and(|id| st.ship(id).is_some() && can_collapse(st, id))
+    {
         let (tabs, toggle) = split_tabs(rect);
         console_toggle(&ctx, toggle, &mut console.collapsed);
         rect = tabs;
@@ -268,7 +278,7 @@ pub fn squad_ui(
     if cards.own_open && own_count != 0 {
         let gap = TAB_GAP;
         let n = own_count as f32;
-        let tab_w = tab_width(rect.width(), own_count);
+        let tab_w = tab_width(rect.width(), own_count).max(if touch { 132. } else { TAB_MIN_W });
         let focus = *last_tab != (current, rect.width());
         *last_tab = (current, rect.width());
         area(&ctx, "ui2_squad_tabs", rect, |ui| {
@@ -307,7 +317,7 @@ pub fn squad_ui(
                             shield: sx.shields,
                             tokens: &icons(&tokens),
                             crits,
-                            key: (pos < 8).then(|| pos as u8 + 1),
+                            key: (!touch && pos < 8).then(|| pos as u8 + 1),
                             dial_set: (st.phase == Phase::Planning)
                                 .then(|| st.dials.contains_key(&id)),
                             selected: current == Some(id),
@@ -335,9 +345,10 @@ pub fn squad_ui(
         let rect = layout.opp_strip;
         let gap = th.sp.sm;
         let n = (opp.len() + opp_lost.len()) as f32;
-        let btn = th.size.control_h + gap;
-        let plate_w = ((rect.width() - btn - gap * (n - 1.0)) / n).clamp(PLATE_MIN_W, PLATE_MAX_W);
-        let total = if cards.opp_open {
+        let btn = if touch { 0. } else { th.size.control_h + gap };
+        let min = if touch { 132. } else { PLATE_MIN_W };
+        let plate_w = ((rect.width() - btn - gap * (n - 1.0)) / n).clamp(min, PLATE_MAX_W);
+        let total = if touch || cards.opp_open {
             btn + n * plate_w + (n - 1.0) * gap
         } else {
             btn
@@ -350,58 +361,62 @@ pub fn squad_ui(
         area(&ctx, "ui2_opp_strip", r, |ui| {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
-                ui.vertical(|ui| {
-                    ui.add_space(4.0);
-                    let (glyph, tip) = if cards.opp_open {
-                        (Glyph::ChevronUp, crate::text::HIDE_OPP_SQUAD)
-                    } else {
-                        (Glyph::ChevronDown, crate::text::SHOW_OPP_SQUAD)
-                    };
-                    toggle = w::icon_button(ui, glyph, tip).clicked();
-                });
-                if !cards.opp_open {
-                    return;
+                if !touch {
+                    ui.vertical(|ui| {
+                        ui.add_space(4.0);
+                        let (glyph, tip) = if cards.opp_open {
+                            (Glyph::ChevronUp, crate::text::HIDE_OPP_SQUAD)
+                        } else {
+                            (Glyph::ChevronDown, crate::text::SHOW_OPP_SQUAD)
+                        };
+                        toggle = w::icon_button(ui, glyph, tip).clicked();
+                    });
+                    if !cards.opp_open {
+                        return;
+                    }
                 }
                 ui.spacing_mut().scroll.floating_allocated_width = 0.;
-                egui::ScrollArea::horizontal()
-                    .id_salt("opponent_strip_scroll")
-                    .show(ui, |ui| {
-                        ui.horizontal_top(|ui| {
-                            for &id in &opp {
-                                let Some(ship) = st.ship(id) else {
-                                    continue;
-                                };
-                                let sx = stats(ship);
-                                let extra = if sx.force.1 > 0 {
-                                    Some((Stat::Force, sx.force.0, sx.force.1))
-                                } else if sx.charges.1 > 0 {
-                                    Some((Stat::Charge, sx.charges.0, sx.charges.1))
-                                } else {
-                                    None
-                                };
-                                let tokens = token_syms(id, st, &game.names);
-                                let crits = ship.damage.iter().filter(|c| c.faceup).count() as u8;
-                                let status = ShipStatus {
-                                    init: icewing_core::rules::initiative(st, id),
-                                    player: ship.owner.index() + 1,
-                                    name: &t::damaged_name(&ship.name, ship),
-                                    hull: sx.hull,
-                                    shield: sx.shields,
-                                    extra,
-                                    tokens: &icons(&tokens),
-                                    crits,
-                                    destroyed: icewing_core::rules::destroyed(ship),
-                                };
-                                let r =
-                                    w::ship_status(ui, Id::new(("ui2_plate", id)), status, plate_w);
-                                let row = w::status_rows(r.rect).tokens;
-                                interact(ui, r, id, ship.owner, row, &tokens, crits);
-                            }
-                            for &row in &opp_lost {
-                                loss(ui, vec2(plate_w, w::SHIP_STATUS_H), row);
-                            }
-                        })
-                    });
+                let scroll = if touch {
+                    tab_scroll(ui)
+                } else {
+                    egui::ScrollArea::horizontal()
+                };
+                scroll.id_salt("opponent_strip_scroll").show(ui, |ui| {
+                    ui.horizontal_top(|ui| {
+                        for &id in &opp {
+                            let Some(ship) = st.ship(id) else {
+                                continue;
+                            };
+                            let sx = stats(ship);
+                            let extra = if sx.force.1 > 0 {
+                                Some((Stat::Force, sx.force.0, sx.force.1))
+                            } else if sx.charges.1 > 0 {
+                                Some((Stat::Charge, sx.charges.0, sx.charges.1))
+                            } else {
+                                None
+                            };
+                            let tokens = token_syms(id, st, &game.names);
+                            let crits = ship.damage.iter().filter(|c| c.faceup).count() as u8;
+                            let status = ShipStatus {
+                                init: icewing_core::rules::initiative(st, id),
+                                player: ship.owner.index() + 1,
+                                name: &t::damaged_name(&ship.name, ship),
+                                hull: sx.hull,
+                                shield: sx.shields,
+                                extra,
+                                tokens: &icons(&tokens),
+                                crits,
+                                destroyed: icewing_core::rules::destroyed(ship),
+                            };
+                            let r = w::ship_status(ui, Id::new(("ui2_plate", id)), status, plate_w);
+                            let row = w::status_rows(r.rect).tokens;
+                            interact(ui, r, id, ship.owner, row, &tokens, crits);
+                        }
+                        for &row in &opp_lost {
+                            loss(ui, vec2(plate_w, w::SHIP_STATUS_H), row);
+                        }
+                    })
+                });
             });
         });
         if toggle {
@@ -410,6 +425,7 @@ pub fn squad_ui(
     }
     if let Some(id) = pick {
         selection::select_ship(id, &mut select);
+        open_pilot(controls);
     }
     // Najechanie = karta jak przy najechaniu na statek (dok kart UI.5, wyłącznik `Hover cards`).
     if let Some(key) = lost_click {
@@ -425,6 +441,16 @@ pub fn squad_ui(
         cards.request_peek(id);
     }
     Ok(())
+}
+
+/// Także gdy użytkownik dotknął ponownie już wybranego statku.
+pub(super) fn open_pilot(controls: Option<ResMut<crate::mobile::Controls>>) {
+    if crate::mobile::touch_ui()
+        && let Some(mut controls) = controls
+        && !controls.combat
+    {
+        controls.page = crate::mobile::Page::Pilot;
+    }
 }
 
 /// Obszar w stałym prostokącie (bez ramy: zakładki i plakietki malują się same).

@@ -984,6 +984,10 @@ pub(super) fn salvos(
                 })
             })
     };
+    // Na telefonie Volleys::delay nadal synchronizuje dźwięk zniszczenia
+    // z ostatnim trafieniem. Potrzebuje czasu lotu między środkami modeli
+    // i rozkładu strzałów, ale nie przecięcia siatki ani celowania wieżyczki.
+    let timing_only = sound_only && crate::mobile::touch_ui();
     for shot in shots {
         if matches!(*still, Still::Destroy(_)) && !game.destroyed.contains(&shot.defender) {
             continue;
@@ -995,15 +999,17 @@ pub(super) fn salvos(
                 continue;
             };
             let contact = profile
+                .filter(|_| !timing_only)
                 .and_then(|(h, rot)| {
                     let point = h.surface(meshes.get(h.mesh)?, rot.inverse() * incoming)?;
                     Some(target + rot * (point - h.center))
                 })
                 .unwrap_or(target + incoming * (0.55 * radius));
-            let green = st
-                .ship(shot.attacker)
-                .and_then(|s| s.card.as_ref())
-                .is_some_and(|c| matches!(c.faction.as_str(), "galacticempire" | "firstorder"));
+            let green = !timing_only
+                && st
+                    .ship(shot.attacker)
+                    .and_then(|s| s.card.as_ref())
+                    .is_some_and(|c| matches!(c.faction.as_str(), "galacticempire" | "firstorder"));
             if matches!(*still, Still::Shot(_) | Still::Destroy(_)) {
                 live.clear();
             }
@@ -1012,7 +1018,7 @@ pub(super) fn salvos(
                 .and_then(|s| s.card.as_ref())
                 .map_or("", |card| card.ship.xws.as_str());
             let weapon = Weapon::from_xws(&shot.weapon);
-            let aim = if shot.turret {
+            let aim = if shot.turret && !timing_only {
                 source.zip(attacker).and_then(|((h, rot), (entity, _))| {
                     let ship = st.squad_ship(shot.attacker)?;
                     let facing = super::turrets::direction(ship.turret);

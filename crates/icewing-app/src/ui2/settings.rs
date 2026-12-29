@@ -77,8 +77,9 @@ pub fn save_settings(
 
 /// Ustawienie `Animations` -> zegar animacji interfejsu.
 pub fn sync_clock(settings: Res<AppSettings>, mut clock: ResMut<UiClock>) {
-    if clock.enabled != settings.animations {
-        clock.enabled = settings.animations;
+    let enabled = settings.animations && !crate::mobile::touch_ui();
+    if clock.enabled != enabled {
+        clock.enabled = enabled;
     }
 }
 
@@ -122,6 +123,15 @@ pub fn apply_scale(
         .native_pixels_per_point()
         .unwrap_or(window.scale_factor());
     if native <= 0.0 {
+        return Ok(());
+    }
+    #[cfg(target_arch = "wasm32")]
+    if crate::mobile::touch_ui() {
+        // Keep one point per CSS pixel at every render budget.
+        let zoom = window.physical_height().max(1) as f32 / crate::web::display_height().max(1.);
+        if (ctx.zoom_factor() - zoom).abs() > 0.001 {
+            ctx.set_zoom_factor(zoom);
+        }
         return Ok(());
     }
     // Keep controls anchored to the display when Auto changes the GPU buffer.
@@ -386,7 +396,13 @@ pub fn set(s: &mut AppSettings, name: &str, value: &str) -> Result<(), String> {
 pub fn switch(ui: &mut Ui, id: Id, on: &mut bool) -> bool {
     let th = theme::of(ui);
     let size = vec2(34.0, 18.0);
-    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let target = if crate::mobile::touch_ui() {
+        vec2(48., 40.)
+    } else {
+        size
+    };
+    let (area, resp) = ui.allocate_exact_size(target, Sense::click());
+    let rect = egui::Rect::from_center_size(area.center(), size);
     let changed = resp.clicked();
     if changed {
         *on = !*on;
@@ -437,6 +453,16 @@ fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T, &st
 fn setting_row(ui: &mut Ui, title: &str, hint: Option<&str>, control: impl FnOnce(&mut Ui)) {
     let th = theme::of(ui);
     let w = ui.available_width();
+    if crate::mobile::touch_ui() && w < 430. {
+        ui.label(RichText::new(title).font(th.body()).color(th.col.text));
+        ui.allocate_ui_with_layout(
+            vec2(w, 40.),
+            egui::Layout::right_to_left(egui::Align::Center).with_main_wrap(true),
+            control,
+        );
+        ui.add_space(th.sp.xs);
+        return;
+    }
     let bg = ui.painter().add(egui::Shape::Noop);
     let row = ui
         .allocate_ui_with_layout(
@@ -567,6 +593,13 @@ fn sound_section(ui: &mut Ui, s: &mut AppSettings, mixer: &mut Mixer) {
 }
 
 fn bool_row(ui: &mut Ui, id: &str, title: &str, hint: &str, value: &mut bool) {
+    if crate::mobile::touch_ui() {
+        ui.horizontal(|ui| {
+            switch(ui, Id::new(("ui2_set", id)), value);
+            ui.add(egui::Label::new(title).wrap());
+        });
+        return;
+    }
     setting_row(ui, title, Some(hint), |ui| {
         switch(ui, Id::new(("ui2_set", id)), value);
     });
@@ -610,6 +643,111 @@ fn settings_bounds(screen: egui::Vec2) -> (f32, f32, f32) {
     )
 }
 
+fn play_settings(ui: &mut Ui, s: &mut AppSettings, popups: &mut Vec<Id>) {
+    let th = theme::of(ui);
+    let touch = crate::mobile::touch_ui();
+    section_caption(ui, t::SETTINGS_INTERFACE);
+    // Nazwa: bufor w pamięci egui, do ustawień idzie tylko niepusta (pusta nazwa
+    // wywołałaby okno pierwszego uruchomienia).
+    setting_row(ui, t::SET_NAME, Some(t::SET_NAME_HINT), |ui| {
+        let id = Id::new("ui2_set_name");
+        let mut buf = ui
+            .data_mut(|d| d.get_temp::<String>(id))
+            .unwrap_or_else(|| s.player_name.clone());
+        let field = egui::TextEdit::singleline(&mut buf)
+            .font(th.body())
+            .desired_width(200.0)
+            .char_limit(t::NAME_MAX);
+        let r = ui.add(if touch {
+            field.margin(vec2(10., 12.))
+        } else {
+            field
+        });
+        let changed = crate::mobile::edit(&r, &mut buf) || r.changed();
+        if changed && !buf.trim().is_empty() {
+            s.player_name = t::clip_name(&buf);
+        }
+        if r.has_focus() {
+            ui.data_mut(|d| d.insert_temp(id, buf));
+        } else {
+            ui.data_mut(|d| d.remove::<String>(id));
+        }
+    });
+    if !touch {
+        setting_row(ui, t::SET_CAMERA, Some(t::SET_CAMERA_HINT), |ui| {
+            segmented(
+                ui,
+                &mut s.camera_controls,
+                &[
+                    (CameraControls::Tts, "TTS"),
+                    (CameraControls::Orbit, "Orbit"),
+                ],
+            );
+        });
+        bool_row(
+            ui,
+            "journal",
+            t::SET_JOURNAL,
+            t::SET_JOURNAL_HINT,
+            &mut s.show_journal,
+        );
+    }
+    setting_row(ui, t::SET_CARDS, Some(t::SET_CARDS_HINT), |ui| {
+        let r = egui::ComboBox::from_id_salt("card_view")
+            .width(200.)
+            .selected_text(t::card_view_label(s.card_view))
+            .show_ui(ui, |ui| {
+                for mode in [CardView::Names, CardView::Descriptions, CardView::Original] {
+                    ui.selectable_value(&mut s.card_view, mode, t::card_view_label(mode));
+                }
+            });
+        popups.push(r.response.id.with("popup"));
+    });
+    if !touch {
+        bool_row(
+            ui,
+            "hover",
+            t::SET_HOVER,
+            t::SET_HOVER_HINT,
+            &mut s.hover_cards,
+        );
+    }
+    bool_row(
+        ui,
+        "auto_next",
+        t::SET_AUTO_NEXT,
+        t::SET_AUTO_NEXT_HINT,
+        &mut s.auto_next_dial,
+    );
+    if !touch {
+        bool_row(
+            ui,
+            "anim",
+            t::SET_ANIMATIONS,
+            t::SET_ANIMATIONS_HINT,
+            &mut s.animations,
+        );
+        setting_row(
+            ui,
+            t::SET_SCALE,
+            Some("Scale adapts to smaller windows so the controls stay visible."),
+            |ui| {
+                let opts: Vec<(u16, String)> = SCALE_STEPS
+                    .iter()
+                    .map(|&p| match p {
+                        0 => (p, t::AUTO.to_string()),
+                        _ => (p, format!("{p}%")),
+                    })
+                    .collect();
+                let refs: Vec<(u16, &str)> = opts.iter().map(|(p, l)| (*p, l.as_str())).collect();
+                segmented(ui, &mut s.ui_scale_pct, &refs);
+            },
+        );
+    }
+    section_caption(ui, "Solo play");
+    bot_pace(ui, &mut s.bot_pace);
+}
+
 /// Okno ustawień (D9/D10): interfejs, grafika (pod UI.7b), dane kart, `Diagnostics and network`.
 /// Zmiana działa od razu i zapisuje się (`save_settings`); sprawdzanie danych kart działa od
 /// następnego startu.
@@ -638,7 +776,17 @@ pub fn settings_window(
     // Edycja na kopii: zasób zmienia się tylko przy faktycznej zmianie.
     let mut s = settings.clone();
     let mut close = false;
-    let (top, width, max_h) = settings_bounds(ctx.content_rect().size());
+    let touch = crate::mobile::touch_ui();
+    let screen = ctx.content_rect().size();
+    let (top, width, max_h) = if touch {
+        (
+            8.,
+            (screen.x - 48.).clamp(210., 590.),
+            (screen.y - 150.).max(60.),
+        )
+    } else {
+        settings_bounds(screen)
+    };
     let id = Id::new("ui2_settings");
     let mut mat_popup = Id::NULL;
     let mut popups: Vec<Id> = Vec::new();
@@ -654,124 +802,65 @@ pub fn settings_window(
                 close = w::icon_button(ui, Glyph::Close, t::CLOSE).clicked();
             });
         });
-        egui::ScrollArea::both()
+        let tab = if touch {
+            let key = id.with("settings_page");
+            let mut selected = ui.data(|d| d.get_temp::<usize>(key)).unwrap_or_default();
+            if overlays.mat_list {
+                selected = 2;
+            }
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.;
+                for (i, title) in ["Play", "Audio", "Graphics"].into_iter().enumerate() {
+                    let tab = button(Kind::Secondary, title)
+                        .selected(i == selected)
+                        .small()
+                        .min_width((width - 10.) / 3.);
+                    if ui.add(tab).clicked() {
+                        selected = i;
+                    }
+                }
+            });
+            ui.data_mut(|d| d.insert_temp(key, selected));
+            Some(selected)
+        } else {
+            None
+        };
+        let scroll = if touch {
+            egui::ScrollArea::vertical().id_salt(tab)
+        } else {
+            egui::ScrollArea::both()
+        };
+        scroll
             .auto_shrink([false, true])
             // Wysokość z ekranu, nie z poprzedniej klatki okna modalnego.
             // auto_shrink nadal dopasowuje obszar do krótszej treści.
             .min_scrolled_height(max_h)
             .max_height(max_h)
             .show(ui, |ui| {
-                ui.set_width((width - 10.).max(812.));
+                ui.set_width(if touch { width - 10. } else { (width - 10.).max(812.) });
                 // Odstęp kolumn = odstęp poziomy; w kolumnach wraca zwykły.
                 ui.spacing_mut().item_spacing.x = th.sp.lg * 2.0;
-                ui.columns(2, |cols| {
+                ui.columns(if touch { 1 } else { 2 }, |cols| {
                     let (left, right) = cols.split_at_mut(1);
-                    let (ui, ui2) = (&mut left[0], &mut right[0]);
+                    let ui = &mut left[0];
                     ui.spacing_mut().item_spacing = vec2(th.sp.sm, 2.0);
-                    ui2.spacing_mut().item_spacing = vec2(th.sp.sm, 2.0);
-                    section_caption(ui, t::SETTINGS_INTERFACE);
-                    // Nazwa: bufor w pamięci egui, do ustawień idzie tylko niepusta (pusta nazwa
-                    // wywołałaby okno pierwszego uruchomienia).
-                    setting_row(ui, t::SET_NAME, Some(t::SET_NAME_HINT), |ui| {
-                        let id = Id::new("ui2_set_name");
-                        let mut buf = ui
-                            .data_mut(|d| d.get_temp::<String>(id))
-                            .unwrap_or_else(|| s.player_name.clone());
-                        let r = ui.add(
-                            egui::TextEdit::singleline(&mut buf)
-                                .font(th.body())
-                                .desired_width(200.0)
-                                .char_limit(t::NAME_MAX),
-                        );
-                        if r.changed() && !buf.trim().is_empty() {
-                            s.player_name = t::clip_name(&buf);
+                    if tab.is_none_or(|t| t == 0) {
+                        play_settings(ui, &mut s, &mut popups);
+                    }
+                    if tab.is_none_or(|t| t == 1) {
+                        sound_section(ui, &mut s, &mut mixer);
+                        if !touch {
+                            section_caption(ui, t::SETTINGS_DICE);
+                        let red_popup = dice_row(ui, t::SET_DICE_ATTACK, &mut s.dice.attack, true);
+                        let green_popup = dice_row(ui, t::SET_DICE_DEFENSE, &mut s.dice.defense, false);
+                        popups.extend([red_popup, green_popup]);
                         }
-                        if r.has_focus() {
-                            ui.data_mut(|d| d.insert_temp(id, buf));
-                        } else {
-                            ui.data_mut(|d| d.remove::<String>(id));
-                        }
-                    });
-                    setting_row(ui, t::SET_CAMERA, Some(t::SET_CAMERA_HINT), |ui| {
-                        segmented(
-                            ui,
-                            &mut s.camera_controls,
-                            &[
-                                (CameraControls::Tts, "TTS"),
-                                (CameraControls::Orbit, "Orbit"),
-                            ],
-                        );
-                    });
-                    bool_row(
-                        ui,
-                        "journal",
-                        t::SET_JOURNAL,
-                        t::SET_JOURNAL_HINT,
-                        &mut s.show_journal,
-                    );
-                    setting_row(ui, t::SET_CARDS, Some(t::SET_CARDS_HINT), |ui| {
-                        let r = egui::ComboBox::from_id_salt("card_view")
-                            .width(200.)
-                            .selected_text(t::card_view_label(s.card_view))
-                            .show_ui(ui, |ui| {
-                                for mode in
-                                    [CardView::Names, CardView::Descriptions, CardView::Original]
-                                {
-                                    ui.selectable_value(
-                                        &mut s.card_view,
-                                        mode,
-                                        t::card_view_label(mode),
-                                    );
-                                }
-                            });
-                        popups.push(r.response.id.with("popup"));
-                    });
-                    bool_row(
-                        ui,
-                        "hover",
-                        t::SET_HOVER,
-                        t::SET_HOVER_HINT,
-                        &mut s.hover_cards,
-                    );
-                    bool_row(
-                        ui,
-                        "auto_next",
-                        t::SET_AUTO_NEXT,
-                        t::SET_AUTO_NEXT_HINT,
-                        &mut s.auto_next_dial,
-                    );
-                    bool_row(
-                        ui,
-                        "anim",
-                        t::SET_ANIMATIONS,
-                        t::SET_ANIMATIONS_HINT,
-                        &mut s.animations,
-                    );
-                    setting_row(
-                        ui,
-                        t::SET_SCALE,
-                        Some("Scale adapts to smaller windows so the controls stay visible."),
-                        |ui| {
-                            let opts: Vec<(u16, String)> = SCALE_STEPS
-                                .iter()
-                                .map(|&p| match p {
-                                    0 => (p, t::AUTO.to_string()),
-                                    _ => (p, format!("{p}%")),
-                                })
-                                .collect();
-                            let refs: Vec<(u16, &str)> =
-                                opts.iter().map(|(p, l)| (*p, l.as_str())).collect();
-                            segmented(ui, &mut s.ui_scale_pct, &refs);
-                        },
-                    );
-                    section_caption(ui, "Solo play");
-                    bot_pace(ui, &mut s.bot_pace);
-                    sound_section(ui, &mut s, &mut mixer);
-                    section_caption(ui, t::SETTINGS_DICE);
-                    let red_popup = dice_row(ui, t::SET_DICE_ATTACK, &mut s.dice.attack, true);
-                    let green_popup = dice_row(ui, t::SET_DICE_DEFENSE, &mut s.dice.defense, false);
-                    popups.extend([red_popup, green_popup]);
-                    let ui = ui2;
+                    }
+                    if tab.is_some_and(|t| t != 2) {
+                        return;
+                    }
+                    let ui = right.first_mut().unwrap_or(ui);
+                    ui.spacing_mut().item_spacing = vec2(th.sp.sm, 2.0);
                     section_caption(ui, t::SETTINGS_GRAPHICS);
                     let g = &mut s.graphics;
                     #[cfg(target_arch = "wasm32")]
@@ -890,7 +979,8 @@ pub fn settings_window(
 /// gracza na dole) i suwaki siły słońca, doświetlenia cieni i wysokości słońca.
 fn light_section(ui: &mut Ui, g: &mut GraphicsSettings) {
     let th = theme::of(ui);
-    ui.horizontal_top(|ui| {
+    let narrow = crate::mobile::touch_ui() && ui.available_width() < 410.;
+    let lights = |ui: &mut Ui| {
         sun_wheel(ui, &mut g.sun_azimuth, g.sun_elevation);
         ui.add_space(th.sp.sm);
         ui.vertical(|ui| {
@@ -966,7 +1056,12 @@ fn light_section(ui: &mut Ui, g: &mut GraphicsSettings) {
                 g.sun_elevation = d.sun_elevation;
             }
         });
-    });
+    };
+    if narrow {
+        ui.vertical(lights);
+    } else {
+        ui.horizontal_top(lights);
+    }
 }
 
 /// Kółko kierunku słońca: miniatura maty (strona gracza na dole, jej krawędź wyróżniona),
@@ -1065,31 +1160,41 @@ fn mat_row(
     }
     let mut popup = Id::NULL;
     setting_row(ui, t::SET_MAT, Some(t::SET_MAT_HINT), |ui| {
-        let r = egui::ComboBox::from_id_salt("ui2_set_mat")
+        let picker = egui::ComboBox::from_id_salt("ui2_set_mat")
             .selected_text(label(mat))
-            .height(520.0)
-            .show_ui(ui, |ui| {
-                for m in ["", MAT_STARS] {
-                    ui.selectable_value(mat, m.to_string(), label(m));
+            .height(520.0);
+        let picker = if crate::mobile::touch_ui() {
+            picker
+                .truncate()
+                .height((ui.ctx().content_rect().height() * 0.44).min(360.))
+        } else {
+            picker
+        };
+        let r = picker.show_ui(ui, |ui| {
+            if crate::mobile::touch_ui() {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                ui.set_width((ui.ctx().content_rect().width() - 72.).clamp(180., 290.));
+            }
+            for m in ["", MAT_STARS] {
+                ui.selectable_value(mat, m.to_string(), label(m));
+            }
+            // Grupy z wymiarów grafiki w paczce (`MatEntry::high_res`), nie z listy nazw.
+            for (high, caption) in [(true, t::MAT_GROUP_HIGH), (false, t::MAT_GROUP_STANDARD)] {
+                let group: Vec<&MatEntry> = mats.iter().filter(|e| e.high_res() == high).collect();
+                if group.is_empty() {
+                    continue;
                 }
-                // Grupy z wymiarów grafiki w paczce (`MatEntry::high_res`), nie z listy nazw.
-                for (high, caption) in [(true, t::MAT_GROUP_HIGH), (false, t::MAT_GROUP_STANDARD)] {
-                    let group: Vec<&MatEntry> =
-                        mats.iter().filter(|e| e.high_res() == high).collect();
-                    if group.is_empty() {
-                        continue;
-                    }
-                    ui.add_space(4.0);
-                    w::caption(ui, caption);
-                    for e in group {
-                        let text = match e.side {
-                            Some(s) => format!("{}  ·  {s} px", label(&e.name)),
-                            None => label(&e.name),
-                        };
-                        ui.selectable_value(mat, e.name.clone(), text);
-                    }
+                ui.add_space(4.0);
+                w::caption(ui, caption);
+                for e in group {
+                    let text = match e.side {
+                        Some(s) => format!("{}  ·  {s} px", label(&e.name)),
+                        None => label(&e.name),
+                    };
+                    ui.selectable_value(mat, e.name.clone(), text);
                 }
-            });
+            }
+        });
         // Identyfikator popupu jak w `ComboBox` (przycisk `.with("popup")`); liczony z odpowiedzi,
         // bo `from_id_salt` miesza sól inaczej niż `make_persistent_id(&str)`.
         popup = r.response.id.with("popup");
@@ -1137,7 +1242,7 @@ fn card_data(ui: &mut Ui, th: &Theme, card: &mut CardData, pack: &mut Pack) {
     );
     ui.horizontal(|ui| {
         if card.check == CheckState::Running {
-            ui.spinner();
+            crate::ui2::widgets::busy(ui);
         }
         let line = match &card.check {
             CheckState::Disabled(s) => *s,

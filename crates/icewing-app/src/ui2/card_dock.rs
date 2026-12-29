@@ -97,6 +97,9 @@ pub struct CardsUi {
     /// Karta z otwartym menu zdolności (P-D7; klik w kartę z kilkoma zdolnościami albo krok
     /// skryptu `ClickCard` bez `pick`).
     pub menu: Option<CardKey>,
+    /// Dotknięcie nazwy otwiera kartę bez wykonywania jej zdolności.
+    reader: Option<(icewing_core::GameId, CardKey)>,
+    reader_image: bool,
 }
 
 impl Default for CardsUi {
@@ -115,6 +118,8 @@ impl Default for CardsUi {
             last_dock: None,
             scroll_to: None,
             menu: None,
+            reader: None,
+            reader_image: false,
         }
     }
 }
@@ -286,6 +291,8 @@ struct Drawn {
     key: CardKey,
     resp: egui::Response,
     hovered: bool,
+    read: bool,
+    flip: Option<Box<Action>>,
 }
 
 pub(super) fn charges(ship: &StateShip, slot: CardSlotLocal) -> Option<(Counter, u16, u16)> {
@@ -321,6 +328,9 @@ fn dock_card(
     ship: &StateShip,
     mine: bool,
 ) -> Drawn {
+    if crate::mobile::touch_ui() && cx.lost.is_none() {
+        return touch_card(ui, cx, key, width, ship, mine);
+    }
     let mut resources = card_resources(ship, key.slot);
     let card = cv::draw_card(ui, cx, key, width, CropMode::Cropped, &mut resources);
     let mut hovered = card.hovered();
@@ -358,7 +368,110 @@ fn dock_card(
         key,
         resp: card,
         hovered,
+        read: false,
+        flip: None,
     }
+}
+
+/// Nazwa i liczniki po lewej. Przycisk użycia jest zawsze taki sam, niezależnie
+/// od legalności, okna i liczby zdolności. Rozlicza go zwykły click_card.
+fn touch_card(
+    ui: &mut Ui,
+    cx: &CardCx,
+    key: CardKey,
+    width: f32,
+    ship: &StateShip,
+    mine: bool,
+) -> Drawn {
+    let flip = match key.slot {
+        CardSlotLocal::Upgrade(i)
+            if mine
+                && ship
+                    .card
+                    .as_ref()
+                    .and_then(|c| c.upgrades.get(usize::from(i)))
+                    .is_some_and(|u| u.dual) =>
+        {
+            flip_action(cx.state, key.ship, i)
+        }
+        _ => None,
+    };
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.;
+        let label_w = (width - 60. - if flip.is_some() { 52. } else { 0. }).max(72.);
+        let mut resources = card_resources(ship, key.slot);
+        let name = ui
+            .vertical(|ui| {
+                ui.set_width(label_w);
+                cv::draw_card(ui, cx, key, label_w, CropMode::Cropped, &mut resources)
+            })
+            .inner;
+        let resp = ui.add_sized([54., 44.], egui::Button::new("Use"));
+        cv::note_pointed(ui, &resp, key);
+        let flip = flip.filter(|_| {
+            let r = ui.add_sized([48., 44.], egui::Button::new(t::FLIP));
+            cv::note_pointed(ui, &r, key);
+            plain_click(ui, &r)
+        });
+        Drawn {
+            key,
+            resp,
+            hovered: false,
+            read: plain_click(ui, &name),
+            flip: flip.map(Box::new),
+        }
+    })
+    .inner
+}
+
+/// Czytnik ma własne przewijanie, także w poziomie telefonu. Zmiana
+/// ilustracji na tekst i z powrotem nie zmienia ustawień gracza.
+fn touch_reader(ctx: &egui::Context, cx: &CardCx, key: CardKey, image: &mut bool) -> (bool, bool) {
+    let size = ctx.content_rect().size();
+    let width = (size.x - 56.).clamp(160., ZOOM_WIDE_W);
+    let mut close = false;
+    let mut activate = false;
+    let modal = super::game_menu::modal(Id::new(("read_card", key)), None).show(ctx, |ui| {
+        ui.set_width(width);
+        ui.horizontal_wrapped(|ui| {
+            ui.selectable_value(image, false, "Text");
+            ui.selectable_value(image, true, "Image");
+            let use_card = ui.button("Use");
+            cv::note_pointed(ui, &use_card, key);
+            activate = plain_click(ui, &use_card);
+            close = ui.button("Close").clicked();
+        });
+        let view = if *image {
+            CardView::Original
+        } else {
+            CardView::Descriptions
+        };
+        let full = CardCx { view, ..*cx };
+        let bar = ui.spacing().scroll.allocated_width();
+        // The modal remembers its previous height. Always give the scroll area
+        // the screen budget again after a short description or a rotation.
+        let height = (size.y - ui.min_rect().height() - 64.).max(40.);
+        egui::ScrollArea::vertical()
+            .id_salt(("text_or_image", *image))
+            .min_scrolled_height(height)
+            .max_height(height)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                let mut resources = cx
+                    .ship(key.ship)
+                    .map(|ship| card_resources(ship, key.slot))
+                    .unwrap_or_default();
+                cv::draw_card(
+                    ui,
+                    &full,
+                    key,
+                    width - bar - 2.,
+                    CropMode::Full,
+                    &mut resources,
+                );
+            });
+    });
+    (close || modal.should_close() || activate, activate)
 }
 
 /// Ulepszenia w rzędach doku: dwie przycięte obok siebie albo jedna szeroka.
@@ -402,6 +515,7 @@ fn dock_scroll(ui: &mut Ui, scroll_to: Option<f32>, draw: impl FnOnce(&mut Ui)) 
     let width = (ui.available_width() - ui.spacing().scroll.allocated_width()).max(1.);
     let mut scroll = egui::ScrollArea::vertical()
         .id_salt("card_dock_scroll")
+        .min_scrolled_height(0.)
         .auto_shrink([false, false]);
     if let Some(y) = scroll_to {
         scroll = scroll.vertical_scroll_offset(y);
@@ -426,11 +540,17 @@ fn dock_body(
     let th = theme::of(ui);
     let mine = ship.owner == session.me();
     let mut drawn = Vec::new();
-    if ship_header(ui, cx, id, ship, mine, true) {
-        ui_state.panel_open = false;
+    let touch = crate::mobile::touch_ui();
+    if !touch {
+        if ship_header(ui, cx, id, ship, mine, true) {
+            ui_state.panel_open = false;
+        }
+        ui.add_space(th.sp.xs);
     }
-    ui.add_space(th.sp.xs);
     dock_scroll(ui, ui_state.scroll_to, |ui| {
+        if touch && ship_header(ui, cx, id, ship, mine, true) {
+            ui_state.panel_open = false;
+        }
         let full_w = ui.available_width();
         let half_w = ((full_w - GAP) * 0.5).clamp(1., UPGRADE_W);
         ui.spacing_mut().item_spacing = vec2(GAP, th.sp.xs + 2.0);
@@ -468,7 +588,7 @@ fn dock_body(
                 }
                 let Some(kind) = c.kind else { continue };
                 egui::Frame::group(ui.style()).show(ui, |ui| {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.colored_label(th.col.danger, kind.title());
                         if mine
                             && let Some(ability) = icewing_core::rules::repair_action(kind)
@@ -531,7 +651,8 @@ fn dock_body(
                         // Obrót karty dwustronnej: ikona na rogu miniatury, dodana po karcie
                         // (leży nad nią, więc jej klik nie jest klikiem karty).
                         let dual = card.upgrades.get(usize::from(i)).is_some_and(|u| u.dual);
-                        if mine
+                        if !touch
+                            && mine
                             && dual
                             && let Some(action) = flip_action(cx.state, id, i)
                             && flip_icon(ui, id, i, drawn_card.resp.rect)
@@ -958,6 +1079,9 @@ fn find_peek_ship(
     mut contexts: EguiContexts,
 ) {
     let (camera, cam_t) = *camera;
+    if crate::mobile::touch_ui() && ui_state.force_peek.is_none() {
+        return;
+    }
     // Piksele logiczne okna -> punkty egui (P-D1); bez kontekstu egui (pierwsze klatki) bez podglądu.
     let Ok(ppp) = contexts.ctx_mut().map(|c| c.pixels_per_point()) else {
         return;
@@ -1098,6 +1222,34 @@ fn ability_menu(
 ) -> (Rect, bool) {
     let th = theme::get();
     let mut picked = false;
+    if crate::mobile::touch_ui() {
+        let modal =
+            super::game_menu::modal(Id::new(("touch_card_menu", key)), None).show(ctx, |ui| {
+                ui.set_width((layout.screen.width() - 56.).clamp(160., 380.));
+                egui::ScrollArea::vertical()
+                    .max_height((layout.screen.height() - 120.).max(44.))
+                    .min_scrolled_height(0.)
+                    .show(ui, |ui| {
+                        for b in items {
+                            let r = ui.add_sized(
+                                [ui.available_width(), 44.],
+                                egui::Button::new(&b.label).wrap(),
+                            );
+                            cv::note_pointed(ui, &r, key);
+                            if plain_click(ui, &r) {
+                                out.push(GameCmd::Propose(abilities_ui::use_action(
+                                    key.ship,
+                                    core_slot(key.slot),
+                                    b,
+                                )));
+                                picked = true;
+                            }
+                        }
+                    });
+                picked |= ui.button(t::CANCEL).clicked();
+            });
+        return (layout.screen, picked || modal.should_close());
+    }
     let resp = egui::Area::new(Id::new("card_ability_menu"))
         .order(egui::Order::Foreground)
         // Na lewo od karty, równo z jej górą: nie zasłania nazwy ani tekstu karty.
@@ -1182,7 +1334,11 @@ fn card_overlay(
         lost: None,
         pack: &pack,
         images: &images,
-        view: settings.card_view,
+        view: if crate::mobile::touch_ui() {
+            CardView::Names
+        } else {
+            settings.card_view
+        },
         pulse: &pulse,
     };
     let mut out = Vec::new();
@@ -1190,7 +1346,11 @@ fn card_overlay(
 
     // Dok: wysuwa się z prawej krawędzi i zanika.
     let visible = ui_state.panel_open && selected.is_some();
-    let open_t = anim::open(&ctx, Id::new("card_dock_open"), visible);
+    let open_t = if crate::mobile::touch_ui() {
+        f32::from(visible)
+    } else {
+        anim::open(&ctx, Id::new("card_dock_open"), visible)
+    };
     if let (true, Some(id)) = (visible, selected) {
         ui_state.last_dock = Some((layout.card_dock, id));
     }
@@ -1218,12 +1378,20 @@ fn card_overlay(
                 frame.show(ui, |ui| {
                     ui.set_min_size(inner);
                     ui.set_max_size(inner);
-                    drawn = dock_body(ui, &cx, id, ship, s, &mut ui_state, &mut out);
+                    if crate::mobile::touch_ui() {
+                        ui.set_clip_rect(ui.clip_rect().intersect(rect));
+                        ui.push_id(id, |ui| {
+                            drawn = dock_body(ui, &cx, id, ship, s, &mut ui_state, &mut out);
+                        });
+                    } else {
+                        drawn = dock_body(ui, &cx, id, ship, s, &mut ui_state, &mut out);
+                    }
                 });
             });
     }
     // Schowany dok: uchwyt przy prawej krawędzi (pulsuje, gdy wskazano kartę tego statku).
-    if !ui_state.panel_open
+    if !crate::mobile::touch_ui()
+        && !ui_state.panel_open
         && let Some(id) = selected
     {
         let side = th.size.control_h + th.sp.sm;
@@ -1258,8 +1426,17 @@ fn card_overlay(
     let mut menu = ui_state
         .menu
         .filter(|k| visible && Some(k.ship) == selected);
-    for d in &drawn {
-        if d.resp.clicked() && !ctx.input(|i| i.modifiers.alt) {
+    for d in &mut drawn {
+        if d.read {
+            ui_state.reader = Some((st.game_id, d.key));
+            menu = None;
+            if d.key == CardKey::pilot(d.key.ship) {
+                super::tutorial::record(&ctx, super::tutorial::Target::Read, d.resp.rect);
+            }
+        } else if let Some(action) = d.flip.take() {
+            menu = None;
+            out.push(GameCmd::Propose(*action));
+        } else if d.resp.clicked() && !ctx.input(|i| i.modifiers.alt) {
             click_card(st, &pack, me, d.key, &mut menu, &mut console, &mut out);
         }
         if let Some(Pick::CardAttack { ship, card }) = console.pick
@@ -1271,6 +1448,19 @@ fn card_overlay(
                 d.resp.rect,
                 th.col.accent,
             );
+        }
+    }
+    if let Some((game_id, key)) = ui_state.reader.take()
+        && game_id == st.game_id
+        && visible
+        && drawn.iter().any(|d| d.key == key)
+    {
+        let (close, activate) = touch_reader(&ctx, &cx, key, &mut ui_state.reader_image);
+        if !close {
+            ui_state.reader = Some((game_id, key));
+        }
+        if activate {
+            click_card(st, &pack, me, key, &mut menu, &mut console, &mut out);
         }
     }
     if let Some(key) = menu {
@@ -1352,7 +1542,7 @@ fn card_overlay(
         .or(ui_state.peek.map(|(id, p)| (id, Some(p.x))))
         .filter(|(id, _)| !(visible && Some(*id) == selected));
     if !zoomed
-        && (settings.hover_cards || pinned.is_some())
+        && ((settings.hover_cards && !crate::mobile::touch_ui()) || pinned.is_some())
         && let Some((id, cursor_x)) = peek
         && let Some(ship) = st.ship(id).or_else(|| game.lost.get(id))
     {

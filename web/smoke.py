@@ -55,22 +55,6 @@ def check_browser(browser, url, output, save, renderer="auto", expect_ships=Fals
         print(f"{page.title()} rendered with {selected}", flush=True)
         return selected
 
-    for label, device in [
-        ("phone", dict(is_mobile=True, has_touch=True, user_agent="Android Mobile")),
-        ("touch", dict(is_mobile=True, has_touch=True)),
-    ]:
-        page = browser.new_page(**device)
-        observe(page)
-        requests = []
-        page.on("request", lambda r: requests.append(r.url))
-        page.goto(start_url)
-        page.keyboard.press("Enter")
-        page.wait_for_timeout(350)
-        assert page.locator("#key").is_hidden()
-        assert "keyboard" in page.locator("#status").inner_text().lower()
-        assert not any(u.endswith(".bin") for u in requests), label
-        page.close()
-
     # Also exercise winit and real egui clicks with CSS scaling on a HiDPI display.
     ctx = browser.new_context(viewport={"width": 1280, "height": 720},
                               device_scale_factor=2 if renderer == "webgl2" else 1)

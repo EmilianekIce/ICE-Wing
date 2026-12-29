@@ -284,6 +284,7 @@ pub struct Selection(pub Option<Entity>);
 #[derive(Resource, Default)]
 pub(crate) struct ShipHit {
     pub(crate) entity: Option<Entity>,
+    nearby: Option<Entity>,
     point: Option<(Vec2, Vec3)>,
 }
 
@@ -1171,6 +1172,8 @@ fn heading_of(t: &Transform) -> f32 {
 #[allow(clippy::too_many_arguments)]
 fn find_ship(
     window: Single<&Window>,
+    controls: Option<Res<crate::mobile::Controls>>,
+    buttons: Res<ButtonInput<MouseButton>>,
     camera: Single<(&Camera, &GlobalTransform), With<OrbitCamera>>,
     input: Res<EguiWantsInput>,
     ships: Query<(Entity, &Transform, &Ship)>,
@@ -1182,6 +1185,11 @@ fn find_ship(
     mut hit: ResMut<ShipHit>,
 ) {
     hit.point = cursor_on_table(&window, camera.0, camera.1);
+    hit.nearby = None;
+    if crate::mobile::touch_ui() && !buttons.just_pressed(MouseButton::Left) {
+        hit.entity = None;
+        return;
+    }
     hit.entity = hit.point.and_then(|(cursor, point)| {
         if !window.focused || input.wants_pointer_input() {
             return None;
@@ -1206,6 +1214,23 @@ fn find_ship(
         let root = pivots.get(pivot).ok()?.parent();
         ships.contains(root).then_some(root)
     });
+    // Keep an enlarged target for selection only. Measurements, pointing,
+    // dragging and declaring targets always use the precise hit above.
+    if hit.entity.is_none()
+        && let Some(c) = controls.as_deref().filter(|c| c.tap && c.place.is_none())
+        && let Some((cursor, _)) = hit.point
+    {
+        let radius = 22. * c.zoom_factor;
+        hit.nearby = ships
+            .iter()
+            .filter_map(|(id, t, _)| {
+                let center = camera.0.world_to_viewport(camera.1, t.translation).ok()?;
+                let d = center.distance_squared(cursor);
+                (d <= radius * radius).then_some((id, d))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(id, _)| id);
+    }
 }
 
 /// Lewy przycisk: wybór statku przez podstawę albo kadłub (konsola statku pokazuje
@@ -1222,6 +1247,7 @@ fn find_ship(
 /// przeciąganie i gest.
 #[allow(clippy::too_many_arguments)] // parametry systemu Bevy
 fn pick_and_drag(
+    mut touch: Option<ResMut<crate::mobile::Controls>>,
     mut commands: Commands,
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -1238,13 +1264,15 @@ fn pick_and_drag(
     mut was_focused: Local<bool>,
     measure: Res<crate::measure::Measure>,
 ) {
-    if *was_focused && !window.focused {
+    let touch = touch.as_deref_mut();
+    if touch.as_deref().is_some_and(|c| c.cancel_drag) || (*was_focused && !window.focused) {
         drag.0 = None;
         gesture.0 = None;
     }
     *was_focused = window.focused;
     let hit = hover.point;
-    let alt = keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
+    let alt = touch.as_deref().is_some_and(|c| c.point)
+        || keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
     let pressed = mouse.just_pressed(MouseButton::Left) && !egui_input.wants_pointer_input();
     if gesture.0.is_some() || (pressed && alt && drag.0.is_none()) {
         let ship_at = |_: Vec3| {
@@ -1272,17 +1300,48 @@ fn pick_and_drag(
         .as_ref()
         .and_then(|g| g.state())
         .is_some_and(|s| s.phase != icewing_core::state::Phase::Setup);
-    if mouse.just_pressed(MouseButton::Left) && !egui_input.wants_pointer_input() {
+    if pressed {
         let Some((cursor, point)) = hit else {
             return;
         };
+        let targeting = console.picking();
+        let mut touch = touch;
+        if let Some(c) = touch.as_deref_mut()
+            && let Some(id) = c.place
+        {
+            if c.tap && !targeting {
+                c.place = None;
+                if let Some(s) = game.as_ref().and_then(|g| g.session.as_ref())
+                    && s.state().phase == icewing_core::state::Phase::Setup
+                    && let Some(ship) = s.state().ship(id)
+                    && ship.owner == s.me()
+                    && selection.0.is_some_and(|e| {
+                        ships.get(e).is_ok_and(|(_, _, ship)| ship.game == Some(id))
+                    })
+                {
+                    // The same SetPose validation and error reporting as rotation in Tools.
+                    let mut pose = dragged_pose(point, 0.);
+                    pose.heading = ship.pose.heading;
+                    if !c.shift {
+                        pose = formation::snap(s.state(), s.me(), id, pose, &keys);
+                    }
+                    inbox
+                        .0
+                        .push(GameCmd::Propose(Action::SetPose { object: id, pose }));
+                }
+            }
+            return;
+        }
         let found = hover
             .entity
+            .or(if targeting { None } else { hover.nearby })
             .and_then(|e| ships.get(e).ok())
             .map(|(e, t, s)| (e, t.translation - point, heading_of(t), s.game));
-        let targeting = console.picking();
         if !targeting && let Some(f) = found {
             selection.0 = Some(f.0);
+            if let Some(c) = touch.as_deref_mut().filter(|c| c.tap && !c.combat) {
+                c.page = crate::mobile::Page::Pilot;
+            }
         }
         let ship = found.and_then(|f| f.3);
         let hits = if targeting && let Some(st) = game.as_ref().and_then(|g| g.state()) {
@@ -1296,7 +1355,8 @@ fn pick_and_drag(
             game: ship,
             hits,
             start_cursor: cursor,
-            shift: keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]),
+            shift: touch.is_some_and(|c| c.shift)
+                || keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]),
             offset: found.map_or(Vec3::ZERO, |f| f.1),
             heading_deg: found.map_or(0.0, |f| f.2),
             draggable: !targeting
@@ -1387,7 +1447,11 @@ fn pick_and_drag(
                 && let Some(s) = game.as_ref().and_then(|g| g.session.as_ref())
             {
                 let raw = dragged_pose(at, d.heading_deg);
-                let pose = formation::snap(s.state(), s.me(), id, raw, &keys);
+                let pose = if touch.is_some_and(|c| c.shift) {
+                    raw
+                } else {
+                    formation::snap(s.state(), s.me(), id, raw, &keys)
+                };
                 at = pose_transform(pose).translation;
             }
             *transform = Transform::from_translation(at)

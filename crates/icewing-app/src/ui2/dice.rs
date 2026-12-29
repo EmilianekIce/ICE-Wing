@@ -140,10 +140,23 @@ fn ability_window(
     let busy = !game.dice_queue.is_empty() || !Game::can_roll(s);
     let at = layout.center.right_top();
     let frame = w::panel_frame(th).inner_margin(egui::Margin::same(th.sp.sm as i8));
-    let width = VIEW_W + frame.total_margin().sum().x;
+    let touch = crate::mobile::touch_ui();
+    let margin = frame.total_margin().sum();
+    let width = VIEW_W + margin.x;
+    let stacked = touch
+        && required.is_some()
+        && ability.current().is_some()
+        && layout.center.width() < 2. * width + th.sp.xs;
+    let available = if stacked {
+        (layout.center.height() - th.sp.xs) * 0.5
+    } else {
+        layout.center.height()
+    };
+    let height = (available - margin.y).clamp(48., 260.);
+    let body_width = (layout.center.width() - margin.x).clamp(128., VIEW_W);
     if let Some((who, title, spec)) = required {
         let id = Id::new("required_card_roll");
-        let shift = if ability.current().is_some() {
+        let shift = if !touch && ability.current().is_some() {
             width + th.sp.xs
         } else {
             0.
@@ -154,56 +167,75 @@ fn ability_window(
             .order(egui::Order::Foreground)
             .show(&ctx, |ui| {
                 frame.show(ui, |ui| {
-                    ui.set_width(VIEW_W);
-                    ui.label(egui::RichText::new(title).font(th.body_strong()));
-                    if let RollSpec::FriendlyOverlap { ship } = &spec
-                        && let Some((id, card)) = icewing_core::rules::obstacle_choice(s.state())
-                        && *ship == id
-                    {
-                        if who != s.me() {
-                            w::muted(ui, t::WAITING_OPPONENT);
+                    let contents = |ui: &mut Ui| {
+                        ui.label(egui::RichText::new(title).font(th.body_strong()));
+                        if let RollSpec::FriendlyOverlap { ship } = &spec
+                            && let Some((id, card)) =
+                                icewing_core::rules::obstacle_choice(s.state())
+                            && *ship == id
+                        {
+                            if who != s.me() {
+                                w::muted(ui, t::WAITING_OPPONENT);
+                                return;
+                            }
+                            ui.label(t::CHOOSE_ROLL);
+                            let reason = (busy || !table.all_settled()).then_some(t::DICE_BUSY);
+                            let obstacle = t::ability_title(s.state(), id, card);
+                            let mut choose = |label: &str| {
+                                if touch {
+                                    ui.add_enabled(
+                                        reason.is_none(),
+                                        egui::Button::new(label).wrap(),
+                                    )
+                                    .clicked()
+                                } else {
+                                    ui.add(button(Kind::Secondary, label).disabled(reason))
+                                        .clicked()
+                                }
+                            };
+                            if choose(t::ROLL_OVERLAP) {
+                                inbox.0.push(GameCmd::Roll(vec![spec]));
+                            } else if choose(&obstacle) {
+                                inbox.0.push(GameCmd::Propose(
+                                    icewing_core::Action::ResolveObstacle { ship: id },
+                                ));
+                            }
                             return;
                         }
-                        ui.label(t::CHOOSE_ROLL);
-                        let reason = (busy || !table.all_settled()).then_some(t::DICE_BUSY);
-                        let obstacle = t::ability_title(s.state(), id, card);
-                        if ui
-                            .add(button(Kind::Secondary, t::ROLL_OVERLAP).disabled(reason))
-                            .clicked()
-                        {
-                            inbox.0.push(GameCmd::Roll(vec![spec]));
-                        } else if ui
-                            .add(button(Kind::Secondary, &obstacle).disabled(reason))
-                            .clicked()
-                        {
-                            inbox
-                                .0
-                                .push(GameCmd::Propose(icewing_core::Action::ResolveObstacle {
-                                    ship: id,
-                                }));
-                        }
-                        return;
-                    }
-                    ui.label(t::roll_spec(&spec));
-                    if who != s.me() {
-                        w::muted(ui, t::WAITING_OPPONENT);
-                    } else {
-                        let label = if matches!(spec, RollSpec::Damage { .. }) {
-                            t::APPLY_DAMAGE
+                        ui.label(t::roll_spec(&spec));
+                        if who != s.me() {
+                            w::muted(ui, t::WAITING_OPPONENT);
                         } else {
-                            t::ROLL
-                        };
-                        let rolling = busy || !table.all_settled() || !s.state().rolls.is_empty();
-                        if ui
-                            .add(
-                                button(Kind::Primary, label)
-                                    .disabled(rolling.then_some(t::DICE_BUSY)),
-                            )
-                            .clicked()
-                            && !rolling
-                        {
-                            inbox.0.push(GameCmd::Roll(vec![spec]));
+                            let label = if matches!(spec, RollSpec::Damage { .. }) {
+                                t::APPLY_DAMAGE
+                            } else {
+                                t::ROLL
+                            };
+                            let rolling =
+                                busy || !table.all_settled() || !s.state().rolls.is_empty();
+                            if ui
+                                .add(
+                                    button(Kind::Primary, label)
+                                        .disabled(rolling.then_some(t::DICE_BUSY)),
+                                )
+                                .clicked()
+                                && !rolling
+                            {
+                                inbox.0.push(GameCmd::Roll(vec![spec]));
+                            }
                         }
+                    };
+                    if touch {
+                        ui.set_width(body_width);
+                        ui.set_max_height(height);
+                        egui::ScrollArea::vertical()
+                            .id_salt(crate::game::table_revision(s.state()))
+                            .min_scrolled_height(height)
+                            .max_height(height)
+                            .show(ui, contents);
+                    } else {
+                        ui.set_width(VIEW_W);
+                        contents(ui);
                     }
                 });
             });
@@ -216,36 +248,81 @@ fn ability_window(
     let mut roll = false;
     let mut close = false;
     let shown = table.has_dice(TrayId::Ability);
-    egui::Area::new(Id::new("ui2_ability_dice"))
-        .pivot(egui::Align2::RIGHT_TOP)
-        .fixed_pos(at)
-        .order(egui::Order::Foreground)
-        .show(&ctx, |ui| {
-            frame.show(ui, |ui| {
-                ui.set_width(VIEW_W);
-                ui.spacing_mut().item_spacing = vec2(th.sp.xs, th.sp.xs);
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new(&win.title)
-                            .font(th.body_strong())
-                            .color(th.col.text),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        close = w::icon_button(ui, Glyph::Close, t::CLOSE).clicked();
+    let tray = egui::Area::new(Id::new("ui2_ability_dice")).order(egui::Order::Foreground);
+    let tray = if touch {
+        tray.pivot(egui::Align2::LEFT_BOTTOM)
+            .fixed_pos(layout.center.left_bottom())
+            .constrain_to(layout.center)
+    } else {
+        tray.pivot(egui::Align2::RIGHT_TOP).fixed_pos(at)
+    };
+    tray.show(&ctx, |ui| {
+        frame.show(ui, |ui| {
+            ui.set_width(if touch { body_width } else { VIEW_W });
+            ui.spacing_mut().item_spacing = vec2(th.sp.xs, th.sp.xs);
+            if touch {
+                ui.set_max_height(height);
+                egui::ScrollArea::vertical()
+                    .id_salt(win.key)
+                    .min_scrolled_height(height)
+                    .max_height(height)
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            close = w::icon_button(ui, Glyph::Close, t::CLOSE).clicked();
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(&win.title).font(th.body_strong()),
+                                )
+                                .wrap(),
+                            );
+                        });
+                        let Some(id) = win.roll else {
+                            roll = pool(ui, th, win.color, count, busy, None);
+                            return;
+                        };
+                        let owner = s
+                            .state()
+                            .roll_results
+                            .get(&id)
+                            .map(|result| game.names.get(result.owner))
+                            .unwrap_or_else(|| t::color(win.color));
+                        let color = match win.color {
+                            DieColor::Red => th.col.danger,
+                            DieColor::Green => th.col.success,
+                        };
+                        let faces = ability.result(s.state()).unwrap_or_default();
+                        let text = faces
+                            .iter()
+                            .copied()
+                            .map(t::face_short)
+                            .collect::<Vec<_>>()
+                            .join(" · ");
+                        ui.colored_label(color, format!("{owner} · {text}"));
                     });
+                return;
+            }
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(&win.title)
+                        .font(th.body_strong())
+                        .color(th.col.text),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    close = w::icon_button(ui, Glyph::Close, t::CLOSE).clicked();
                 });
-                let view = views.as_ref().filter(|_| shown).map(|v| TrayImage {
-                    texture: v.texture(TrayId::Ability),
-                    owner: table
-                        .owner(TrayId::Ability)
-                        .map(|p| (p, game.names.get(p).to_owned())),
-                    faces: table.faces(TrayId::Ability).unwrap_or_default(),
-                });
-                // Po rzucie z okna `Roll` jest nieaktywny: zdolność rzuca raz.
-                let rolled = win.roll.is_some();
-                roll = pool(ui, th, win.color, count, busy || rolled, view);
             });
+            let view = views.as_ref().filter(|_| shown).map(|v| TrayImage {
+                texture: v.texture(TrayId::Ability),
+                owner: table
+                    .owner(TrayId::Ability)
+                    .map(|p| (p, game.names.get(p).to_owned())),
+                faces: table.faces(TrayId::Ability).unwrap_or_default(),
+            });
+            // Po rzucie z okna `Roll` jest nieaktywny: zdolność rzuca raz.
+            let rolled = win.roll.is_some();
+            roll = pool(ui, th, win.color, count, busy || rolled, view);
         });
+    });
     if roll {
         inbox.0.push(GameCmd::RollTo(
             RollSpec::Dice {
@@ -349,7 +426,8 @@ fn side_trays(
         return Ok(());
     }
     let th = theme::get();
-    let compact = layout.dice.width() < 150.;
+    let touch = crate::mobile::touch_ui();
+    let compact = !touch && layout.dice.width() < 150.;
     let frame = w::panel_frame(th).inner_margin(egui::Margin::same(if compact { 3 } else { 7 }));
     w::panel_at(&ctx, Id::new("match_dice"), layout.dice, frame, |ui| {
         ui.spacing_mut().item_spacing.y = 4.;
@@ -375,7 +453,13 @@ fn side_trays(
                 5,
                 th.col.sunken.lerp_to_gamma(th.col.hover, hover * 0.45),
             );
-            let w = if compact { r.width() } else { 80. };
+            let w = if touch {
+                0.
+            } else if compact {
+                r.width()
+            } else {
+                80.
+            };
             let art = Rect::from_center_size(
                 pos2(r.left() + w / 2., r.center().y),
                 vec2(w, (w * VIEW_H / VIEW_W).min(height)),
@@ -390,7 +474,7 @@ fn side_trays(
                     Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
                     Color32::WHITE,
                 );
-            } else {
+            } else if !touch {
                 idle_die(
                     &p,
                     art.shrink(if compact { 1. } else { 4. - 2. * hover }),

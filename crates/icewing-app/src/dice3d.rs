@@ -1238,6 +1238,17 @@ pub struct AbilityDiceWindow {
 }
 
 impl AbilityDice {
+    /// Keep a manually opened window's title. An independent card roll gets
+    /// its own window, including on the opponent's client.
+    fn receive(&mut self, roll: RollId, color: DieColor, count: usize) {
+        if self.current().is_none_or(|w| w.roll.is_some()) {
+            self.open(u64::from(roll), crate::text::CARD_ROLL, color, count as u8);
+        }
+        if let Some(win) = self.current_mut() {
+            win.roll = Some(roll);
+        }
+    }
+
     /// Otwiera okno (zastępuje otwarte).
     pub fn open(&mut self, key: u64, title: impl Into<String>, color: DieColor, count: u8) {
         self.window = Some(AbilityDiceWindow {
@@ -1386,6 +1397,11 @@ impl Plugin for DicePlugin {
         #[cfg(target_arch = "wasm32")]
         use web_time::SystemTime;
 
+        if crate::mobile::touch_ui() {
+            install_instant_dice(app);
+            return;
+        }
+
         app.insert_resource(DiceTable {
             freeze_at: self.freeze_at,
             seed: if self.freeze_at.is_some() {
@@ -1411,6 +1427,47 @@ impl Plugin for DicePlugin {
                 .chain()
                 .after(GameSet),
         );
+    }
+}
+
+// An empty table is always settled. The UI reads the public roll results
+// directly, including face changes, undo and reconnects.
+fn install_instant_dice(app: &mut App) {
+    app.init_resource::<DiceTable>()
+        .init_resource::<AbilityDice>()
+        .add_systems(Update, instant_dice.after(GameSet));
+}
+
+/// Consume the same event queue without creating render targets, models,
+/// cameras, entities or physics tracks. Keep the normal manual roll windows.
+fn instant_dice(mut game: ResMut<Game>, mut ability: ResMut<AbilityDice>) {
+    if game.dice_events.is_empty() {
+        return;
+    }
+    let game = &mut *game;
+    for event in game.dice_events.drain(..) {
+        match event {
+            Event::DiceRolled {
+                roll, color, faces, ..
+            } => {
+                if game.roll_routes.remove(&roll) == Some(TrayId::Ability) {
+                    ability.receive(roll, color, faces.len());
+                }
+                if !faces.is_empty() {
+                    game.sounds.push(sound::dice(faces.len(), 0.));
+                }
+            }
+            Event::DiceRerolled { roll, faces, .. } => {
+                game.roll_routes.remove(&roll);
+                if !faces.is_empty() {
+                    game.sounds.push(sound::dice(faces.len(), 0.));
+                }
+            }
+            Event::DieFaceSet { from, to, .. } if from != to => {
+                game.sounds.push(sound::die_tap(0., 0.4));
+            }
+            _ => {}
+        }
     }
 }
 
@@ -2227,14 +2284,8 @@ fn ingest_dice(
                     .remove(&roll)
                     .unwrap_or(TrayId::for_color(color));
                 if tray == TrayId::Ability {
-                    if ability.current().is_none_or(|w| w.roll.is_some()) {
-                        let key = u64::from(roll);
-                        ability.open(key, crate::text::CARD_ROLL, color, faces.len() as u8);
-                        table.ability_key = Some(key);
-                    }
-                    if let Some(win) = ability.current_mut() {
-                        win.roll = Some(roll);
-                    }
+                    ability.receive(roll, color, faces.len());
+                    table.ability_key = ability.current().map(|w| w.key);
                 }
                 new_roll(
                     &mut table,
@@ -2371,6 +2422,63 @@ mod tests {
     use super::*;
 
     const COLORS: [DieColor; 2] = [DieColor::Red, DieColor::Green];
+
+    #[test]
+    fn instant_dice_consume_every_event_and_keep_manual_windows_without_rendering() {
+        let mut app = App::new();
+        app.init_resource::<Game>();
+        install_instant_dice(&mut app);
+        app.world_mut()
+            .resource_mut::<AbilityDice>()
+            .open(88, "Card", DieColor::Red, 1);
+        let roll = |id| Event::DiceRolled {
+            roll: id,
+            owner: PlayerId::Guest,
+            color: DieColor::Red,
+            faces: vec![DieFace::Blank],
+        };
+        let game = app.world_mut().resource_mut::<Game>().into_inner();
+        game.roll_routes.extend([
+            (1, TrayId::Attack),
+            (2, TrayId::Ability),
+            (3, TrayId::Attack),
+        ]);
+        game.dice_events.extend([
+            roll(1),
+            roll(2),
+            Event::DiceRerolled {
+                owner: PlayerId::Guest,
+                roll: 3,
+                of: 1,
+                dice: vec![0],
+                faces: vec![DieFace::Hit],
+            },
+            Event::DieFaceSet {
+                roll: 1,
+                die: 0,
+                from: DieFace::Hit,
+                to: DieFace::Crit,
+            },
+        ]);
+        app.update();
+        assert!(!app.world().contains_resource::<DiceAssets>());
+        assert!(!app.world().contains_resource::<TrayViews>());
+        let game = app.world().resource::<Game>();
+        assert!(game.dice_events.is_empty() && game.roll_routes.is_empty());
+        assert_eq!(game.sounds.len(), 4);
+        let ability = app.world().resource::<AbilityDice>().current().unwrap();
+        assert_eq!((ability.key, ability.roll), (88, Some(2)));
+        let table = app.world().resource::<DiceTable>();
+        assert!(table.settled(1) && table.settled(2) && table.all_settled());
+        assert!(table.rolls.is_empty());
+        let game = app.world_mut().resource_mut::<Game>().into_inner();
+        game.roll_routes.insert(4, TrayId::Ability);
+        game.dice_events.push(roll(4));
+        app.update();
+        let ability = app.world().resource::<AbilityDice>().current().unwrap();
+        assert_eq!((ability.key, ability.roll), (4, Some(4)));
+        assert_eq!(app.world().resource::<Game>().sounds.len(), 5);
+    }
 
     /// Plik z paczki obok repo (`<przodek>\pack\media\dice\<name>`), jeśli jest; testy modeli
     /// z modu bez paczki się pomijają (paczka jest poza gitem).

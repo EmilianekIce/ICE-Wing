@@ -145,10 +145,9 @@ fn finish_textures(
                 .path()
                 .is_some_and(|p| p.path().starts_with("media/ships"))
             {
-                // Only the CPU renderer uses reduced hull textures. The GPU
-                // keeps the original even in Low so switching to High is lossless.
-                if crate::web::software_renderer() {
-                    mipmaps(&mut img, 512);
+                // Bound mip memory on touch devices and software renderers.
+                if crate::mobile::lightweight() {
+                    mipmaps(&mut img, if crate::mobile::touch_ui() { 256 } else { 512 });
                 } else {
                     add_mipmaps(&mut img);
                 }
@@ -211,7 +210,7 @@ pub fn add_mipmaps(image: &mut Image) -> bool {
     mipmaps(image, usize::MAX)
 }
 
-fn mipmaps(image: &mut Image, max_side: usize) -> bool {
+pub(crate) fn mipmaps(image: &mut Image, max_side: usize) -> bool {
     let max_side = max_side.max(1);
     let desc = &image.texture_descriptor;
     if desc.mip_level_count > 1

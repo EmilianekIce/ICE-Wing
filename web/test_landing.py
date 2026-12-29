@@ -71,6 +71,12 @@ def check(browser, server, site):
     expect(page.locator("#resume")).to_be_hidden()
     page.locator("#graphics").click()
     expect(page.locator("#quality")).to_be_visible()
+    page.locator("#touch").check()
+    assert page.evaluate("icewingTouch() && !icewingPhone()")
+    expect(page.locator("#play")).to_have_css("animation-name", "none")
+    expect(page.locator("#play")).to_have_css("transition-duration", "0s")
+    page.locator("#touch").uncheck()
+    assert page.evaluate("!icewingTouch() && !icewingPhone()")
     page.keyboard.press("Escape")
     expect(page.locator("#quality")).to_be_hidden()
     expect(page.locator("#play")).to_be_enabled()
@@ -252,7 +258,9 @@ def check_redirects(browser, server):
 
 def check_touch(browser, server):
     page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True,
-                            has_touch=True, reduced_motion="reduce", locale="pl-PL")
+                            has_touch=True, reduced_motion="no-preference", locale="pl-PL")
+    requested = []
+    page.on("request", lambda r: requested.append(r.url))
     page.context.grant_permissions(["clipboard-read", "clipboard-write"])
     page.route("https://api.github.com/**", lambda r: r.fulfill(status=403))
     page.goto(server.url + "?lang=pl")
@@ -261,6 +269,9 @@ def check_touch(browser, server):
     expect(page.locator("#language")).to_have_count(0)
     check_hero(page)
     check_scene_motion(page, False)
+    expect(page.locator("#motion")).to_be_hidden()
+    expect(page.locator("#stars")).to_be_hidden()
+    assert page.evaluate("document.querySelector('#viewer video').paused")
     page.locator("#menu").tap()
     check_donate(page, "header #links")
     page.locator("#links a[href='#round']").tap()
@@ -286,18 +297,22 @@ def check_touch(browser, server):
     check_donate(page, "header #links")
     page.locator("#links a[href='#updates']").tap()
     expect(page.locator("#updates h2")).to_be_in_viewport()
+    check_scene_motion(page, False)
+    assert not [url for url in requested if "/flyby.js" in url or "/media/ships/" in url]
     page.set_viewport_size({"width": 390, "height": 844})
     page.locator("header .brand").tap()
     page.locator(".hero .actions a[href='play/']").tap()
     expect(page).to_have_url(server.url + "play/")
-    expect(page.locator("#status")).to_contain_text("keyboard")
+    expect(page.locator("#play")).to_be_visible()
+    assert page.evaluate("icewingTouch()")
+    expect(page.locator("#play")).to_have_css("animation-name", "none")
     check_donate(page, "#launch footer")
     page.close()
 
 
 def check_motion(browser, server, width, height):
-    page = browser.new_page(viewport={"width": width, "height": height}, reduced_motion="no-preference",
-                            is_mobile=width < 600, has_touch=width < 600)
+    # A narrow desktop window still uses desktop motion preferences.
+    page = browser.new_page(viewport={"width": width, "height": height}, reduced_motion="no-preference")
     page.set_default_timeout(10000)
 
     def check_scroll(running):

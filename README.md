@@ -10,6 +10,8 @@
 
 Play in a desktop browser with WebGPU or WebGL 2, a keyboard and a mouse or trackpad. Choose a mode on the new play page or press **Enter** to open the game menu. [Browser guide](docs/web.md)
 
+The local preview also includes [touch controls for phones and tablets](docs/web.md#touch-controls) and a [self-contained Android APK](docs/android.md).
+
 ![Wedge Antilles fires past the Millennium Falcon as violet lightning spreads across a TIE Defender’s shields.](docs/screenshots/dogfight.jpg)
 
 *Wedge lands a hit and a critical hit on Countess Ryad. Her shields absorb both. Two shields left.*

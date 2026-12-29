@@ -109,7 +109,10 @@ fn journal_panel(
         return Ok(());
     };
     let st = session.state();
-    state.sync(st.game_id, settings.show_journal);
+    state.sync(
+        st.game_id,
+        crate::mobile::touch_ui() || settings.show_journal,
+    );
     let rect = layout.journal;
     if rect.height() <= 0.0 {
         return Ok(());
@@ -154,7 +157,7 @@ fn journal_panel(
         |ui| {
             ui.spacing_mut().item_spacing = egui::Vec2::splat(th.sp.xs);
             let jump = chat_tabs(ui, &mut state, &mut panels, unread);
-            if settings.show_journal != state.enabled {
+            if !crate::mobile::touch_ui() && settings.show_journal != state.enabled {
                 settings.show_journal = state.enabled;
             }
             let input_h = if state.journal {
@@ -258,6 +261,9 @@ fn chat_tabs(
             {
                 state.journal = true;
             }
+            if crate::mobile::touch_ui() {
+                return jump;
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if w::icon_button(ui, Glyph::Close, t::HIDE_JOURNAL).clicked() {
                     state.enabled = false;
@@ -334,6 +340,7 @@ fn chat_input(ui: &mut egui::Ui, state: &mut JournalState) -> Option<GameCmd> {
                 )
                 .hint_text(RichText::new(t::CHAT_HINT).color(th.col.text_faint)),
         );
+        crate::mobile::edit(&resp, &mut state.draft);
         let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let limit = (state.draft.trim().len() > MAX_CHAT_LEN)
             .then(|| format!("Message too long. Maximum {MAX_CHAT_LEN} bytes."));

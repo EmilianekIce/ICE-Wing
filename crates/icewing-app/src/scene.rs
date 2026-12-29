@@ -93,7 +93,7 @@ const MAT_TEX_POTATO: usize = 1024;
 
 /// Bok tekstury maty wg ustawień grafiki.
 fn mat_side(src_side: Option<usize>, gfx: Gfx) -> usize {
-    if gfx.potato {
+    if gfx.potato || (crate::mobile::touch_ui() && !gfx.medium && !gfx.high) {
         MAT_TEX_POTATO
     } else {
         mat_tex_side(src_side, gfx.high)
@@ -253,7 +253,7 @@ impl Plugin for ScenePlugin {
         #[cfg(target_arch = "wasm32")]
         web_quality::install(app);
         #[cfg(target_arch = "wasm32")]
-        if crate::web::software_renderer() {
+        if crate::mobile::lightweight() {
             web_mat::install(app);
         }
         #[cfg(target_arch = "wasm32")]
@@ -402,7 +402,7 @@ impl Gfx {
             && !self.ssao
             && !self.shadows
             && !self.reflections
-            && crate::web::software_renderer();
+            && crate::mobile::lightweight();
         #[cfg(not(target_arch = "wasm32"))]
         false
     }
@@ -529,15 +529,18 @@ fn setup_scene(
     let started = Instant::now();
     // Blat pod matą: deski z orzecha (kafel powtarzany, mapa normalnych), w oddali gaśnie do
     // czerni (łączy się z dołem tła). Wierzch blatu pod spodem maty (Y = -grubość maty).
-    // On a GPU use the same procedural textures as the desktop client.
+    // Bound startup work even for the scenery hidden by the mobile Low preset.
     #[cfg(target_arch = "wasm32")]
-    let divisor = if crate::web::software_renderer() {
+    let divisor = if crate::mobile::touch_ui() {
+        8
+    } else if crate::mobile::lightweight() {
         2
     } else {
         1
     };
     #[cfg(not(target_arch = "wasm32"))]
     let divisor = 1;
+    let detail_divisor = if crate::mobile::touch_ui() { 4 } else { 1 };
     let (wood, wood_normal) = wood_images(TABLE_TEX / divisor);
     let table_normal = images.add(wood_normal);
     let table_material = materials.add(StandardMaterial {
@@ -565,7 +568,7 @@ fn setup_scene(
     // Pierwsza klatka, zanim select_mat wczyta wybraną grafikę lub wygeneruje
     // gwiazdy w docelowej jakości. Nie licz pełnej tekstury dwa razy na starcie.
     let mat_tex = images.add(bake_mat(None, 256));
-    let fabric_normal = images.add(fabric_normal_image(FABRIC_TEX));
+    let fabric_normal = images.add(fabric_normal_image(FABRIC_TEX / detail_divisor));
     let mat_material = materials.add(StandardMaterial {
         base_color_texture: Some(mat_tex.clone()),
         emissive_texture: Some(mat_tex),
@@ -652,7 +655,7 @@ fn setup_scene(
     ));
     let sky_ms = started.elapsed();
     let env = images.add(cube_image(
-        ENV_FACE,
+        ENV_FACE / detail_divisor,
         |d, (f, _, _, u, v)| env_radiance(d, nebula.at(f, u, v)),
         false,
     ));

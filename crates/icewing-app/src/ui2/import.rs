@@ -18,9 +18,20 @@ use crate::text as t;
 /// Szerokość okna.
 const IMPORT_W: f32 = 600.0;
 
+// Keep the field's drop-down above the raised Import dialog. The other
+// caller is the Solo menu, where this also keeps long lists scrollable.
+fn above_form(ui: &Ui, field_id: Id) {
+    let popup = field_id.with("popup");
+    if crate::mobile::touch_ui() && egui::Popup::is_id_open(ui.ctx(), popup) {
+        let layer = ui.layer_id();
+        ui.ctx()
+            .set_sublayer(layer, egui::LayerId::new(layer.order, popup));
+    }
+}
+
 pub(super) fn faction_picker(ui: &mut Ui, faction: &mut Option<&'static str>) -> bool {
     let before = *faction;
-    egui::ComboBox::from_id_salt("random_squad_faction")
+    let picker = egui::ComboBox::from_id_salt("random_squad_faction")
         .width(182.)
         .truncate()
         .selected_text(faction.map_or("Random faction", t::faction))
@@ -30,6 +41,7 @@ pub(super) fn faction_picker(ui: &mut Ui, faction: &mut Option<&'static str>) ->
                 ui.selectable_value(faction, Some(f), t::faction(f));
             }
         });
+    above_form(ui, picker.response.id);
     *faction != before
 }
 
@@ -107,8 +119,13 @@ pub fn import_window(
     });
     let max_h = ctx.content_rect().height() - 80.0;
     let id = Id::new("ui2_import");
+    let touch = crate::mobile::touch_ui();
     let resp = modal(id, None).show(&ctx, |ui| {
-        ui.set_width(IMPORT_W);
+        ui.set_width(if touch {
+            (ctx.content_rect().width() - 48.).clamp(210., IMPORT_W)
+        } else {
+            IMPORT_W
+        });
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(t::IMPORT_TITLE)
@@ -119,89 +136,92 @@ pub fn import_window(
                 close = w::icon_button(ui, Glyph::Close, t::CLOSE).clicked();
             });
         });
-        ui.label(
-            RichText::new(t::IMPORT_HELP)
-                .font(th.body())
-                .color(th.col.text_muted),
-        );
-        ui.add_space(th.sp.sm);
-        if game.solo.is_some() && !placed {
-            draw.show(ui, &pack, &mut st);
-            ui.add_space(th.sp.sm);
-        }
-        egui::ScrollArea::vertical()
-            .id_salt("ui2_import_text")
-            .max_height(110.0)
-            .show(ui, |ui| {
-                ui.add(
-                    egui::TextEdit::multiline(&mut st.text)
-                        .font(egui::TextStyle::Monospace)
-                        .margin(egui::vec2(10.0, 8.0))
-                        .desired_rows(5)
-                        .desired_width(f32::INFINITY)
-                        .hint_text(
-                            RichText::new("https://yasb.app/?f=...&d=...  or  XWS JSON")
-                                .color(th.col.text_faint),
-                        ),
-                );
-            });
-        ui.add_space(th.sp.xs);
-        ui.horizontal(|ui| {
-            let clicked = ui.add(button(Kind::Secondary, t::PASTE).small()).clicked();
-            if let Some(text) =
-                w::pasted_text(&mut clipboard, "squad", clicked).filter(|s| !s.trim().is_empty())
-            {
-                st.text = text;
+        let mut form = |ui: &mut Ui| {
+            if placed && touch {
+                w::muted(ui, t::SQUAD_PLACED);
             }
+            ui.label(
+                RichText::new(t::IMPORT_HELP)
+                    .font(th.body())
+                    .color(th.col.text_muted),
+            );
             ui.add_space(th.sp.sm);
-            w::caption(ui, t::POINTS_SET);
-            let current = st
-                .set
-                .clone()
-                .or_else(|| pack.data().map(|d| d.rulesets.default.clone()));
-            egui::ComboBox::from_id_salt("ui2_points_set")
-                .selected_text(current.clone().unwrap_or_else(|| "-".into()))
-                .show_ui(ui, |ui| {
-                    for (id, label) in &sets {
-                        if ui
-                            .selectable_label(current.as_deref() == Some(id), label)
-                            .clicked()
-                        {
-                            st.set = Some(id.clone());
+            if game.solo.is_some() && !placed {
+                draw.show(ui, &pack, &mut st);
+                ui.add_space(th.sp.sm);
+            }
+            egui::ScrollArea::vertical()
+                .id_salt("ui2_import_text")
+                .max_height(if touch { 70. } else { 110. })
+                .show(ui, |ui| {
+                    let r = ui.add(
+                        egui::TextEdit::multiline(&mut st.text)
+                            .font(egui::TextStyle::Monospace)
+                            .margin(egui::vec2(10.0, 8.0))
+                            .desired_rows(if touch { 2 } else { 5 })
+                            .desired_width(f32::INFINITY)
+                            .hint_text(
+                                RichText::new("https://yasb.app/?f=...&d=...  or  XWS JSON")
+                                    .color(th.col.text_faint),
+                            ),
+                    );
+                    crate::mobile::edit(&r, &mut st.text);
+                });
+            ui.add_space(th.sp.xs);
+            ui.horizontal_wrapped(|ui| {
+                let clicked = ui.add(button(Kind::Secondary, t::PASTE).small()).clicked();
+                if let Some(text) = w::pasted_text(&mut clipboard, "squad", clicked)
+                    .filter(|s| !s.trim().is_empty())
+                {
+                    st.text = text;
+                }
+                ui.add_space(th.sp.sm);
+                w::caption(ui, t::POINTS_SET);
+                let current = st
+                    .set
+                    .clone()
+                    .or_else(|| pack.data().map(|d| d.rulesets.default.clone()));
+                let picker = egui::ComboBox::from_id_salt("ui2_points_set")
+                    .selected_text(current.clone().unwrap_or_else(|| "-".into()))
+                    .show_ui(ui, |ui| {
+                        for (id, label) in &sets {
+                            if ui
+                                .selectable_label(current.as_deref() == Some(id), label)
+                                .clicked()
+                            {
+                                st.set = Some(id.clone());
+                            }
                         }
+                    });
+                above_form(ui, picker.response.id);
+            });
+            ui.add_space(th.sp.sm);
+            w::divider_h(ui);
+            ui.add_space(th.sp.sm);
+            // Po zmianie zestawu, wklejeniu lub edycji listy podgląd i przycisk
+            // muszą dotyczyć już nowej listy w tej samej klatce.
+            st.refresh(&pack);
+            let xwa = pack
+                .data()
+                .and_then(|d| d.points_set(st.set.as_deref()))
+                .is_some_and(|p| p.id == icewing_data::overlay::XWA_SET);
+            if let Some(Ok((_, r))) = st.result() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new(t::import_total(r.squad.points, &r.squad.points_set, xwa))
+                            .font(th.body_strong())
+                            .color(th.col.text),
+                    );
+                    if !r.warnings.is_empty() {
+                        ui.label(
+                            RichText::new(t::import_warnings(r.warnings.len(), placed))
+                                .font(th.small())
+                                .color(th.col.warning),
+                        );
                     }
                 });
-        });
-        ui.add_space(th.sp.sm);
-        w::divider_h(ui);
-        ui.add_space(th.sp.sm);
-        // Po zmianie zestawu, wklejeniu lub edycji listy podgląd i przycisk
-        // muszą dotyczyć już nowej listy w tej samej klatce.
-        st.refresh(&pack);
-        let xwa = pack
-            .data()
-            .and_then(|d| d.points_set(st.set.as_deref()))
-            .is_some_and(|p| p.id == icewing_data::overlay::XWA_SET);
-        if let Some(Ok((_, r))) = st.result() {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(
-                    RichText::new(t::import_total(r.squad.points, &r.squad.points_set, xwa))
-                        .font(th.body_strong())
-                        .color(th.col.text),
-                );
-                if !r.warnings.is_empty() {
-                    ui.label(
-                        RichText::new(t::import_warnings(r.warnings.len(), placed))
-                            .font(th.small())
-                            .color(th.col.warning),
-                    );
-                }
-            });
-        }
-        egui::ScrollArea::vertical()
-            .id_salt("ui2_import_preview")
-            .max_height((max_h - 360.0).max(100.0))
-            .show(ui, |ui| match st.result() {
+            }
+            let show_result = |ui: &mut Ui| match st.result() {
                 None => {
                     w::muted(ui, t::IMPORT_EMPTY);
                 }
@@ -209,15 +229,37 @@ pub fn import_window(
                     ui.label(RichText::new(e).font(th.body()).color(th.col.danger));
                 }
                 Some(Ok((list, r))) => preview(ui, th, list, r, xwa),
-            });
-        ui.add_space(th.sp.sm);
-        if s.is_live_game() && !placed {
+            };
+            if touch {
+                show_result(ui);
+            } else {
+                egui::ScrollArea::vertical()
+                    .id_salt("ui2_import_preview")
+                    .max_height((max_h - 360.0).max(100.0))
+                    .show(ui, show_result);
+            }
+            ui.add_space(th.sp.sm);
+        };
+        let lock = s.is_live_game() && !placed;
+        if touch {
+            let height = (max_h - if lock { 112. } else { 64. }).max(60.);
+            egui::ScrollArea::vertical()
+                .id_salt("ui2_import_form")
+                .auto_shrink([false, true])
+                .max_height(height)
+                .min_scrolled_height(height)
+                .show(ui, form);
+            w::divider_h(ui);
+        } else {
+            form(ui);
+        }
+        if lock {
             w::muted(
                 ui,
                 "Both squads will be revealed together. Once confirmed, your list is locked.",
             );
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let reason = if placed {
                 Some(t::SQUAD_PLACED)
             } else {
@@ -237,7 +279,7 @@ pub fn import_window(
             if ui.add(button(Kind::Ghost, t::CANCEL)).clicked() {
                 close = true;
             }
-            if placed {
+            if placed && !touch {
                 w::muted(ui, t::SQUAD_PLACED);
             }
         });
@@ -281,6 +323,37 @@ fn preview(ui: &mut Ui, th: &Theme, list: &SquadList, r: &Resolved, xwa: bool) {
         w::muted(ui, t::OBSTACLE_IMPORT);
     }
     ui.add_space(th.sp.xs);
+    if crate::mobile::touch_ui() {
+        for ship in &sq.ships {
+            w::divider_h(ui);
+            ui.label(
+                RichText::new(&ship.pilot.name)
+                    .font(th.body_strong())
+                    .color(th.col.text),
+            );
+            ui.label(format!(
+                "{} · Init {} · {} pts",
+                ship.ship.name, ship.initiative, ship.points
+            ));
+            let used = ship.upgrade_points();
+            let over = used > u32::from(ship.loadout) && (xwa || ship.loadout > 0);
+            let color = if over {
+                th.col.warning
+            } else {
+                th.col.text_muted
+            };
+            ui.colored_label(color, format!("Loadout {used}/{}", ship.loadout));
+            if !ship.upgrades.is_empty() {
+                let upgrades = ship
+                    .upgrades
+                    .iter()
+                    .map(|u| u.card.name.as_str())
+                    .collect::<Vec<_>>();
+                w::muted(ui, &upgrades.join(", "));
+            }
+        }
+        return;
+    }
     egui::Grid::new("ui2_import_grid")
         .num_columns(5)
         .spacing(egui::vec2(th.sp.md, th.sp.xs))

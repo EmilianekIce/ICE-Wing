@@ -722,7 +722,7 @@ pub fn run(mut app: App, args: &Args, pack_dir: Option<PathBuf>, profile: Profil
     .insert_resource(settings)
     .insert_resource(UiClock {
         frozen: args.target_frame().is_some(),
-        enabled: true,
+        enabled: !crate::mobile::touch_ui(),
     })
     .insert_resource(lens)
     .insert_resource(viewer)

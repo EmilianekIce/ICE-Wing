@@ -163,7 +163,7 @@ fn queue_panel(
     mut contexts: EguiContexts,
     game: Res<Game>,
     layout: Res<Layout>,
-
+    controls: Option<ResMut<crate::mobile::Controls>>,
     selected: Res<Selected>,
     mut lstate: ResMut<LayoutState>,
     mut select: ResMut<SelectGameShip>,
@@ -178,6 +178,9 @@ fn queue_panel(
     }
     let th = theme::get();
     let st = s.state();
+    if !layout.queue.is_positive() {
+        return Ok(());
+    }
     let items = rules::live_queue(st);
     let first_current = items.iter().position(|q| q.current);
     // Przewinięcie do bieżących statków tylko przy zmianie fazy albo kroku kolejki, żeby nie
@@ -188,6 +191,7 @@ fn queue_panel(
 
     let region = layout.queue;
     let collapsed = layout.queue_collapsed;
+    let touch = crate::mobile::touch_ui();
     let pad = th.sp.sm;
     let step = th.size.row_h + ROW_GAP;
     let setup = st.phase == Phase::Setup && s.is_live_game() && items.is_empty();
@@ -199,7 +203,14 @@ fn queue_panel(
         items.len() as f32 * step - ROW_GAP
     };
     // Grubość obu obramowań i odstęp pod nagłówkiem zajmują część panelu.
-    let chrome = HEADER_H + th.sp.xs + ROW_GAP + 2.0 * (pad + th.size.border);
+    // Dolna nawigacja zamyka ekran statków. W niskim oknie zachowaj miejsce na wiersze.
+    let header = !touch || region.height() >= 180.;
+    let chrome = 2.0 * (pad + th.size.border)
+        + if header {
+            HEADER_H.max(th.size.control_h) + th.sp.xs + ROW_GAP
+        } else {
+            0.
+        };
     let want = chrome + body_h;
     let rect = Rect::from_min_size(region.min, vec2(region.width(), want.min(region.height())));
     let list_max = (rect.height() - chrome).max(0.0);
@@ -214,29 +225,32 @@ fn queue_panel(
         |ui| {
             ui.spacing_mut().item_spacing = vec2(th.sp.xs, ROW_GAP);
             // Nagłówek: nazwa i zwijanie (zwinięta: sam przycisk rozwijania).
-            ui.horizontal(|ui| {
-                ui.set_height(HEADER_H);
-                if collapsed {
-                    let r = w::icon_button(ui, Glyph::ChevronRight, t::EXPAND);
-                    toggle |= r.clicked();
-                } else {
-                    ui.add_space(th.sp.xs);
-                    ui.label(w::caption_text(
-                        ui,
-                        if setup { "Setup" } else { t::QUEUE_TITLE },
-                    ));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let r = w::icon_button(ui, Glyph::ChevronLeft, t::COLLAPSE);
+            if header {
+                ui.horizontal(|ui| {
+                    ui.set_height(HEADER_H);
+                    if collapsed {
+                        let r = w::icon_button(ui, Glyph::ChevronRight, t::EXPAND);
                         toggle |= r.clicked();
-                    });
-                }
-            });
-            ui.add_space(th.sp.xs);
+                    } else {
+                        ui.add_space(th.sp.xs);
+                        ui.label(w::caption_text(
+                            ui,
+                            if setup { "Setup" } else { t::QUEUE_TITLE },
+                        ));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let r = w::icon_button(ui, Glyph::ChevronLeft, t::COLLAPSE);
+                            toggle |= r.clicked();
+                        });
+                    }
+                });
+                ui.add_space(th.sp.xs);
+            }
             if items.is_empty() {
                 if setup && !collapsed {
                     let step = super::obstacles::Setup::current(s);
                     let note = step.status(s.me(), &game.names);
                     egui::ScrollArea::vertical()
+                        .min_scrolled_height(0.)
                         .max_height(list_max)
                         .show(ui, |ui| {
                             setup_progress(
@@ -317,11 +331,14 @@ fn queue_panel(
             memo.offset = list.state.offset.y;
         },
     );
-    if toggle {
+    if toggle && crate::mobile::touch_ui() {
+        lstate.touch_hide_queue = true;
+    } else if toggle {
         lstate.queue_collapsed = !lstate.queue_collapsed;
     }
     if let Some(id) = pick {
         select.0 = Some(id);
+        super::squad::open_pilot(controls);
     }
     Ok(())
 }

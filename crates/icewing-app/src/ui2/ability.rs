@@ -142,7 +142,7 @@ fn repair_buttons(
     w::muted(ui, &t::ship_label(st, ship));
     let mut answer = None;
     let mut choose = |i, label: &str| {
-        if ui.add(button(Kind::Secondary, label)).clicked() {
+        if answer_button(ui, Kind::Secondary, label).clicked() {
             answer = Some(GameCmd::Propose(Action::AbilityInput {
                 input: Input::Card(CardSlot::Damage(i)),
             }));
@@ -174,6 +174,9 @@ fn repair_buttons(
 
 /// Jednolite przyciski odpowiedzi, z pełną treścią długich nazw po najechaniu.
 fn choice_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    if crate::mobile::touch_ui() {
+        return answer_button(ui, Kind::Secondary, label);
+    }
     let th = theme::of(ui);
     let width = ui.available_width();
     let fitted = w::fit_name(
@@ -188,6 +191,80 @@ fn choice_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
         r.on_hover_text(label)
     } else {
         r
+    }
+}
+
+/// Touch has no hover to disambiguate truncated names. Keep each complete
+/// answer visible, even for long upgrades and conditions.
+fn answer_button(ui: &mut egui::Ui, kind: Kind, label: &str) -> egui::Response {
+    if !crate::mobile::touch_ui() {
+        return ui.add(button(kind, label));
+    }
+    let th = theme::of(ui);
+    let text = egui::RichText::new(label).font(th.body_strong());
+    let b = if kind == Kind::Primary {
+        egui::Button::new(text.color(th.col.on_accent)).fill(th.col.accent)
+    } else {
+        egui::Button::new(text)
+    };
+    ui.add(
+        b.wrap()
+            .min_size(egui::vec2(ui.available_width(), th.size.control_h)),
+    )
+}
+
+fn decision_area(id: &'static str, center: egui::Rect) -> egui::Area {
+    let th = theme::get();
+    let area = egui::Area::new(id.into()).order(egui::Order::Foreground);
+    if crate::mobile::touch_ui() {
+        area.pivot(egui::Align2::RIGHT_TOP)
+            .default_pos(center.right_top())
+            .movable(true)
+            .constrain_to(center)
+    } else {
+        area.anchor(
+            egui::Align2::RIGHT_TOP,
+            egui::vec2(-th.sp.md, th.size.top_bar_h + th.sp.md),
+        )
+    }
+}
+
+/// One scroll surface on phones includes the title and confirmation. A tall
+/// question must not make the bottom navigation or the final answer unreachable.
+fn decision_frame(
+    ui: &mut egui::Ui,
+    center: egui::Rect,
+    revision: u64,
+    contents: impl FnOnce(&mut egui::Ui),
+) {
+    let frame = w::panel_frame(theme::get());
+    let available = center.size() - frame.total_margin().sum();
+    frame.show(ui, |ui| {
+        if crate::mobile::touch_ui() {
+            let height = available.y.clamp(48., 300.);
+            ui.set_width(available.x.clamp(128., 264.));
+            ui.set_max_height(height);
+            egui::ScrollArea::vertical()
+                .id_salt(("decision", revision))
+                .min_scrolled_height(height)
+                .max_height(height)
+                .auto_shrink([false, true])
+                .show(ui, contents);
+        } else {
+            contents(ui);
+        }
+    });
+}
+
+fn decision_options(
+    ui: &mut egui::Ui,
+    list: egui::ScrollArea,
+    contents: impl FnOnce(&mut egui::Ui),
+) {
+    if crate::mobile::touch_ui() {
+        contents(ui);
+    } else {
+        list.show(ui, contents);
     }
 }
 
@@ -218,35 +295,28 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
     };
     if let Some(review) = &st.abilities.damage_review {
         cx.cs.pick = None;
-        let th = theme::get();
         let mut answer = None;
-        egui::Area::new("resolve_damage".into())
-            .anchor(
-                egui::Align2::RIGHT_TOP,
-                egui::vec2(-th.sp.md, th.size.top_bar_h + th.sp.md),
-            )
-            .order(egui::Order::Foreground)
-            .show(ctx, |ui| {
-                w::panel_frame(th).show(ui, |ui| {
-                    ui.strong(format!(
-                        "Resolve damage · {}",
-                        t::ship_label(st, review.ship)
-                    ));
-                    if review.player == Some(cx.s.me()) && cx.s.pending_proposals() == 0 {
-                        if review.draw.is_empty() {
-                            if ui.add(button(Kind::Secondary, "Done")).clicked() {
-                                answer = Some(Input::Done);
-                            }
-                        } else {
-                            for (i, k) in review.draw.iter().enumerate() {
-                                if ui.add(button(Kind::Secondary, k.title())).clicked() {
-                                    answer = Some(Input::Option(i as u8));
-                                }
+        decision_area("resolve_damage", center).show(ctx, |ui| {
+            decision_frame(ui, center, table_revision(st), |ui| {
+                ui.strong(format!(
+                    "Resolve damage · {}",
+                    t::ship_label(st, review.ship)
+                ));
+                if review.player == Some(cx.s.me()) && cx.s.pending_proposals() == 0 {
+                    if review.draw.is_empty() {
+                        if ui.add(button(Kind::Secondary, "Done")).clicked() {
+                            answer = Some(Input::Done);
+                        }
+                    } else {
+                        for (i, k) in review.draw.iter().enumerate() {
+                            if answer_button(ui, Kind::Secondary, k.title()).clicked() {
+                                answer = Some(Input::Option(i as u8));
                             }
                         }
                     }
-                });
+                }
             });
+        });
         if let Some(input) = answer {
             cx.propose(Action::AbilityInput { input });
         }
@@ -256,24 +326,17 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
     // a ten panel nie ujawnia żadnych dostępnych opcji ani kosztów.
     if let Some(id) = icewing_core::rules::tel::pending(st) {
         cx.cs.pick = None;
-        let th = theme::get();
         let mut done = false;
-        egui::Area::new("resolve_destruction".into())
-            .anchor(
-                egui::Align2::RIGHT_TOP,
-                egui::vec2(-th.sp.md, th.size.top_bar_h + th.sp.md),
-            )
-            .order(egui::Order::Foreground)
-            .show(ctx, |ui| {
-                w::panel_frame(th).show(ui, |ui| {
-                    ui.strong(format!("Resolve destruction · {}", t::ship_label(st, id)));
-                    if st.ship(id).is_some_and(|s| s.owner == cx.s.me())
-                        && cx.s.pending_proposals() == 0
-                    {
-                        done = ui.add(button(Kind::Secondary, "Done")).clicked();
-                    }
-                });
+        decision_area("resolve_destruction", center).show(ctx, |ui| {
+            decision_frame(ui, center, table_revision(st), |ui| {
+                ui.strong(format!("Resolve destruction · {}", t::ship_label(st, id)));
+                if st.ship(id).is_some_and(|s| s.owner == cx.s.me())
+                    && cx.s.pending_proposals() == 0
+                {
+                    done = ui.add(button(Kind::Secondary, "Done")).clicked();
+                }
             });
+        });
         if done {
             cx.propose(Action::AbilityInput { input: Input::Done });
         }
@@ -288,44 +351,35 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
         cx.cs.pick = None;
         if choice.owner == cx.s.me() && cx.s.pending_proposals() == 0 {
             if st.devices.between_devices() {
-                let th = theme::get();
                 let mut selected = None;
-                egui::Area::new("device_order".into())
-                    .anchor(
-                        egui::Align2::RIGHT_TOP,
-                        egui::vec2(-th.sp.md, th.size.top_bar_h + th.sp.md),
-                    )
-                    .order(egui::Order::Foreground)
-                    .show(ctx, |ui| {
-                        w::panel_frame(th).show(ui, |ui| {
+                decision_area("device_order", center).show(ctx, |ui| {
+                    decision_frame(ui, center, table_revision(st), |ui| {
+                        if !crate::mobile::touch_ui() {
                             ui.set_width(245.);
-                            if !st.devices.ordering() {
-                                if ui
-                                    .add(button(
-                                        Kind::Secondary,
-                                        t::device_choice(true, choice.prompt),
-                                    ))
-                                    .clicked()
-                                {
-                                    selected = choice.targets.first().copied();
-                                }
-                                return;
+                        }
+                        if !st.devices.ordering() {
+                            if answer_button(
+                                ui,
+                                Kind::Secondary,
+                                t::device_choice(true, choice.prompt),
+                            )
+                            .clicked()
+                            {
+                                selected = choice.targets.first().copied();
                             }
-                            ui.strong(t::device_choice(true, choice.prompt));
-                            egui::ScrollArea::vertical()
-                                .max_height(200.)
-                                .show(ui, |ui| {
-                                    for d in
-                                        choice.targets.iter().filter_map(|&id| st.devices.token(id))
-                                    {
-                                        let name = t::device_label(cx.names, d);
-                                        if ui.add(button(Kind::Secondary, &name)).clicked() {
-                                            selected = Some(d.id);
-                                        }
-                                    }
-                                });
+                            return;
+                        }
+                        ui.strong(t::device_choice(true, choice.prompt));
+                        decision_options(ui, egui::ScrollArea::vertical().max_height(200.), |ui| {
+                            for d in choice.targets.iter().filter_map(|&id| st.devices.token(id)) {
+                                let name = t::device_label(cx.names, d);
+                                if answer_button(ui, Kind::Secondary, &name).clicked() {
+                                    selected = Some(d.id);
+                                }
+                            }
                         });
                     });
+                });
                 if let Some(target) = selected {
                     cx.propose(Action::ResolveDevice { target });
                 }
@@ -365,6 +419,19 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
         cx.out.push(GameCmd::Propose(Action::Undo));
         return;
     }
+    let touch = crate::mobile::touch_ui();
+    // On a narrow board the attack target list occupies the same space as the
+    // card. Cancelling targeting restores this decision without advancing it.
+    if touch
+        && center.width() < 590.
+        && matches!(wait, Wait::Attack { started: None, .. })
+        && matches!(
+            cx.cs.pick,
+            Some(super::console::Pick::Attack(_) | super::console::Pick::CardAttack { .. })
+        )
+    {
+        return;
+    }
     if matches!(
         wait,
         Wait::Roll { .. }
@@ -395,476 +462,465 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
     // Poza rzędem statków i dokiem kart. Okno można odsunąć z linii strzału.
     let width = 250.;
     let right = center.right() - width - 2. * (th.sp.md + th.size.border);
-    egui::Area::new("card_choice".into())
-        .default_pos(egui::pos2(right.max(center.left()), center.top()))
-        .movable(true)
-        .order(egui::Order::Foreground)
-        .show(ctx, |ui| {
-            w::panel_frame(th).show(ui, |ui| {
+    let area = if touch {
+        decision_area("card_choice", center)
+    } else {
+        egui::Area::new("card_choice".into())
+            .default_pos(egui::pos2(right.max(center.left()), center.top()))
+            .movable(true)
+            .order(egui::Order::Foreground)
+    };
+    area.show(ctx, |ui| {
+        decision_frame(ui, center, pick.revision, |ui| {
+            if !touch {
                 ui.set_width(width);
                 // Area zapamiętuje wysokość poprzedniego pytania. Lista musi móc urosnąć.
                 ui.set_max_height(300.);
-                ui.horizontal(|ui| {
-                    if can_cancel
-                        && ui
-                            .add(button(Kind::Ghost, t::CANCEL).small().key("Esc"))
-                            .clicked()
-                    {
-                        cx.out.push(GameCmd::Propose(Action::Undo));
-                    }
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(match wait {
-                                Wait::MoveReview {
-                                    ship,
-                                    obstacle: None,
-                                } => t::ship_label(st, *ship),
-                                _ => t::ability_title(st, f.src.ship, f.src.card),
-                            })
-                            .font(th.body_strong())
-                            .color(th.col.accent_hover),
-                        )
-                        .wrap(),
-                    );
-                });
-                if let Some(target) = icewing_core::rules::ability::choice_target(st, *who) {
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(format!("Target · {}", t::ship_label(st, target)))
-                                .font(th.body_strong())
-                                .color(th.col.accent),
-                        )
-                        .wrap(),
-                    );
+            }
+            ui.horizontal(|ui| {
+                if can_cancel
+                    && ui
+                        .add(button(Kind::Ghost, t::CANCEL).small().key("Esc"))
+                        .clicked()
+                {
+                    cx.out.push(GameCmd::Propose(Action::Undo));
                 }
-                w::divider_h(ui);
-                egui::ScrollArea::vertical()
-                    .id_salt(("ability_input", pick.revision))
-                    .auto_shrink([false, true])
-                    .min_scrolled_height(visible_h)
-                    .max_height(visible_h)
-                    .show(ui, |ui| {
-                        let mut choose = |ui: &mut egui::Ui, label: &str, value: Input| {
-                            if choice_button(ui, label).clicked() {
-                                answer = Some(value)
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(match wait {
+                            Wait::MoveReview {
+                                ship,
+                                obstacle: None,
+                            } => t::ship_label(st, *ship),
+                            _ => t::ability_title(st, f.src.ship, f.src.card),
+                        })
+                        .font(th.body_strong())
+                        .color(th.col.accent_hover),
+                    )
+                    .wrap(),
+                );
+            });
+            if let Some(target) = icewing_core::rules::ability::choice_target(st, *who) {
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(format!("Target · {}", t::ship_label(st, target)))
+                            .font(th.body_strong())
+                            .color(th.col.accent),
+                    )
+                    .wrap(),
+                );
+            }
+            w::divider_h(ui);
+            let list = egui::ScrollArea::vertical()
+                .id_salt(("ability_input", pick.revision))
+                .auto_shrink([false, true])
+                .min_scrolled_height(visible_h)
+                .max_height(visible_h);
+            decision_options(ui, list, |ui| {
+                let mut choose = |ui: &mut egui::Ui, label: &str, value: Input| {
+                    if choice_button(ui, label).clicked() {
+                        answer = Some(value)
+                    }
+                };
+                match wait {
+                    Wait::Targets | Wait::Ships(_) => {
+                        let set = match wait {
+                            Wait::Ships(s) => s,
+                            _ => {
+                                let Some(set) = f.targets.first() else { return };
+                                set
                             }
                         };
-                        match wait {
-                            Wait::Targets | Wait::Ships(_) => {
-                                let set = match wait {
-                                    Wait::Ships(s) => s,
-                                    _ => {
-                                        let Some(set) = f.targets.first() else { return };
-                                        set
-                                    }
-                                };
-                                pick.active = true;
-                                pick.objects = set.objects;
-                                cx.cs.pick = None;
-                                let (mut min, max) = set.count;
-                                if matches!(wait, Wait::Targets) {
-                                    min = min.max(1);
-                                }
-                                confirm_targets = max != 1 || min == 0;
-                                answer = pick.targets(ui, st, clicks, min, max);
+                        pick.active = true;
+                        pick.objects = set.objects;
+                        cx.cs.pick = None;
+                        let (mut min, max) = set.count;
+                        if matches!(wait, Wait::Targets) {
+                            min = min.max(1);
+                        }
+                        confirm_targets = max != 1 || min == 0;
+                        answer = pick.targets(ui, st, clicks, min, max);
+                    }
+                    Wait::DevicePosition(kind) => {
+                        pick.active = true;
+                        pick.placing = true;
+                        cx.cs.pick = None;
+                        let bomb = kind.is_bomb();
+                        ui.label(match (touch, bomb) {
+                            (true, true) => "Tap the table in the direction of contact.",
+                            (true, false) => "Tap the probe center on the table.",
+                            (false, true) => "Click the table in the direction of contact.",
+                            (false, false) => "Click the probe center on the table.",
+                        });
+                        ui.add(egui::Slider::new(&mut pick.heading, 0.0..=360.0).suffix("°"));
+                        if let Some((mut x, mut y)) = pick.position {
+                            ui.label(format!("{x:.1}, {y:.1} mm"));
+                            if bomb && let Some(s) = st.ship(f.src.ship) {
+                                x -= s.pose.x_mm();
+                                y -= s.pose.y_mm();
                             }
-                            Wait::DevicePosition(kind) => {
-                                pick.active = true;
-                                pick.placing = true;
-                                cx.cs.pick = None;
-                                let bomb = kind.is_bomb();
-                                ui.label(if bomb {
-                                    "Click the table in the direction of contact."
-                                } else {
-                                    "Click the probe center on the table."
-                                });
-                                ui.add(
-                                    egui::Slider::new(&mut pick.heading, 0.0..=360.0).suffix("°"),
-                                );
-                                if let Some((mut x, mut y)) = pick.position {
-                                    ui.label(format!("{x:.1}, {y:.1} mm"));
-                                    if bomb && let Some(s) = st.ship(f.src.ship) {
-                                        x -= s.pose.x_mm();
-                                        y -= s.pose.y_mm();
+                            choose(
+                                ui,
+                                t::CARD_CONFIRM,
+                                Input::DevicePosition(icewing_core::geometry::Pose::from_mm(
+                                    x,
+                                    y,
+                                    pick.heading,
+                                )),
+                            );
+                        }
+                    }
+                    Wait::MoveReview { obstacle, .. } => {
+                        choose(
+                            ui,
+                            if obstacle.is_some() {
+                                "Resolve obstacle"
+                            } else {
+                                "Check difficulty"
+                            },
+                            Input::Done,
+                        );
+                    }
+                    Wait::StartingDamage { .. } => {
+                        choose(ui, "Deal facedown damage", Input::Done);
+                    }
+                    Wait::DiceReview { .. } => {
+                        ui.label(
+                            f.ctx
+                                .rolled
+                                .iter()
+                                .map(|&face| t::face_short(face))
+                                .collect::<Vec<_>>()
+                                .join(" · "),
+                        );
+                        choose(ui, t::COMBAT_DONE, Input::Done);
+                    }
+                    Wait::Inspect { n, roll: None, .. } => {
+                        if answer_button(ui, Kind::Primary, "Examine facedown cards").clicked() {
+                            cx.out.push(GameCmd::Roll(vec![RollSpec::Index { n: *n }]));
+                        }
+                    }
+                    Wait::GuessDial { ship } | Wait::Recommit { ship } => {
+                        let reset = matches!(f.wait, Some((_, Wait::Recommit { .. })));
+                        ui.label(if reset {
+                            "Choose a new maneuver"
+                        } else {
+                            "Declare bearing and speed"
+                        });
+                        if let Some(c) = st.ship(*ship).and_then(|s| s.card.as_ref()) {
+                            ui.horizontal_wrapped(|ui| {
+                                for (i, d) in c.dial.iter().enumerate() {
+                                    let m = d.maneuver;
+                                    if ui.button(t::maneuver_name(&m)).clicked() {
+                                        if reset {
+                                            cx.out.push(GameCmd::CommitDial(*ship, m));
+                                        } else {
+                                            cx.out.push(GameCmd::Propose(
+                                                icewing_core::Action::AbilityInput {
+                                                    input: Input::Option(i as u8),
+                                                },
+                                            ));
+                                        }
                                     }
+                                }
+                            });
+                        }
+                        if reset {
+                            choose(ui, "Keep current dial", Input::Done);
+                        }
+                    }
+                    Wait::ShowDial { ship } => {
+                        ui.label(t::ship_label(st, *ship));
+                        if ui.add(button(Kind::Primary, "Show dial")).clicked() {
+                            cx.out.push(GameCmd::Reveal(*ship));
+                        }
+                    }
+                    Wait::Option(opts) if f.tractor_move() => {
+                        ui.label("Tractor move");
+                        for (row, pair) in opts.chunks(2).enumerate() {
+                            if row == 1 {
+                                ui.label("Barrel roll");
+                            }
+                            ui.columns(2, |cols| {
+                                for (i, o) in pair.iter().enumerate() {
                                     choose(
-                                        ui,
-                                        t::CARD_CONFIRM,
-                                        Input::DevicePosition(
-                                            icewing_core::geometry::Pose::from_mm(
-                                                x,
-                                                y,
-                                                pick.heading,
-                                            ),
-                                        ),
+                                        &mut cols[i],
+                                        &o.label,
+                                        Input::Option((2 * row + i) as u8),
                                     );
                                 }
-                            }
-                            Wait::MoveReview { obstacle, .. } => {
-                                choose(
-                                    ui,
-                                    if obstacle.is_some() {
-                                        "Resolve obstacle"
-                                    } else {
-                                        "Check difficulty"
-                                    },
-                                    Input::Done,
-                                );
-                            }
-                            Wait::StartingDamage { .. } => {
-                                choose(ui, "Deal facedown damage", Input::Done);
-                            }
-                            Wait::DiceReview { .. } => {
-                                ui.label(
-                                    f.ctx
-                                        .rolled
-                                        .iter()
-                                        .map(|&face| t::face_short(face))
-                                        .collect::<Vec<_>>()
-                                        .join(" · "),
-                                );
-                                choose(ui, t::COMBAT_DONE, Input::Done);
-                            }
-                            Wait::Inspect { n, roll: None, .. } => {
-                                if ui
-                                    .add(button(Kind::Primary, "Examine facedown cards"))
-                                    .clicked()
-                                {
-                                    cx.out.push(GameCmd::Roll(vec![RollSpec::Index { n: *n }]));
-                                }
-                            }
-                            Wait::GuessDial { ship } | Wait::Recommit { ship } => {
-                                let reset = matches!(f.wait, Some((_, Wait::Recommit { .. })));
-                                ui.label(if reset {
-                                    "Choose a new maneuver"
-                                } else {
-                                    "Declare bearing and speed"
-                                });
-                                if let Some(c) = st.ship(*ship).and_then(|s| s.card.as_ref()) {
-                                    ui.horizontal_wrapped(|ui| {
-                                        for (i, d) in c.dial.iter().enumerate() {
-                                            let m = d.maneuver;
-                                            if ui.button(t::maneuver_name(&m)).clicked() {
-                                                if reset {
-                                                    cx.out.push(GameCmd::CommitDial(*ship, m));
-                                                } else {
-                                                    cx.out.push(GameCmd::Propose(
-                                                        icewing_core::Action::AbilityInput {
-                                                            input: Input::Option(i as u8),
-                                                        },
-                                                    ));
-                                                }
-                                            }
-                                        }
-                                    });
-                                }
-                                if reset {
-                                    choose(ui, "Keep current dial", Input::Done);
-                                }
-                            }
-                            Wait::ShowDial { ship } => {
-                                ui.label(t::ship_label(st, *ship));
-                                if ui.add(button(Kind::Primary, "Show dial")).clicked() {
-                                    cx.out.push(GameCmd::Reveal(*ship));
-                                }
-                            }
-                            Wait::Option(opts) if f.tractor_move() =>
+                            });
+                        }
+                    }
+                    Wait::Option(opts) => {
+                        if f.src.card == CardSlot::Tractor {
+                            ui.label("Rotate after the tractor move?");
+                        }
+                        for (i, o) in opts.iter().enumerate() {
+                            choose(ui, &o.label, Input::Option(i as u8));
+                        }
+                    }
+                    Wait::YesNo(_) => {
+                        let offer = lock_offer(st, cx.s.me());
+                        if let Some((ship, target)) = offer {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(t::ship_label(st, ship))
+                                        .font(th.body_strong())
+                                        .color(th.col.accent),
+                                )
+                                .wrap(),
+                            );
+                            ui.add(
+                                egui::Label::new(format!(
+                                    "Acquire a lock on {}?",
+                                    t::ship_label(st, target)
+                                ))
+                                .wrap(),
+                            );
+                        } else if let Some(ship) = f.ctx.each {
+                            ui.strong(t::ship_label(st, ship));
+                        }
+                        ui.push_id((f.ctx.each, offer), |ui| {
+                            choose(ui, t::CARD_YES, Input::Yes);
+                            choose(ui, t::CARD_NO, Input::No);
+                        });
+                    }
+                    Wait::Number(n) => {
+                        ui.add(egui::Slider::new(&mut pick.number, 0..=*n));
+                        choose(ui, t::CARD_CONFIRM, Input::Number(pick.number));
+                    }
+                    Wait::Repair { ship, what, .. } => {
+                        if let Some(cmd) =
+                            repair_buttons(ui, st, *ship, *what, !st.rolls.is_empty())
+                        {
+                            cx.out.push(cmd);
+                        }
+                    }
+                    Wait::Card { ship, cards } | Wait::PayCard { ship, cards, .. } => {
+                        if let Wait::PayCard { n, .. } = wait {
+                            ui.label(t::pay_charges(*n));
+                        }
+                        if f.src.ship != *ship || f.src.card != CardSlot::Pilot {
+                            w::muted(ui, &t::ship_label(st, *ship));
+                        }
+                        for &card in cards {
+                            if let CardSlot::Upgrade(i) = card
+                                && let Some(s) = st.ship(*ship)
                             {
-                                ui.label("Tractor move");
-                                for (row, pair) in opts.chunks(2).enumerate() {
-                                    if row == 1 {
-                                        ui.label("Barrel roll");
-                                    }
-                                    ui.columns(2, |cols| {
-                                        for (i, o) in pair.iter().enumerate() {
-                                            choose(
-                                                &mut cols[i],
-                                                &o.label,
-                                                Input::Option((2 * row + i) as u8),
-                                            );
-                                        }
-                                    });
-                                }
-                            }
-                            Wait::Option(opts) => {
-                                if f.src.card == CardSlot::Tractor {
-                                    ui.label("Rotate after the tractor move?");
-                                }
-                                for (i, o) in opts.iter().enumerate() {
-                                    choose(ui, &o.label, Input::Option(i as u8));
-                                }
-                            }
-                            Wait::YesNo(_) => {
-                                let offer = lock_offer(st, cx.s.me());
-                                if let Some((ship, target)) = offer {
-                                    ui.add(
-                                        egui::Label::new(
-                                            egui::RichText::new(t::ship_label(st, ship))
-                                                .font(th.body_strong())
-                                                .color(th.col.accent),
-                                        )
-                                        .wrap(),
+                                let slot = CardSlotLocal::Upgrade(i);
+                                choose(ui, card_view::caption(cx.pack, s, slot), Input::Card(card));
+                                if let Some((_, n, max)) = super::card_dock::charges(s, slot) {
+                                    w::unit_pips(
+                                        ui,
+                                        w::Unit::Charge,
+                                        i32::from(n.max(max)),
+                                        i32::from(n),
                                     );
-                                    ui.add(
-                                        egui::Label::new(format!(
-                                            "Acquire a lock on {}?",
-                                            t::ship_label(st, target)
-                                        ))
-                                        .wrap(),
-                                    );
-                                } else if let Some(ship) = f.ctx.each {
-                                    ui.strong(t::ship_label(st, ship));
                                 }
-                                ui.push_id((f.ctx.each, offer), |ui| {
-                                    choose(ui, t::CARD_YES, Input::Yes);
-                                    choose(ui, t::CARD_NO, Input::No);
+                            } else {
+                                choose(ui, &t::card_name(st, *ship, card), Input::Card(card));
+                            }
+                        }
+                    }
+                    Wait::Token {
+                        ship, left, pay, ..
+                    } => {
+                        ui.label(format!(
+                            "{} · {} × {left}",
+                            t::ship_label(st, *ship),
+                            if *pay { t::CARD_PAY } else { t::CARD_TOKEN }
+                        ));
+                        if *pay {
+                            for (holder, token) in
+                                icewing_core::rules::ability::shared_tokens(st, *ship)
+                            {
+                                let label = format!(
+                                    "{} · {}",
+                                    t::ship_label(st, holder),
+                                    t::token_name(&token)
+                                );
+                                choose(ui, &label, Input::SharedToken(holder, token));
+                            }
+                        }
+                        if let Some(s) = st.ship(*ship) {
+                            for &token in s.tokens.keys() {
+                                choose(ui, &t::token_name(&token), Input::Token(token));
+                            }
+                        }
+                    }
+                    Wait::Action { ship, .. }
+                        if let Some(([icewing_core::state::ActionKind::Evade], difficulty)) =
+                            super::action_bar::fixed_grant(st, *ship) =>
+                    {
+                        ui.label(t::ship_label(st, *ship));
+                        if ui
+                            .add(
+                                button(Kind::Primary, "Perform Evade")
+                                    .sym(super::icons::Sym::Evade, th.difficulty(difficulty)),
+                            )
+                            .clicked()
+                        {
+                            grant_action = Some(Action::PerformAction {
+                                ship: *ship,
+                                action: icewing_core::action::ShipAction::Evade,
+                                difficulty,
+                            });
+                        }
+                        choose(ui, "Skip Evade", Input::Done);
+                    }
+                    Wait::Action {
+                        ship,
+                        grant: Grant::Pinpoint { .. },
+                        ..
+                    } => {
+                        ui.label("Tractor token gained. Rotate your turret.");
+                        for facing in [TurretFacing::Left, TurretFacing::Front, TurretFacing::Right]
+                        {
+                            if st.ship(*ship).is_some_and(|s| s.turret != facing)
+                                && choice_button(ui, &t::capitalize(t::turret_name(facing)))
+                                    .clicked()
+                            {
+                                grant_action = Some(Action::PerformAction {
+                                    ship: *ship,
+                                    action: icewing_core::action::ShipAction::RotateArc(facing),
+                                    difficulty: icewing_core::squad::Difficulty::White,
                                 });
                             }
-                            Wait::Number(n) => {
-                                ui.add(egui::Slider::new(&mut pick.number, 0..=*n));
-                                choose(ui, t::CARD_CONFIRM, Input::Number(pick.number));
-                            }
-                            Wait::Repair { ship, what, .. } => {
-                                if let Some(cmd) =
-                                    repair_buttons(ui, st, *ship, *what, !st.rolls.is_empty())
-                                {
-                                    cx.out.push(cmd);
-                                }
-                            }
-                            Wait::Card { ship, cards } | Wait::PayCard { ship, cards, .. } => {
-                                if let Wait::PayCard { n, .. } = wait {
-                                    ui.label(t::pay_charges(*n));
-                                }
-                                if f.src.ship != *ship || f.src.card != CardSlot::Pilot {
-                                    w::muted(ui, &t::ship_label(st, *ship));
-                                }
-                                for &card in cards {
-                                    if let CardSlot::Upgrade(i) = card
-                                        && let Some(s) = st.ship(*ship)
-                                    {
-                                        let slot = CardSlotLocal::Upgrade(i);
-                                        choose(
-                                            ui,
-                                            card_view::caption(cx.pack, s, slot),
-                                            Input::Card(card),
-                                        );
-                                        if let Some((_, n, max)) =
-                                            super::card_dock::charges(s, slot)
-                                        {
-                                            w::unit_pips(
-                                                ui,
-                                                w::Unit::Charge,
-                                                i32::from(n.max(max)),
-                                                i32::from(n),
-                                            );
-                                        }
-                                    } else {
-                                        choose(
-                                            ui,
-                                            &t::card_name(st, *ship, card),
-                                            Input::Card(card),
-                                        );
-                                    }
-                                }
-                            }
-                            Wait::Token {
-                                ship, left, pay, ..
-                            } => {
+                        }
+                    }
+                    Wait::Attack { ship, .. } => {
+                        ui.label(t::ship_label(st, *ship));
+                        if let weapon @ super::console::Pick::CardAttack { card, .. } =
+                            super::more::attack_pick(st, *ship)
+                        {
+                            let name = t::card_name(st, *ship, CardSlot::Upgrade(card));
+                            if cx.cs.pick == Some(weapon) {
+                                ui.label(format!("Choose a target for {name}."));
+                            } else {
+                                let verb = if touch { "Tap" } else { "Click" };
                                 ui.label(format!(
-                                    "{} · {} × {left}",
-                                    t::ship_label(st, *ship),
-                                    if *pay { t::CARD_PAY } else { t::CARD_TOKEN }
+                                    "{verb} {name} or use Attack, then choose a target."
                                 ));
-                                if *pay {
-                                    for (holder, token) in
-                                        icewing_core::rules::ability::shared_tokens(st, *ship)
-                                    {
-                                        let label = format!(
-                                            "{} · {}",
-                                            t::ship_label(st, holder),
-                                            t::token_name(&token)
-                                        );
-                                        choose(ui, &label, Input::SharedToken(holder, token));
-                                    }
-                                }
-                                if let Some(s) = st.ship(*ship) {
-                                    for &token in s.tokens.keys() {
-                                        choose(ui, &t::token_name(&token), Input::Token(token));
-                                    }
-                                }
                             }
-                            Wait::Action { ship, .. } if let Some(([icewing_core::state::ActionKind::Evade], difficulty)) =
-                                super::action_bar::fixed_grant(st, *ship) => {
-                                ui.label(t::ship_label(st, *ship));
-                                if ui.add(button(Kind::Primary, "Perform Evade")
-                                    .sym(super::icons::Sym::Evade, th.difficulty(difficulty))).clicked() {
-                                    grant_action = Some(Action::PerformAction {
-                                        ship: *ship,
-                                        action: icewing_core::action::ShipAction::Evade,
-                                        difficulty,
-                                    });
-                                }
-                                choose(ui, "Skip Evade", Input::Done);
-                            }
-                            Wait::Action {
-                                ship,
-                                grant: Grant::Pinpoint { .. },
-                                ..
-                            } => {
-                                ui.label("Tractor token gained. Rotate your turret.");
-                                for facing in
-                                    [TurretFacing::Left, TurretFacing::Front, TurretFacing::Right]
-                                {
-                                    if st.ship(*ship).is_some_and(|s| s.turret != facing)
-                                        && choice_button(ui, &t::capitalize(t::turret_name(facing)))
-                                            .clicked()
-                                    {
+                        } else {
+                            ui.label(t::CARD_ATTACK);
+                        }
+                        choose(ui, "Skip bonus attack", Input::Done);
+                    }
+                    Wait::Action { ship, kinds, .. }
+                        if icewing_core::rules::coordinate_action(st).is_some() =>
+                    {
+                        ui.label(t::ship_label(st, *ship));
+                        if kinds.as_ref().is_some_and(Vec::is_empty) {
+                            ui.label("The ships have no actions in common.");
+                        } else {
+                            ui.label("Choose a coordinated action under Fly → Actions.");
+                        }
+                        choose(ui, "Skip coordinated action", Input::Done);
+                    }
+                    Wait::Action { ship, .. } => {
+                        ui.label(t::ship_label(st, *ship));
+                        if let Some(([icewing_core::state::ActionKind::Boost], difficulty)) =
+                            super::action_bar::fixed_grant(st, *ship)
+                        {
+                            ui.label(t::MOVE_BOOST);
+                            ui.horizontal_wrapped(|ui| {
+                                for (label, mv) in crate::ship_moves::boosts(1) {
+                                    if ui.add(button(Kind::Secondary, &label).small()).clicked() {
                                         grant_action = Some(Action::PerformAction {
                                             ship: *ship,
-                                            action: icewing_core::action::ShipAction::RotateArc(
-                                                facing,
+                                            action: icewing_core::action::ShipAction::Reposition(
+                                                mv,
                                             ),
-                                            difficulty: icewing_core::squad::Difficulty::White,
+                                            difficulty,
                                         });
                                     }
                                 }
+                            });
+                        } else {
+                            ui.label(t::CARD_ACTION);
+                        }
+                        choose(ui, t::COMBAT_DONE, Input::Done);
+                    }
+                    Wait::Dice { face, count } => {
+                        ui.label(format!(
+                            "Select {count} × {} in the dice tray.",
+                            t::face(*face)
+                        ));
+                        let label = format!("Confirm ({} / {count})", dice.len());
+                        if ui.add(button(Kind::Primary, &label)).clicked() {
+                            if dice.len() == usize::from(*count) {
+                                answer = Some(Input::Dice(dice.to_vec()));
+                            } else {
+                                dice_error = Some("Select the indicated number of dice.");
                             }
-                            Wait::Attack { ship, .. } => {
-                                ui.label(t::ship_label(st, *ship));
-                                if let weapon @ super::console::Pick::CardAttack { card, .. } =
-                                    super::more::attack_pick(st, *ship)
-                                {
-                                    let name = t::card_name(st, *ship, CardSlot::Upgrade(card));
-                                    if cx.cs.pick == Some(weapon) {
-                                        ui.label(format!("Choose a target for {name}."));
-                                    } else {
-                                        ui.label(format!("Click {name} or use Attack, then choose a target."));
-                                    }
-                                } else {
-                                    ui.label(t::CARD_ATTACK);
-                                }
-                                choose(ui, "Skip bonus attack", Input::Done);
+                        }
+                    }
+                    Wait::Reroll { min, max, .. } => {
+                        if answer_button(ui, Kind::Primary, &t::card_reroll(*min, *max)).clicked() {
+                            match reroll(st, *who, dice) {
+                                Ok(spec) => cx.out.push(GameCmd::Roll(vec![spec])),
+                                Err(msg) => dice_error = Some(msg),
                             }
-                            Wait::Action { ship, kinds, .. }
-                                if icewing_core::rules::coordinate_action(st).is_some() =>
+                        }
+                        if *min == 0 {
+                            choose(ui, t::COMBAT_DONE, Input::Done);
+                        }
+                    }
+                    Wait::Illicit { reveal: false } => {
+                        ui.label(t::CARD_HIDE_ILLICIT);
+                        for option in icewing_core::rules::ability::illicit_options(st, f.src.ship)
+                        {
+                            if answer_button(ui, Kind::Secondary, &option.card.name).clicked() {
+                                cx.out
+                                    .push(GameCmd::CommitCondition(option.card.xws.clone()));
+                            }
+                        }
+                    }
+                    Wait::Illicit { reveal: true } => {
+                        if let Some(input) = reveal_input(cx.s) {
+                            if let Input::Reveal { xws, .. } = &input
+                                && let Some(u) =
+                                    icewing_core::rules::ability::illicit_options(st, f.src.ship)
+                                        .find(|u| u.card.xws == *xws)
                             {
-                                ui.label(t::ship_label(st, *ship));
-                                if kinds.as_ref().is_some_and(Vec::is_empty) {
-                                    ui.label("The ships have no actions in common.");
-                                } else {
-                                    ui.label("Choose a coordinated action under Fly → Actions.");
-                                }
-                                choose(ui, "Skip coordinated action", Input::Done);
+                                ui.label(&u.card.name);
                             }
-                            Wait::Action { ship, .. } => {
-                                ui.label(t::ship_label(st, *ship));
-                                if let Some(([icewing_core::state::ActionKind::Boost], difficulty)) =
-                                    super::action_bar::fixed_grant(st, *ship)
-                                {
-                                    ui.label(t::MOVE_BOOST);
-                                    ui.horizontal_wrapped(|ui| {
-                                        for (label, mv) in crate::ship_moves::boosts(1) {
-                                            if ui.add(button(Kind::Secondary, &label).small()).clicked() {
-                                                grant_action = Some(Action::PerformAction {
-                                                    ship: *ship,
-                                                    action: icewing_core::action::ShipAction::Reposition(mv),
-                                                    difficulty,
-                                                });
-                                            }
-                                        }
-                                    });
-                                } else {
-                                    ui.label(t::CARD_ACTION);
-                                }
-                                choose(ui, t::COMBAT_DONE, Input::Done);
-                            }
-                            Wait::Dice { face, count } => {
-                                ui.label(format!(
-                                    "Select {count} × {} in the dice tray.",
-                                    t::face(*face)
-                                ));
-                                let label = format!("Confirm ({} / {count})", dice.len());
-                                if ui.add(button(Kind::Primary, &label)).clicked() {
-                                    if dice.len() == usize::from(*count) {
-                                        answer = Some(Input::Dice(dice.to_vec()));
-                                    } else {
-                                        dice_error = Some("Select the indicated number of dice.");
-                                    }
-                                }
-                            }
-                            Wait::Reroll { min, max, .. } => {
-                                if ui
-                                    .add(button(Kind::Primary, &t::card_reroll(*min, *max)))
+                            choose(ui, t::CARD_REVEAL_ILLICIT, input);
+                        } else {
+                            ui.label(t::CARD_SECRET_MISSING);
+                        }
+                        choose(ui, t::COMBAT_DONE, Input::Done);
+                    }
+                    Wait::Special { id, .. } => {
+                        use icewing_core::rules::cards::{SpecialId, ZAM_WESELL_SECRETS};
+                        ui.label(t::CARD_SECRET);
+                        if *id == SpecialId::ZamWesellSecretCondition {
+                            for key in ZAM_WESELL_SECRETS {
+                                if answer_button(ui, Kind::Secondary, t::condition_name(key))
                                     .clicked()
                                 {
-                                    match reroll(st, *who, dice) {
-                                        Ok(spec) => cx.out.push(GameCmd::Roll(vec![spec])),
-                                        Err(msg) => dice_error = Some(msg),
-                                    }
-                                }
-                                if *min == 0 {
-                                    choose(ui, t::COMBAT_DONE, Input::Done);
+                                    cx.out.push(GameCmd::CommitCondition(key.into()));
                                 }
                             }
-                            Wait::Illicit { reveal: false } => {
-                                ui.label(t::CARD_HIDE_ILLICIT);
-                                for option in
-                                    icewing_core::rules::ability::illicit_options(st, f.src.ship)
-                                {
-                                    if ui.add(button(Kind::Secondary, &option.card.name)).clicked()
-                                    {
-                                        cx.out.push(GameCmd::CommitCondition(
-                                            option.card.xws.clone(),
-                                        ));
-                                    }
-                                }
-                            }
-                            Wait::Illicit { reveal: true } => {
-                                if let Some(input) = reveal_input(cx.s) {
-                                    if let Input::Reveal { xws, .. } = &input
-                                        && let Some(u) =
-                                            icewing_core::rules::ability::illicit_options(
-                                                st, f.src.ship,
-                                            )
-                                            .find(|u| u.card.xws == *xws)
-                                    {
-                                        ui.label(&u.card.name);
-                                    }
-                                    choose(ui, t::CARD_REVEAL_ILLICIT, input);
-                                } else {
-                                    ui.label(t::CARD_SECRET_MISSING);
-                                }
-                                choose(ui, t::COMBAT_DONE, Input::Done);
-                            }
-                            Wait::Special { id, .. } => {
-                                use icewing_core::rules::cards::{SpecialId, ZAM_WESELL_SECRETS};
-                                ui.label(t::CARD_SECRET);
-                                if *id == SpecialId::ZamWesellSecretCondition {
-                                    for key in ZAM_WESELL_SECRETS {
-                                        if ui
-                                            .add(button(Kind::Secondary, t::condition_name(key)))
-                                            .clicked()
-                                        {
-                                            cx.out.push(GameCmd::CommitCondition(key.into()));
-                                        }
-                                    }
-                                } else if let Some(input) = reveal_input(cx.s) {
-                                    choose(ui, t::CARD_REVEAL, input);
-                                } else {
-                                    ui.label(t::CARD_SECRET_MISSING);
-                                }
-                                if f.mode == icewing_core::ability::Mode::May {
-                                    choose(ui, t::COMBAT_DONE, Input::Done);
-                                }
-                            }
-                            _ => {}
+                        } else if let Some(input) = reveal_input(cx.s) {
+                            choose(ui, t::CARD_REVEAL, input);
+                        } else {
+                            ui.label(t::CARD_SECRET_MISSING);
                         }
-                    });
-                if confirm_targets && ui.add(button(Kind::Primary, t::CARD_CONFIRM)).clicked() {
-                    answer = Some(pick.selection());
+                        if f.mode == icewing_core::ability::Mode::May {
+                            choose(ui, t::COMBAT_DONE, Input::Done);
+                        }
+                    }
+                    _ => {}
                 }
             });
+            if confirm_targets && ui.add(button(Kind::Primary, t::CARD_CONFIRM)).clicked() {
+                answer = Some(pick.selection());
+            }
         });
+    });
     if let Some(msg) = dice_error {
         cx.toast(msg);
     } else if let Some(action) = grant_action {

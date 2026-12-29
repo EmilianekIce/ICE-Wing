@@ -45,6 +45,12 @@ pub fn install(ctx: &egui::Context, clock: UiClock) {
 
 /// Zegar z kontekstu (domyślny, gdy nikt go nie ustawił).
 pub fn clock(ctx: &egui::Context) -> UiClock {
+    if crate::mobile::touch_ui() {
+        return UiClock {
+            frozen: false,
+            enabled: false,
+        };
+    }
     ctx.data(|d| d.get_temp(clock_id())).unwrap_or_default()
 }
 
@@ -78,7 +84,9 @@ struct Tween {
 /// nowe przejście od bieżącej wartości. Pierwsze wywołanie zwraca od razu `target`.
 pub fn tween(ctx: &egui::Context, id: Id, target: f32, secs: f32) -> f32 {
     if clock(ctx).instant() {
-        ctx.data_mut(|d| d.remove_temp::<Tween>(id));
+        if !crate::mobile::touch_ui() {
+            ctx.data_mut(|d| d.remove_temp::<Tween>(id));
+        }
         return target;
     }
     let t_now = now(ctx);
@@ -161,6 +169,9 @@ struct FlashState {
 
 /// Błysk plakietki po zmianie `value` (pierwsze wywołanie zapamiętuje wartość bez błysku).
 pub fn flash(ctx: &egui::Context, id: Id, value: i64) -> Flash {
+    if crate::mobile::touch_ui() {
+        return Flash::NONE;
+    }
     let instant = clock(ctx).instant();
     let t_now = now(ctx);
     let secs = f64::from(theme::get().dur.flash);
@@ -221,6 +232,9 @@ struct Swap {
 /// `SWAP_FROM` do 1 w `dur.normal`. Pierwsze wywołanie i zamrożony zegar: od razu 1.
 pub fn swap(ctx: &egui::Context, id: Id, key: u64) -> f32 {
     const SWAP_FROM: f32 = 0.2;
+    if crate::mobile::touch_ui() {
+        return 1.0;
+    }
     let instant = clock(ctx).instant();
     let t_now = now(ctx);
     let st = ctx.data_mut(|d| {

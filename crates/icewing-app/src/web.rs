@@ -7,6 +7,14 @@ pub use icewing_web_io::read;
 
 #[wasm_bindgen]
 extern "C" {
+    #[wasm_bindgen(js_name = icewingPhone)]
+    pub fn phone() -> bool;
+    #[wasm_bindgen(js_name = icewingTouch)]
+    pub fn touch() -> bool;
+    #[wasm_bindgen(js_name = icewingEdit)]
+    pub fn edit(id: u32, text: Option<&str>) -> Option<String>;
+    #[wasm_bindgen(js_name = icewingCopy)]
+    pub fn copy(text: &str);
     #[wasm_bindgen(js_name = icewingMode)]
     fn mode() -> String;
     #[wasm_bindgen(js_name = icewingObserverLink)]

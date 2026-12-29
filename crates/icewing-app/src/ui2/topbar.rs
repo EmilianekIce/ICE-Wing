@@ -319,247 +319,309 @@ fn top_bar(
             choices.follow(setup, s.me(), &mut overlays);
         }
     }
-    let frame = egui::Frame::new()
-        .fill(th.col.panel)
-        .inner_margin(egui::Margin::symmetric(th.sp.sm as i8, 0));
-    w::panel_at(&ctx, Id::new("ui2_top_bar"), rect, frame, |ui| {
-        ui.painter()
-            .hline(rect.x_range(), rect.max.y - 0.5, th.border_stroke());
-        ui.horizontal_centered(|ui| {
-            ui.spacing_mut().item_spacing.x = th.sp.sm;
-            // Prawa strona najpierw: lewa dostaje to, co zostanie (linia stanu się skraca).
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if right_group(ui, s, &game, &mut measure, &mut out, setup, &mut overlays) {
-                    overlays.mission = false;
-                    overlays.obstacles = false;
+    let (kind, text) = match measure.tool {
+        _ if let Some(seconds) = waiting
+            && game.error.is_none() =>
+        {
+            (
+                StatusKind::Info,
+                format!("Waiting for host · {seconds:.1} s"),
+            )
+        }
+        _ if st.mission_rolling() && game.error.is_none() => (
+            StatusKind::Info,
+            "Waiting for both players to finish the draw".into(),
+        ),
+        Tool::Obstacle(grab) if game.error.is_none() => {
+            let hint = if crate::mobile::touch_ui() {
+                "Rotate in Tools"
+            } else if grab.dragging() {
+                t::OBSTACLE_SETUP
+            } else {
+                t::ROTATE_SETUP
+            };
+            (StatusKind::Info, hint.to_owned())
+        }
+        Tool::Satellite { heading, .. } if game.error.is_none() => (
+            StatusKind::Info,
+            format!(
+                "{}° · {}",
+                heading / 1000,
+                if crate::mobile::touch_ui() {
+                    "Rotate in Tools"
+                } else {
+                    t::ROTATE_SETUP
                 }
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ),
+        ),
+        Tool::Buoy { heading, .. } if game.error.is_none() => (
+            StatusKind::Info,
+            format!(
+                "{}° · {}",
+                heading / 1000,
+                if crate::mobile::touch_ui() {
+                    "Rotate in Tools"
+                } else {
+                    t::BUOY_SETUP
+                }
+            ),
+        ),
+        _ if game.error.is_none()
+            && card.guest_note.is_none()
+            && let Some(message) = setup.status(s.me(), &game.names) =>
+        {
+            (StatusKind::Info, message)
+        }
+        _ if game.error.is_none()
+            && card.guest_note.is_none()
+            && s.is_live_game()
+            && let Some(ship) = rules::action_required(st) =>
+        {
+            (
+                StatusKind::Blocked,
+                t::rule_reason(st, &rules::RuleError::ActionRequired { ship }),
+            )
+        }
+        _ if game.error.is_none()
+            && card.guest_note.is_none()
+            && s.is_live_game()
+            && st.phase == Phase::Planning
+            && st.first_player.is_none()
+            && matches!(
+                rules::can_advance(st),
+                Err(rules::RuleError::FirstPlayerMissing)
+            ) =>
+        {
+            (
+                StatusKind::Info,
+                if first_player_rolling(st) {
+                    t::ROLLING_FIRST_PLAYER.into()
+                } else {
+                    "Both players confirm to roll for first player".into()
+                },
+            )
+        }
+        _ => status_line(
+            &game.names,
+            st,
+            game.error.as_deref(),
+            card.guest_note.as_deref(),
+        ),
+    };
+    if crate::mobile::touch_ui() {
+        let drawer = Id::new("touch_match");
+        let mut open = ctx.data(|d| d.get_temp::<bool>(drawer).unwrap_or_default());
+        let narrow = rect.width() < 520.;
+        let separate_status = rect.height() > super::touch::BAR;
+        let mut row = rect;
+        if separate_status {
+            row.max.y = row.min.y + super::touch::BAR;
+            let status = egui::Rect::from_min_max(row.left_bottom(), rect.max);
+            w::panel_at(
+                &ctx,
+                Id::new("touch_status"),
+                status,
+                egui::Frame::new().fill(th.col.panel),
+                |ui| {
+                    let color = status_color(th, kind, st.first_player);
+                    let label = w::fit_name(
+                        ui.painter(),
+                        &text,
+                        th.small_strong(),
+                        color,
+                        status.width() - 12.,
+                    );
+                    ui.painter()
+                        .galley(status.center() - label.size() * 0.5, label, color);
+                },
+            );
+        }
+        w::panel_at(
+            &ctx,
+            Id::new("touch_top"),
+            row,
+            egui::Frame::new()
+                .fill(th.col.panel)
+                .inner_margin(egui::Margin::symmetric(3, 0)),
+            |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.spacing_mut().item_spacing.x = 3.;
                     let menu = w::icon_button(ui, Glyph::Menu, t::MENU);
                     overlays.menu_button = Some(menu.rect);
                     if menu.clicked() {
                         overlays.menu = !overlays.menu;
+                        open = false;
                     }
-                    link_chip(ui, th, s, &game);
-                    if clock::show(ui, s) {
+                    let caption = format!("{} · {}", st.round, t::phase_name(st.phase));
+                    let phase = ui.add(button(Kind::Secondary, &caption).small().selected(open));
+                    if phase.clicked() {
+                        open = !open;
+                    }
+                    if !narrow && clock::show(ui, s) {
                         out.push(GameCmd::PauseClock(!s.clock_paused()));
                     }
-                    luck::button(
-                        ui,
-                        &mut overlays.stats,
-                        game.dice_stats.totals(),
-                        PlayerId::ALL.map(|p| game.names.get(p)),
-                    );
-                    if !s.clock_paused() && let Some(prompt) = game.solo.as_ref().and_then(|ai| ai.prompt(st.seq)) {
-                        ui.push_id(("bot_step", st.game_id, st.seq), |ui| bot_step(ui, prompt, st, &mut out));
-                    }
-                    reserve_menu(ui,st,s.me(),&mut measure,&mut out);
-                    let mut carriers = crate::measure::buoy_carriers(st, s.me()).peekable();
-                    if carriers.peek().is_some() || st.devices.tokens.iter().any(|d| d.kind.is_remote()) {
-                        ui.menu_button("Remotes", |ui| {
-                            for ship in carriers {
-                                let active = matches!(measure.tool, Tool::Buoy { ship: id, .. } if id == ship);
-                                if ui
-                                    .selectable_label(active, t::place_buoy(st, ship))
-                                    .on_hover_text(t::BUOY_SETUP)
-                                    .clicked()
+                    egui::ScrollArea::horizontal()
+                        .id_salt("touch_step")
+                        .auto_shrink([false, false])
+                        .min_scrolled_width(0.)
+                        .show(ui, |ui| {
+                            ui.horizontal_centered(|ui| {
+                                if !s.clock_paused()
+                                    && let Some(prompt) =
+                                        game.solo.as_ref().and_then(|ai| ai.prompt(st.seq))
                                 {
-                                    measure.tool = if active {
-                                        Tool::None
-                                    } else {
-                                        Tool::Buoy { ship, heading: 0 }
-                                    };
+                                    ui.push_id(("bot_step", st.game_id, st.seq), |ui| {
+                                        bot_step(ui, prompt, st, &mut out)
+                                    });
+                                }
+
+                                if right_group(
+                                    ui,
+                                    s,
+                                    &game,
+                                    &mut measure,
+                                    &mut out,
+                                    setup,
+                                    &mut overlays,
+                                ) {
                                     overlays.mission = false;
                                     overlays.obstacles = false;
-                                    ui.close();
                                 }
-                            }
-                            for d in st.devices.tokens.iter().filter(|d| d.kind.is_remote()) {
-                                ui.label(t::device_label(&game.names, d));
-                                if d.owner == s.me() && d.kind.is_team() {
-                                    use icewing_core::geometry::{Maneuver, Direction::{Left, Right}};
-                                    ui.horizontal(|ui| {
-                                        for (label, template) in [
-                                            ("Turn 1 L", Some(Maneuver::turn(Left, 1))),
-                                            ("Straight 2", Some(Maneuver::straight(2))),
-                                            ("Turn 1 R", Some(Maneuver::turn(Right, 1))),
-                                            ("Stay", None),
-                                        ] {
-                                            if ui.button(label).clicked() {
-                                                out.push(GameCmd::Propose(Action::RelocateTeam { device: d.id, template }));
-                                                ui.close();
-                                            }
-                                        }
-                                    });
-                                    if st.phase == Phase::Engagement && rules::is_current(st, d.id) && st.attack.is_none() {
-                                        ui.horizontal(|ui| {
-                                            let attack = super::console::Pick::Attack(d.id);
-                                            if ui.selectable_label(console.pick == Some(attack), "Attack").clicked() {
-                                                console.pick = (console.pick != Some(attack)).then_some(attack);
-                                                ui.close();
-                                            }
-                                            if ui.button("Pass").clicked() {
-                                                out.push(GameCmd::Propose(Action::Pass { ship: d.id }));
-                                                ui.close();
-                                            }
-                                        });
-                                    }
+                                if !separate_status && !narrow && !text.is_empty() {
+                                    ui.colored_label(
+                                        status_color(th, kind, st.first_player),
+                                        &text,
+                                    );
                                 }
-                                if d.owner != s.me()
-                                    || d.kind != icewing_core::geometry::device::DeviceKind::Drk1
-                                {
-                                    continue;
-                                }
-                                ui.label("Guide heading · speed 2");
-                                for guide in 0..5 {
-                                    let deg =
-                                        (d.pose.heading + 180_000 + i32::from(guide) * 72_000)
-                                            .rem_euclid(360_000);
-                                    ui.horizontal(|ui| {
-                                        ui.monospace(format!("{:03.0}°", f64::from(deg) / 1000.));
-                                        use icewing_core::geometry::Direction::*;
-                                        for (label, bank) in [
-                                            ("Bank L", Some(Left)),
-                                            ("Straight", None),
-                                            ("Bank R", Some(Right)),
-                                        ] {
-                                            if ui.button(label).clicked() {
-                                                out.push(GameCmd::Propose(Action::RelocateProbe {
-                                                    device: d.id,
-                                                    guide,
-                                                    bank,
-                                                }));
-                                                ui.close();
-                                            }
-                                        }
-                                    });
-                                }
-                            }
+                            });
                         });
+                });
+            },
+        );
+        if open {
+            egui::Window::new("Match")
+                .id(drawer)
+                .open(&mut open)
+                .default_pos(egui::pos2(5., rect.bottom() + 2.))
+                .collapsible(false)
+                .resizable(false)
+                .vscroll(true)
+                .max_height((ctx.content_rect().height() - 144.).max(92.))
+                .show(&ctx, |ui| {
+                    ui.set_width((rect.width() - 48.).clamp(210., 370.));
+                    if !text.is_empty() {
+                        ui.colored_label(status_color(th, kind, st.first_player), &text);
                     }
-                    let label = mission_button_label(st);
-                    if ui
-                        .add(
-                            button(Kind::Secondary, &label)
-                                .small()
-                                .disabled(awaiting_squads.then_some(t::SQUADS_REQUIRED))
-                                .selected(overlays.mission),
-                        )
-                        .on_hover_ui(|ui| {
-                            ui.label(mission_title(st));
-                            ui.label(format!(
-                                "{}  {}  –  {}  {}",
-                                game.names.get(PlayerId::Host), st.players[0].score,
-                                st.players[1].score, game.names.get(PlayerId::Guest)
-                            ));
-                        })
-                        .clicked()
-                    {
-                        overlays.mission = !overlays.mission;
+                    ui.horizontal_wrapped(|ui| {
+                        game_details(
+                            ui,
+                            s,
+                            &game,
+                            &mut overlays,
+                            &mut measure,
+                            &mut out,
+                            &mut console,
+                            awaiting_squads,
+                        );
+                    });
+                });
+        }
+        ctx.data_mut(|d| d.insert_temp(drawer, open && !overlays.mission && !overlays.obstacles));
+    } else {
+        let frame = egui::Frame::new()
+            .fill(th.col.panel)
+            .inner_margin(egui::Margin::symmetric(th.sp.sm as i8, 0));
+        w::panel_at(&ctx, Id::new("ui2_top_bar"), rect, frame, |ui| {
+            ui.painter()
+                .hline(rect.x_range(), rect.max.y - 0.5, th.border_stroke());
+            ui.horizontal_centered(|ui| {
+                ui.spacing_mut().item_spacing.x = th.sp.sm;
+                // Prawa strona najpierw: lewa dostaje to, co zostanie (linia stanu się skraca).
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if right_group(ui, s, &game, &mut measure, &mut out, setup, &mut overlays) {
+                        overlays.mission = false;
                         overlays.obstacles = false;
                     }
-                    if st.phase == Phase::Setup
-                        && ui
-                            .add(
-                                button(Kind::Secondary, t::OBSTACLES)
-                                    .small()
-                                    .disabled(awaiting_squads.then_some(t::SQUADS_REQUIRED))
-                                    .selected(overlays.obstacles),
-                            )
-                            .clicked()
-                    {
-                        overlays.obstacles = !overlays.obstacles;
-                        overlays.mission = false;
-                        if matches!(measure.tool, Tool::Obstacle(_)) {
-                            measure.tool = Tool::None;
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        let menu = w::icon_button(ui, Glyph::Menu, t::MENU);
+                        overlays.menu_button = Some(menu.rect);
+                        if menu.clicked() {
+                            overlays.menu = !overlays.menu;
                         }
-                    }
-                    ui.add_space(th.sp.xs);
-                    w::divider_v(ui, 20.0);
-                    ui.add_space(th.sp.xs);
-                    match phase_index(st.phase) {
-                        Some(i) => {
-                            ui.label(w::caption_text(ui, t::ROUND));
-                            ui.label(
-                                RichText::new(st.round.to_string())
-                                    .font(th.heading())
-                                    .color(th.col.text),
-                            );
-                            ui.add_space(th.sp.sm);
-                            // Cały pasek faz zostawia także miejsce na powód blokady.
-                            if ui.available_width() >= 640. {
-                                w::phase_track(ui, Id::new("ui2_phase"), &t::PHASES, i);
-                            } else {
-                                ui.label(RichText::new(t::phase_name(st.phase)).font(th.body_strong()).color(th.col.accent));
+                        game_details(
+                            ui,
+                            s,
+                            &game,
+                            &mut overlays,
+                            &mut measure,
+                            &mut out,
+                            &mut console,
+                            awaiting_squads,
+                        );
+                        if !s.clock_paused()
+                            && let Some(prompt) =
+                                game.solo.as_ref().and_then(|ai| ai.prompt(st.seq))
+                        {
+                            ui.push_id(("bot_step", st.game_id, st.seq), |ui| {
+                                bot_step(ui, prompt, st, &mut out)
+                            });
+                        }
+                        ui.add_space(th.sp.xs);
+                        w::divider_v(ui, 20.0);
+                        ui.add_space(th.sp.xs);
+                        match phase_index(st.phase) {
+                            Some(i) => {
+                                ui.label(w::caption_text(ui, t::ROUND));
+                                ui.label(
+                                    RichText::new(st.round.to_string())
+                                        .font(th.heading())
+                                        .color(th.col.text),
+                                );
+                                ui.add_space(th.sp.sm);
+                                // Cały pasek faz zostawia także miejsce na powód blokady.
+                                if ui.available_width() >= 640. {
+                                    w::phase_track(ui, Id::new("ui2_phase"), &t::PHASES, i);
+                                } else {
+                                    ui.label(
+                                        RichText::new(t::phase_name(st.phase))
+                                            .font(th.body_strong())
+                                            .color(th.col.accent),
+                                    );
+                                }
+                            }
+                            None => {
+                                w::phase_track(
+                                    ui,
+                                    Id::new("ui2_phase_setup"),
+                                    &[t::phase_name(Phase::Setup)],
+                                    0,
+                                );
                             }
                         }
-                        None => {
-                            w::phase_track(
-                                ui,
-                                Id::new("ui2_phase_setup"),
-                                &[t::phase_name(Phase::Setup)],
-                                0,
-                            );
-                        }
-                    }
-                    ui.add_space(th.sp.md);
-                    let (kind, text) = match measure.tool {
-                        _ if let Some(seconds) = waiting && game.error.is_none() => {
-                            (StatusKind::Info, format!("Waiting for host · {seconds:.1} s"))
-                        }
-                        _ if st.mission_rolling() && game.error.is_none() => {
-                            (StatusKind::Info, "Waiting for both players to finish the draw".into())
-                        }
-                        Tool::Obstacle(grab) if game.error.is_none() => {
-                            let hint = if grab.dragging() { t::OBSTACLE_SETUP } else { t::ROTATE_SETUP };
-                            (StatusKind::Info, hint.to_owned())
-                        }
-                        Tool::Satellite { heading, .. } if game.error.is_none() => {
-                            (StatusKind::Info, format!("{}° · {}", heading / 1000, t::ROTATE_SETUP))
-                        }
-                        Tool::Buoy { heading, .. } if game.error.is_none() => {
-                            (StatusKind::Info, format!("{}° · {}", heading / 1000, t::BUOY_SETUP))
-                        }
-                        _ if game.error.is_none() && card.guest_note.is_none()
-                            && let Some(message) = setup.status(s.me(), &game.names) =>
-                        {
-                            (StatusKind::Info, message)
-                        }
-                        _ if game.error.is_none() && card.guest_note.is_none() && s.is_live_game()
-                            && let Some(ship) = rules::action_required(st) => {
-                            (StatusKind::Blocked, t::rule_reason(st, &rules::RuleError::ActionRequired { ship }))
-                        }
-                        _ if game.error.is_none() && card.guest_note.is_none() && s.is_live_game()
-                            && st.phase == Phase::Planning && st.first_player.is_none()
-                            && matches!(rules::can_advance(st), Err(rules::RuleError::FirstPlayerMissing)) => {
-                            (StatusKind::Info, if first_player_rolling(st) {
-                                t::ROLLING_FIRST_PLAYER.into()
+                        ui.add_space(th.sp.md);
+                        if !text.is_empty() {
+                            if waiting.is_some() && game.error.is_none()
+                                || kind == StatusKind::Note && card.is_fetching()
+                            {
+                                crate::ui2::widgets::busy(ui);
                             } else {
-                                "Both players confirm to roll for first player".into()
-                            })
+                                dot(ui, status_color(th, kind, st.first_player));
+                            }
+                            let color = match kind {
+                                StatusKind::Error => th.col.danger,
+                                _ => th.col.text_muted,
+                            };
+                            ui.add(
+                                egui::Label::new(RichText::new(&text).font(th.body()).color(color))
+                                    .truncate(),
+                            )
+                            .on_hover_text(text);
                         }
-                        _ => status_line(&game.names, st, game.error.as_deref(), card.guest_note.as_deref()),
-                    };
-                    if !text.is_empty() {
-                        if waiting.is_some() && game.error.is_none()
-                            || kind == StatusKind::Note && card.is_fetching() {
-                            ui.spinner();
-                        } else {
-                            dot(ui, status_color(th, kind, st.first_player));
-                        }
-                        let color = match kind {
-                            StatusKind::Error => th.col.danger,
-                            _ => th.col.text_muted,
-                        };
-                        ui.add(
-                            egui::Label::new(RichText::new(&text).font(th.body()).color(color))
-                                .truncate(),
-                        )
-                        .on_hover_text(text);
-                    }
+                    });
                 });
             });
         });
-    });
+    }
     let covered = overlays.stats || import.open || super::obstacles::covered(&overlays);
     if overlays.obstacles && !covered {
         super::obstacles::window(&ctx, &mut overlays.obstacles, choices.editing(), |ui| {
@@ -595,6 +657,7 @@ fn top_bar(
         } else {
             window
                 .default_pos(ctx.content_rect().center() - vec2(185.0, 246.0))
+                .hscroll(crate::mobile::touch_ui())
                 .vscroll(true)
                 .default_height(490.)
                 .max_height((ctx.content_rect().height() - 100.).max(200.))
@@ -626,6 +689,164 @@ fn top_bar(
     }
     inbox.0.extend(out);
     Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn game_details(
+    ui: &mut Ui,
+    s: &Session,
+    game: &Game,
+    overlays: &mut Overlays,
+    measure: &mut Measure,
+    out: &mut Vec<GameCmd>,
+    console: &mut super::console::ConsoleState,
+    awaiting_squads: bool,
+) {
+    let st = s.state();
+    let th = theme::of(ui);
+    link_chip(ui, th, s, game);
+    if (!crate::mobile::touch_ui() || ui.ctx().content_rect().width() < 520.) && clock::show(ui, s)
+    {
+        out.push(GameCmd::PauseClock(!s.clock_paused()));
+    }
+    luck::button(
+        ui,
+        &mut overlays.stats,
+        game.dice_stats.totals(),
+        PlayerId::ALL.map(|p| game.names.get(p)),
+    );
+    reserve_menu(ui, st, s.me(), measure, out);
+    let mut carriers = crate::measure::buoy_carriers(st, s.me()).peekable();
+    if carriers.peek().is_some() || st.devices.tokens.iter().any(|d| d.kind.is_remote()) {
+        ui.menu_button("Remotes", |ui| {
+            for ship in carriers {
+                let active = matches!(measure.tool, Tool::Buoy { ship: id, .. } if id == ship);
+                if ui
+                    .selectable_label(active, t::place_buoy(st, ship))
+                    .on_hover_text(t::BUOY_SETUP)
+                    .clicked()
+                {
+                    measure.tool = if active {
+                        Tool::None
+                    } else {
+                        Tool::Buoy { ship, heading: 0 }
+                    };
+                    overlays.mission = false;
+                    overlays.obstacles = false;
+                    ui.close();
+                }
+            }
+            for d in st.devices.tokens.iter().filter(|d| d.kind.is_remote()) {
+                ui.label(t::device_label(&game.names, d));
+                if d.owner == s.me() && d.kind.is_team() {
+                    use icewing_core::geometry::{
+                        Direction::{Left, Right},
+                        Maneuver,
+                    };
+                    ui.horizontal(|ui| {
+                        for (label, template) in [
+                            ("Turn 1 L", Some(Maneuver::turn(Left, 1))),
+                            ("Straight 2", Some(Maneuver::straight(2))),
+                            ("Turn 1 R", Some(Maneuver::turn(Right, 1))),
+                            ("Stay", None),
+                        ] {
+                            if ui.button(label).clicked() {
+                                out.push(GameCmd::Propose(Action::RelocateTeam {
+                                    device: d.id,
+                                    template,
+                                }));
+                                ui.close();
+                            }
+                        }
+                    });
+                    if st.phase == Phase::Engagement
+                        && rules::is_current(st, d.id)
+                        && st.attack.is_none()
+                    {
+                        ui.horizontal(|ui| {
+                            let attack = super::console::Pick::Attack(d.id);
+                            if ui
+                                .selectable_label(console.pick == Some(attack), "Attack")
+                                .clicked()
+                            {
+                                console.pick = (console.pick != Some(attack)).then_some(attack);
+                                ui.close();
+                            }
+                            if ui.button("Pass").clicked() {
+                                out.push(GameCmd::Propose(Action::Pass { ship: d.id }));
+                                ui.close();
+                            }
+                        });
+                    }
+                }
+                if d.owner != s.me() || d.kind != icewing_core::geometry::device::DeviceKind::Drk1 {
+                    continue;
+                }
+                ui.label("Guide heading · speed 2");
+                for guide in 0..5 {
+                    let deg =
+                        (d.pose.heading + 180_000 + i32::from(guide) * 72_000).rem_euclid(360_000);
+                    ui.horizontal(|ui| {
+                        ui.monospace(format!("{:03.0}°", f64::from(deg) / 1000.));
+                        use icewing_core::geometry::Direction::*;
+                        for (label, bank) in [
+                            ("Bank L", Some(Left)),
+                            ("Straight", None),
+                            ("Bank R", Some(Right)),
+                        ] {
+                            if ui.button(label).clicked() {
+                                out.push(GameCmd::Propose(Action::RelocateProbe {
+                                    device: d.id,
+                                    guide,
+                                    bank,
+                                }));
+                                ui.close();
+                            }
+                        }
+                    });
+                }
+            }
+        });
+    }
+    let label = mission_button_label(st);
+    if ui
+        .add(
+            button(Kind::Secondary, &label)
+                .small()
+                .disabled(awaiting_squads.then_some(t::SQUADS_REQUIRED))
+                .selected(overlays.mission),
+        )
+        .on_hover_ui(|ui| {
+            ui.label(mission_title(st));
+            ui.label(format!(
+                "{}  {}  –  {}  {}",
+                game.names.get(PlayerId::Host),
+                st.players[0].score,
+                st.players[1].score,
+                game.names.get(PlayerId::Guest)
+            ));
+        })
+        .clicked()
+    {
+        overlays.mission = !overlays.mission;
+        overlays.obstacles = false;
+    }
+    if st.phase == Phase::Setup
+        && ui
+            .add(
+                button(Kind::Secondary, t::OBSTACLES)
+                    .small()
+                    .disabled(awaiting_squads.then_some(t::SQUADS_REQUIRED))
+                    .selected(overlays.obstacles),
+            )
+            .clicked()
+    {
+        overlays.obstacles = !overlays.obstacles;
+        overlays.mission = false;
+        if matches!(measure.tool, Tool::Obstacle(_)) {
+            measure.tool = Tool::None;
+        }
+    }
 }
 
 fn deploy_menu(ui: &mut Ui, st: &GameState, id: u32, out: &mut Vec<GameCmd>) {
@@ -755,7 +976,12 @@ fn reserve_menu(
     if let Some(ship) = rules::reserve::required(st) {
         if st.reserve.ship(ship).is_some_and(|s| s.owner == me) {
             if let Tool::Reinforcement { heading, .. } = measure.tool {
-                ui.label(format!("Q / E · {}°", heading / 1000));
+                let rotate = if crate::mobile::touch_ui() {
+                    "Tools"
+                } else {
+                    "Q / E"
+                };
+                ui.label(format!("{rotate} · {}°", heading / 1000));
             } else if ui
                 .button(format!("Place {}", t::ship_label(st, ship)))
                 .clicked()
@@ -917,7 +1143,7 @@ fn mission_panel(
     }
     if st.mission_rolling() {
         ui.horizontal(|ui| {
-            ui.spinner();
+            crate::ui2::widgets::busy(ui);
             ui.label(RichText::new(DRAWING_MISSION).font(th.body_strong()));
         });
         w::muted(ui, "Waiting for both players to finish the draw.");
@@ -1400,7 +1626,7 @@ fn right_group(
         }
         _ if st.mission_rolling() => {
             ui.label(DRAWING_MISSION);
-            ui.spinner();
+            crate::ui2::widgets::busy(ui);
         }
         _ if matches!(measure.tool, Tool::Obstacle(_) | Tool::Buoy { .. }) => {
             placement_controls(ui, measure, overlays);
@@ -1492,6 +1718,9 @@ fn right_group(
                 }
             }
         }
+    }
+    if crate::mobile::touch_ui() {
+        return placing;
     }
     let (last, block) = undo_state(s, &game.names);
     let resp = ui.add(

@@ -92,6 +92,30 @@ pub fn help_window(
     let mut close = false;
     let id = Id::new("ui2_help");
     let resp = modal(id, None).show(&ctx, |ui| {
+        if crate::mobile::touch_ui() {
+            ui.set_width((ctx.content_rect().width()-48.).clamp(230.,410.));
+            ui.horizontal(|ui|{
+                ui.heading("Touch controls");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+                    close=w::icon_button(ui,Glyph::Close,t::CLOSE).clicked();
+                });
+            });
+            egui::ScrollArea::vertical().max_height((ctx.content_rect().height()-128.).max(90.)).show(ui,|ui|{
+                for (title,details) in [
+                    ("Table","Tap a ship to select it. Drag to position a piece during setup. Move two fingers to pan or pinch to zoom."),
+                    ("Ships","Swipe either squad to see more ships. Tap a ship or its queue row to select it."),
+                    ("Pilot","Use the tabs and scroll down for the full console. Tap the active bottom tab again to return to the table."),
+                    ("Cards","Hold to read. Tap to use a card. Point mode sends a signal instead."),
+                    ("Log","Check chat, your journal and the last dice rolls."),
+                    ("Tools","Fit or tilt the camera, rotate pieces, toggle Shift or Point, cancel or undo."),
+                    ("Round and phase","Tap the phase at the top for match details, clock, statistics, score and mission.")
+                ] {
+                    w::caption(ui,title);
+                    ui.label(details);
+                }
+            });
+            return;
+        }
         ui.set_width(720.0);
         ui.horizontal(|ui| {
             ui.label(

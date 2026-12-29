@@ -183,7 +183,7 @@ impl Choices {
 
     fn gallery(&mut self, ui: &mut Ui, out: &mut Vec<GameCmd>) {
         let th = theme::of(ui);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(t::OBSTACLE_CHOOSE).font(th.body_strong()));
             w::muted(ui, &format!("{} / 3", self.draft.len()));
         });
@@ -195,7 +195,12 @@ impl Choices {
             w::muted(ui, t::OBSTACLE_TRAINING);
         }
         ui.add_space(th.sp.xs);
-        for row in CATALOG.chunks(6) {
+        let columns = if crate::mobile::touch_ui() {
+            tile_columns(ui.available_width(), th.sp.xs)
+        } else {
+            6
+        };
+        for row in CATALOG.chunks(columns) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = th.sp.xs;
                 for def in row {
@@ -247,7 +252,14 @@ impl Choices {
         out: &mut Vec<GameCmd>,
     ) -> Option<Tool> {
         let th = theme::of(ui);
-        ui.set_width(6. * TILE_W + 5. * th.sp.xs);
+        let touch = crate::mobile::touch_ui();
+        let full = 6. * TILE_W + 5. * th.sp.xs;
+        let width = if touch {
+            ui.available_width().min(full)
+        } else {
+            full
+        };
+        ui.set_width(width);
         if st.mission_rolling() {
             ui.label(super::topbar::DRAWING_MISSION);
             return None;
@@ -278,19 +290,19 @@ impl Choices {
         } else {
             t::OBSTACLE_THEIR_TURN
         };
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(status).font(th.body_strong()));
             w::muted(ui, &format!("{progress} / 6"));
         });
         let mut tool = None;
-        ui.horizontal(|ui| {
+        let pool = |ui: &mut Ui| {
             ui.spacing_mut().item_spacing.x = th.sp.xs;
             for player in PlayerId::ALL {
                 if !tokens.iter().any(|t| t.owner == player) {
                     continue;
                 }
                 ui.vertical(|ui| {
-                    ui.set_width(3. * TILE_W + 2. * th.sp.xs);
+                    ui.set_width(width.min(3. * TILE_W + 2. * th.sp.xs));
                     let name = names.get(player);
                     ui.add(
                         egui::Label::new(
@@ -301,7 +313,7 @@ impl Choices {
                         .truncate(),
                     )
                     .on_hover_text(name);
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         for token in tokens.iter().filter(|t| t.owner == player) {
                             let Some(def) = lookup(&token.xws) else {
                                 continue;
@@ -315,16 +327,28 @@ impl Choices {
                     });
                 });
             }
-        });
+        };
+        if touch && width < full {
+            ui.vertical(pool);
+        } else {
+            ui.horizontal(pool);
+        }
         ui.add_space(th.sp.xs);
         if !st.obstacles.ready() {
             ui.label(t::OBSTACLE_DISTANCE);
         }
-        w::muted(ui, t::OBSTACLE_DRAG);
+        w::muted(
+            ui,
+            if touch {
+                "Place the center in the teal area. Drag your last obstacle to adjust it before the next placement."
+            } else {
+                t::OBSTACLE_DRAG
+            },
+        );
         if progress == 0
             && (!self.live || st.first_player.is_none() && !super::topbar::first_player_rolling(st))
         {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if ui.add(button(Kind::Secondary, t::OBSTACLE_EDIT)).clicked() {
                     self.edit = true;
                 }
@@ -345,6 +369,10 @@ impl Choices {
 
 const TILE_W: f32 = 72.;
 
+fn tile_columns(width: f32, gap: f32) -> usize {
+    (((width + gap) / (TILE_W + gap)).floor() as usize).clamp(1, 6)
+}
+
 pub(super) fn covered(overlays: &Overlays) -> bool {
     overlays.menu
         || overlays.settings
@@ -364,16 +392,35 @@ pub(super) fn window(
 ) {
     let id = egui::Id::new("setup_obstacles");
     let screen = ctx.content_rect();
-    let height = (screen.height() - 105.).clamp(120., if gallery { 540. } else { 306. });
-    let width = screen.width().min(494.);
-    egui::Window::new(t::OBSTACLES)
+    let touch = crate::mobile::touch_ui();
+    let height = (screen.height() - if touch { 145. } else { 105. }).clamp(
+        120.,
+        if gallery {
+            540.
+        } else if touch {
+            380.
+        } else {
+            306.
+        },
+    );
+    let width = if touch {
+        (screen.width() - 48.).clamp(TILE_W, 452.)
+    } else {
+        screen.width().min(494.)
+    };
+    let window = egui::Window::new(t::OBSTACLES)
         .id(id)
-        .order(egui::Order::Foreground)
-        .default_pos(screen.center() - vec2(width, height) * 0.5)
+        .order(egui::Order::Foreground);
+    let window = if touch {
+        window.anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+    } else {
+        window.default_pos(screen.center() - vec2(width, height) * 0.5)
+    };
+    window
         .open(open)
         .collapsible(false)
         .fixed_size(vec2(width, height))
-        .scroll([width < 494., true])
+        .scroll([!touch && width < 494., true])
         .show(ctx, contents);
     super::game_menu::raise(ctx, id);
 }
@@ -472,6 +519,15 @@ mod tests {
     use super::*;
     use crate::measure::Measure;
     use icewing_core::reducer::apply;
+
+    #[test]
+    fn obstacle_columns_fit_without_horizontal_scrolling() {
+        for width in [72., 200., 224., 272., 302., 318., 452., 600.] {
+            let columns = tile_columns(width, 4.) as f32;
+            assert!(columns * TILE_W + (columns - 1.) * 4. <= width);
+            assert!(columns == 6. || (columns + 1.) * TILE_W + columns * 4. > width);
+        }
+    }
 
     #[test]
     fn cancelling_placement_reopens_the_pool_with_six_clickable_tiles() {

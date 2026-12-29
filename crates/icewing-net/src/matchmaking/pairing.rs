@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use tokio::sync::oneshot;
 
-use super::{Event, Kind, MATCH_ALPN, Offer, PROTO_VERSION, Queue, Shared, Ticket};
+use super::{Event, Kind, MATCH_ALPN, Offer, PROTO_VERSION, Preferences, Queue, Shared, Ticket};
 
 const DIAL: Duration = Duration::from_secs(12);
 const OFFER: Duration = Duration::from_secs(30);
@@ -38,6 +38,24 @@ enum Packet {
     Received,
 }
 
+// icewing-match/1 readers through 0.8.4 decode only the first postcard
+// value and ignore trailing bytes. Those builds predate phone support.
+fn decode(bytes: &[u8]) -> Option<(Packet, Preferences)> {
+    let (packet, extra) = postcard::take_from_bytes(bytes).ok()?;
+    let preferences = if extra.is_empty() {
+        Preferences::default()
+    } else {
+        let Packet::Hello { .. } = packet else {
+            return None;
+        };
+        let (preferences, []) = postcard::take_from_bytes(extra).ok()? else {
+            return None;
+        };
+        preferences
+    };
+    Some((packet, preferences))
+}
+
 struct Link {
     conn: Connection,
     send: SendStream,
@@ -45,7 +63,7 @@ struct Link {
 }
 
 impl Link {
-    async fn send(&mut self, packet: Packet) -> Option<()> {
+    async fn send(&mut self, packet: impl Serialize) -> Option<()> {
         let data = postcard::to_stdvec(&packet).ok()?;
         self.send
             .write_all(&(data.len() as u16).to_be_bytes())
@@ -54,13 +72,17 @@ impl Link {
         self.send.write_all(&data).await.ok()
     }
 
-    async fn read(&mut self) -> Option<Packet> {
+    async fn read_packet(&mut self) -> Option<(Packet, Preferences)> {
         let mut size = [0; 2];
         self.recv.read_exact(&mut size).await.ok()?;
         let mut data = [0; 512];
         let bytes = data.get_mut(..u16::from_be_bytes(size) as usize)?;
         self.recv.read_exact(bytes).await.ok()?;
-        postcard::from_bytes(bytes).ok()
+        decode(bytes)
+    }
+
+    async fn read(&mut self) -> Option<Packet> {
+        Some(self.read_packet().await?.0)
     }
 
     async fn open(queue: &Queue<'_>, route: Route) -> Option<(Self, String)> {
@@ -77,25 +99,29 @@ impl Link {
             }
         };
         let mut link = Self { conn, send, recv };
-        link.send(Packet::Hello {
+        let hello = Packet::Hello {
             proto: PROTO_VERSION,
             data: queue.data,
             kind: queue.kind,
             name: queue.name.chars().take(24).collect(),
-        })
-        .await?;
-        let Packet::Hello {
-            proto,
-            data,
-            kind,
-            name,
-        } = link.read().await?
+        };
+        link.send((hello, queue.preferences)).await?;
+        let (
+            Packet::Hello {
+                proto,
+                data,
+                kind,
+                name,
+            },
+            preferences,
+        ) = link.read_packet().await?
         else {
             return None;
         };
         if proto != PROTO_VERSION
             || data != queue.data
             || !queue.kind.accepts(kind)
+            || !queue.preferences.compatible(preferences)
             || name.trim().is_empty()
             || name.chars().count() > 24
             || name.chars().any(char::is_control)
@@ -267,4 +293,36 @@ pub(super) async fn contact(queue: &Queue<'_>, route: Route) -> Option<Event> {
                 )
             }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn phone_preferences_extend_legacy_hello_only() {
+        let hello = Packet::Hello {
+            proto: PROTO_VERSION,
+            data: [1; 32],
+            kind: Kind::Quick,
+            name: "Aurora".into(),
+        };
+        let old = postcard::to_stdvec(&hello).unwrap();
+        assert_eq!(decode(&old).unwrap().1, Preferences::default());
+        let preferences = Preferences {
+            is_phone: true,
+            opponents: crate::matchmaking::Opponents::ExcludePhones,
+        };
+        let mut new = postcard::to_stdvec(&(hello, preferences)).unwrap();
+        // The old decoder must still see the same hello and display name.
+        assert!(matches!(
+            postcard::from_bytes::<Packet>(&new),
+            Ok(Packet::Hello { name, .. }) if name == "Aurora"
+        ));
+        assert_eq!(decode(&new).unwrap().1, preferences);
+        assert!(decode(&new[..new.len() - 1]).is_none());
+        new.push(0);
+        assert!(decode(&new).is_none());
+        assert!(decode(&postcard::to_stdvec(&(Packet::Offer, preferences)).unwrap()).is_none());
+    }
 }

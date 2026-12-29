@@ -199,6 +199,7 @@ impl Overlays {
                 self.obstacles = true;
             }
             Tool::Obstacle(_) | Tool::Buoy { .. } => {}
+            _ if crate::mobile::touch_ui() && measure.captures_clicks() => {}
             _ => return false,
         }
         measure.tool = Tool::None;
@@ -297,7 +298,9 @@ pub fn overlay_keys(
 fn item(ui: &mut Ui, text: &str, key: Option<&str>, danger: bool) -> egui::Response {
     let th = theme::of(ui);
     let width = ui.available_width();
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, ITEM_H), Sense::click());
+    let touch = crate::mobile::touch_ui();
+    let height = if touch { 44. } else { ITEM_H };
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     let hovered = resp.hovered() || resp.has_focus();
     let ht = super::anim::open_for(ui.ctx(), resp.id.with("hover"), hovered, th.dur.fast);
     let accent = if danger {
@@ -341,7 +344,7 @@ fn item(ui: &mut Ui, text: &str, key: Option<&str>, danger: bool) -> egui::Respo
         th.body_strong(),
         color,
     );
-    if let Some(k) = key {
+    if let Some(k) = key.filter(|k| !touch || !matches!(*k, "Esc" | "F1")) {
         let g = p.layout_no_wrap(k.to_string(), th.small_strong(), th.col.text_faint);
         let size = vec2(g.size().x + 10.0, 18.0);
         let kr = Rect::from_min_size(
@@ -427,10 +430,11 @@ pub fn game_menu(
             w::panel_frame(th)
                 .inner_margin(egui::Margin::same(th.sp.sm as i8))
                 .show(ui, |ui| {
-                    ui.set_width(
-                        MENU_W.min((ctx.content_rect().width() - 4. * th.sp.sm).max(130.)),
-                    );
-                    let height = (ctx.content_rect().bottom() - pos.y - 3. * th.sp.sm).max(58.);
+                    let touch = crate::mobile::touch_ui();
+                    let width = if touch { 340. } else { MENU_W };
+                    ui.set_width(width.min((ctx.content_rect().width() - 4. * th.sp.sm).max(130.)));
+                    let bottom = if touch { 48. } else { 0. };
+                    let height = (ctx.content_rect().bottom() - pos.y - 3. * th.sp.sm - bottom).max(58.);
                     egui::ScrollArea::vertical()
                         .id_salt("game-menu-items")
                         .max_height(height)
@@ -473,8 +477,7 @@ pub fn game_menu(
                                 } else {
                                     t::COPY_INVITE
                                 };
-                                if item(ui, label, None, false).clicked() {
-                                    ui.ctx().copy_text(tk.clone());
+                                if item(ui, label, None, false).clicked() && w::copy_text(ui, tk) {
                                     overlays.copied_until = now + COPIED_SECS;
                                 }
                             }
@@ -530,7 +533,7 @@ pub fn game_menu(
                                 return;
                             }
                             if item(ui, report::TITLE, None, false).clicked() {
-                                overlays.report = true;
+                                report::open(&mut overlays);
                                 overlays.menu = false;
                             }
                             ui.add_space(th.sp.xs);
@@ -551,7 +554,7 @@ pub fn game_menu(
                                             .color(th.col.text_muted),
                                     );
                                 });
-                                ui.horizontal(|ui| {
+                                let row = ui.horizontal(|ui| {
                                     ui.add_space(th.sp.sm);
                                     if ui.add(button(Kind::Danger, t::LEAVE).small()).clicked() {
                                         out.push(GameCmd::Leave);
@@ -561,8 +564,14 @@ pub fn game_menu(
                                         overlays.leave_confirm = false;
                                     }
                                 });
+                                if touch && ui.data_mut(|d| d.remove_temp::<bool>(Id::new("reveal_leave"))) == Some(true) {
+                                    row.response.scroll_to_me(Some(egui::Align::BOTTOM));
+                                }
                             } else if item(ui, t::LEAVE, None, true).clicked() {
                                 overlays.leave_confirm = true;
+                                if touch {
+                                    ui.data_mut(|d| d.insert_temp(Id::new("reveal_leave"), true));
+                                }
                             }
                             if settings.advanced {
                                 advanced(ui, th, s, &game, &pack, &diagnostics, &cams, &mut out);
@@ -719,20 +728,25 @@ pub fn snapshot_modal(
     let th = theme::get();
     let id = Id::new("snapshot_offer");
     modal(id, None).show(&ctx, |ui| {
-        ui.set_width(380.0);
+        ui.set_width((ctx.content_rect().width() - 48.).clamp(210., 380.));
         ui.label(
             RichText::new(t::SNAPSHOT_TITLE)
                 .font(th.heading())
                 .color(th.col.text),
         );
         ui.add_space(th.sp.xs);
-        ui.label(
-            RichText::new(t::snapshot_body(seq, local))
-                .font(th.body())
-                .color(th.col.text_muted),
-        );
+        let body = RichText::new(t::snapshot_body(seq, local))
+            .font(th.body())
+            .color(th.col.text_muted);
+        if crate::mobile::touch_ui() {
+            egui::ScrollArea::vertical()
+                .max_height((ctx.content_rect().height() - 164.).max(60.))
+                .show(ui, |ui| ui.label(body));
+        } else {
+            ui.label(body);
+        }
         ui.add_space(th.sp.sm);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui.add(button(Kind::Primary, t::ACCEPT)).clicked() {
                 inbox.0.push(GameCmd::AcceptSnapshot);
             }
@@ -766,7 +780,9 @@ fn watch_window(
     let id = Id::new("obs_window");
     let mut close = false;
     let response = modal(id, None).show(&ctx, |ui| {
-        ui.set_width((ctx.content_rect().width() - 64.).clamp(210., 446.));
+        let touch = crate::mobile::touch_ui();
+        let margin = if touch { 48. } else { 64. };
+        ui.set_width((ctx.content_rect().width() - margin).clamp(210., 446.));
         ui.spacing_mut().item_spacing.y = th.sp.sm;
         ui.horizontal(|ui| {
             ui.label(RichText::new("Share observer link").font(th.heading()).color(th.col.text));
@@ -774,7 +790,8 @@ fn watch_window(
                 close = w::icon_button(ui, w::Glyph::Close, t::CLOSE).clicked();
             });
         });
-        let height = (ctx.content_rect().height() - 135.).max(90.);
+        let reserve = if touch { 98. } else { 135. };
+        let height = (ctx.content_rect().height() - reserve).max(90.);
         egui::ScrollArea::vertical()
             .max_height(height)
             .min_scrolled_height(height)
@@ -784,12 +801,13 @@ fn watch_window(
                 w::muted(ui, "Viewers can’t see hidden dials, private choices or chat. They can’t rewind or save the match.");
                 w::divider_h(ui);
                 if let Some(mut link) = sharing.link() {
-                    ui.add(egui::TextEdit::singleline(&mut link)
+                    ui.add(egui::TextEdit::singleline(&mut link).interactive(!touch)
                         .font(th.small()).desired_width(f32::INFINITY).margin(vec2(8., 6.)));
                     let now = ui.input(|i| i.time);
                     ui.horizontal_wrapped(|ui| {
-                        if ui.add(button(Kind::Primary, "Copy observer link")).clicked() {
-                            ui.ctx().copy_text(link.to_owned());
+                        if ui.add(button(Kind::Primary, "Copy observer link")).clicked()
+                            && w::copy_text(ui, link)
+                        {
                             *copied_until = now + COPIED_SECS;
                         }
                         if now < *copied_until {
@@ -799,7 +817,7 @@ fn watch_window(
                     w::muted(ui, "Closing this panel keeps your link active. Going offline or leaving the game ends it.");
                 } else if sharing.active() {
                     ui.horizontal(|ui| {
-                        ui.spinner();
+                        crate::ui2::widgets::busy(ui);
                         ui.label("Creating a live link…");
                     });
                 } else if let Some(error) = sharing.error {

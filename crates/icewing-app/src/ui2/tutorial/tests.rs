@@ -142,6 +142,20 @@ fn card_preview_leaves_the_coach_and_click_target_visible() {
 }
 
 #[test]
+fn touch_guide_respects_navigation_and_moves_away_from_targets() {
+    for (width, height) in [(320., 320.), (360., 800.), (640., 320.), (844., 390.)] {
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(width, height));
+        let target = Rect::from_min_size(pos2(8., 56.), vec2(128., 44.));
+        for hidden in [true, false] {
+            let rect = touch_rect(screen, Some(target), hidden);
+            assert!(screen.shrink2(vec2(0., 48.)).contains_rect(rect));
+            assert!(!rect.intersects(target));
+            assert_eq!(rect.width() <= 44., hidden);
+        }
+    }
+}
+
+#[test]
 fn each_card_lesson_follows_selection_dock_and_scrolling() {
     use crate::game::practice::CardLesson::*;
     use lessons::card_hint;

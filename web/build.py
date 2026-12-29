@@ -126,7 +126,9 @@ def stage_headers(out):
 
 def stage_launcher(out, boot, sky):
     """Publish the launcher under play/ while keeping shared files at their build URLs."""
-    script = "const release = " + json.dumps(boot) + ";\n" + (HERE / "entry.js").read_text("utf-8")
+    script = "const release = " + json.dumps(boot) + ";\n"
+    script += (HERE / "keyboard.js").read_text("utf-8") + "\n"
+    script += (HERE / "entry.js").read_text("utf-8")
     js = write_static(out, "entry.js", script.encode("utf-8"))
     # Resolve the mat relative to the stylesheet at the site root, including on Pages.
     styles = (HERE / "site.css").read_text("utf-8").replace("sky.jpg", f"{boot['root']}/media/mats/{sky}")

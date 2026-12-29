@@ -229,12 +229,38 @@ pub static DARK: Theme = Theme {
 
 /// Motyw dla danego `Ui` (dziś zawsze ciemny; parametr zostaje na skalę i wariant).
 pub fn of(_ui: &egui::Ui) -> &'static Theme {
-    &DARK
+    get()
 }
 
 /// Motyw bez `Ui` (systemy, malowanie poza widżetami).
 pub fn get() -> &'static Theme {
-    &DARK
+    static TOUCH: Theme = Theme {
+        sp: Spacing {
+            sm: 6.,
+            md: 8.,
+            lg: 12.,
+            ..DARK.sp
+        },
+        size: Sizes {
+            control_h: 42.,
+            control_h_small: 40.,
+            row_h: 40.,
+            tab_h: 42.,
+            dial_cell: Vec2::new(40., 40.),
+            ..DARK.size
+        },
+        text: TextSizes {
+            body: 14.,
+            small: 12.,
+            ..DARK.text
+        },
+        ..DARK
+    };
+    if crate::mobile::touch_ui() {
+        &TOUCH
+    } else {
+        &DARK
+    }
 }
 
 impl Theme {
@@ -297,6 +323,9 @@ impl Theme {
     }
 
     pub fn panel_shadow(&self) -> Shadow {
+        if crate::mobile::touch_ui() {
+            return Shadow::NONE;
+        }
         Shadow {
             offset: [0, 6],
             blur: 20,
@@ -479,7 +508,7 @@ pub fn apply(ctx: &egui::Context, instant: bool, symbols: Option<&[u8]>) {
     ctx.set_fonts(fonts(symbols));
     ctx.set_theme(egui::Theme::Dark);
     let base = ctx.style_of(egui::Theme::Dark);
-    ctx.set_style_of(egui::Theme::Dark, DARK.style(&base, instant));
+    ctx.set_style_of(egui::Theme::Dark, get().style(&base, instant));
 }
 
 #[cfg(test)]

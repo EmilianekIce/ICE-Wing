@@ -54,15 +54,10 @@ impl Generated {
 
 fn copy_xws(ui: &mut Ui, text: &str, copied: bool) -> bool {
     let label = if copied { t::INVITE_COPIED } else { "Copy XWS" };
-    if ui
-        .add(button(Kind::Secondary, label).small().min_width(92.))
+    ui.add(button(Kind::Secondary, label).small().min_width(92.))
         .on_hover_text("Paste this squad into Import squad to fly it yourself.")
         .clicked()
-    {
-        ui.ctx().copy_text(text.to_owned());
-        return true;
-    }
-    false
+        && w::copy_text(ui, text)
 }
 
 struct Entry {
@@ -200,12 +195,20 @@ impl Draw {
             })
             .inner;
         ui.horizontal_wrapped(|ui| {
-            let width = (ui.available_width() - 92. - ui.spacing().item_spacing.x).max(145.);
+            let width = if crate::mobile::touch_ui() && ui.available_width() < 370. {
+                ui.available_width()
+            } else {
+                (ui.available_width() - 92. - ui.spacing().item_spacing.x).max(145.)
+            };
             egui::ComboBox::from_id_salt("bot_draw")
                 .width(width)
                 .truncate()
                 .selected_text(&self.entries[self.selected].name)
                 .show_ui(ui, |ui| {
+                    if crate::mobile::touch_ui() {
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                        ui.set_width((width - 16.).max(120.));
+                    }
                     for i in choices {
                         ui.selectable_value(&mut self.selected, i, &self.entries[i].name);
                     }

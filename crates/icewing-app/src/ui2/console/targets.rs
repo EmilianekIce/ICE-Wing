@@ -124,13 +124,56 @@ fn row(ui: &mut Ui, shot: &Shot, st: &GameState, names: &t::PlayerNames) -> egui
     let id = shot.click.target;
     let label = t::ship_label(st, id);
     let line = shot.line();
-    let (r, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), 46.), egui::Sense::click());
     let ink = if shot.obstacles.is_empty() {
         th.col.success
     } else {
         th.col.warning
     };
+    if crate::mobile::touch_ui() {
+        // Show the existing tooltip information on the row, before the tap
+        // commits the attack. Long pilot and obstacle names wrap in place.
+        let mut job = egui::text::LayoutJob::default();
+        let mut append = |text: &str, font_id, color| {
+            job.append(
+                text,
+                0.,
+                egui::TextFormat {
+                    font_id,
+                    color,
+                    ..Default::default()
+                },
+            );
+        };
+        append(
+            &format!("R{} · {}", shot.range, t::target_label(names, st, id)),
+            th.body_strong(),
+            th.col.text,
+        );
+        append(
+            &format!("\n{} · ", shot.arc_label()),
+            th.small_strong(),
+            if shot.bullseye {
+                th.col.accent
+            } else {
+                th.col.text_muted
+            },
+        );
+        append(line, th.small_strong(), ink);
+        for &object in &shot.obstacles {
+            append(
+                &format!("\n{}", t::target_label(names, st, object)),
+                th.small(),
+                th.col.text_muted,
+            );
+        }
+        return ui.add(
+            egui::Button::new(job)
+                .wrap()
+                .min_size(vec2(ui.available_width(), 52.)),
+        );
+    }
+    let (r, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), 46.), egui::Sense::click());
     let p = ui.painter();
     p.rect_filled(
         r,
@@ -214,49 +257,66 @@ pub(super) fn show(ctx: &egui::Context, cx: &mut Ctx, center: egui::Rect) {
     // Po lewej są komunikaty. Tylko przy ataku dodatkowym prawa strona
     // jest zajęta przez pytanie karty. Obie listy można przesunąć.
     let bonus = rules::ability::attack_grant(st, pick.ship()).is_some();
-    let width = (center.width() - 36.).clamp(204., 278.);
+    let touch = crate::mobile::touch_ui();
+    let width = if touch {
+        (center.width() - 2. * (th.sp.md + th.size.border) - th.sp.xs).clamp(140., 280.)
+    } else {
+        (center.width() - 36.).clamp(204., 278.)
+    };
     let right = center.right() - width - 2. * (th.sp.md + th.size.border) - th.sp.xs;
     let x = if bonus {
         center.left()
     } else {
         right.max(center.left())
     };
-    egui::Area::new(Id::new(("attack_targets", bonus)))
+    let area = egui::Area::new(Id::new(("attack_targets", bonus)))
         .default_pos(egui::pos2(x, center.top()))
         .movable(true)
-        .order(egui::Order::Foreground)
-        .show(ctx, |ui| {
-            w::panel_frame(th).show(ui, |ui| {
-                ui.set_width(width);
-                ui.set_max_height(360.);
-                ui.horizontal(|ui| {
-                    w::caption(ui, "Attack targets");
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        cancel = ui
-                            .add(w::button(w::Kind::Ghost, t::CANCEL).small())
-                            .clicked();
-                    });
+        .order(egui::Order::Foreground);
+    let area = if touch {
+        area.constrain_to(center)
+    } else {
+        area
+    };
+    area.show(ctx, |ui| {
+        w::panel_frame(th).show(ui, |ui| {
+            ui.set_width(width);
+            ui.set_max_height(360.);
+            ui.horizontal(|ui| {
+                w::caption(
+                    ui,
+                    if touch && width < 206. {
+                        "Targets"
+                    } else {
+                        "Attack targets"
+                    },
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    cancel = ui
+                        .add(w::button(w::Kind::Ghost, t::CANCEL).small())
+                        .clicked();
                 });
-                if shots.is_empty() {
-                    w::muted(ui, "No legal targets for this weapon.");
-                }
-                egui::ScrollArea::vertical()
-                    .id_salt((pick.ship(), key.revision))
-                    .max_height((center.height() - 80.).clamp(68., 300.))
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = th.sp.xs;
-                        for (i, shot) in shots.iter().enumerate() {
-                            let response = row(ui, shot, st, cx.names);
-                            if i == 0 {
-                                mark(ui, Target::Defender, response.rect);
-                            }
-                            if response.clicked() {
-                                selected = Some(shot.click);
-                            }
-                        }
-                    });
             });
+            if shots.is_empty() {
+                w::muted(ui, "No legal targets for this weapon.");
+            }
+            egui::ScrollArea::vertical()
+                .id_salt((pick.ship(), key.revision))
+                .max_height((center.height() - 80.).clamp(68., 300.))
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = th.sp.xs;
+                    for (i, shot) in shots.iter().enumerate() {
+                        let response = row(ui, shot, st, cx.names);
+                        if i == 0 {
+                            mark(ui, Target::Defender, response.rect);
+                        }
+                        if response.clicked() {
+                            selected = Some(shot.click);
+                        }
+                    }
+                });
         });
+    });
     if cancel {
         cx.cs.pick = None;
     } else if let Some(click) = selected {

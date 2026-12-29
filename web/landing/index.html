@@ -11,13 +11,21 @@
         location.hash.startsWith("#watch=")) {
       location.replace("play/" + location.search + location.hash);
     }
+    // Choose the static layout before the first paint, even with an attached mouse.
+    if (/iPhone|iPod|iPad|Android|Windows Phone/i.test(navigator.userAgent) ||
+        navigator.userAgentData?.mobile === true ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ||
+        matchMedia("(pointer: coarse)").matches ||
+        (navigator.maxTouchPoints > 0 && !matchMedia("(any-pointer: fine)").matches)) {
+      document.documentElement.classList.add("mobile", "still");
+    }
   </script>
   <title>ICE-Wing — Play X-Wing 2.5 online or against a bot</title>
   <meta name="description" content="Play X-Wing 2.5 on a free 3D tabletop. Train against adaptive bots, find a match across platforms or share a live spectator link. No account required.">
   <meta property="og:title" content="ICE-Wing — X-Wing 2.5 on a 3D tabletop">
   <meta property="og:url" content="https://icewing.net/">
   <meta property="og:site_name" content="ICE-Wing">
-  <meta property="og:description" content="Five bot levels, cross-platform matchmaking and a live camera for every spectator. Play free in a desktop browser or download for Windows or Linux.">
+  <meta property="og:description" content="Five bot levels, cross-platform matchmaking and a live camera for every spectator. Play free in a browser or download for Windows or Linux.">
   <meta property="og:image" content="https://icewing.net/about/assets/ice-wing.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -27,9 +35,8 @@
     {"@context":"https://schema.org","@type":"WebSite","name":"ICE-Wing","url":"https://icewing.net/"}
   </script>
   <link rel="icon" href="icewing.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="about/landing.css?v=14">
-  <script defer src="about/flyby.js?v=1"></script>
-  <script defer src="about/landing.js?v=12"></script>
+  <link rel="stylesheet" href="about/landing.css?v=15">
+  <script defer src="about/landing.js?v=13"></script>
   <script defer src="about/releases.js?v=15"></script>
 </head>
 <body id="top">
@@ -237,7 +244,7 @@
           <div class="copy">
             <p class="eyebrow">Live observer</p>
             <h2>A camera for <em>every viewer.</em></h2>
-            <p>Choose <strong>Share observer link</strong> to invite spectators. Each viewer controls their own camera in a desktop browser. Hidden dials, private choices and chat stay with the players.</p>
+            <p>Choose <strong>Share observer link</strong> to invite spectators. Each viewer controls their own camera in a browser. Hidden dials, private choices and chat stay with the players.</p>
           </div>
           <div class="shortcuts">
             <p>Click a ship to follow it, press <kbd>A</kbd> to track the active ship or <kbd>O</kbd> for a clean feed in OBS. The link is live only. Players can revisit the match in <strong>History → Replay</strong>.</p>
@@ -310,7 +317,7 @@
           <div><p class="eyebrow">Get ICE-Wing</p><h2>Choose your <em>platform.</em></h2></div>
           <a class="textlink" data-version href="https://github.com/EmilianekIce/ICE-Wing/releases/latest">Latest release</a>
         </div>
-        <p>Use a computer with a keyboard and mouse or trackpad. Each download includes the game and its assets. Save it in a writable folder with about 600 MB of extra space, plus room for updates.</p>
+        <p>Play on your phone in a browser, or use a keyboard and mouse on a computer. For Windows and Linux downloads, allow about 600 MB of extra space in a writable folder, plus room for updates.</p>
         <div class="platforms">
           <div>
             <svg><use href="#windows"/></svg><h3>Windows</h3>
@@ -325,13 +332,13 @@
             <a class="button primary" href="https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-linux-x86_64" data-download="linux"><svg><use href="#down"/></svg>Linux <span data-file-version>Latest</span> <small data-size="linux"></small></a>
           </div>
           <div>
-            <svg><use href="#monitor"/></svg><h3>Desktop browser</h3>
-            <p>Requires WebGPU or WebGL 2. Choose a mode on the launch page. Saves stay in this browser profile.</p>
+            <svg><use href="#monitor"/></svg><h3>Browser</h3>
+            <p>Touch controls on phones. Requires WebGPU or WebGL 2. Saves stay in this browser profile.</p>
             <a class="button" href="play/"><svg><use href="#play"/></svg>Play in browser</a>
           </div>
         </div>
         <div class="share">
-          <span>On a phone? Send this page to your computer.</span>
+          <span>Share the game with a friend.</span>
           <button id="copy-link" class="textlink"><svg><use href="#copy"/></svg>Copy download link</button>
           <span id="link-status" role="status"></span>
         </div>

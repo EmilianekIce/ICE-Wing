@@ -149,7 +149,7 @@ fn rock(def: &ObstacleDef, phase: f32) -> Mesh {
     // jedynie dekoracyjną bryłę, żeton i obrys reguł pochodzą z def.
     let density = 765.;
     #[cfg(target_arch = "wasm32")]
-    let density = if crate::web::software_renderer() {
+    let density = if crate::mobile::lightweight() {
         160.
     } else {
         density

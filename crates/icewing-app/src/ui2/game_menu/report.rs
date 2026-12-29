@@ -23,6 +23,20 @@ const REPORTS: &str = "https://icewing.net/bugs";
 const MAX_SUMMARY: usize = 120;
 const MAX_DESCRIPTION: usize = 3000;
 
+pub(super) fn open(overlays: &mut Overlays) {
+    // The APK serves its files from an isolated origin. The public form accepts
+    // same-origin submissions only, so open it directly without forwarding data.
+    #[cfg(target_arch = "wasm32")]
+    if let Some(window) = web_sys::window()
+        && window.location().hostname().as_deref() == Ok("appassets.androidplatform.net")
+    {
+        let _ =
+            window.open_with_url_and_target_and_features(REPORTS, "_blank", "noopener,noreferrer");
+        return;
+    }
+    overlays.report = true;
+}
+
 #[derive(Default)]
 enum Status {
     #[default]
@@ -80,6 +94,8 @@ impl Draft {
             Some("Publishing…")
         } else if self.summary.trim().is_empty() || self.actual.trim().is_empty() {
             Some("Enter a summary and what happened.")
+        } else if self.summary.chars().count() > MAX_SUMMARY {
+            Some("Shorten the summary before publishing.")
         } else if count > MAX_DESCRIPTION {
             Some("Shorten the description before publishing.")
         } else {
@@ -105,6 +121,7 @@ impl Draft {
 
 fn fields(ui: &mut Ui, draft: &mut Draft) {
     let th = theme::get();
+    let touch = crate::mobile::touch_ui();
     ui.label("Your report will be public on icewing.net immediately. No sign-in required.");
     w::muted(
         ui,
@@ -112,16 +129,26 @@ fn fields(ui: &mut Ui, draft: &mut Draft) {
     );
     ui.add_space(th.sp.sm);
     w::caption(ui, "Summary");
-    let mut changed = ui
-        .add(
-            egui::TextEdit::singleline(&mut draft.summary)
-                .font(th.body())
-                .char_limit(MAX_SUMMARY)
-                .desired_width(f32::INFINITY)
-                .margin(egui::vec2(8., 6.))
-                .hint_text("Give the problem a short title"),
-        )
-        .changed();
+    let summary = ui.add(
+        egui::TextEdit::singleline(&mut draft.summary)
+            .font(th.body())
+            .char_limit(MAX_SUMMARY)
+            .desired_width(f32::INFINITY)
+            .margin(egui::vec2(8., if touch { 12. } else { 6. }))
+            .hint_text("Give the problem a short title"),
+    );
+    let edited = crate::mobile::edit(&summary, &mut draft.summary);
+    if edited {
+        draft.summary = draft.summary.lines().collect::<Vec<_>>().join(" ");
+    }
+    let mut changed = edited || summary.changed();
+    let length = draft.summary.chars().count();
+    if length > MAX_SUMMARY {
+        ui.colored_label(
+            th.col.danger,
+            format!("Summary too long · {length} / {MAX_SUMMARY}"),
+        );
+    }
     for (label, text, hint) in [
         (
             "What happened?",
@@ -141,16 +168,15 @@ fn fields(ui: &mut Ui, draft: &mut Draft) {
     ] {
         ui.add_space(th.sp.xs);
         w::caption(ui, label);
-        changed |= ui
-            .add(
-                egui::TextEdit::multiline(text)
-                    .font(th.body())
-                    .desired_rows(2)
-                    .desired_width(f32::INFINITY)
-                    .margin(egui::vec2(8., 6.))
-                    .hint_text(hint),
-            )
-            .changed();
+        let field = ui.add(
+            egui::TextEdit::multiline(text)
+                .font(th.body())
+                .desired_rows(2)
+                .desired_width(f32::INFINITY)
+                .margin(egui::vec2(8., 6.))
+                .hint_text(hint),
+        );
+        changed |= crate::mobile::edit(&field, text) || field.changed();
     }
     if changed && matches!(draft.status, Status::Done(_)) {
         draft.status = Status::Editing;
@@ -189,6 +215,9 @@ fn actions(ui: &mut Ui, draft: &mut Draft) -> egui::Response {
         "Publish report"
     };
     let now = ui.input(|i| i.time);
+    if crate::mobile::touch_ui() {
+        w::muted(ui, "Publishing makes this report visible to everyone.");
+    }
     let response = ui.horizontal_wrapped(|ui| {
         if ui
             .add(button(Kind::Primary, label).disabled(blocked))
@@ -197,9 +226,7 @@ fn actions(ui: &mut Ui, draft: &mut Draft) -> egui::Response {
             draft.status = Status::Sending(post::publish(draft.payload(&body)));
         }
         let copy = ui.add(button(Kind::Secondary, "Copy report"));
-        if copy.clicked() {
-            ui.ctx()
-                .copy_text(format!("{}\n\n{body}", draft.summary.trim()));
+        if copy.clicked() && w::copy_text(ui, &format!("{}\n\n{body}", draft.summary.trim())) {
             draft.copied_until = now + COPIED_SECS;
         }
         if draft.copied_until > now {
@@ -236,7 +263,9 @@ pub(super) fn window(
     let id = Id::new("ui2_report");
     let mut close = false;
     let resp = modal(id, None).show(&ctx, |ui| {
-        ui.set_width((ctx.content_rect().width() - 64.).clamp(210., 560.));
+        let touch = crate::mobile::touch_ui();
+        let margin = if touch { 48. } else { 64. };
+        ui.set_width((ctx.content_rect().width() - margin).clamp(210., 560.));
         ui.spacing_mut().item_spacing.y = th.sp.xs;
         ui.horizontal(|ui| {
             ui.label(RichText::new(TITLE).font(th.heading()).color(th.col.text));
@@ -244,16 +273,25 @@ pub(super) fn window(
                 close = w::icon_button(ui, Glyph::Close, t::CLOSE).clicked();
             });
         });
+        let reserve = if touch { 98. } else { 210. };
+        let height = (ctx.content_rect().height() - reserve).max(90.);
         egui::ScrollArea::vertical()
-            .max_height((ctx.content_rect().height() - 210.).max(90.))
+            .max_height(height)
+            .min_scrolled_height(if touch { height } else { 64. })
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 ui.add_enabled_ui(!matches!(draft.status, Status::Sending(_)), |ui| {
                     fields(ui, &mut draft);
                 });
+                if touch {
+                    w::divider_h(ui);
+                    actions(ui, &mut draft);
+                }
             });
-        w::divider_h(ui);
-        actions(ui, &mut draft);
+        if !touch {
+            w::divider_h(ui);
+            actions(ui, &mut draft);
+        }
     });
     raise(&ctx, id);
     if close || resp.backdrop_response.clicked() {
@@ -301,6 +339,18 @@ mod tests {
         assert!(draft.blocked(draft.body().chars().count()).is_none());
         draft.actual.push('ą');
         assert!(draft.blocked(draft.body().chars().count()).is_some());
+    }
+
+    #[test]
+    fn editor_cannot_bypass_summary_limit() {
+        let mut draft = Draft {
+            summary: "Ż".repeat(MAX_SUMMARY),
+            actual: "Description".into(),
+            ..default()
+        };
+        assert!(draft.blocked(100).is_none());
+        draft.summary.push('A');
+        assert!(draft.blocked(100).is_some());
     }
 
     #[test]

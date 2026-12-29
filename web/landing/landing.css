@@ -1017,3 +1017,5 @@ html:has(#viewer[open]) { overflow: hidden }
 }
 .still *, .still *::before, .still *::after { animation: none !important; transition: none !important }
 .still .button:hover { transform: none }
+.mobile #motion, .mobile #stars { display: none }
+.mobile .textlink:hover svg, .mobile .mode:hover > svg:last-child { transform: none }

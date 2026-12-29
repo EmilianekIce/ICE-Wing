@@ -13,6 +13,12 @@ const GPU: &[Step] = &[
     (Low, 720),
     (Low, 540),
 ];
+const TOUCH: &[Step] = &[
+    (Low, 600),
+    (Low, 540),
+    (GraphicsPreset::Potato, 480),
+    (GraphicsPreset::Potato, 432),
+];
 const CPU: &[Step] = &[(Low, 450), (Low, 396), (Low, 360)];
 
 #[derive(Default)]
@@ -115,7 +121,14 @@ mod runtime {
             state.cadence.restart();
         }
         let software = web::software_renderer();
-        let steps = if software { CPU } else { GPU };
+        let touch = crate::mobile::touch_ui();
+        let steps = if software {
+            CPU
+        } else if touch {
+            TOUCH
+        } else {
+            GPU
+        };
         let (preset, limit) = match g.preset {
             GraphicsPreset::Auto => {
                 if lobby
@@ -127,8 +140,26 @@ mod runtime {
                     state.cadence.sample(time.delta_secs(), steps)
                 }
             }
-            GraphicsPreset::Potato => (g.preset, if software { 450 } else { 720 }),
-            Low => (Low, if software { 450 } else { 1080 }),
+            GraphicsPreset::Potato => (
+                g.preset,
+                if software {
+                    450
+                } else if touch {
+                    480
+                } else {
+                    720
+                },
+            ),
+            Low => (
+                Low,
+                if software {
+                    450
+                } else if touch {
+                    TOUCH[0].1
+                } else {
+                    1080
+                },
+            ),
             Medium | High => (g.preset, 0),
         };
         current.set_if_neq(Current(preset));
@@ -175,7 +206,7 @@ mod tests {
 
     #[test]
     fn sustained_load_reduces_cost_and_recovers_without_oscillating() {
-        for steps in [GPU, CPU] {
+        for steps in [GPU, CPU, TOUCH] {
             let mut c = Cadence::default();
             for _ in 0..800 {
                 c.sample(0.04, steps);

@@ -60,13 +60,14 @@ impl Menu {
             .id_salt("bot_input")
             .max_height(72.)
             .show(ui, |ui| {
-                ui.add(
+                let response = ui.add(
                     egui::TextEdit::multiline(&mut self.input)
                         .desired_rows(2)
                         .desired_width(f32::INFINITY)
                         .margin(egui::vec2(8., 6.))
                         .hint_text("Paste a YASB squad link or XWS JSON"),
                 );
+                crate::mobile::edit(&response, &mut self.input);
             });
         ui.horizontal_wrapped(|ui| {
             let paste = ui.add(button(Kind::Secondary, t::PASTE).small()).clicked();
@@ -128,6 +129,12 @@ impl Menu {
         let width = ui.available_width();
         w::caption(ui, "Opponent’s squad");
         ui.horizontal_wrapped(|ui| {
+            let tab_width = if crate::mobile::touch_ui() {
+                let cols = if width < 440. { 2. } else { 4. };
+                (width - (cols - 1.) * ui.spacing().item_spacing.x) / cols - 0.5
+            } else {
+                0.
+            };
             for (mode, label) in [
                 (Mode::Random, "Random"),
                 (Mode::Practice, "Practice"),
@@ -138,6 +145,7 @@ impl Menu {
                     .add(
                         button(Kind::Secondary, label)
                             .small()
+                            .min_width(tab_width)
                             .selected(self.mode == mode),
                     )
                     .clicked()

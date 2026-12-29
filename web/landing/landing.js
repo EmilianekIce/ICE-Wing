@@ -26,12 +26,13 @@
   const motion = $("#motion");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const root = document.documentElement;
+  const mobile = root.classList.contains("mobile");
   const header = $("header");
   const hero = $(".hero");
   const sky = $(".scene picture");
   const formation = $(".squadron");
   const stars = $("#stars");
-  const pen = stars.getContext("2d");
+  const pen = mobile ? null : stars.getContext("2d");
   let paused = false;
   try { paused = localStorage.getItem("icewing:tour:paused") === "true"; } catch { /* Optional. */ }
 
@@ -50,7 +51,7 @@
   const port = $(".port");
   const starboard = $(".starboard");
   const modes = all(".mode");
-  const models = all(".art").map(art => ({
+  const models = mobile ? [] : all(".art").map(art => ({
     art, canvas: art.querySelector("canvas"), craft: art.querySelector(".craft"),
     ring: art.querySelector(".radar"), kind: art.closest("section").id,
   }));
@@ -69,17 +70,17 @@
   }
 
   // Streaks are projected from the same vanishing point as the ships.
-  const dust = Array.from({length: 1050}, () => ({
+  const dust = mobile ? [] : Array.from({length: 1050}, () => ({
     angle: Math.random() * Math.PI * 2,
     z: Math.random(),
     light: .2 + Math.random() * .8,
   }));
   // Paint one soft line once, then stretch and rotate it for each passing star.
-  const trail = document.createElement("canvas");
-  trail.width = 128;
-  trail.height = 10;
-  const brush = trail.getContext("2d");
+  const trail = mobile ? null : document.createElement("canvas");
+  const brush = trail?.getContext("2d");
   if (brush) {
+    trail.width = 128;
+    trail.height = 10;
     const light = brush.createLinearGradient(0, 0, 128, 0);
     light.addColorStop(0, "#006aff00");
     light.addColorStop(.4, "#3498eb5c");
@@ -262,11 +263,6 @@
       const runway = Math.max(1, hero.offsetHeight - openingHeight + openingHeight * .26);
       targetFlight = still ? 0 : clamp(scrollY / runway);
       if (still || previousFrame == null || scrollY > runway + 50) flight = targetFlight;
-      const positions = models.map(model => model.art.getBoundingClientRect());
-      const view = observer.getBoundingClientRect();
-      const travel = view.height - stage.offsetHeight;
-      const round = walkthrough.getBoundingClientRect();
-      const store = downloads.getBoundingClientRect();
       hero.classList.toggle("away", targetFlight === 1);
       header.classList.toggle("opaque", scrollY > 24);
       for (const item of navigation) {
@@ -274,6 +270,11 @@
         else item.link.removeAttribute("aria-current");
       }
       if (!still) {
+        const positions = models.map(model => model.art.getBoundingClientRect());
+        const view = observer.getBoundingClientRect();
+        const travel = view.height - stage.offsetHeight;
+        const round = walkthrough.getBoundingClientRect();
+        const store = downloads.getBoundingClientRect();
         models.forEach((model, i) => flyby(model, positions[i]));
         frameTable(view, pin, travel);
         const entry = 1 - ramp(0, .42, 1 - round.top / innerHeight);
@@ -318,8 +319,10 @@
     schedule();
   }
   function resize() {
-    stars.width = Math.min(2000, innerWidth);
-    stars.height = Math.min(1400, innerHeight);
+    if (!mobile) {
+      stars.width = Math.min(2000, innerWidth);
+      stars.height = Math.min(1400, innerHeight);
+    }
     refresh();
   }
   addEventListener("scroll", refresh, {passive: true});
@@ -342,7 +345,7 @@
   hero.addEventListener("pointerleave", () => { mx = my = 0; });
 
   function setMotion() {
-    const still = paused || reduced.matches;
+    const still = mobile || paused || reduced.matches;
     const anchor = [...navigation].reverse().find(item =>
       item.section !== document.body && item.section.getBoundingClientRect().top <= innerHeight / 2)?.section;
     const before = anchor?.getBoundingClientRect().top;
@@ -363,12 +366,18 @@
     if (anchor) scrollBy({top: anchor.getBoundingClientRect().top - before, behavior: "instant"});
     refresh();
   }
-  motion.onclick = () => {
-    paused = !paused;
-    setMotion();
-    try { localStorage.setItem("icewing:tour:paused", String(paused)); } catch { /* This visit only. */ }
-  };
-  reduced.addEventListener("change", setMotion);
+  if (!mobile) {
+    const flybyScript = document.createElement("script");
+    flybyScript.src = "about/flyby.js?v=1";
+    flybyScript.onload = refresh;
+    document.head.append(flybyScript);
+    motion.onclick = () => {
+      paused = !paused;
+      setMotion();
+      try { localStorage.setItem("icewing:tour:paused", String(paused)); } catch { /* This visit only. */ }
+    };
+    reduced.addEventListener("change", setMotion);
+  }
   setMotion();
   resize();
 

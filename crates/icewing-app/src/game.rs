@@ -19,7 +19,7 @@ use icewing_core::signal::Signal;
 use icewing_core::state::{
     Counter, Digest, GameId, GameState, PlayerId, RollId, RollSpec, state_hash,
 };
-use icewing_net::matchmaking::{self, Kind, Matchmaker, View};
+use icewing_net::matchmaking::{self, Kind, Matchmaker, Opponents, Preferences, View};
 use icewing_net::{
     DataVersion, RelayChoice, Role, Session, SessionConfig, SessionEvent, SyncKind, Ticket,
 };
@@ -73,7 +73,7 @@ pub enum GameCmd {
         game_id: GameId,
         seq: u64,
     },
-    Search(Kind),
+    Search(Kind, Opponents),
     ChooseTable(String),
     AnswerMatch(bool),
     CancelSearch,
@@ -887,7 +887,12 @@ pub fn place_test_ship(s: &mut Session, i: usize) {
 }
 
 impl Search {
-    fn new(kind: Kind, settings: &NetSettings, pack: &Pack) -> Result<Self, String> {
+    fn new(
+        kind: Kind,
+        opponents: Opponents,
+        settings: &NetSettings,
+        pack: &Pack,
+    ) -> Result<Self, String> {
         if !matches!(settings.relay, RelayChoice::Default)
             || settings.bind.is_some()
             || pack.data().is_none()
@@ -896,10 +901,14 @@ impl Search {
         }
         let data = pack.data_version().data_hash;
         let key = settings.profile.key(KeyRole::Guest)?;
+        let preferences = Preferences {
+            is_phone: crate::mobile::is_phone(),
+            opponents,
+        };
         Ok(Self {
             kind,
             view: View::default(),
-            worker: Matchmaker::start(kind, settings.name.clone(), data, &key)?,
+            worker: Matchmaker::start(kind, preferences, settings.name.clone(), data, &key)?,
             data,
             host: None,
             reply: None,
@@ -979,10 +988,10 @@ pub fn handle_inbox(
     }
     for cmd in std::mem::take(&mut inbox.0) {
         match cmd {
-            GameCmd::Search(kind) => {
+            GameCmd::Search(kind, opponents) => {
                 if game.session.is_none() && game.search.is_none() {
                     card.end_session(&mut pack);
-                    match Search::new(kind, &settings, &pack) {
+                    match Search::new(kind, opponents, &settings, &pack) {
                         Ok(search) => game.search = Some(search),
                         Err(error) => game.error = Some(error),
                     }
@@ -1162,7 +1171,7 @@ pub fn handle_inbox(
                     | GameCmd::Solo(_)
                     | GameCmd::Join { .. }
                     | GameCmd::Leave
-                    | GameCmd::Search(_)
+                    | GameCmd::Search(..)
                     | GameCmd::ChooseTable(_)
                     | GameCmd::AnswerMatch(_)
                     | GameCmd::CancelSearch => {}

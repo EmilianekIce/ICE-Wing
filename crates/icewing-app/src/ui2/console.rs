@@ -700,6 +700,36 @@ pub fn console_ui(world: &mut World) {
             ui.push_id(tk.id, |ui| (tk.ui)(world, ui));
             return;
         }
+        if crate::mobile::touch_ui() {
+            ui.spacing_mut().item_spacing.y = 4.;
+            // Pin all tabs. A newly opened action window starts at the top even
+            // when the player was looking at the last rows of the dial.
+            tabs_row(world, ui, &sc);
+            let cs = world.resource::<ConsoleState>();
+            let actions = cs.tab == Tab::Fly && super::action_bar::visible(world, &sc);
+            // Reserve a gutter so the floating scrollbar doesn't cover the dial status.
+            let width = (ui.available_width() - 12.).max(1.);
+            egui::ScrollArea::both()
+                .id_salt(("touch_body", cs.view, cs.tab, actions))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.set_width(width);
+                    let name = world
+                        .resource::<Game>()
+                        .state()
+                        .map(|st| t::ship_label(st, sc.ship))
+                        .unwrap_or_default();
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().interact_size.y = 20.;
+                        ui.label(RichText::new(name).font(th.body_strong()));
+                        with_ctx(world, |cx| super::dial::status_and_primary(ui, cx, &sc));
+                    });
+                    tab_body(world, ui, &sc);
+                    ui.separator();
+                    with_ctx(world, |cx| identity(ui, cx, &sc));
+                });
+            return;
+        }
         let inner_h = ui.available_height();
         // Inny statek: treść przenika (D7); zakładki i przyciski działają od razu.
         let swap = super::anim::swap(ui.ctx(), Id::new("ui2_console_swap"), u64::from(sc.ship));
@@ -930,7 +960,12 @@ fn tabs_row(world: &mut World, ui: &mut Ui, sc: &SectionCx) {
             let mut idx = list.iter().position(|t| *t == cs.tab).unwrap_or(0);
             cs.tab = list[idx];
             let id = Id::new("ui2_console_tabs");
-            if w::tab_bar(ui, id, &names, &mut idx).is_some() {
+            let tabs = if crate::mobile::touch_ui() {
+                w::full_width_tab_bar
+            } else {
+                w::tab_bar
+            };
+            if tabs(ui, id, &names, &mut idx).is_some() {
                 cs.tab = list[idx];
                 cs.last_used = list[idx];
             }
@@ -948,6 +983,9 @@ fn tabs_row(world: &mut World, ui: &mut Ui, sc: &SectionCx) {
                 }
             }
         }
+        if crate::mobile::touch_ui() {
+            return;
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = theme::get().sp.sm;
             with_ctx(world, |cx| super::dial::status_and_primary(ui, cx, sc));
@@ -958,12 +996,21 @@ fn tabs_row(world: &mut World, ui: &mut Ui, sc: &SectionCx) {
 /// Treść bieżącej zakładki: pierwsza widoczna sekcja z lewej, reszta w prawej kolumnie.
 fn tab_body(world: &mut World, ui: &mut Ui, sc: &SectionCx) {
     let tab = world.resource::<ConsoleState>().tab;
-    let sections: Vec<Section> = world
+    let mut sections: Vec<Section> = world
         .resource::<ConsoleSections>()
         .for_tab(tab)
         .into_iter()
         .filter(|s| (s.visible)(world, sc))
         .collect();
+    if crate::mobile::touch_ui() {
+        if tab == Tab::Fly {
+            sections.sort_by_key(|s| s.id == "dial");
+        }
+        for s in &sections {
+            ui.push_id(s.id, |ui| (s.ui)(world, ui, sc));
+        }
+        return;
+    }
     let Some((first, rest)) = sections.split_first() else {
         return;
     };

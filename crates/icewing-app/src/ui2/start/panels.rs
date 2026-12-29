@@ -11,18 +11,24 @@ use bevy_egui::egui::{self, Align, Color32, Id, RichText, Ui, vec2};
 
 pub(super) fn heading(ui: &mut Ui, title: &str, color: Color32) -> bool {
     let th = theme::of(ui);
+    let touch = crate::mobile::touch_ui();
     let close = ui
         .horizontal(|ui| {
-            ui.label(RichText::new(title).font(th.font_strong(21.)).color(color));
+            let size = if touch { 18. } else { 21. };
+            ui.label(RichText::new(title).font(th.font_strong(size)).color(color));
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                 w::icon_button(ui, Glyph::Close, t::CLOSE).clicked()
             })
             .inner
         })
         .inner;
-    ui.add_space(th.sp.sm);
+    if !touch {
+        ui.add_space(th.sp.sm);
+    }
     w::divider_h(ui);
-    ui.add_space(th.sp.md);
+    if !touch {
+        ui.add_space(th.sp.md);
+    }
     close
 }
 
@@ -47,9 +53,12 @@ pub(super) fn show(
         _ => 440.,
     };
     let response = game_menu::modal(Id::new(("start_mode", section as u8)), None).show(ctx, |ui| {
-        ui.set_width((ctx.content_rect().width() - 64.).clamp(210., width));
+        let touch = crate::mobile::touch_ui();
+        let margin = if touch { 48. } else { 64. };
+        ui.set_width((ctx.content_rect().width() - margin).clamp(210., width));
         let close = heading(ui, section.title(), section.color());
-        let max_h = (ctx.content_rect().height() - 138.).max(60.);
+        let reserved = if touch { 108. } else { 138. };
+        let max_h = (ctx.content_rect().height() - reserved).max(60.);
         egui::ScrollArea::vertical()
             .auto_shrink([false, true])
             .min_scrolled_height(max_h)
@@ -137,7 +146,7 @@ fn private(
                 th,
                 width - 60. - ui.spacing().item_spacing.x,
             ));
-            if r.changed() {
+            if crate::mobile::edit(&r, &mut st.code) || r.changed() {
                 st.code_error = None;
             }
             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -247,7 +256,7 @@ fn history(
         );
     }
     if history.loading() {
-        ui.spinner();
+        crate::ui2::widgets::busy(ui);
     }
     cmd
 }

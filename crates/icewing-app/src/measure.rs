@@ -1559,6 +1559,10 @@ fn rotate_placement(tool: &mut Tool, keys: &ButtonInput<KeyCode>) {
     } else {
         turns * 15
     };
+    turn_tool(tool, degrees);
+}
+
+fn turn_tool(tool: &mut Tool, degrees: i32) {
     match tool {
         Tool::Obstacle(grab) => grab.rotate(degrees),
         Tool::Satellite { heading, .. }
@@ -1574,6 +1578,7 @@ fn rotate_placement(tool: &mut Tool, keys: &ButtonInput<KeyCode>) {
 /// `Esc` przerywa narzędzie.
 #[allow(clippy::too_many_arguments)] // parametry systemu Bevy
 fn measure_clicks(
+    touch: Option<ResMut<crate::mobile::Controls>>,
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     mut cmds: ResMut<hotkeys::UiCmds>,
@@ -1591,7 +1596,19 @@ fn measure_clicks(
     if m.consumed {
         m.consumed = false;
     }
-    let press = mouse.just_pressed(MouseButton::Left)
+    let mut pointing = false;
+    if let Some(mut c) = touch {
+        pointing = c.point;
+        if c.turn != 0 {
+            turn_tool(&mut m.tool, std::mem::take(&mut c.turn));
+        }
+        if c.cancel_drag && matches!(m.tool,Tool::Obstacle(grab) if grab.dragging()) {
+            m.tool = Tool::None;
+            return;
+        }
+    }
+    let press = !pointing
+        && mouse.just_pressed(MouseButton::Left)
         && !egui_input.wants_pointer_input()
         && !keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
     let cursor = || cursor_core(&window, camera.0, camera.1).map(um);

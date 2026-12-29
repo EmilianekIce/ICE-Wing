@@ -499,10 +499,15 @@ fn bar_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
         }
         return;
     }
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label(w::caption_text(ui, t::ACTIONS));
         if skip {
-            let response = ui.add(w::button(Kind::Secondary, t::SKIP_ACTION).small());
+            let skip = w::button(Kind::Secondary, t::SKIP_ACTION);
+            let response = if crate::mobile::touch_ui() {
+                ui.add(skip.min_width(116.))
+            } else {
+                ui.add(skip.small())
+            };
             mark(ui, Target::Skip, response.rect);
             if response.clicked() {
                 cx.propose(Action::SkipAction { ship: id });
@@ -547,6 +552,15 @@ fn action_buttons(
     groups: &[MoveGroup],
 ) -> Option<BarItem> {
     let th = theme::of(ui);
+    let side = if crate::mobile::touch_ui() {
+        let gap = th.sp.sm;
+        let count = items.len().max(1) as f32;
+        ((ui.available_width() + gap) / count - gap)
+            .floor()
+            .clamp(42., 56.)
+    } else {
+        30.
+    };
     let mut clicked = None;
     for (i, it) in items.iter().enumerate() {
         let sym = item_sym(it.item);
@@ -565,19 +579,29 @@ fn action_buttons(
             th.difficulty(it.difficulty),
             &name,
         )
-        .side(30.0)
+        .side(side)
         .show(ui);
         if sym == Sym::Focus {
             mark(ui, Target::Focus, response.rect);
         }
         if variants().nth(1).is_some() {
             egui::Popup::menu(&response).show(|ui| {
-                for v in variants() {
-                    let name = item_name(v.item, groups, v.difficulty);
-                    if ui.button(name).clicked() {
-                        clicked = Some(*v);
-                        ui.close();
+                let mut options = |ui: &mut Ui| {
+                    for v in variants() {
+                        let name = item_name(v.item, groups, v.difficulty);
+                        if ui.button(name).clicked() {
+                            clicked = Some(*v);
+                            ui.close();
+                        }
                     }
+                };
+                if crate::mobile::touch_ui() {
+                    ui.set_width((ui.ctx().content_rect().width() - 48.).clamp(128., 280.));
+                    egui::ScrollArea::vertical()
+                        .max_height((ui.ctx().content_rect().height() - 112.).max(80.))
+                        .show(ui, options);
+                } else {
+                    options(ui);
                 }
             });
         } else if response.clicked() {
@@ -680,13 +704,29 @@ pub(super) fn scenario_choice(ctx: &egui::Context, cx: &mut Ctx) {
     }
     // Nie obsługujemy zamknięcia przez kliknięcie poza oknem ani Escape.
     let id = Id::new(("scenario_choice", ship));
-    let response = super::game_menu::modal(id, Some(72.)).show(ctx, |ui| {
+    let touch = crate::mobile::touch_ui();
+    let response = super::game_menu::modal(id, (!touch).then_some(72.)).show(ctx, |ui| {
         let th = theme::of(ui);
-        ui.set_width(320.);
-        ui.label(RichText::new(t::ship_label(st, ship)).font(th.heading()));
-        ui.label("Choose a scenario target at range 0–1");
-        ui.add_space(th.sp.sm);
-        mission_buttons(ui, m.scenario, ship, &targets)
+        let screen = ctx.content_rect();
+        ui.set_width(if touch {
+            (screen.width() - 48.).clamp(140., 320.)
+        } else {
+            320.
+        });
+        let contents = |ui: &mut Ui| {
+            ui.label(RichText::new(t::ship_label(st, ship)).font(th.heading()));
+            ui.label("Choose a scenario target at range 0–1");
+            ui.add_space(th.sp.sm);
+            mission_buttons(ui, m.scenario, ship, &targets)
+        };
+        if touch {
+            egui::ScrollArea::vertical()
+                .max_height((screen.height() - 108.).max(80.))
+                .show(ui, contents)
+                .inner
+        } else {
+            contents(ui)
+        }
     });
     if let Some(action) = response.inner
         && cx.propose(action)
@@ -703,11 +743,18 @@ fn detail_header(ui: &mut Ui, cx: &mut Ctx, sym: Sym, name: &str, color: Difficu
         ui.spacing_mut().item_spacing.x = th.sp.xs;
         let (r, _) = ui.allocate_exact_size(vec2(22.0, 22.0), egui::Sense::hover());
         w::paint_sym(ui.painter(), r, sym, th.difficulty(color));
-        ui.label(
-            RichText::new(name)
-                .font(th.body_strong())
-                .color(th.col.text),
-        );
+        let title = RichText::new(name)
+            .font(th.body_strong())
+            .color(th.col.text);
+        if crate::mobile::touch_ui() {
+            let width = (ui.available_width() - th.size.control_h - th.sp.xs).max(1.);
+            ui.add_sized(
+                vec2(width, th.size.control_h),
+                egui::Label::new(title).wrap(),
+            );
+        } else {
+            ui.label(title);
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if w::icon_button(ui, w::Glyph::Close, t::CANCEL).clicked() {
                 cx.cs.detail = None;
@@ -940,7 +987,8 @@ pub fn group_row(ui: &mut Ui, cx: &mut Ctx, id: ObjectId, g: &MoveGroup, label: 
     let blocked = preview_result(st, id, aligned, offset)
         .filter(|r| r.kind == MoveKind::Blocked)
         .map(|r| t::align_blocked(st, &r.bumped));
-    ui.horizontal(|ui| {
+    let touch = crate::mobile::touch_ui();
+    ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(th.sp.xs, th.sp.xs);
         for (o, glyph, text) in ALIGNMENTS {
             if ui
@@ -948,6 +996,7 @@ pub fn group_row(ui: &mut Ui, cx: &mut Ctx, id: ObjectId, g: &MoveGroup, label: 
                     w::button(Kind::Ghost, "")
                         .glyph(glyph)
                         .small()
+                        .min_width(if touch { 44. } else { 0. })
                         .selected(offset == o),
                 )
                 .on_hover_text(text)
@@ -969,7 +1018,7 @@ pub fn group_row(ui: &mut Ui, cx: &mut Ctx, id: ObjectId, g: &MoveGroup, label: 
             .on_hover_text(why);
         }
     });
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(th.sp.xs, th.sp.xs);
         if ui
             .add(w::button(Kind::Secondary, t::EXECUTE).small())
