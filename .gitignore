@@ -32,3 +32,8 @@ watch-relay.json
 /CLAUDE.md
 /PLAN*.md
 /STAN*.md
+*.p12
+*.jks
+*.keystore
+*.dpapi
+*.apk

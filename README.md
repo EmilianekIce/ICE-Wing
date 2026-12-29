@@ -10,7 +10,7 @@
 
 Play in a desktop browser with WebGPU or WebGL 2, a keyboard and a mouse or trackpad. Choose a mode on the new play page or press **Enter** to open the game menu. [Browser guide](docs/web.md)
 
-The local preview also includes [touch controls for phones and tablets](docs/web.md#touch-controls) and a [self-contained Android APK](docs/android.md).
+[Download the Android APK](https://github.com/EmilianekIce/ICE-Wing/releases/download/v0.8.5/ICE-Wing-0.8.5-android.apk) for Android 11 or later. Read about [installation and updates](docs/android.md) and [touch controls for phones and tablets](docs/web.md#touch-controls).
 
 ![Wedge Antilles fires past the Millennium Falcon as violet lightning spreads across a TIE Defender’s shields.](docs/screenshots/dogfight.jpg)
 
@@ -129,6 +129,12 @@ The **FIRST** marker identifies the first player. At equal initiative, that play
 - **End** — Both players see the points earned this round, including objectives and the points awarded for each damaged or lost ship. Click the score to review earlier rounds. Resolve any pending end-of-round effects. In the 50-point missions, the game checks for elimination, the score threshold and the 12-round limit.
 
 **Attack targets** lists legal ships and remote objects for your weapon, along with range and obstruction. Select a row or click the target on the table.
+
+### Changes in 0.8.5
+
+- Play in the browser on phones and tablets or install the Android app. It checks for releases at launch and verifies downloaded updates before asking Android to install them.
+- Use touch controls and the built-in English keyboard without resizing the table. Mobile devices skip animations and render at a lower resolution.
+- Choose **All players** or **Exclude phones** in public matchmaking. This covers tablets too. Private games are unchanged.
 
 ### Changes in 0.8.4
 
@@ -254,13 +260,14 @@ Add `-Capture` to verify the starting state and both replays without opening int
 
 [All releases](https://github.com/EmilianekIce/ICE-Wing/releases) · [Latest release notes](https://github.com/EmilianekIce/ICE-Wing/releases/latest)
 
-Both players need the same protocol and card data. Versions 0.8.2 through 0.8.4 use protocol 34 for Tallon Roll placement on Windows, Linux and the web. Players on these versions can play together. Versions 0.8.1, 0.8.0, 0.7.1, 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Update both clients to 0.8.0 or later to use the Salvage fix. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.8.4 writes save format 27 and also reads formats 25 and 26. Use 0.8.2 or later for saves with the new Tallon Roll choice. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
+Both players need the same protocol and card data. Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement on Windows, Linux and the web. Players on these versions can play together. Versions 0.8.1, 0.8.0, 0.7.1, 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Update both clients to 0.8.0 or later to use the Salvage fix. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.8.5 writes save format 27 and also reads formats 25 and 26. Use 0.8.2 or later for saves with the new Tallon Roll choice. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
 <details>
 <summary>Check compatibility by version</summary>
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Android, browser and portable release 0.8.5](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.5) | `icewing/34` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.8.4](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.4) | `icewing/34` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.8.3](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.3) | `icewing/34` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.8.2](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.2) | `icewing/34` | 27, reads 25 and 26 | Yes |

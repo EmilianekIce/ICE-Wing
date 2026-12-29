@@ -1,4 +1,4 @@
-// The download links follow GitHub's Latest selection even if the API is offline.
+// Desktop filenames are stable. Keep a known versioned APK link when GitHub is offline.
 (() => {
     const repo = "EmilianekIce/ICE-Wing";
     const github = `https://github.com/${repo}/`;
@@ -88,12 +88,19 @@
         if (item) verified = item.tag_name;
         const label = item?.tag_name || (verified ? `Last checked ${verified}` : "Releases");
         document.querySelectorAll("[data-version]").forEach(node => node.textContent = label);
-        for (const [platform, name] of Object.entries(files)) {
+        const builds = { ...files };
+        if (item && /^v\d+\.\d+\.\d+$/.test(item.tag_name)) {
+            builds.android = 'ICE-Wing-' + item.tag_name.slice(1) + '-android.apk';
+        }
+        for (const [platform, name] of Object.entries(builds)) {
             const link = document.querySelector(`[data-download="${platform}"]`);
             const asset = item?.assets?.find(file => file?.name === name);
-            // A release may be published before the upload of both builds finishes.
+            // A release may be published before every build is uploaded.
             const missing = item && !asset;
             link.href = `${github}releases/latest` + (missing ? "" : `/download/${name}`);
+            if (platform === "android" && asset) {
+                link.href = github + "releases/download/" + item.tag_name + "/" + name;
+            }
             link.querySelector("[data-file-version]").textContent = missing ? "View release ↗" : item?.tag_name || "Latest";
             link.querySelector("[data-size]").textContent = asset?.size > 0 ? `${Math.round(asset.size / 1e6)} MB` : "";
         }

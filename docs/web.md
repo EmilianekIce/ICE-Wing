@@ -2,13 +2,13 @@
 
 The browser runs the same Rust client as Windows and Linux. It uses WebAssembly, WebGPU or WebGL 2, Web Audio and the usual ICE-Wing invite codes.
 
-The [public game](https://icewing.net/play/) uses protocol 34 in 0.8.2 through 0.8.4 for Tallon Roll placement. Releases 0.6.0 through 0.8.1 use protocol 33. Both players need matching protocols and card data. Versions 0.5.0 and 0.5.1 use protocol 32. Save format 27 is unchanged. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
+The [public game](https://icewing.net/play/) uses protocol 34 in 0.8.2 through 0.8.5 for Tallon Roll placement. Releases 0.6.0 through 0.8.1 use protocol 33. Both players need matching protocols and card data. Versions 0.5.0 and 0.5.1 use protocol 32. Save format 27 is unchanged. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
 Reload the game to get the 0.7.1 tutorial. Choose **Tutorial** on the launch page to start a practice round. At a live table, **Tutorial** opens a separate window. Allow pop-ups for the site if the browser blocks it. A long transfer can keep going as long as data arrives within the connection limits. During play, the status bar shows how long you have been waiting if the host takes more than half a second to confirm an action.
 
 ## Play
 
-[Play on icewing.net](https://icewing.net/play/) or open the [local preview](http://127.0.0.1:8765/play/) while it is running. Use a current browser with WebGPU or WebGL 2. The launcher checks the graphics adapter before downloading the program. The touch interface and public device filter are available in the local preview and [Android APK](android.md). The published 0.8.4 site predates them.
+[Play on icewing.net](https://icewing.net/play/) or open the [local preview](http://127.0.0.1:8765/play/) while it is running. Use a current browser with WebGPU or WebGL 2. The launcher checks the graphics adapter before downloading the program. The touch interface and public device filter are available in the browser and [Android APK](android.md) from version 0.8.5.
 
 Choose a mode directly on `/play/` or press **Enter** to open the main menu. Enter a name when prompted.
 
@@ -20,7 +20,7 @@ Choose **History** in the header to replay a local match as host or guest. **Con
 
 ### Touch controls
 
-The preview opens in touch mode on Android and iOS, including tablets. On a PC use **Settings → Touch layout** before launch to choose the same interface. Choosing this layout on a computer does not change how other players see the device.
+The game opens in touch mode on Android and iOS, including tablets. On a PC use **Settings → Touch layout** before launch to choose the same interface. Choosing this layout on a computer does not change how other players see the device.
 
 - Tap a ship to select it. **Prev** and **Next** cycle through your own ships. **Focus** centers the selected ship. Use **Fit** for the whole table, **−** and **+** for zoom. Move two fingers to pan and pinch to zoom. After deployment, swipe with one finger to pan.
 - During deployment, drag the ship or select it, tap **Place** and tap the new center of its base. Tap **Place ×** to cancel. The same formation snap and placement rules apply to both methods.

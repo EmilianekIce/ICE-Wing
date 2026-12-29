@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adapted from crates/icewing-app/assets/icewing.svg for the launcher mask. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="438" android:viewportHeight="438">
+    <group android:translateX="91" android:translateY="91">
+        <path android:fillColor="#c6f4ff" android:pathData="M14 65 88 92 97 136 41 102Z M242 65 168 92 159 136 215 102Z"/>
+        <path android:fillColor="#68cbff" android:pathData="M14 65 97 136 41 102Z M242 65 159 136 215 102Z"/>
+        <path android:fillColor="#79deff" android:pathData="M45 122 101 153 112 192 67 152Z M211 122 155 153 144 192 189 152Z"/>
+        <path android:fillColor="#3498eb" android:pathData="M45 122 112 192 67 152Z M211 122 144 192 189 152Z"/>
+        <path android:fillColor="#f3fdff" android:pathData="M128 27 156 112 128 224 100 112Z"/>
+        <path android:fillColor="#69d6ff" android:pathData="M128 27 156 112 128 224 128 127Z"/>
+        <path android:fillColor="#2b8ce5" android:pathData="M100 112 128 134 156 112 128 224Z"/>
+    </group>
+</vector>
