@@ -1,6 +1,6 @@
 # Third-party assets in ICE-Wing
 
-ICE-Wing is an unofficial fan project. The pack for ICE-Wing 0.7.0 (protocol 33) includes card images, ship models, playmats, tokens and other materials from the projects listed below. The portable edition embeds the pack in the game executable. The web edition downloads assets from the same pack as needed. The source manifest and media index in the extracted desktop bundle are `pack/manifest.json` and `pack/media/index.json`.
+ICE-Wing is an unofficial fan project. ICE-Wing 0.7.1 uses the same pack as 0.7.0 (protocol 33). It includes card images, ship models, playmats, tokens and other materials from the projects listed below. The portable edition embeds the pack in the game executable. The web edition downloads assets from the same pack as needed. The source manifest and media index in the extracted desktop bundle are `pack/manifest.json` and `pack/media/index.json`.
 
 **License scope.** [GPL-3.0-only](../LICENSE) covers the ICE-Wing code. The rights to the Star Wars brand, the X-Wing game, illustrations, card text, symbols, ship designs and models remain with their respective owners, including Lucasfilm Ltd., Disney, Fantasy Flight Games, Atomic Mass Games and the individual creators. This project operates independently of those parties.
 
@@ -58,7 +58,7 @@ The four new engine cues combine original OpenAI Sound flybys with the project's
 
 ## Card data and rules
 
-| Source | Use in ICE-Wing 0.7.0 | Licensing information |
+| Source | Use in ICE-Wing 0.7.1 | Licensing information |
 |---|---|---|
 | [xwing-data2 3.9.1](https://github.com/xwingtmg/xwing-data2/tree/0dc446f936e8a3f586195e372e5c31d6a62b78d4) | Base data for ships, pilots, upgrades, conditions, factions and the damage deck | © 2018 Guido Kessels, [MIT](../LICENSES/xwing-data2-MIT.txt). The project's README separately identifies the rights holders for the game's text and images. |
 | [YASB 2.5](https://github.com/raithos/xwing/tree/59e296d4ebb67c1b3cd5425c896dbac9e23f0f7b) | A snapshot of `cards-common.coffee` and `cards-en.coffee` that updates the base data | © 2012 Geordan Rosario, [MIT](../LICENSES/YASB-MIT.txt). The original `LICENSE` file is also included alongside the snapshot. |
