@@ -1,6 +1,6 @@
 //! Strona główna. Tekstura pozostaje prostokątna, tylko krawędzie paneli są ścięte.
 use super::{
-    Align2, Glyph, Id, Kind, Rect, Sense, StartUi, Stroke, Ui, anim, button, mix, t, theme,
+    Align2, Glyph, Id, Kind, Rect, Sense, StartUi, Stroke, Ui, anim, button, mix, t, theme, w,
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -362,6 +362,18 @@ pub(super) fn show(
             if let Some(mode) = modes(ui, area, art, active) {
                 choice = Some(mode);
             }
+            let mut footer = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(Rect::from_min_max(
+                        pos2(
+                            screen.left(),
+                            screen.bottom() - th.sp.sm - th.size.control_h_small,
+                        ),
+                        screen.right_bottom() - vec2(th.sp.lg, th.sp.sm),
+                    ))
+                    .layout(egui::Layout::right_to_left(egui::Align::Center)),
+            );
+            w::donate_link(footer.add(button(Kind::Secondary, t::DONATE).small().min_width(84.)));
             if let Some(row) = st.history.latest() {
                 let w = width.min(620.);
                 let y = area.bottom() + head_h * 0.49;

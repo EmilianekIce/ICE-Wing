@@ -1,5 +1,5 @@
 //! Menu gry (D10, krok UI.6): przycisk menu w pasku albo `Esc` bez wybranego statku.
-//! `Resume`, `Copy invite code`, `Import squad`, `Settings`, `Tutorial`, `Controls`, `Report a bug`, `Go offline`/`Leave
+//! `Resume`, `Copy invite code`, `Import squad`, `Settings`, `Tutorial`, `Controls`, `Donate`, `Report a bug`, `Go offline`/`Leave
 //! game`; przy `Diagnostics and network` także statki testowe i diagnostyka (seq, hash, dane, RTT).
 //!
 //! Tu jest też stan nakładek ([`Overlays`]: menu, ustawienia, ściąga), obsługa `Esc`/`F1`
@@ -517,6 +517,9 @@ pub fn game_menu(
                             }
                             if item(ui, t::CONTROLS, Some("F1"), false).clicked() {
                                 overlays.help = true;
+                                overlays.menu = false;
+                            }
+                            if w::donate_link(item(ui, t::DONATE, Some("Ko-fi"), false)) {
                                 overlays.menu = false;
                             }
                             if game.practice {

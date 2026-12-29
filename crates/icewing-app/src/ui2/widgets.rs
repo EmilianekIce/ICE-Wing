@@ -14,6 +14,22 @@ use super::anim::{self, Flash};
 use super::icons::{Sym, UiTex};
 use super::theme::{self, Theme};
 
+/// Open Ko-fi only on a deliberate click. Leave the game running in its own tab.
+pub(super) fn donate_link(response: Response) -> bool {
+    let response = response.on_hover_text("Support ICE-Wing on Ko-fi");
+    if !response.clicked() {
+        return false;
+    }
+    let url = crate::text::DONATE_URL;
+    #[cfg(not(target_arch = "wasm32"))]
+    response.ctx.open_url(egui::OpenUrl::new_tab(url));
+    #[cfg(target_arch = "wasm32")]
+    if let Some(window) = web_sys::window() {
+        let _ = window.open_with_url_and_target_and_features(url, "_blank", "noopener,noreferrer");
+    }
+    true
+}
+
 /// Desktop reads immediately. The browser resolves its permission prompt
 /// asynchronously and returns the result only to the requesting field.
 pub fn pasted_text(

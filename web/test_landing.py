@@ -8,6 +8,17 @@ from playwright.sync_api import expect, sync_playwright
 from serve import Preview
 
 
+def check_donate(page, selector):
+    link = page.locator(f'{selector} a[href="https://ko-fi.com/emilianice"]')
+    expect(link).to_have_text("Donate")
+    expect(link).to_have_attribute("target", "_blank")
+    assert {"noopener", "noreferrer"} <= set(link.get_attribute("rel").split())
+    link.scroll_into_view_if_needed()
+    # A scrolled mobile menu may clip a fraction of a CSS pixel.
+    expect(link).to_be_in_viewport(ratio=.98)
+    link.click(trial=True)
+
+
 def check_hero(page):
     expect(page.locator("header a[href='play/']")).to_have_count(0)
     expect(page.locator(".hero .scene")).to_be_in_viewport()
@@ -44,6 +55,7 @@ def check(browser, server, site):
     api = "https://api.github.com/repos/EmilianekIce/ICE-Wing/**"
     page.route(api, lambda r: r.fulfill(json=item if r.request.url.endswith("/latest") else releases))
     page.goto(server.url)
+    check_donate(page, "header #links")
     check_hero(page)
     expect(page.locator("#download a[href='play/']")).to_have_text("Play in browser")
     expect(page.locator(".platforms")).to_contain_text("WebGPU or WebGL 2")
@@ -51,6 +63,7 @@ def check(browser, server, site):
     expect(page.locator(".platforms")).not_to_contain_text("Not recommended")
     page.locator(".hero .actions a[href='play/']").click()
     expect(page).to_have_url(server.url + "play/")
+    check_donate(page, "#launch footer")
     expect(page.locator("#launch")).to_be_visible()
     expect(page.locator("#quality")).to_be_hidden()
     for mode in ("public", "private", "bot", "history", "tutorial"):
@@ -249,6 +262,7 @@ def check_touch(browser, server):
     check_hero(page)
     check_scene_motion(page, False)
     page.locator("#menu").tap()
+    check_donate(page, "header #links")
     page.locator("#links a[href='#round']").tap()
     page.locator(".steps button").last.tap()
     page.locator(".walkthrough .shot[href='about/assets/dice-luck.webp']").tap()
@@ -269,6 +283,7 @@ def check_touch(browser, server):
     assert page.evaluate("navigator.clipboard.readText()") == server.url + "#download"
     page.set_viewport_size({"width": 844, "height": 390})
     page.locator("#menu").tap()
+    check_donate(page, "header #links")
     page.locator("#links a[href='#updates']").tap()
     expect(page.locator("#updates h2")).to_be_in_viewport()
     page.set_viewport_size({"width": 390, "height": 844})
@@ -276,6 +291,7 @@ def check_touch(browser, server):
     page.locator(".hero .actions a[href='play/']").tap()
     expect(page).to_have_url(server.url + "play/")
     expect(page.locator("#status")).to_contain_text("keyboard")
+    check_donate(page, "#launch footer")
     page.close()
 
 

@@ -2,7 +2,7 @@
 
 **Play X-Wing 2.5 online with a friend.** Set your dials in secret and watch your squad fly across a shared 3D table.
 
-### [Play in browser](https://icewing.net/play/) &emsp; [⬇&nbsp;Download for Windows](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-windows-x86_64.exe) &emsp; [⬇&nbsp;Download for Linux](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-linux-x86_64)
+### [Play in browser](https://icewing.net/play/) &emsp; [⬇&nbsp;Download for Windows](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-windows-x86_64.exe) &emsp; [⬇&nbsp;Download for Linux](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-linux-x86_64) &emsp; [Donate](https://ko-fi.com/emilianice)
 
 **Latest 64-bit release** · One file with all game assets · No account required · [Start a match](#start-a-match) · [Linux setup](#launch-on-linux)
 
@@ -128,6 +128,10 @@ The **FIRST** marker identifies the first player. At equal initiative, that play
 
 **Attack targets** lists legal ships and remote objects for your weapon, along with range and obstruction. Select a row or click the target on the table.
 
+### Changes in 0.8.4
+
+- To support development, select [**Donate**](https://ko-fi.com/emilianice) at the bottom of the main menu or in the in-game menu. The browser opens Ko-fi in a separate tab and keeps your game running.
+
 ### Changes in 0.8.3
 
 - Click **Stats** next to the clock to check **Dice luck** at any time, including after time runs out. In a **History** replay, press **S** to see rolls up to the current event.
@@ -248,13 +252,14 @@ Add `-Capture` to verify the starting state and both replays without opening int
 
 [All releases](https://github.com/EmilianekIce/ICE-Wing/releases) · [Latest release notes](https://github.com/EmilianekIce/ICE-Wing/releases/latest)
 
-Both players need the same protocol and card data. Versions 0.8.2 and 0.8.3 use protocol 34 for Tallon Roll placement on Windows, Linux and the web. Players on these two versions can play together. Versions 0.8.1, 0.8.0, 0.7.1, 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Update both clients to 0.8.0 or later to use the Salvage fix. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.8.3 writes save format 27 and also reads formats 25 and 26. Use 0.8.2 or later for saves with the new Tallon Roll choice. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
+Both players need the same protocol and card data. Versions 0.8.2 through 0.8.4 use protocol 34 for Tallon Roll placement on Windows, Linux and the web. Players on these versions can play together. Versions 0.8.1, 0.8.0, 0.7.1, 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Update both clients to 0.8.0 or later to use the Salvage fix. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.8.4 writes save format 27 and also reads formats 25 and 26. Use 0.8.2 or later for saves with the new Tallon Roll choice. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
 <details>
 <summary>Check compatibility by version</summary>
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Browser and portable release 0.8.4](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.4) | `icewing/34` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.8.3](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.3) | `icewing/34` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.8.2](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.2) | `icewing/34` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.8.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.1) | `icewing/33` | 27, reads 25 and 26 | Yes |
