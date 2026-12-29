@@ -22,7 +22,7 @@
   });
   matchMedia("(max-width: 940px)").addEventListener("change", () => setMenu(false));
 
-  const navigation = all("#links a").map(link => ({link, section: $(link.hash)}));
+  const navigation = all('#links a[href^="#"]').map(link => ({link, section: $(link.hash)}));
   const motion = $("#motion");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const root = document.documentElement;

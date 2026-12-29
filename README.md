@@ -69,7 +69,9 @@ ICE-Wing reads YASB links offline using the card data selected for the match. If
 
 ### Report a bug
 
-Open **☰ → Report a bug** during a match. Describe what happened and select **Review on GitHub**. Sign in if needed, review the public issue and submit it in your browser. For long reports, the game copies the description for you to paste. Keep invite codes and personal details out of the report. You can [browse open and closed issues](https://github.com/EmilianekIce/ICE-Wing/issues) to check progress.
+[Read and post public bug reports](https://icewing.net/bugs) without an account. Reports appear immediately. Leave out personal details, invite codes and observer links.
+
+In 0.8.2, open **☰ → Report a bug** during a match. Enter a title and describe what happened. **Publish report** posts the text with the displayed game version, platform and protocol. The game sends no logs, chat or saves. Version 0.8.1 still opens GitHub, so use the website to report without signing in.
 
 ### Launch on Linux
 
@@ -126,6 +128,13 @@ The **FIRST** marker identifies the first player. At equal initiative, that play
 
 **Attack targets** lists legal ships and remote objects for your weapon, along with range and obstruction. Select a row or click the target on the table.
 
+### Changes in 0.8.2
+
+- **Coordinate** selects the receiving ship and opens its legal actions.
+- **Tallon Roll** lets you choose **Forward**, **Center** or **Back** before you execute the maneuver.
+- **Bot pace** stays open. Press **N** in **Next button** mode to let the bot take one step.
+- **Report a bug** posts directly to the [public list](https://icewing.net/bugs) without signing in.
+
 ### Changes in 0.8.1
 
 - **Tutorial** walks you through three card clicks. Open Servomotor S-foils before revealing the dial, spend Force with Heightened Perception and click Luke’s pilot card to recover Force when defending. In a regular game you decide when to click an optional ability.
@@ -136,7 +145,7 @@ The **FIRST** marker identifies the first player. At equal initiative, that play
 
 - **Master** is the fifth [solo difficulty](docs/solo.md). It anticipates enemy formations, plans follow-up moves and weighs card costs and risky plays against the score.
 - Assign a YASB or XWS squad to the bot or draw by faction from 28 practice squads and 28 tournament squads. Use **Copy XWS** to practice with the same squad.
-- In **Settings → Solo play**, choose a response time or use **Next** to let the bot take one step at a time.
+- In **Settings → Solo play**, choose a response time or select **Next button**. Click **Next** or press **N** to allow one bot action.
 - In Salvage, resolve a destroyed carrier’s cache drop before the decision to use an ability that triggers before removal.
 
 ### Changes in 0.7.1
@@ -230,13 +239,14 @@ Add `-Capture` to verify the starting state and both replays without opening int
 
 [All releases](https://github.com/EmilianekIce/ICE-Wing/releases) · [Latest release notes](https://github.com/EmilianekIce/ICE-Wing/releases/latest)
 
-Both players need the same protocol and card data. Versions 0.8.1, 0.8.0, 0.7.1, 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Update both clients to 0.8.0 or later to use the Salvage fix. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.8.1 writes save format 27 and also reads formats 25 and 26. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
+Both players need the same protocol and card data. Version 0.8.2 uses protocol 34 for Tallon Roll placement on Windows, Linux and the web. Both players need the update. Versions 0.8.1, 0.8.0, 0.7.1, 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Update both clients to 0.8.0 or later to use the Salvage fix. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.8.2 writes save format 27 and also reads formats 25 and 26. Use 0.8.2 or later for saves with the new Tallon Roll choice. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
 <details>
 <summary>Check compatibility by version</summary>
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Browser and portable release 0.8.2](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.2) | `icewing/34` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.8.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.1) | `icewing/33` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.8.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.0) | `icewing/33` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.7.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.7.1) | `icewing/33` | 27, reads 25 and 26 | Yes |
@@ -251,7 +261,7 @@ Both players need the same protocol and card data. Versions 0.8.1, 0.8.0, 0.7.1,
 | [Portable release 0.2.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.1) | `icewing/27` | 24 | Yes |
 | [Portable release 0.2.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.0) | `icewing/27` | 24 | Yes |
 | [Portable release 0.1.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.1.0) | `icewing/26` | 23 | No |
-| [Build from source](#build-from-source) | `icewing/33` | 27, reads 25 and 26 | Yes |
+| [Build from source](#build-from-source) | `icewing/34` | 27, reads 25 and 26 | Yes |
 
 For earlier saves and replays, open the matching version with `--offline`. Multiplayer still works with that flag. The updater keeps the old executable next to the new one in a folder ending in the previous version number.
 

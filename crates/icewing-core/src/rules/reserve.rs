@@ -372,7 +372,7 @@ fn can_launch(d: &Docked, f: Flight, emergency: bool) -> bool {
         && d.ship
             .card
             .as_ref()
-            .is_some_and(|c| c.dial.iter().any(|m| m.maneuver == f.maneuver))
+            .is_some_and(|c| c.dial.iter().any(|m| m.maneuver == f.maneuver.on_dial()))
 }
 
 fn check_dock(st: &GameState, actor: PlayerId, id: ObjectId, carrier: ObjectId) -> bool {
@@ -702,6 +702,7 @@ pub(crate) fn deploy(
     ship: ObjectId,
     rear: bool,
     maneuver: Maneuver,
+    check_alignment: bool,
 ) -> Result<Effects, ActionError> {
     let f = Flight {
         ship,
@@ -713,6 +714,20 @@ pub(crate) fn deploy(
         ops: vec![],
     };
     if st.reserve.emergency.is_some() {
+        // Po obowiązkowym rzucie nie da się już wrócić do wyboru pozycji.
+        if check_alignment && maneuver.tallon_offset().is_some() {
+            let mut detached = st.clone();
+            detach(
+                &mut detached,
+                ship,
+                rear,
+                &mut Effects {
+                    events: vec![],
+                    ops: vec![],
+                },
+            );
+            super::check_tallon(&detached, ship, flight_run(&detached, f).maneuver)?;
+        }
         st.reserve.flight = Some(f);
         fx.events.push(Event::EmergencySelected { ship });
         return Ok(fx);
@@ -720,6 +735,9 @@ pub(crate) fn deploy(
     st.reserve.used.push(ship);
     let before = st.clone();
     let carrier = detach(st, ship, rear, &mut fx);
+    if check_alignment && maneuver.tallon_offset().is_some() {
+        super::check_tallon(st, ship, flight_run(st, f).maneuver)?;
+    }
     if !fly(st, f, false, &mut fx)? {
         *st = before;
         fx.ops.clear();
@@ -770,6 +788,17 @@ pub(crate) fn after_damage(
     Ok(())
 }
 
+fn flight_run(st: &GameState, f: Flight) -> super::ManeuverRun {
+    super::maneuver_run(
+        st,
+        f.ship,
+        &st.ships[&f.ship],
+        f.maneuver,
+        super::maneuver_difficulty(st, f.ship, f.maneuver.on_dial()),
+        false,
+    )
+}
+
 fn fly(
     st: &mut GameState,
     f: Flight,
@@ -777,21 +806,13 @@ fn fly(
     fx: &mut Effects,
 ) -> Result<bool, ActionError> {
     let id = f.ship;
-    let m = f.maneuver;
-    let run = super::maneuver_run(
-        st,
-        id,
-        &st.ships[&id],
-        m,
-        super::maneuver_difficulty(st, id, m),
-        false,
-    );
+    let run = flight_run(st, f);
     if super::resolve_ship_move(st, id, run.maneuver)?.kind == MoveKind::Blocked {
         return Ok(false);
     }
-    let (events, ops) = reducer::execute_maneuver(st, id, m, None, false)?;
+    let (events, ops) = reducer::execute_run(st, id, run)?;
     if !emergency && st.ship(id).is_some() {
-        super::activation::after_deploy(st, id, m.speed, &events);
+        super::activation::after_deploy(st, id, f.maneuver.speed, &events);
     }
     fx.events.extend(events);
     fx.ops.extend(ops);

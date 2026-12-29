@@ -1217,7 +1217,9 @@ pub(crate) fn move_samples(
             actual,
         ) => (*ship, actual.unwrap_or(*m).into()),
         (
-            Action::ExecuteManeuver { ship, .. } | Action::ExecuteManeuverAs { ship, .. },
+            Action::ExecuteManeuver { ship, .. }
+            | Action::ExecuteTallon { ship, .. }
+            | Action::ExecuteManeuverAs { ship, .. },
             Some(m),
         ) => (*ship, m.into()),
         (Action::ExecuteManeuver { ship, maneuver }, None) => (*ship, (*maneuver).into()),

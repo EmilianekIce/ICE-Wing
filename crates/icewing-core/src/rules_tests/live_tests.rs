@@ -5,6 +5,7 @@ use crate::squad::BarEntry;
 use crate::state::ActionKind;
 
 mod available_actions;
+mod tallon;
 
 const STRAIGHT: Maneuver = Maneuver::straight(1);
 

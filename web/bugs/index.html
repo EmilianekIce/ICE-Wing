@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#040810">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>Bug reports · ICE-Wing</title>
+  <link rel="icon" href="icewing.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="about/bugs.css?v=1">
+  <script defer src="about/bugs.js?v=1"></script>
+</head>
+<body>
+  <header>
+    <nav aria-label="Main">
+      <a href="./" class="brand"><img src="about/assets/wing.svg" width="40" height="35" alt="">ICE-WING</a>
+      <a href="./">Back to home <span aria-hidden="true">↗</span></a>
+    </nav>
+    <div class="intro">
+      <h1>Bug reports</h1>
+      <p>Read and report issues in ICE-Wing. No account needed.</p>
+      <a class="jump" href="#reports">View latest reports ↓</a>
+    </div>
+  </header>
+  <main>
+    <section aria-labelledby="new">
+      <h2 id="new">Report a bug</h2>
+      <form method="post">
+        <label for="title">Title</label>
+        <input id="title" placeholder="Summarize the problem" required autocomplete="off">
+        <label for="description">What happened?</label>
+        <textarea id="description" rows="7" placeholder="What did you do, and what did you expect to see? Include the game version and platform if you know them." required></textarea>
+        <output for="description" id="counter" aria-live="off">0 / 3000</output>
+        <p id="public"><strong>Reports go public immediately.</strong> Leave out personal details, invite codes and observer links.</p>
+        <button type="submit" disabled aria-describedby="public">Publish report</button>
+        <p id="result" role="status"></p>
+      </form>
+      <noscript>Enable JavaScript to read and publish reports.</noscript>
+    </section>
+    <section id="reports" aria-labelledby="latest">
+      <div class="heading">
+        <h2 id="latest">Latest reports</h2>
+        <button type="button" id="refresh" disabled>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 11a9 9 0 1 0-2 7M21 3v8h-8"/></svg>
+          Refresh
+        </button>
+      </div>
+      <div id="list"></div>
+      <p id="status" role="status"></p>
+      <button id="older" type="button" hidden>Show older reports</button>
+    </section>
+  </main>
+</body>
+</html>

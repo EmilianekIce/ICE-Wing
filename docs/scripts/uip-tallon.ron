@@ -1,0 +1,19 @@
+// T-65: przód i tył są osobnymi ruchami, cofnięcie przywraca odsłoniętą
+// tarczę. Skrót Execute na końcu tylko otwiera okno, nie zmienia hasha.
+(host: true, bot: true, steps: [
+    Squad("uip-live-wings.json"),
+    Guest(Squad("uip-ability-fo.json")),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: -160000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 0, y: 350000, heading: 180000)))),
+    Act(SetPhase(phase: Activation, round: 1)),
+    Dial(ship: 1, code: "tr3t"),
+    Reveal(ship: 1),
+    Act(ExecuteTallon(ship: 1, offset: Forward)),
+    Guest(Act(Chat(text: "ok"))),
+    Act(Undo),
+    Act(ExecuteTallon(ship: 1, offset: Backward)),
+    Act(Undo),
+    OpenMenu(1), WaitConsole(1, "Fly"),
+    PrintHash, Key("Space"), Sleep(300), PrintHash,
+])

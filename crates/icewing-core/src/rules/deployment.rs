@@ -477,6 +477,7 @@ pub(super) fn validate(
         Action::SetPhase { phase, .. } if *phase != Phase::Setup => ready(state),
         // Podczas normalnego rozstawienia nie omijamy pomiaru ruchem z menu.
         Action::ExecuteManeuver { .. }
+        | Action::ExecuteTallon { .. }
         | Action::ExecuteManeuverAs { .. }
         | Action::ExecuteActionMove { .. }
         | Action::PerformAction {

@@ -1,0 +1,90 @@
+@font-face {
+  font-family: Inter;
+  src: url(assets/Inter-Regular.woff2) format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: Inter;
+  src: url(assets/Inter-SemiBold.woff2) format("woff2");
+  font-weight: 600 900;
+  font-display: swap;
+}
+:root {
+  color-scheme: dark;
+  --ice: #81dcff;
+  --line: #cfe0ff30;
+  --muted: #b6c4d7;
+  --panel: #0c1523;
+  background: #040810;
+  color: #f7faff;
+  font: 16px/1.6 Inter, system-ui, sans-serif;
+}
+* { box-sizing: border-box }
+body, p, h1, h2, h3 { margin: 0 }
+header {
+  background: linear-gradient(90deg, #030811dc, #04081012),
+              linear-gradient(0deg, #040810, transparent 56%, #040810b8),
+              url(assets/ice-rise.webp) center 72% / cover;
+}
+nav, .intro, main { width: min(91%, 1140px); margin: auto }
+nav, .heading, article div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+nav { padding: 20px 0; border-bottom: 1px solid var(--line) }
+a { text-decoration: none; color: inherit; font-size: .9rem; font-weight: 600 }
+.brand { display: flex; align-items: center; gap: 10px; font-size: 1.15rem; letter-spacing: .08em }
+.intro { padding: clamp(36px, 5vw, 72px) 0 44px }
+h1 { font-size: clamp(2.6rem, 5vw, 4.5rem); letter-spacing: -.05em; line-height: 1.1 }
+.intro p { color: #d3e2f5; margin-top: 12px; font-size: 1.08rem }
+.jump { display: none }
+main { display: grid; grid-template-columns: 2fr 3fr; gap: clamp(36px, 6vw, 86px); padding-bottom: 80px }
+section { min-width: 0; scroll-margin-top: 20px }
+h2 { font-size: 1.5rem; letter-spacing: -.03em }
+form { margin-top: 22px }
+label { display: block; font-size: .93rem; font-weight: 600; margin-bottom: 8px }
+input, textarea {
+  display: block; width: 100%; padding: 12px 14px;
+  font: inherit; color: inherit; background: var(--panel);
+  border: 1px solid #41526b; border-radius: 8px;
+}
+input { margin-bottom: 18px }
+textarea { resize: vertical; min-height: 8rem }
+::placeholder { color: #91a1b9 }
+output { display: block; font-size: .8rem; text-align: right; margin: 4px 0 12px; color: var(--muted) }
+#public, #result, #status { font-size: .91rem; color: var(--muted) }
+strong { color: #e4edfa }
+button {
+  border: 0; font: 600 .92rem Inter, system-ui, sans-serif;
+  background: none; color: var(--ice); cursor: pointer; padding: 10px 0;
+}
+button[type=submit] {
+  background: var(--ice); color: #031324;
+  padding: 15px 20px; margin: 20px 0 12px; border-radius: 8px; width: 100%;
+}
+:focus-visible { outline: 3px solid var(--ice); outline-offset: 3px }
+button:hover:enabled, a:hover { color: white; text-decoration: underline }
+button[type=submit]:hover:enabled { color: #031324; background: #bcefff; text-decoration: none }
+button:disabled { opacity: .6; cursor: default }
+#result { color: var(--ice) }
+#refresh { display: flex; align-items: center; gap: 7px }
+.heading { padding-bottom: 17px; border-bottom: 1px solid var(--line) }
+#status:not(:empty) { padding: 38px 16px; text-align: center; background: var(--panel); border-radius: 8px; margin-top: 20px }
+article { padding: 22px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+article div { font-size: .83rem; color: var(--muted) }
+article span { color: var(--ice); font-weight: 600; font-variant-numeric: tabular-nums }
+h3 { font-size: 1.16rem; line-height: 1.4; margin: 8px 0 }
+article p { color: #c9d6e8; white-space: pre-wrap }
+#older { margin-top: 14px }
+#result.error, #status.error, output.error { color: #ffaba9 }
+@media (max-width: 780px) {
+  main { grid-template-columns: 1fr; gap: 28px }
+  .intro { padding-bottom: 26px }
+  .jump { display: inline-block; margin-top: 15px; color: var(--ice) }
+  textarea { height: 9.5rem }
+  .brand { gap: 6px; font-size: 1rem }
+  .brand img { width: 30px; height: auto }
+  nav a { font-size: .8rem }
+}

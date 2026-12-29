@@ -493,6 +493,10 @@ fn bar_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
         && menu.jettison.is_none()
         && !skip
     {
+        if rules::coordinate_action(s.state()).is_some_and(|(_, target)| target == id) {
+            ui.label(w::caption_text(ui, t::ACTIONS));
+            w::muted(ui, "No coordinated action available.");
+        }
         return;
     }
     ui.horizontal(|ui| {
@@ -845,6 +849,12 @@ fn move_command(ship: ObjectId, action_move: ActionMove, color: Option<Difficult
     }
 }
 
+pub(super) const ALIGNMENTS: [(RollOffset, w::Glyph, &str); 3] = [
+    (RollOffset::Forward, w::Glyph::ChevronUp, t::ALIGN_FORWARD),
+    (RollOffset::Center, w::Glyph::Dot, t::ALIGN_CENTER),
+    (RollOffset::Backward, w::Glyph::ChevronDown, t::ALIGN_BACK),
+];
+
 /// Wiersz grupy ruchów: kierunki, a dla ruchu z wyrównaniem po wyborze kierunku podgląd,
 /// `Forward / Center / Back`, `Execute` i `Cancel`. `label`: nazwa grupy przed przyciskami
 /// (lista `All moves`).
@@ -919,11 +929,7 @@ pub fn group_row(ui: &mut Ui, cx: &mut Ctx, id: ObjectId, g: &MoveGroup, label: 
         .map(|r| t::align_blocked(st, &r.bumped));
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing = vec2(th.sp.xs, th.sp.xs);
-        for (o, glyph, text) in [
-            (RollOffset::Forward, w::Glyph::ChevronUp, t::ALIGN_FORWARD),
-            (RollOffset::Center, w::Glyph::Dot, t::ALIGN_CENTER),
-            (RollOffset::Backward, w::Glyph::ChevronDown, t::ALIGN_BACK),
-        ] {
+        for (o, glyph, text) in ALIGNMENTS {
             if ui
                 .add(
                     w::button(Kind::Ghost, "")

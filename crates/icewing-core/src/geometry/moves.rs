@@ -133,6 +133,32 @@ impl Maneuver {
         Self { extra, ..self }
     }
 
+    /// Trzy końce szablonu ma Tallon na skręcie, nie wariant na łuku.
+    pub fn tallon_offset(self) -> Option<RollOffset> {
+        match (self.bearing, self.extra) {
+            (Bearing::Turn, ManeuverExtra::TalonForward) => Some(RollOffset::Forward),
+            (Bearing::Turn, ManeuverExtra::Talon) => Some(RollOffset::Center),
+            (Bearing::Turn, ManeuverExtra::TalonBackward) => Some(RollOffset::Backward),
+            _ => None,
+        }
+    }
+
+    /// Wyrównanie wybiera się przy wykonaniu. Na tarczy jest tylko jeden Tallon.
+    pub fn with_tallon_offset(self, offset: RollOffset) -> Self {
+        if self.tallon_offset().is_none() {
+            return self;
+        }
+        self.with_extra(match offset {
+            RollOffset::Forward => ManeuverExtra::TalonForward,
+            RollOffset::Center => ManeuverExtra::Talon,
+            RollOffset::Backward => ManeuverExtra::TalonBackward,
+        })
+    }
+
+    pub fn on_dial(self) -> Self {
+        self.with_tallon_offset(RollOffset::Center)
+    }
+
     /// Ten sam manewr w drugą stronę.
     pub const fn mirrored(self) -> Self {
         let direction = match self.direction {

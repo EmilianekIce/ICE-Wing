@@ -15,10 +15,10 @@ use std::collections::BTreeSet;
 use bevy::prelude::*;
 use bevy_egui::egui::{self, Id, RichText, Ui, vec2};
 use icewing_core::action::{Action, ShipAction};
-use icewing_core::geometry::{Bearing, Direction, Maneuver, ManeuverExtra, ObjectId};
+use icewing_core::geometry::{Bearing, Direction, Maneuver, ManeuverExtra, ObjectId, RollOffset};
 use icewing_core::rules;
 use icewing_core::squad::Difficulty;
-use icewing_core::state::{GameState, Phase, PlayerId};
+use icewing_core::state::{GameId, GameState, Phase, PlayerId};
 use icewing_net::Session;
 
 use super::console::{self, ConsoleState, Ctx, Detail, SectionCx};
@@ -238,9 +238,146 @@ pub fn run_primary(cx: &mut Ctx, id: ObjectId) {
             }
         }
         a => {
-            cx.propose(a);
+            submit_maneuver(cx, a);
         }
     }
+}
+
+/// Wyrównanie wybiera się przy wykonaniu, nigdy w Planning. To lokalny
+/// wybór bez rysowania położenia statku i bez sprawdzania kolizji na zapas.
+#[derive(Debug)]
+pub(super) struct TallonChoice {
+    game: GameId,
+    revision: u64,
+    ship: ObjectId,
+    maneuver: Maneuver,
+    offset: RollOffset,
+    source: TallonSource,
+}
+
+#[derive(Debug)]
+enum TallonSource {
+    Dial,
+    Slam(Difficulty),
+    Manual(Difficulty, bool),
+}
+
+impl TallonChoice {
+    fn new(st: &GameState, action: &Action) -> Option<Self> {
+        let (ship, maneuver, source) = match *action {
+            Action::ExecuteManeuver { ship, .. } => (
+                ship,
+                rules::tallon_run(st, ship)?.maneuver,
+                TallonSource::Dial,
+            ),
+            Action::PerformAction {
+                ship,
+                action: ShipAction::Slam(m),
+                difficulty,
+            } => (ship, m, TallonSource::Slam(difficulty)),
+            Action::ExecuteManeuverAs {
+                ship,
+                maneuver,
+                difficulty,
+                keep_red,
+            } => (ship, maneuver, TallonSource::Manual(difficulty, keep_red)),
+            _ => return None,
+        };
+        Some(Self {
+            game: st.game_id,
+            revision: crate::game::table_revision(st),
+            ship,
+            maneuver,
+            offset: maneuver.tallon_offset()?,
+            source,
+        })
+    }
+
+    fn action(&self) -> Action {
+        let ship = self.ship;
+        let maneuver = self.maneuver.with_tallon_offset(self.offset);
+        match self.source {
+            TallonSource::Dial => Action::ExecuteTallon {
+                ship,
+                offset: self.offset,
+            },
+            TallonSource::Slam(difficulty) => Action::PerformAction {
+                ship,
+                action: ShipAction::Slam(maneuver),
+                difficulty,
+            },
+            TallonSource::Manual(difficulty, keep_red) => Action::ExecuteManeuverAs {
+                ship,
+                maneuver,
+                difficulty,
+                keep_red,
+            },
+        }
+    }
+}
+
+pub(super) fn submit_maneuver(cx: &mut Ctx, action: Action) -> bool {
+    if let Some(choice) = TallonChoice::new(cx.s.state(), &action) {
+        cx.preview.0 = None;
+        cx.cs.tallon = Some(choice);
+        return false;
+    }
+    cx.propose(action)
+}
+
+pub(super) fn tallon_choice(ctx: &egui::Context, cx: &mut Ctx) {
+    let Some(mut choice) = cx.cs.tallon.take() else {
+        return;
+    };
+    let st = cx.s.state();
+    if st.game_id != choice.game || crate::game::table_revision(st) != choice.revision {
+        return;
+    }
+    let id = Id::new(("tallon_alignment", choice.ship));
+    let response = super::game_menu::modal(id, None).show(ctx, |ui| {
+        let th = theme::of(ui);
+        ui.label(RichText::new(t::ship_label(st, choice.ship)).font(th.heading()));
+        ui.label(format!(
+            "{} · Choose the final position",
+            t::maneuver_name(&choice.maneuver.on_dial())
+        ));
+        tallon_controls(ui, &mut choice)
+    });
+    let (execute, cancel) = response.inner;
+    if cancel || response.should_close() {
+        return;
+    }
+    if execute && cx.propose(choice.action()) {
+        cx.cs.detail = None;
+    } else {
+        cx.cs.tallon = Some(choice);
+    }
+}
+
+fn tallon_controls(ui: &mut Ui, choice: &mut TallonChoice) -> (bool, bool) {
+    let th = theme::of(ui);
+    ui.add_space(th.sp.sm);
+    ui.horizontal_wrapped(|ui| {
+        for (offset, glyph, label) in super::action_bar::ALIGNMENTS {
+            if ui
+                .add(
+                    w::button(Kind::Secondary, label)
+                        .glyph(glyph)
+                        .selected(choice.offset == offset),
+                )
+                .clicked()
+            {
+                choice.offset = offset;
+            }
+        }
+    });
+    ui.add_space(th.sp.sm);
+    ui.horizontal(|ui| {
+        let execute = ui.add(w::button(Kind::Primary, t::EXECUTE)).clicked();
+        let cancel = ui.add(w::button(Kind::Ghost, t::CANCEL)).clicked();
+        (execute, cancel)
+    })
+    .inner
 }
 
 /// Sekcja `Fly` (lewa kolumna): siatka tarczy, obok stan i przycisk główny.
@@ -297,7 +434,7 @@ fn fly_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
                 && ship == id
             {
                 if let Some(action) = slam_grid(ui, id, &e, d, max_h)
-                    && cx.propose(action)
+                    && submit_maneuver(cx, action)
                 {
                     cx.cs.detail = None;
                 }
@@ -384,6 +521,71 @@ pub fn status_and_primary(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
 mod tests {
     use super::*;
     use crate::testships;
+
+    #[test]
+    fn tallon_position_buttons_do_not_execute_until_confirmed() {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(theme::fonts(None));
+        let m = Maneuver::turn(Direction::Left, 3).with_extra(ManeuverExtra::Talon);
+        let mut choice = TallonChoice {
+            game: GameId([3; 16]),
+            revision: 1,
+            ship: 2,
+            maneuver: m,
+            offset: RollOffset::Center,
+            source: TallonSource::Dial,
+        };
+        let frame = |choice: &mut TallonChoice, events| {
+            let mut answer = (false, false);
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.set_width(338.);
+                    answer = tallon_controls(ui, choice);
+                },
+            );
+            output.textures_delta.clear();
+            (answer, output.shapes)
+        };
+        let click = |choice: &mut TallonChoice, text: &str| {
+            let pos = frame(choice, vec![])
+                .1
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == text => {
+                        Some(t.pos + t.galley.size() * 0.5)
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing button {text}"));
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            frame(choice, vec![egui::Event::PointerMoved(pos), button(true)]);
+            frame(choice, vec![button(false)]).0
+        };
+        for (offset, _, name) in super::super::action_bar::ALIGNMENTS {
+            assert_eq!(click(&mut choice, name), (false, false));
+            assert_eq!(choice.action(), Action::ExecuteTallon { ship: 2, offset });
+        }
+        assert_eq!(click(&mut choice, t::CANCEL), (false, true));
+        assert_eq!(click(&mut choice, t::EXECUTE), (true, false));
+        choice.source = TallonSource::Slam(Difficulty::Purple);
+        assert_eq!(
+            choice.action(),
+            Action::PerformAction {
+                ship: 2,
+                action: ShipAction::Slam(m.with_extra(ManeuverExtra::TalonBackward)),
+                difficulty: Difficulty::Purple,
+            }
+        );
+    }
 
     #[test]
     fn grid_columns_are_fixed_then_extras_in_data_order() {

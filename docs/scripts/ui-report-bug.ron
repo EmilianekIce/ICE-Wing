@@ -1,4 +1,4 @@
-// Open the local draft only. No browser, clipboard or GitHub request.
+// Open the local draft only. No browser, clipboard or network submission.
 (
     host: true,
     bot: true,

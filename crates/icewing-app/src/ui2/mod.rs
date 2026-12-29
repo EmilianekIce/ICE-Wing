@@ -95,6 +95,7 @@ impl Plugin for UiPlugin {
                         hotkeys::read_keys.run_if(|game: Res<Game>| !game.joining()),
                         hotkeys::apply_cmds,
                         selection::auto_next_dial,
+                        selection::follow_coordinate,
                     )
                         .chain()
                         .after(GameSet),

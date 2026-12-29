@@ -16,8 +16,9 @@
 use bevy::prelude::*;
 use icewing_core::geometry::ObjectId;
 use icewing_core::rules::{self, QueueItem};
-use icewing_core::state::{GameState, Phase, PlayerId};
+use icewing_core::state::{GameId, GameState, Phase, PlayerId};
 
+use super::console::{ConsoleState, Tab};
 use super::widgets::squad_tab_order;
 use crate::data_update::AppSettings;
 use crate::game::{Game, GameCmd, GameInbox};
@@ -198,12 +199,78 @@ pub fn auto_next_dial(
     }
 }
 
+/// Zmianę wyboru wywołuje dopiero potwierdzona koordynacja. Ręczne
+/// przełączenie na inny statek w trakcie decyzji pozostaje możliwe.
+#[derive(Default)]
+pub(super) struct CoordinateSelection {
+    revision: Option<(GameId, PlayerId, u64)>,
+    active: Option<(ObjectId, ObjectId)>,
+}
+
+impl CoordinateSelection {
+    fn target(
+        &mut self,
+        st: &GameState,
+        me: PlayerId,
+        selected: Option<ObjectId>,
+    ) -> Option<ObjectId> {
+        let revision = (st.game_id, me, crate::game::table_revision(st));
+        if self.revision == Some(revision) {
+            return None;
+        }
+        if self
+            .revision
+            .is_some_and(|(game, owner, _)| game != st.game_id || owner != me)
+        {
+            self.active = None;
+        }
+        self.revision = Some(revision);
+        let own = |id| st.ship(id).is_some_and(|ship| ship.owner == me);
+        if let Some(pair) = rules::coordinate_action(st).filter(|&(_, ship)| own(ship)) {
+            return (self.active.replace(pair) != Some(pair)).then_some(pair.1);
+        }
+        let (source, ship) = self.active?;
+        // Po pierwszej akcji odbiorcy może pozostać druga część akcji
+        // łączonej lub akcja z karty. Nie zabieramy wtedy jego paska.
+        if rules::available_actions(st, ship).iter().any(|e| e.linked)
+            || matches!(st.abilities.runs.last().and_then(|f| f.wait.as_ref()),
+                Some((_, rules::ability::Wait::Action { ship: id, .. })) if *id == ship)
+        {
+            return None;
+        }
+        self.active = None;
+        (selected == Some(ship) && own(source)).then_some(source)
+    }
+}
+
+pub(super) fn follow_coordinate(
+    game: Res<Game>,
+    selected: Res<Selected>,
+    mut select: ResMut<SelectGameShip>,
+    mut console: ResMut<ConsoleState>,
+    mut follow: Local<CoordinateSelection>,
+) {
+    let Some(s) = game.session.as_ref().filter(|_| !game.joining()) else {
+        *follow = CoordinateSelection::default();
+        return;
+    };
+    if let Some(id) = follow.target(s.state(), s.me(), current_ship(&select, *selected)) {
+        select_ship(id, &mut select);
+        console.tab_request = Some(Tab::Fly);
+        console.collapsed = false;
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use icewing_core::action::Action;
+    use icewing_core::action::{AbilityInput, Action, ShipAction};
     use icewing_core::geometry::{BaseSize, Pose};
     use icewing_core::reducer::apply;
-    use icewing_core::state::GameId;
+    use icewing_core::squad::Difficulty::{Red, White};
+    use icewing_core::state::{
+        ActionKind, Counter,
+        PlayerId::{Guest, Host},
+    };
 
     use super::*;
 
@@ -219,7 +286,6 @@ mod tests {
 
     #[test]
     fn tab_cycles_only_own_current_ships() {
-        use PlayerId::{Guest, Host};
         // Kolejka: [własny done, własny current, obcy current, własny current].
         let items = [
             item(1, Host, true, false),
@@ -339,5 +405,155 @@ mod tests {
                 executed: false,
             },
         );
+    }
+
+    fn coordination() -> GameState {
+        let mut st = planning();
+        st.phase = Phase::Activation;
+        for (id, bar) in [
+            (
+                1,
+                "[(kind:Standard(Coordinate),color:White),(kind:Standard(Focus),color:White)]",
+            ),
+            (
+                2,
+                "[(kind:Standard(Focus),color:White),(kind:Standard(Evade),color:Red,linked:true),(kind:Boost,color:White)]",
+            ),
+        ] {
+            let ship = st.ships.get_mut(&id).unwrap();
+            let mut card = crate::testships::test_card("Pilot", 1, &[]);
+            card.bar = Some(ron::from_str(bar).unwrap());
+            ship.counters.insert(Counter::Hull, 3);
+            ship.card = Some(card);
+        }
+        st
+    }
+
+    fn coordinate(target: ObjectId) -> Action {
+        Action::PerformAction {
+            ship: 1,
+            action: ShipAction::Coordinate { target },
+            difficulty: White,
+        }
+    }
+
+    #[test]
+    fn coordinate_follows_only_a_confirmed_friendly_target_and_keeps_its_link() {
+        let mut st = coordination();
+        let mut follow = CoordinateSelection::default();
+        assert!(apply(&mut st, Host, &coordinate(4)).is_err());
+        assert_eq!(follow.target(&st, Host, Some(1)), None);
+        apply(&mut st, Host, &coordinate(2)).unwrap();
+        assert_eq!(follow.target(&st, Host, Some(1)), Some(2));
+        assert_eq!(
+            CoordinateSelection::default().target(&st, Guest, Some(4)),
+            None
+        );
+        assert_eq!(rules::available_actions(&st, 2).len(), 2);
+        apply(&mut st, Guest, &Action::Chat { text: "ok".into() }).unwrap();
+        assert_eq!(follow.target(&st, Host, Some(3)), None);
+        apply(
+            &mut st,
+            Host,
+            &Action::PerformAction {
+                ship: 2,
+                action: ShipAction::Focus,
+                difficulty: White,
+            },
+        )
+        .unwrap();
+        assert_eq!(follow.target(&st, Host, Some(2)), None);
+        assert!(rules::available_actions(&st, 2)[0].linked);
+        apply(
+            &mut st,
+            Host,
+            &Action::PerformAction {
+                ship: 2,
+                action: ShipAction::Evade,
+                difficulty: Red,
+            },
+        )
+        .unwrap();
+        assert_eq!(follow.target(&st, Host, Some(2)), Some(1));
+    }
+
+    #[test]
+    fn squad_leader_switches_to_common_actions_and_undo_reopens_the_choice() {
+        let mut st = coordination();
+        st.ships.get_mut(&1).unwrap().card.as_mut().unwrap().program = ron::from_str(
+            r#"(passives:[(hook:CoordinateOwnBar)], abilities:[(
+                label:"Coordinate", when:Event(ActionPerformed,This), mode:Must,
+                cond:EvAction(kind:Some(Coordinate)),
+                steps:[GrantAction(who:EvOther,filter:OnBarOf(This))],
+            )])"#,
+        )
+        .unwrap();
+        let mut follow = CoordinateSelection::default();
+        apply(&mut st, Host, &coordinate(2)).unwrap();
+        assert!(st.abilities.waiting().is_some());
+        assert_eq!(follow.target(&st, Host, Some(1)), Some(2));
+        assert_eq!(
+            crate::text::rule_reason(&st, &rules::RuleError::Pending { ship: 1 }),
+            format!("{} · decision pending", crate::text::ship_label(&st, 2))
+        );
+        let bar = rules::available_actions(&st, 2);
+        assert_eq!(bar.len(), 1);
+        assert_eq!(bar[0].kind, ActionKind::Focus.into());
+        let skip = Action::AbilityInput {
+            input: AbilityInput::Done,
+        };
+        apply(&mut st, Host, &skip).unwrap();
+        assert_eq!(follow.target(&st, Host, Some(2)), Some(1));
+        apply(&mut st, Host, &Action::Undo).unwrap();
+        assert_eq!(follow.target(&st, Host, Some(1)), Some(2));
+        apply(&mut st, Host, &skip).unwrap();
+        assert_eq!(follow.target(&st, Host, Some(3)), None);
+    }
+
+    #[test]
+    fn card_effect_coordinating_an_enemy_only_switches_the_receiving_player() {
+        let mut st = coordination();
+        st.ships.get_mut(&1).unwrap().card.as_mut().unwrap().program = ron::from_str(
+            r#"(abilities:[(
+                label:"Coordinate", when:Phase(Activation,During),
+                targets:[(side:Enemy)],
+                steps:[Perform(who:This,action:Coordinate,target:Some(Target(0)),ignore_range:true)],
+            )])"#,
+        )
+        .unwrap();
+        apply(
+            &mut st,
+            Host,
+            &Action::UseCardAbility {
+                ship: 1,
+                card: icewing_core::signal::CardSlot::Pilot,
+                ability: 0,
+            },
+        )
+        .unwrap();
+        assert_eq!(rules::coordinate_action(&st), None);
+        apply(
+            &mut st,
+            Host,
+            &Action::AbilityInput {
+                input: AbilityInput::Ships(vec![4]),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            CoordinateSelection::default().target(&st, Host, Some(1)),
+            None
+        );
+        let mut guest = CoordinateSelection::default();
+        assert_eq!(guest.target(&st, Guest, None), Some(4));
+        apply(
+            &mut st,
+            Guest,
+            &Action::AbilityInput {
+                input: AbilityInput::Done,
+            },
+        )
+        .unwrap();
+        assert_eq!(guest.target(&st, Guest, Some(4)), None);
     }
 }

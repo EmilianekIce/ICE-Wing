@@ -83,16 +83,33 @@ pub(crate) fn reduce(
     actor: PlayerId,
     action: &Action,
 ) -> Result<Vec<Event>, ActionError> {
-    reduce_with_rules(state, actor, action, false)
+    reduce_action(state, actor, action, Source::Intent)
 }
 
-/// Tylko wpisy odtworzone z formatu 25 zachowują poprzednie reguły.
+/// Zapisane ruchy sprzed wyboru pozycji Tallona mogły kończyć się
+/// częściowym skrętem przy wolnym boku. Ich wyniku nie wolno już zmieniać.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    Intent,
+    Log { legacy: bool },
+}
+
 pub(crate) fn reduce_with_rules(
     state: &mut GameState,
     actor: PlayerId,
     action: &Action,
     legacy: bool,
 ) -> Result<Vec<Event>, ActionError> {
+    reduce_action(state, actor, action, Source::Log { legacy })
+}
+
+fn reduce_action(
+    state: &mut GameState,
+    actor: PlayerId,
+    action: &Action,
+    source: Source,
+) -> Result<Vec<Event>, ActionError> {
+    let legacy = matches!(source, Source::Log { legacy: true });
     // W trakcie uzgadniania wyniku nie może się zmienić pula scenariuszy.
     if let Some((&roll, _)) = state
         .rolls
@@ -233,7 +250,7 @@ pub(crate) fn reduce_with_rules(
             rear,
             maneuver,
         } => {
-            let fx = reserve::deploy(state, *ship, *rear, *maneuver)?;
+            let fx = reserve::deploy(state, *ship, *rear, *maneuver, source == Source::Intent)?;
             (fx.events, push_ops(fx.ops))
         }
         Action::Abandon { ship } => {
@@ -466,8 +483,18 @@ pub(crate) fn reduce_with_rules(
             };
             (vec![ev], push_if(changed, op))
         }
+        Action::ExecuteTallon { ship, offset } => {
+            if state.unit_owner(*ship) != Some(actor) {
+                return Err(ActionError::NotOwner(*ship));
+            }
+            let mut run = rules::tallon_run(state, *ship).ok_or(rules::RuleError::DialRequired)?;
+            run.maneuver = run.maneuver.with_tallon_offset(*offset);
+            rules::check_tallon(state, *ship, run.maneuver)?;
+            let (events, ops) = execute_run(state, *ship, run)?;
+            (events, push_ops(ops))
+        }
         Action::ExecuteManeuver { ship, maneuver } => {
-            let (events, ops) = execute_maneuver(state, *ship, *maneuver, None, false)?;
+            let (events, ops) = execute_maneuver(state, *ship, *maneuver, None, false, source)?;
             (events, push_ops(ops))
         }
         Action::ExecuteManeuverAs {
@@ -476,8 +503,14 @@ pub(crate) fn reduce_with_rules(
             difficulty,
             keep_red,
         } => {
-            let (events, ops) =
-                execute_maneuver(state, *ship, *maneuver, Some(*difficulty), *keep_red)?;
+            let (events, ops) = execute_maneuver(
+                state,
+                *ship,
+                *maneuver,
+                Some(*difficulty),
+                *keep_red,
+                source,
+            )?;
             (events, push_ops(ops))
         }
         Action::ExecuteActionMove { ship, action_move } => {
@@ -579,10 +612,13 @@ pub(crate) fn reduce_with_rules(
                 rules::perform_action(state, actor, *ship, *action, *difficulty)?;
             if let crate::action::ShipAction::Slam(m) = action {
                 let mut fx = rules::Effects { events, ops };
-                let d = rules::maneuver_difficulty(state, *ship, *m);
+                let d = rules::maneuver_difficulty(state, *ship, m.on_dial());
                 let mut run = rules::maneuver_run(state, *ship, &state.ships[ship], *m, d, false);
                 if extend {
                     rules::ability::steps_move::longer_slam(&mut run.maneuver);
+                }
+                if source == Source::Intent {
+                    rules::check_tallon(state, *ship, run.maneuver)?;
                 }
                 let (moved, undo) =
                     execute_move(state, *ship, run.maneuver.into(), Some(run), true)?;
@@ -2399,16 +2435,28 @@ fn use_ability(
 /// zamiana na "stress maneuver" (bez zamiany czerwonego przy `keep_red`), ruch, krok "Check
 /// Difficulty" (`rules::maneuver`), skutki kart uszkodzeń po manewrze (Loose Stabilizer, krok
 /// 12b.5), a statek nieaktywowany w fazie aktywacji zostaje aktywowany.
-pub(crate) fn execute_maneuver(
+fn execute_maneuver(
     state: &mut GameState,
     id: ObjectId,
     maneuver: Maneuver,
     difficulty: Option<Difficulty>,
     keep_red: bool,
+    source: Source,
 ) -> Result<(Vec<Event>, Vec<UndoOp>), ActionError> {
     let ship = state.ships.get(&id).ok_or(ActionError::UnknownObject(id))?;
     let difficulty = difficulty.unwrap_or_else(|| rules::maneuver_difficulty(state, id, maneuver));
     let run = rules::maneuver_run(state, id, ship, maneuver, difficulty, keep_red);
+    if source == Source::Intent {
+        rules::check_tallon(state, id, run.maneuver)?;
+    }
+    execute_run(state, id, run)
+}
+
+pub(crate) fn execute_run(
+    state: &mut GameState,
+    id: ObjectId,
+    run: ManeuverRun,
+) -> Result<(Vec<Event>, Vec<UndoOp>), ActionError> {
     let (events, ops) = execute_move(state, id, run.maneuver.into(), Some(run), false)?;
     let mut fx = rules::Effects { events, ops };
     if state.phase != Phase::Setup

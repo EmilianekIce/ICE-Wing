@@ -35,6 +35,7 @@ ab_glyph = "0.2.33"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 bevy = { workspace = true, features = ["default"] }
+ureq.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # web/build.py selects one renderer per WASM module.
@@ -45,9 +46,13 @@ bevy = { workspace = true, features = [
 ] }
 icewing-web-io = { path = "../icewing-web-io" }
 wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 web-time = "1"
-web-sys = { version = "0.3", features = ["Window", "Document", "HtmlCanvasElement", "Location"] }
+web-sys = { version = "0.3", features = [
+    "Window", "Document", "HtmlCanvasElement", "Location",
+    "AbortSignal", "Headers", "RequestCredentials", "RequestInit", "RequestRedirect", "Response",
+] }
 
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 # Używamy natywnej ikony okna z tej samej wersji winit co Bevy.

@@ -480,7 +480,7 @@ pub(super) fn bot_pace(ui: &mut Ui, pace: &mut BotPace) {
     if pace.manual {
         w::muted(
             ui,
-            "Use Next in the top bar to allow one bot action. You can play cards before you continue.",
+            "Click Next or press N for one bot action. You can play cards before you continue.",
         );
     } else {
         setting_row(ui, "Time to respond", None, |ui| {

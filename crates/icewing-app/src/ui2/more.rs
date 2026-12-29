@@ -383,7 +383,7 @@ fn other_maneuver(ui: &mut Ui, cx: &mut Ctx, id: ObjectId) {
                         .err()
                         .map(|e| t::blocked_reason(st, &ActionError::Move(e)));
                     if abilities_ui::choice_button(ui, c, block.as_deref()) {
-                        cx.propose(a);
+                        super::dial::submit_maneuver(cx, a);
                     }
                 }
             });
@@ -426,12 +426,15 @@ fn other_maneuver(ui: &mut Ui, cx: &mut Ctx, id: ObjectId) {
         return;
     };
     if let Some((m, d)) = super::dial::grid(ui, Id::new(("ui2_other", id)), &e, None, true, 200.0) {
-        cx.propose(Action::ExecuteManeuverAs {
-            ship: id,
-            maneuver: m,
-            difficulty: cx.cs.other_color.unwrap_or(d),
-            keep_red: false,
-        });
+        super::dial::submit_maneuver(
+            cx,
+            Action::ExecuteManeuverAs {
+                ship: id,
+                maneuver: m,
+                difficulty: cx.cs.other_color.unwrap_or(d),
+                keep_red: false,
+            },
+        );
     }
 }
 

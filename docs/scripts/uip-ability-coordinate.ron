@@ -7,9 +7,11 @@
     Act(SetPose(object: 3, pose: (x: 100000, y: 180000, heading: 0))),
     Guest(Act(SetPose(object: 4, pose: (x: 300000, y: 180000, heading: 180000)))),
     Act(SetPhase(phase: Activation, round: 1)),
-    OpenMenu(1),
+    OpenMenu(1), ConsoleTab("More"), WaitConsole(1, "More"),
     Act(AddToken(ship: 2, token: Calculate)),
     ExpectRejected(Act(PerformAction(ship: 1, action: Coordinate(target: 2), difficulty: Red))),
+    WaitConsole(1, "More"),
     Act(PerformAction(ship: 1, action: Coordinate(target: 3), difficulty: Red)),
+    WaitConsole(3, "Fly"),
     PrintHash,
 ])

@@ -2,7 +2,7 @@
 
 The browser runs the same Rust client as Windows and Linux. It uses WebAssembly, WebGPU or WebGL 2, Web Audio and the usual ICE-Wing invite codes.
 
-**Versions 0.7.1, 0.7.0, 0.6.1 and 0.6.0 use protocol 33** on all three platforms. Both players need matching card data. Versions 0.5.0 and 0.5.1 use protocol 32. Save format 27 is unchanged. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
+The [public game](https://icewing.net/play/) uses protocol 34 in 0.8.2 for Tallon Roll placement. Releases 0.6.0 through 0.8.1 use protocol 33. Both players need matching protocols and card data. Versions 0.5.0 and 0.5.1 use protocol 32. Save format 27 is unchanged. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
 Reload the game to get the 0.7.1 tutorial. Choose **Tutorial** on the launch page to start a practice round. At a live table, **Tutorial** opens a separate window. Allow pop-ups for the site if the browser blocks it. A long transfer can keep going as long as data arrives within the connection limits. During play, the status bar shows how long you have been waiting if the host takes more than half a second to confirm an action.
 
@@ -95,6 +95,38 @@ Open [the local presentation](http://127.0.0.1:8765/). Each download button show
 The changelog independently requests up to three stable releases in their original language. If GitHub is unavailable or rate-limited, the page uses `about/releases.json` for the notes and labels the last verified version “Last checked”. Refresh the fallback at release time with the public `tag_name`, `name`, `published_at` and `body` fields of the latest three stable releases. Mark only the entry verified against GitHub’s `releases/latest` endpoint with `"latest": true`. Check both file names against `web/landing/releases.js` and the HTML links.
 
 The 20-second clip uses game demonstrations and a local test match. Playback starts with sound on request. The game effects follow visible maneuvers, shots and impacts. Keep static views of the controls quiet when editing the clip. The ship renders use models and textures from the game pack. See the [third-party credits](third-party-assets.md) and the [Inter license](../web/landing/assets/OFL.txt). Keep invitation codes, profiles and private player names out of replacement footage.
+
+## Public bug reports
+
+[Bug reports](https://icewing.net/bugs) is a public list with a form. Reports appear immediately, newest first. Anyone can read or post without an account. There is no approval queue, status, edit or delete endpoint. Report text stays public, so leave out personal details, invite codes and observer links. The game adds the displayed version, platform and protocol to the description only when the player chooses **Publish report**.
+
+The static page uses [one Pages Function](../web/functions/api/bugs.js) and a D1 database. The website and the game use the same JSON API.
+
+- `GET /api/bugs` returns `reports` and `next`. For older entries call `GET /api/bugs?before=<next>` until `next` is null. Each page contains at most 20 reports. The query reads at most 21 results by primary key, with no total count or offset scan.
+- `POST /api/bugs` accepts a JSON object with a title of 1–120 characters and a description of 1–3000 characters. HTTP 201 returns the report with a numeric ID and UTC timestamp. Exact duplicates return 409. The game and website keep a draft after a failed request. Check the list before resending if the response was lost.
+- Reports are plain text. The service uses a separate keyed tag of the connecting IP to enforce a one-minute cooldown. A new valid submission clears expired tags. The reports database stores no raw IP, chat, logs, saves or player IDs. Cloudflare sees web requests. People behind one IP share the limit. The limit cannot prevent distributed spam.
+
+The [build script](../web/build.py) stages `bugs.html`, its assets and `_routes.json`. Only `/api/bugs` invokes a Function. Page views, downloads of game assets and matches do not require a database call. The game works even when bug reporting is unavailable. See [Pages pricing](https://developers.cloudflare.com/pages/functions/pricing/), [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) and [database limits](https://developers.cloudflare.com/d1/platform/limits/). Monitor actual requests, rows read and written, and database size in Cloudflare.
+
+### Deploy an update to Pages
+
+Use a clean deployment directory with separate `site/` (the checked public export, including `_headers` and `_routes.json`) and `functions/` (copy [web/functions](../web/functions)). Run Wrangler from their parent directory. Keep Wrangler config, local state, database files and tests outside `site/`. Keep the existing binding for the production project. A dashboard drag-and-drop upload omits the Function.
+
+1. Download the current configuration with `wrangler pages download config icewing`. Verify `pages_build_output_dir` points to `./site` and the D1 binding `BUGS` uses the existing database `icewing-bugs`. For a separate instance, create its own D1 database and bind that instead. Keep previews isolated from the production database.
+2. On initial setup only, run `wrangler d1 execute BUGS --remote --file <path-to-web/bugs/schema.sql>` for the intended database. A normal deployment reuses existing entries and the secret.
+3. Check the export, compare its manifest with the previous version and test locally. For production use `wrangler pages deploy site --project-name icewing --branch main`. Verify the home page, `/play/`, `/bugs` and the JSON at `/api/bugs`. Do not submit a test report to the public list.
+
+### Local database test
+
+Use a disposable local Pages workspace as above with a local D1 binding named `BUGS`. These commands use Wrangler's local database only. Start from an empty local database or wait one minute between test runs. Use the actual path to [schema.sql](../web/bugs/schema.sql).
+
+```sh
+wrangler d1 execute BUGS --local --file /path/to/web/bugs/schema.sql
+wrangler d1 execute BUGS --local --command "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<21) INSERT INTO reports(title,description,fingerprint) SELECT 'Example '||i,'Local test only.',randomblob(32) FROM n"
+wrangler pages dev --local --ip 127.0.0.1 --port 8793
+```
+
+In another terminal at the repository root, run `python web/test_bugs.py`. It submits to loopback only. The static server `web/serve.py` has no database and only previews the page layout.
 
 ## Static hosting
 

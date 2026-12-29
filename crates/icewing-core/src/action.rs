@@ -423,6 +423,12 @@ pub enum Action {
         id: ObjectId,
         pose: Pose,
     },
+    /// Wykonanie odsłoniętego manewru po zamianach z kart. Gracz wskazuje
+    /// tylko wyrównanie. Kierunek, prędkość i kolor wyznacza silnik.
+    ExecuteTallon {
+        ship: ObjectId,
+        offset: crate::geometry::RollOffset,
+    },
 }
 
 impl Action {

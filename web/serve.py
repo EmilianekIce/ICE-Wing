@@ -14,6 +14,8 @@ class StaticSite(SimpleHTTPRequestHandler):
         if self.headers.get("Host", "") not in self.server.hosts:
             self.send_error(400)
             return
+        if self.path.partition("?")[0] == "/bugs":
+            self.path = "/bugs.html"
         target = Path(self.translate_path(self.path)).resolve()
         if not target.is_relative_to(Path(self.directory).resolve()):
             self.send_error(404)

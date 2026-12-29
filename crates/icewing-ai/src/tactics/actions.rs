@@ -96,7 +96,14 @@ fn variants(kind: ActionKind, state: &GameState, id: ObjectId) -> Vec<ShipAction
                         (0..data.upgrades.len()).map(|i| ShipAction::Reload { card: i as u8 }),
                     );
                 } else {
-                    list.extend(data.dial.iter().map(|d| ShipAction::Slam(d.maneuver)));
+                    for d in &data.dial {
+                        list.push(ShipAction::Slam(d.maneuver));
+                        if d.maneuver.tallon_offset().is_some() {
+                            for offset in [RollOffset::Forward, RollOffset::Backward] {
+                                list.push(ShipAction::Slam(d.maneuver.with_tallon_offset(offset)));
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -804,7 +811,7 @@ fn best_action(
                 {
                     let mut stress = s.token_count(Token::Stress);
                     if let ShipAction::Slam(mv) = action {
-                        match rules::maneuver_difficulty(state, ship, mv) {
+                        match rules::maneuver_difficulty(state, ship, mv.on_dial()) {
                             Difficulty::Red => stress = stress.saturating_add(1),
                             Difficulty::Blue => stress = stress.saturating_sub(1),
                             _ => {}

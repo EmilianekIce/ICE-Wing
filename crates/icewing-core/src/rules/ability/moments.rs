@@ -64,6 +64,7 @@ pub(crate) fn closes_with_rules(state: &GameState, action: &Action, legacy: bool
         | Action::RelocateProbe { .. }
         | Action::DialReveal { .. }
         | Action::ExecuteManeuver { .. }
+        | Action::ExecuteTallon { .. }
         | Action::ExecuteManeuverAs { .. }
         | Action::Scramble { .. }
         | Action::Transmit { .. }

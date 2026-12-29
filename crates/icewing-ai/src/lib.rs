@@ -2,7 +2,7 @@
 use icewing_core::{
     Action, GameState, PlayerId,
     ability::{Limit, Mode, ShipRef, Step, TokenSel, TokenType, When},
-    geometry::{Maneuver, ObjectId},
+    geometry::{Maneuver, ObjectId, RollOffset},
     rules::{self, ability},
     squad::Difficulty,
     state::{Phase, RollSpec},
@@ -204,7 +204,24 @@ impl Pilot {
             }
             Phase::Activation => match st.dials.get(&ship)?.revealed {
                 None => Some(Decision::RevealDial(ship)),
-                Some(maneuver) => Some(Decision::Play(Action::ExecuteManeuver { ship, maneuver })),
+                Some(maneuver) => {
+                    if let Some(run) = rules::tallon_run(st, ship) {
+                        // Keep the planned position unless another alignment is required
+                        // for full execution. A card may have specified a different default.
+                        let first = run.maneuver.tallon_offset()?;
+                        return [
+                            first,
+                            RollOffset::Center,
+                            RollOffset::Forward,
+                            RollOffset::Backward,
+                        ]
+                        .into_iter()
+                        .map(|offset| Action::ExecuteTallon { ship, offset })
+                        .find(|a| rules::check(st, me, a).is_ok())
+                        .map(Decision::Play);
+                    }
+                    Some(Decision::Play(Action::ExecuteManeuver { ship, maneuver }))
+                }
             },
             Phase::Engagement => {
                 if level == Level::Master

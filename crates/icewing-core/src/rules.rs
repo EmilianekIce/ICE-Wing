@@ -108,12 +108,12 @@ pub use destruction::{destroyed, removable};
 pub use end_phase::recovered;
 pub use initiative::{QueueItem, first_player_roll, initiative, is_current, queue};
 pub(crate) use live::validate_live_entry;
-pub use live::{action_window, live_queue, setup_window, validate_live};
+pub use live::{action_window, coordinate_action, live_queue, setup_window, validate_live};
 pub use maneuver::{
     ManeuverRun, Replaced, STRESS_MANEUVER, dial_difficulty, maneuver_difficulty, off_mat,
-    substitute,
+    substitute, tallon_run,
 };
-pub(crate) use maneuver::{check_after_moving, check_difficulty};
+pub(crate) use maneuver::{check_after_moving, check_difficulty, check_tallon};
 pub use obstacle_effects::{obstacle_choice, resolve_ship_move};
 pub(crate) use phases::{Effects, on_phase_end, on_phase_start};
 pub use phases::{advance, can_advance};
@@ -345,6 +345,7 @@ pub enum RuleError {
     ActionRequired {
         ship: ObjectId,
     },
+    TallonOverlap,
 }
 
 impl fmt::Display for RuleError {
@@ -353,6 +354,10 @@ impl fmt::Display for RuleError {
             RuleError::ManualEdit => write!(f, "w partii zmiany rozlicza akcja lub efekt karty"),
             RuleError::RollResolved => write!(f, "nie można cofnąć ujawnionego rzutu"),
             RuleError::DialRequired => write!(f, "wykonaj manewr z odsłoniętej tarczy"),
+            RuleError::TallonOverlap => write!(
+                f,
+                "wybierz inne wyrównanie Tallon Roll, aby wykonać pełny manewr"
+            ),
             RuleError::ActionRequired { ship } => {
                 write!(f, "statek {ship} musi wykonać akcję lub ją pominąć")
             }
@@ -653,9 +658,9 @@ pub fn validate(state: &GameState, actor: PlayerId, action: &Action) -> Result<(
                 queue_step(state, *ship)
             }
         }
-        Action::ExecuteManeuver { ship, .. } | Action::ExecuteManeuverAs { ship, .. } => {
-            movement(state, *ship, true)
-        }
+        Action::ExecuteManeuver { ship, .. }
+        | Action::ExecuteTallon { ship, .. }
+        | Action::ExecuteManeuverAs { ship, .. } => movement(state, *ship, true),
         Action::ExecuteActionMove { ship, action_move } => {
             let kind = crate::squad::BarKind::from_move(*action_move);
             actions::check_grant(state, *ship, kind)?;

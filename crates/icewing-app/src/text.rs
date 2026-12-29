@@ -819,7 +819,12 @@ pub fn maneuver_name(m: &Maneuver) -> String {
         (Bearing::Turn, X::Reverse) => "reverse turn",
         (Bearing::Turn, _) => "turn",
     };
-    format!("{} {shape}{side}", m.speed)
+    let offset = match m.extra {
+        X::TalonForward => " · forward",
+        X::TalonBackward => " · back",
+        _ => "",
+    };
+    format!("{} {shape}{side}{offset}", m.speed)
 }
 
 fn action_move(a: &ActionMove) -> String {
@@ -2465,7 +2470,9 @@ fn ships_n(n: u16) -> String {
 /// Czego dotyczy odrzucona akcja (do komunikatu "no ... in this phase").
 fn action_plural(a: &Action) -> Option<&'static str> {
     Some(match a {
-        Action::ExecuteManeuver { .. } | Action::ExecuteManeuverAs { .. } => "maneuvers",
+        Action::ExecuteManeuver { .. }
+        | Action::ExecuteTallon { .. }
+        | Action::ExecuteManeuverAs { .. } => "maneuvers",
         Action::ExecuteActionMove {
             action_move: ActionMove::BarrelRoll { .. },
             ..
@@ -2537,6 +2544,8 @@ pub fn rule_reason(state: &GameState, e: &RuleError) -> String {
                 && let Some(current) = match wait {
                     Wait::YesNo(_) => frame.ctx.each,
                     Wait::Option(_) => choice_target(state, *who),
+                    Wait::Action { .. } => icewing_core::rules::coordinate_action(state)
+                        .map(|(_, target)| target),
                     _ => None,
                 }
             {
@@ -2623,6 +2632,7 @@ pub fn rule_reason(state: &GameState, e: &RuleError) -> String {
         RuleError::ChooseMission => "The host must choose an XWA mission first".into(),
         RuleError::InvalidObjectives => "Invalid objective score for this mission or round".into(),
         RuleError::InvalidSlam { .. } => "SLAM needs an action and the same dial speed".into(),
+        RuleError::TallonOverlap => "That position overlaps a ship. Choose another Tallon Roll position to complete the maneuver.".into(),
         RuleError::OverlapAction { ship } => format!(
             "{} cannot perform this action after overlapping a ship",
             n(ship)
@@ -3404,6 +3414,7 @@ mod tests {
             RuleError::ChooseMission,
             RuleError::InvalidObjectives,
             RuleError::InvalidSlam { ship: 1 },
+            RuleError::TallonOverlap,
             RuleError::OverlapAction { ship: 1 },
             RuleError::PlaceObjectives,
             RuleError::ObstacleSelection,
@@ -3499,6 +3510,7 @@ mod tests {
                 | RuleError::ChooseMission
                 | RuleError::InvalidObjectives
                 | RuleError::InvalidSlam { .. }
+                | RuleError::TallonOverlap
                 | RuleError::OverlapAction { .. }
                 | RuleError::PlaceObjectives
                 | RuleError::ObstacleSelection
@@ -3599,6 +3611,7 @@ mod tests {
             "The host must choose an XWA mission first",
             "Invalid objective score for this mission or round",
             "SLAM needs an action and the same dial speed",
+            "That position overlaps a ship. Choose another Tallon Roll position to complete the maneuver.",
             "ship #1 cannot perform this action after overlapping a ship",
             "place all objectives before leaving setup",
             "choose three different obstacles before placement",

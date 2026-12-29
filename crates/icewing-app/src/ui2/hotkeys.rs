@@ -49,6 +49,8 @@ pub enum UiCmd {
     /// Przycisk główny zakładki `Fly` (UI.4).
     Primary,
     NextPhase,
+    /// Jedno kliknięcie widocznego przycisku Next przeciwnika w grze solo.
+    SoloNext,
     /// Uzbrojenie `Attack` wybranego statku (UI.4).
     ArmAttack,
     /// Rozbrojenie, zdjęcie wyboru, menu gry (UI.4/UI.6).
@@ -113,6 +115,8 @@ const fn ctrl(key: KeyCode, name: &'static str, cmd: UiCmd) -> Binding {
     }
 }
 
+pub(super) const SOLO_NEXT_KEY: &str = "N";
+
 /// Tabela klawiszy (D5). Jedyne źródło: obsługa, skrypt i ściąga.
 pub const BINDINGS: &[Binding] = &[
     key(KeyCode::Digit1, "1", UiCmd::SelectOwn(1)),
@@ -128,6 +132,7 @@ pub const BINDINGS: &[Binding] = &[
     key(KeyCode::Space, "Space", UiCmd::Primary),
     key(KeyCode::Enter, "Enter", UiCmd::NextPhase),
     key(KeyCode::NumpadEnter, "NumpadEnter", UiCmd::NextPhase),
+    key(KeyCode::KeyN, SOLO_NEXT_KEY, UiCmd::SoloNext),
     key(KeyCode::KeyA, "A", UiCmd::ArmAttack),
     key(KeyCode::Escape, "Esc", UiCmd::Cancel),
     ctrl(KeyCode::KeyZ, "Ctrl+Z", UiCmd::Undo),
@@ -240,8 +245,8 @@ pub fn apply_cmds(
     if cmds.0.is_empty() {
         return;
     }
-    if game.session.is_some() && console.scenario.is_some() {
-        // Po pomiarze celu scenariusza trzeba dokończyć zadeklarowaną akcję.
+    if game.session.is_some() && (console.scenario.is_some() || console.tallon.is_some()) {
+        // Okno wyboru ma pierwszeństwo przed skrótami stołu.
         cmds.0.clear();
         return;
     }
@@ -282,6 +287,19 @@ pub fn apply_cmds(
                     inbox.0.push(GameCmd::Propose(Action::NextPhase));
                 }
             }
+            UiCmd::SoloNext => {
+                if let Some(s) = &game.session
+                    && !game.practice
+                    && !s.clock_paused()
+                    && let Some(ai) = &game.solo
+                    && ai.prompt(s.state().seq) == Some(crate::game::solo::Prompt::Manual)
+                {
+                    inbox.0.push(GameCmd::SoloNext {
+                        game_id: s.state().game_id,
+                        seq: s.state().seq,
+                    });
+                }
+            }
             UiCmd::Undo => {
                 if let Some(s) = game.session.as_ref()
                     && undo_state(s, &game.names).1.is_none()
@@ -317,6 +335,7 @@ mod tests {
         assert_eq!(cmd_for_name("tab"), Some(UiCmd::CycleOwn(1)));
         assert_eq!(cmd_for_name("shift+tab"), Some(UiCmd::CycleOwn(-1)));
         assert_eq!(cmd_for_name("ctrl+z"), Some(UiCmd::Undo));
+        assert_eq!(cmd_for_name("n"), Some(UiCmd::SoloNext));
         assert_eq!(cmd_for_name("9"), None);
         assert_eq!(cmd_for_name("Z"), None);
     }
@@ -350,6 +369,7 @@ mod tests {
             UiCmd::CycleOwn(-1),
             UiCmd::Primary,
             UiCmd::NextPhase,
+            UiCmd::SoloNext,
             UiCmd::ArmAttack,
             UiCmd::Cancel,
             UiCmd::Undo,

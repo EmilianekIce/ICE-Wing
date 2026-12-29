@@ -216,7 +216,7 @@ pub(super) fn check(
         }) && s
             .card
             .as_ref()
-            .is_some_and(|c| c.dial.iter().any(|d| d.maneuver == m))
+            .is_some_and(|c| c.dial.iter().any(|d| d.maneuver == m.on_dial()))
             && (super::ability::grant_for(state, ship, Some(BarKind::Slam)).is_some()
                 || actions::action_bar(state, ship).iter().any(|e| {
                     e.kind == BarKind::Slam

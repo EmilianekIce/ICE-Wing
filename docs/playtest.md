@@ -1,6 +1,6 @@
 # Play a match and check synchronization
 
-Use the same build on both sides. The interactive tutorial is available in **0.7.1**. This release shares **protocol 33** and **save format 27** with **0.7.0** and **0.6.1** across browsers, Windows and Linux. Releases 0.5.0 and 0.5.1 use protocol 32 and cannot join a 0.6.1 game. Both players need the same base pack. See the [network protocol](protocol.md) for version history.
+Use the same build and base pack on both sides. Version 0.8.2 uses **protocol 34** and **save format 27**. Public releases from 0.6.0 through 0.8.1 use protocol 33. See the [network protocol](protocol.md) for version history.
 
 [Connect](#connect-two-players) · [Set up the table](#set-up-a-mission-with-obstacles) · [Play a round](#play-a-round) · [Check combat](#resolve-an-attack) · [Reconnect](#reconnect-and-resume) · [Run the scripts](#automated-interface-and-save-checks)
 
@@ -17,7 +17,7 @@ Repeat the import with the links in [yasb-rebels.txt](scripts/yasb-rebels.txt) a
 
 To check mat synchronization, choose different mats in **Settings** before connecting. Both players should see the host's mat after joining. Change it on the host while connected, then again while the guest is offline. Verify the guest sees the latest selection on reconnect and gets their own preference back after leaving the game.
 
-To check **☰ → Report a bug**, enter a short title and description. Close the window with Esc, then reopen it and check that your draft is still there. Use **Copy report** to inspect the text. The game adds the version, OS and protocol. A long description switches the main button to **Copy description and open GitHub**. Avoid posting a test issue.
+To check **☰ → Report a bug**, enter a short title and description. Close the window with Esc, then reopen it and check that your draft is still there. Use **Copy report** to inspect the text. The game adds the version, OS and protocol. Check the character count and that **Publish report** is disabled if the description is too long. Use **View public reports** to open the list without signing in. Keep test reports off the public list.
 
 ### One computer with two windows
 
@@ -121,6 +121,12 @@ Developers can build a private executable with a custom mix by setting `ICEWING_
 
 ## Player controls
 
+### Solo pace and ship actions
+
+1. Choose **Play with a bot**. Check that the **Bot pace** controls are visible below the difficulty. Select **Next button**. When **Next** appears, press **N** once. Check that the opponent makes one decision. Pause the clock and press **N** again. Resuming the clock should leave the decision pending. On Windows, [test-solo-next.ps1](scripts/test-solo-next.ps1) checks the sequence numbers and hashes.
+2. Coordinate another friendly ship with the ship console collapsed. Check that the recipient opens on **Fly** with its legal actions. Finish or skip the granted action. If a linked action is available, check that the recipient remains selected. Try [Squad Leader](scripts/uip-squad-leader.ron) for a restricted action bar, a skipped action and an undo.
+3. Reveal a Tallon Roll. **Execute** should offer **Forward**, **Center** and **Back** without moving the ship. Cancel, open it again, select an alignment and confirm. If the chosen position overlaps another ship but an alternative is clear, the move should be refused. [The Tallon Roll script](scripts/uip-tallon.ron) compares the state before and after the alignment window opens.
+
 ### First launch and tutorial
 
 1. Use a fresh profile. Click **Play now**, restart with the same profile and check that the question stays closed. Connecting to an opponent should leave the controls reference closed too. Use **F1** to open it yourself.
@@ -148,6 +154,7 @@ These shortcuts apply to the player window. Click outside chat and other text fi
 | Start an attack | `Shift+A` in TTS, `A` in Orbit, then click a target |
 | Cancel a selection, deselect or open the game menu | `Esc` |
 | Advance the phase | `Enter` |
+| Allow one bot action when **Next** appears | `N` |
 | Request an undo | `Ctrl+Z` |
 | Toggle cards, card previews on hover, or the Journal tab | `C`, `H` or `J` respectively |
 | Orbit, pan or zoom | Right drag, middle drag or mouse wheel |
@@ -176,7 +183,7 @@ A shared pointer should disappear after a few seconds without changing `seq` or 
 
 - Run [Ancient Knowledge scoring](scripts/uip-knowledge.ron). After scoring four objective points, close the score window and click **Choose ship**. Click **Discard** on a ship with Knowledge. The opponent should only see who is choosing. Undo should restore the choice. At two points neither side discards.
 - Run [the TIE Advanced v1 roll](scripts/uip-linked-roll.ron). The ship starts with one barrel roll icon. After the roll the only action left should be a red Focus. Undo restores the previous choices.
-- Run [Squad Leader at range 2](scripts/uip-squad-leader.ron) and [just beyond range 2](scripts/uip-squad-leader-fail.ron). Click the red **Coordinate** icon under **Fly → Actions**. When Soontir Fel is in range, choose him and check that he can Focus but cannot Boost. When no eligible ship is in range, the attempt should fail immediately. The Black Squadron Ace gains one stress either way. Undo should restore the action and remove that stress.
+- Run [Squad Leader at range 2](scripts/uip-squad-leader.ron) and [just beyond range 2](scripts/uip-squad-leader-fail.ron). Click the red **Coordinate** icon under **Fly → Actions**. When Soontir Fel is in range, choose him. His console should open automatically, even if collapsed. Check that he can Focus but cannot Boost. Skipping his action should return to the Black Squadron Ace. Undo should reopen Soontir’s options. When no eligible ship is in range, the attempt should fail immediately and keep the Ace selected. The Ace gains one stress either way. Undoing the coordination should restore the action and remove that stress.
 - Run [Thweek in the System Phase](scripts/uip-tractor-thweek.ron). Click the pilot and choose **Gain tractor** in a fresh game. The player assigning the token chooses whether to move the ship the first time it reaches its size threshold each round. Try staying put, boosting and rolling. When an opponent moves the ship, its owner can then rotate it 90° for a stress token.
 - Equip Captain Nym with Havoc, Proton Bombs, Skilled Bombardier, Trajectory Simulator and Genius. In System choose **Device: speed -1** on Skilled Bombardier, then click Trajectory Simulator. A single bomb should launch forward with the 4 straight template. On a separate round without a device use, complete a full maneuver and choose **Device: speed +1** before Genius. The bomb should drop behind the ship using the 2 straight template. The sensor works only in System. Nym still decides whether to prevent detonation separately.
 - Run [Nym with Thermal Detonators](scripts/uip-device-nym-bombardier.ron). The first detonator should launch forward with the 4 straight template and the second should drop behind the ship with the 2 straight template. Repeat manually, selecting the second device for both the shorter template and the launch. Try selecting those modifiers in either order before placing the pair. Only the selected device should launch forward. **Clear** cancels the selected modifier.

@@ -197,16 +197,8 @@ impl Menu {
             }
         });
         w::muted(ui, description(self.level));
-        let label = if pace.manual {
-            "Bot pace · Next button".into()
-        } else {
-            format!("Bot pace · {:.1} s", pace.seconds())
-        };
-        egui::CollapsingHeader::new(label)
-            .id_salt("bot_pace")
-            .show(ui, |ui| {
-                crate::ui2::settings::bot_pace(ui, pace);
-            });
+        ui.add_space(th.sp.sm);
+        crate::ui2::settings::bot_pace(ui, pace);
         ui.add_space(th.sp.md);
         let chosen = selected.and_then(|r| r.as_ref().ok());
         let reason = blocked.or(chosen.is_none().then_some("Choose a valid opponent squad."));

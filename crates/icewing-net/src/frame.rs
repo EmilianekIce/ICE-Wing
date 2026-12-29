@@ -1,4 +1,4 @@
-//! Ramki protokołu `icewing/33`: postcard z prefiksem długości `u32` (big-endian).
+//! Ramki protokołu `icewing/34`: postcard z prefiksem długości `u32` (big-endian).
 
 use std::io;
 use std::time::Duration;
@@ -56,7 +56,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 /// 31: wybór strony przeszkody przy rozstawianiu i relokacji (SAVE_FORMAT 27).
 /// 32: wspólny wybór ruchu za traktor, nowe źródło CardSlot::Tractor.
 /// 33: podgląd łuku ataku i nieudana koordynacja bez celu.
-pub const PROTO_VERSION: u32 = 33;
+/// 34: wybór ustawienia po Tallon Roll.
+pub const PROTO_VERSION: u32 = 34;
 
 /// Największa dozwolona długość ładunku ramki (bez prefiksu). Zapas na `Snapshot`.
 pub const MAX_FRAME_LEN: u32 = 16 * 1024 * 1024;

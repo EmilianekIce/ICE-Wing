@@ -81,6 +81,43 @@ pub fn maneuver_difficulty(st: &GameState, id: ObjectId, maneuver: Maneuver) -> 
     })
 }
 
+/// O wyborze ustawienia decyduje manewr po zamianach z kart, jonów i stresu.
+/// Sam wybór nie zmienia tarczy, jej koloru ani zobowiązania z Planning.
+pub fn tallon_run(st: &GameState, id: ObjectId) -> Option<ManeuverRun> {
+    let m = st.dials.get(&id).filter(|d| !d.executed)?.revealed?;
+    let ship = st.ship(id).filter(|s| !s.activated)?;
+    let run = super::maneuver_run(st, id, ship, m, maneuver_difficulty(st, id, m), false);
+    run.maneuver.tallon_offset().map(|_| run)
+}
+
+/// RR 1.4.6, FAQ s. 36. Jeżeli choć jedna pozycja jest wolna, gracz
+/// nie może celowo wymusić częściowego skrętu. Sprawdzenie po potwierdzeniu.
+pub(crate) fn check_tallon(
+    st: &GameState,
+    id: ObjectId,
+    m: Maneuver,
+) -> Result<(), crate::ActionError> {
+    use crate::geometry::{MoveKind, RollOffset};
+    let Some(chosen) = m.tallon_offset() else {
+        return Ok(());
+    };
+    if super::resolve_ship_move(st, id, m)?.kind != MoveKind::Full {
+        for offset in [
+            RollOffset::Center,
+            RollOffset::Forward,
+            RollOffset::Backward,
+        ] {
+            if offset != chosen
+                && super::resolve_ship_move(st, id, m.with_tallon_offset(offset))?.kind
+                    == MoveKind::Full
+            {
+                return Err(super::RuleError::TallonOverlap.into());
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Uprawnienie dotyczy konkretnego manewru, także wykonywanego w akcji SLAM.
 /// Trudność zawiera już skutki kart i uszkodzeń. Jonizacja ma pierwszeństwo.
 pub(super) fn red_while_stressed(

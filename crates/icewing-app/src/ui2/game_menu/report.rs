@@ -1,4 +1,6 @@
-//! Lokalny szkic zgłoszenia. Gracz przegląda go i publikuje sam na GitHubie.
+//! Lokalny szkic zgłoszenia. Dopiero kliknięcie „Publish report” wysyła tekst na publiczną listę.
+
+use std::sync::mpsc::{Receiver, TryRecvError};
 
 use bevy::prelude::*;
 use bevy_egui::{
@@ -14,12 +16,20 @@ use crate::ui2::{
     widgets::{self as w, Glyph, Kind, button},
 };
 
+mod post;
+
 pub(super) const TITLE: &str = "Report a bug";
-const ISSUES: &str = "https://github.com/EmilianekIce/ICE-Wing/issues";
-const NEW_ISSUE: &str = "https://github.com/EmilianekIce/ICE-Wing/issues/new";
-// Zapas na limit długości adresu w systemowym programie do otwierania linków.
-const MAX_URL: usize = 1900;
+const REPORTS: &str = "https://icewing.net/bugs";
 const MAX_SUMMARY: usize = 120;
+const MAX_DESCRIPTION: usize = 3000;
+
+#[derive(Default)]
+enum Status {
+    #[default]
+    Editing,
+    Sending(Receiver<post::Publication>),
+    Done(post::Publication),
+}
 
 #[derive(Default)]
 pub(super) struct Draft {
@@ -28,6 +38,7 @@ pub(super) struct Draft {
     steps: String,
     expected: String,
     copied_until: f64,
+    status: Status,
 }
 
 fn build_label() -> String {
@@ -35,6 +46,7 @@ fn build_label() -> String {
         "windows" => "Windows",
         "linux" => "Linux",
         "macos" => "macOS",
+        _ if cfg!(target_arch = "wasm32") => "Web",
         other => other,
     };
     format!(
@@ -46,66 +58,70 @@ fn build_label() -> String {
 
 impl Draft {
     fn body(&self) -> String {
-        let mut body = format!("## What happened\n\n{}", self.actual.trim());
+        let mut body = self.actual.trim().to_owned();
         for (heading, value) in [
             ("Steps to reproduce", self.steps.trim()),
             ("Expected result", self.expected.trim()),
         ] {
             if !value.is_empty() {
-                body.push_str(&format!("\n\n## {heading}\n\n{value}"));
+                body.push_str(&format!("\n\n{heading}\n{value}"));
             }
         }
-        body.push_str(&format!("\n\n---\n\n{}", build_label()));
+        body.push_str(&format!("\n\n{}", build_label()));
         body
     }
-}
 
-/// Wartość jednego parametru. Kodujemy również +, #, & i nowe linie.
-fn encode(value: &str) -> String {
-    const HEX: &[u8] = b"0123456789ABCDEF";
-    let mut out = String::new();
-    for b in value.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
-            out.push(b as char);
+    fn payload(&self, body: &str) -> String {
+        serde_json::json!({"title": self.summary.trim(), "description": body}).to_string()
+    }
+
+    fn blocked(&self, count: usize) -> Option<&'static str> {
+        if matches!(self.status, Status::Sending(_)) {
+            Some("Publishing…")
+        } else if self.summary.trim().is_empty() || self.actual.trim().is_empty() {
+            Some("Enter a summary and what happened.")
+        } else if count > MAX_DESCRIPTION {
+            Some("Shorten the description before publishing.")
         } else {
-            out.push('%');
-            out.push(HEX[(b >> 4) as usize] as char);
-            out.push(HEX[(b & 15) as usize] as char);
+            None
         }
     }
-    out
-}
 
-/// Sam tytuł mieści się nawet dla 120 czterobajtowych znaków UTF-8.
-/// Przy długim opisie przenosimy całą treść przez schowek po kliknięciu.
-fn issue_link(summary: &str, body: &str) -> (String, bool) {
-    let title_url = format!("{NEW_ISSUE}?title={}", encode(summary.trim()));
-    if title_url.len() + body.len() <= MAX_URL {
-        let full = format!("{title_url}&body={}", encode(body));
-        if full.len() <= MAX_URL {
-            return (full, false);
+    fn poll(&mut self) {
+        let Status::Sending(rx) = &self.status else {
+            return;
+        };
+        let result = match rx.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Err(post::UNCONFIRMED),
+        };
+        if result.is_ok() {
+            *self = Self::default();
         }
+        self.status = Status::Done(result);
     }
-    (title_url, true)
 }
 
 fn fields(ui: &mut Ui, draft: &mut Draft) {
     let th = theme::get();
-    ui.label("Use a GitHub account to review and publish a public issue in your browser.");
+    ui.label("Your report will be public on icewing.net immediately. No sign-in required.");
     w::muted(
         ui,
         "Leave out private details and invite codes. No logs, chat or saves are attached.",
     );
     ui.add_space(th.sp.sm);
     w::caption(ui, "Summary");
-    ui.add(
-        egui::TextEdit::singleline(&mut draft.summary)
-            .font(th.body())
-            .char_limit(MAX_SUMMARY)
-            .desired_width(f32::INFINITY)
-            .margin(egui::vec2(8., 6.))
-            .hint_text("Give the problem a short title"),
-    );
+    let mut changed = ui
+        .add(
+            egui::TextEdit::singleline(&mut draft.summary)
+                .font(th.body())
+                .char_limit(MAX_SUMMARY)
+                .desired_width(f32::INFINITY)
+                .margin(egui::vec2(8., 6.))
+                .hint_text("Give the problem a short title"),
+        )
+        .changed();
     for (label, text, hint) in [
         (
             "What happened?",
@@ -125,14 +141,19 @@ fn fields(ui: &mut Ui, draft: &mut Draft) {
     ] {
         ui.add_space(th.sp.xs);
         w::caption(ui, label);
-        ui.add(
-            egui::TextEdit::multiline(text)
-                .font(th.body())
-                .desired_rows(2)
-                .desired_width(f32::INFINITY)
-                .margin(egui::vec2(8., 6.))
-                .hint_text(hint),
-        );
+        changed |= ui
+            .add(
+                egui::TextEdit::multiline(text)
+                    .font(th.body())
+                    .desired_rows(2)
+                    .desired_width(f32::INFINITY)
+                    .margin(egui::vec2(8., 6.))
+                    .hint_text(hint),
+            )
+            .changed();
+    }
+    if changed && matches!(draft.status, Status::Done(_)) {
+        draft.status = Status::Editing;
     }
     w::muted(
         ui,
@@ -141,36 +162,42 @@ fn fields(ui: &mut Ui, draft: &mut Draft) {
 }
 
 fn actions(ui: &mut Ui, draft: &mut Draft) -> egui::Response {
+    let th = theme::of(ui);
     let body = draft.body();
-    let (url, paste) = issue_link(&draft.summary, &body);
-    let missing = draft.summary.trim().is_empty() || draft.actual.trim().is_empty();
-    let label = if paste {
-        w::muted(
-            ui,
-            "Long report. Paste the copied description into the GitHub form.",
-        );
-        "Copy description and open GitHub"
+    let count = body.chars().count();
+    let blocked = draft.blocked(count);
+    match draft.status {
+        Status::Done(Ok(id)) => {
+            ui.colored_label(th.col.success, format!("Report #{id} published."));
+        }
+        Status::Done(Err(error)) => {
+            ui.colored_label(th.col.danger, error);
+        }
+        _ if count > MAX_DESCRIPTION => {
+            ui.colored_label(
+                th.col.danger,
+                format!("Description too long · {count} / {MAX_DESCRIPTION}"),
+            );
+        }
+        _ => {
+            w::muted(ui, &format!("Description · {count} / {MAX_DESCRIPTION}"));
+        }
+    }
+    let label = if matches!(draft.status, Status::Sending(_)) {
+        "Publishing…"
     } else {
-        w::muted(
-            ui,
-            "Opening GitHub includes your draft in the browser address.",
-        );
-        "Review on GitHub"
+        "Publish report"
     };
     let now = ui.input(|i| i.time);
     let response = ui.horizontal_wrapped(|ui| {
-        let review = ui.add(
-            button(Kind::Primary, label)
-                .disabled(missing.then_some("Enter a summary and what happened.")),
-        );
-        if review.clicked() {
-            if paste {
-                ui.ctx().copy_text(body.clone());
-                draft.copied_until = now + COPIED_SECS;
-            }
-            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+        if ui
+            .add(button(Kind::Primary, label).disabled(blocked))
+            .clicked()
+        {
+            draft.status = Status::Sending(post::publish(draft.payload(&body)));
         }
-        if ui.add(button(Kind::Secondary, "Copy report")).clicked() {
+        let copy = ui.add(button(Kind::Secondary, "Copy report"));
+        if copy.clicked() {
             ui.ctx()
                 .copy_text(format!("{}\n\n{body}", draft.summary.trim()));
             draft.copied_until = now + COPIED_SECS;
@@ -178,13 +205,11 @@ fn actions(ui: &mut Ui, draft: &mut Draft) -> egui::Response {
         if draft.copied_until > now {
             w::muted(ui, "Copied");
         }
-        review
+        copy
     });
-    ui.horizontal_wrapped(|ui| {
-        ui.hyperlink_to("View existing issues", ISSUES);
-        w::muted(ui, "·");
-        ui.hyperlink_to("Open blank form", NEW_ISSUE);
-    });
+    ui.add(
+        egui::Hyperlink::from_label_and_url("View public reports", REPORTS).open_in_new_tab(true),
+    );
     response.inner
 }
 
@@ -202,6 +227,7 @@ pub(super) fn window(
     if !overlays.report {
         return Ok(());
     }
+    draft.poll();
     let ctx = contexts.ctx_mut()?.clone();
     if !theme::fonts_ready(&ctx) {
         return Ok(());
@@ -221,7 +247,11 @@ pub(super) fn window(
         egui::ScrollArea::vertical()
             .max_height((ctx.content_rect().height() - 210.).max(90.))
             .auto_shrink([false, true])
-            .show(ui, |ui| fields(ui, &mut draft));
+            .show(ui, |ui| {
+                ui.add_enabled_ui(!matches!(draft.status, Status::Sending(_)), |ui| {
+                    fields(ui, &mut draft);
+                });
+            });
         w::divider_h(ui);
         actions(ui, &mut draft);
     });
@@ -237,46 +267,76 @@ mod tests {
     use super::*;
 
     #[test]
-    fn title_and_body_are_separate_utf8_parameters() {
-        let (url, copy) = issue_link(" Żółć &labels=bug ", "#1\nA+B? 100%");
-        assert!(!copy);
-        assert_eq!(
-            url,
-            format!(
-                "{NEW_ISSUE}?title=%C5%BB%C3%B3%C5%82%C4%87%20%26labels%3Dbug&body=%231%0AA%2BB%3F%20100%25"
-            )
-        );
-    }
-
-    #[test]
-    fn only_typed_sections_and_public_build_label_are_included() {
+    fn sends_only_typed_sections_and_the_visible_build_label() {
         let draft = Draft {
+            summary: " Żółć & #1 ".into(),
             actual: "  Flicker  ".into(),
             steps: "  ".into(),
-            expected: "Stable".into(),
+            expected: "Stable \"display\"".into(),
             ..default()
         };
+        let payload = draft.payload(&draft.body());
         assert_eq!(
-            draft.body(),
-            format!(
-                "## What happened\n\nFlicker\n\n## Expected result\n\nStable\n\n---\n\n{}",
-                build_label()
-            )
+            serde_json::from_str::<serde_json::Value>(&payload).unwrap(),
+            serde_json::json!({
+                "title": "Żółć & #1",
+                "description": format!("Flicker\n\nExpected result\nStable \"display\"\n\n{}", build_label())
+            })
         );
     }
 
     #[test]
-    fn long_encoded_report_keeps_title_in_browser_and_full_description_on_clipboard() {
+    fn requires_both_fields_and_counts_unicode_including_extra_sections() {
+        let mut draft = Draft {
+            summary: " ".into(),
+            actual: "Details".into(),
+            steps: "Roll left".into(),
+            ..default()
+        };
+        assert!(draft.blocked(123).is_some());
+        draft.summary = "🪐".repeat(MAX_SUMMARY);
+        draft.actual = " ".into();
+        assert!(draft.blocked(123).is_some());
+        draft.actual = "ą".repeat(MAX_DESCRIPTION - draft.body().chars().count());
+        assert!(draft.blocked(draft.body().chars().count()).is_none());
+        draft.actual.push('ą');
+        assert!(draft.blocked(draft.body().chars().count()).is_some());
+    }
+
+    #[test]
+    fn blocks_double_submit_and_clears_the_draft_only_after_confirmation() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut draft = Draft {
+            summary: "Bug".into(),
+            actual: "Description".into(),
+            status: Status::Sending(rx),
+            ..default()
+        };
+        draft.poll();
+        assert!(draft.blocked(100).is_some());
+        drop(tx);
+        draft.poll();
+        assert!(matches!(draft.status, Status::Done(Err(_))));
+        assert_eq!(draft.actual, "Description");
+        assert!(draft.blocked(100).is_none());
+        let (tx, rx) = std::sync::mpsc::channel();
+        draft.status = Status::Sending(rx);
+        tx.send(Ok(123)).unwrap();
+        draft.poll();
+        assert!(matches!(draft.status, Status::Done(Ok(123))));
+        assert!(draft.actual.is_empty() && draft.summary.is_empty());
+        assert!(draft.blocked(100).is_some());
+    }
+
+    #[test]
+    fn copying_an_oversized_report_preserves_the_full_text_without_opening_a_browser() {
         let mut draft = Draft {
             summary: "🪐".repeat(MAX_SUMMARY),
-            actual: "ą".repeat(200),
+            actual: "ą".repeat(MAX_DESCRIPTION),
             steps: "Step one\nStep two".into(),
             ..default()
         };
-        let body = draft.body();
-        let (url, copy) = issue_link(&draft.summary, &body);
-        assert!(copy && url.len() <= MAX_URL);
-        assert_eq!(url, format!("{NEW_ISSUE}?title={}", encode(&draft.summary)));
+        let expected = format!("{}\n\n{}", draft.summary, draft.body());
         let ctx = egui::Context::default();
         theme::apply(&ctx, true, None);
         let mut frame = |events| {
@@ -308,9 +368,8 @@ mod tests {
                 .is_empty()
         );
         let commands = frame(vec![click(false)]).1;
-        assert!(matches!(commands.as_slice(),
-            [egui::OutputCommand::CopyText(text), egui::OutputCommand::OpenUrl(link)]
-            if text == &body && link.url == url
-        ));
+        assert!(
+            matches!(commands.as_slice(), [egui::OutputCommand::CopyText(text)] if text == &expected)
+        );
     }
 }

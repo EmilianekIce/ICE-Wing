@@ -368,7 +368,7 @@ pub struct Frame {
 }
 
 impl Frame {
-    fn current_step(&self) -> Option<&Step> {
+    pub(super) fn current_step(&self) -> Option<&Step> {
         self.steps
             .get(usize::from(self.pc).checked_sub(self.cost.len())?)
     }

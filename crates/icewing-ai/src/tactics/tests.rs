@@ -545,6 +545,42 @@ fn activate(foe: Pose, bar: &[ActionKind]) -> GameState {
 }
 
 #[test]
+fn bot_uses_the_free_tallon_position_when_the_middle_overlaps() {
+    use icewing_core::geometry::{Direction, ManeuverExtra, RollOffset};
+    let m = Maneuver::turn(Direction::Right, 3).with_extra(ManeuverExtra::Talon);
+    let mut st = GameState::new(Default::default());
+    squad(&mut st, ME, &[Pose::default()], &[m]);
+    squad(
+        &mut st,
+        FOE,
+        &[Pose::new(110_000, 148_000, 180_000)],
+        &[ONE],
+    );
+    st.phase = Phase::Activation;
+    st.first_player = Some(ME);
+    st.round = 1;
+    st.dials.insert(
+        1,
+        Dial {
+            owner: ME,
+            commit: [1; 32],
+            revealed: Some(m),
+            executed: false,
+            shown: None,
+        },
+    );
+    let mut bot = crate::Pilot::new(Level::Pilot, vec![]);
+    let action = Action::ExecuteTallon {
+        ship: 1,
+        offset: RollOffset::Forward,
+    };
+    assert_eq!(bot.decide(&st, ME), Some(Decision::Play(action.clone())));
+    rules::validate_live(&st, ME, &action).unwrap();
+    apply(&mut st, ME, &action).unwrap();
+    assert_eq!(st.ships[&1].pose, Pose::new(110_000, 100_000, 180_000));
+}
+
+#[test]
 fn repositions_into_arc_and_explicitly_skips_when_stressed() {
     let mut st = activate(
         Pose::new(145_000, 155_000, 0),

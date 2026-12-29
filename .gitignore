@@ -3,6 +3,8 @@
 /pack/
 /packs/
 /dist/
+.wrangler/
+.dev.vars*
 *.icesave
 *.iceplayers
 *.icesecret

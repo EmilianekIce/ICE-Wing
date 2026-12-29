@@ -94,6 +94,12 @@ def stage_landing(out, media_root=None):
     page = (landing / "index.html").read_text("utf-8")
     root = media_root if media_root is not None else launcher_pack(out)
     (out / "index.html").write_bytes(page.replace('data-pack=""', f'data-pack="{root}"').encode("utf-8"))
+    shutil.copyfile(HERE / "bugs/index.html", out / "bugs.html")
+    for name in ("bugs.js", "bugs.css"):
+        shutil.copyfile(HERE / "bugs" / name, about / name)
+    # Keep every game, pack and presentation request on static Pages hosting.
+    routes = {"version": 1, "include": ["/api/bugs"], "exclude": []}
+    (out / "_routes.json").write_text(json.dumps(routes) + "\n", encoding="utf-8", newline="\n")
 
 
 def stage_headers(out):

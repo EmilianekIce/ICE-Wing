@@ -268,6 +268,8 @@ pub enum Step {
     Guest(Box<Step>),
     /// Wybór statku gry (jak klik w statek): konsola statku pokazuje go.
     OpenMenu(ObjectId),
+    /// Czekaj na wybór statku i otwartą zakładkę, bez zmieniania ich w skrypcie.
+    WaitConsole(ObjectId, String),
     /// Zdejmuje wybór statku (konsola znika).
     CloseMenu,
     /// Zakładka `More` konsoli z sekcjami `All moves` i `Other maneuver` rozwiniętymi albo
@@ -681,6 +683,7 @@ enum Outcome {
 /// Otoczenie kroku gry: wybór statku, dane kart, okna.
 struct Ctx<'a> {
     select: &'a mut SelectGameShip,
+    selected: Option<ObjectId>,
     pack: &'a Pack,
     import: &'a mut ImportState,
     cards: &'a mut CardsUi,
@@ -803,6 +806,25 @@ fn exec(
         Step::OpenMenu(id) => {
             cx.select.0 = Some(*id);
             return Ok(Outcome::Done);
+        }
+        Step::WaitConsole(id, name) => {
+            if !cx.echo {
+                return Err("WaitConsole requires a local player".into());
+            }
+            let tab =
+                Tab::parse(name).ok_or_else(|| format!("WaitConsole: unknown tab '{name}'"))?;
+            return Ok(
+                if cx.selected == Some(*id)
+                    && cx.select.0.is_none()
+                    && !cx.console.collapsed
+                    && cx.console.tab_request.is_none()
+                    && cx.console.tab == tab
+                {
+                    Outcome::Done
+                } else {
+                    Outcome::Wait
+                },
+            );
         }
         Step::CloseMenu => {
             cx.console.deselect = true;
@@ -1551,7 +1573,7 @@ fn own_ship<'a>(
 fn run_game_steps(
     runner: Option<ResMut<ScriptRunner>>,
     mut game: ResMut<Game>,
-    mut select: ResMut<SelectGameShip>,
+    (mut select, selected): (ResMut<SelectGameShip>, Res<crate::ui2::selection::Selected>),
     pack: Res<Pack>,
     mut import: ResMut<ImportState>,
     mut cards: ResMut<CardsUi>,
@@ -1666,6 +1688,7 @@ fn run_game_steps(
                 | Step::ShipPeek(_)
                 | Step::CardScroll(_)
                 | Step::OpenMenu(_)
+                | Step::WaitConsole(..)
                 | Step::CloseMenu
                 | Step::ExpandMenu { .. }
                 | Step::ConsoleTab(_)
@@ -1817,6 +1840,7 @@ fn run_game_steps(
                 let dir = r.dir.clone();
                 let mut cx = Ctx {
                     select: &mut select,
+                    selected: selected.ship(),
                     pack: &pack,
                     import: &mut import,
                     cards: &mut cards,

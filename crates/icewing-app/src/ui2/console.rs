@@ -273,6 +273,7 @@ pub struct ConsoleState {
     pub(super) action_menu: Option<std::sync::Arc<super::action_bar::ActionMenu>>,
     /// Zadeklarowana akcja scenariusza czeka na wybór celu, niezależnie od zakładki.
     pub(super) scenario: Option<(icewing_core::state::GameId, u16, ObjectId)>,
+    pub(super) tallon: Option<super::dial::TallonChoice>,
     /// Polecenia konsoli z tej klatki (tarcza, atak, anulowanie).
     pub keys: Vec<UiCmd>,
     pub(crate) ability: super::ability::Picking,
@@ -532,7 +533,7 @@ pub struct ConsolePlugin;
 // i pierwszego pomiaru odrzucamy też ewentualne kliknięcie w panel pod spodem.
 // Po wskazaniu celu scenario_choice od razu zdejmuje tę blokadę.
 fn guard_scenario(cs: Res<ConsoleState>, mut inbox: ResMut<GameInbox>) {
-    if cs.scenario.is_some() {
+    if cs.scenario.is_some() || cs.tallon.is_some() {
         inbox.0.retain(|cmd| match cmd {
             GameCmd::Propose(a) => matches!(a, Action::Chat { .. }),
             GameCmd::Roll(_)
@@ -649,6 +650,7 @@ pub fn console_ui(world: &mut World) {
     });
     let Some(sc) = with_ctx(world, |cx| {
         super::action_bar::scenario_choice(&ctx, cx);
+        super::dial::tallon_choice(&ctx, cx);
         super::ability::show(&ctx, cx, &dice, layout.center);
         target_overlap(&ctx, cx);
         let selection = prepare(cx, selected, pending_select);

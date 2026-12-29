@@ -1,0 +1,7 @@
+// Pierwszy etap test-solo-next.ps1. Prawidłowy zapis przed rozstawieniem
+// bez tajnych tarcz, przygotowany w profilu przeznaczonym tylko do próby.
+(host: true, bot: true, steps: [
+    LiveRules(true),
+    Squad("mission-overlap.json"), Guest(Squad("solo-empire.json")), WaitShips(8),
+    WaitSeq(2), PrintHash,
+])

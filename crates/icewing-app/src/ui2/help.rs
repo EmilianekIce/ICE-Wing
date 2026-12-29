@@ -20,6 +20,7 @@ pub fn describe(cmd: UiCmd) -> &'static str {
         UiCmd::CycleOwn(_) => t::KEY_NEXT_SHIP,
         UiCmd::Primary => t::KEY_PRIMARY,
         UiCmd::NextPhase => t::KEY_NEXT_PHASE,
+        UiCmd::SoloNext => "Allow one bot action (Next button)",
         UiCmd::ArmAttack => t::KEY_ATTACK,
         UiCmd::Cancel => t::KEY_CANCEL,
         UiCmd::Undo => t::KEY_UNDO,
@@ -153,6 +154,10 @@ mod tests {
         );
         assert!(rows.iter().any(|r| r.0 == "F1" && r.1 == t::KEY_HELP));
         assert!(rows.iter().any(|r| r.0 == "F" && r.1 == t::KEY_FOCUS));
+        assert!(
+            rows.iter()
+                .any(|r| r.0 == "N" && r.1 == describe(UiCmd::SoloNext))
+        );
         assert!(!rows.iter().any(|r| r.0 == "NumpadEnter"));
         // Każde polecenie z tabeli ma wiersz.
         for b in hotkeys::BINDINGS {

@@ -635,13 +635,24 @@ fn deploy_menu(ui: &mut Ui, st: &GameState, id: u32, out: &mut Vec<GameCmd>) {
                         t::maneuver_name(&maneuver),
                         t::difficulty_name(item.difficulty)
                     );
-                    if ui.button(label).clicked() {
+                    let mut deploy = |ui: &mut Ui, maneuver| {
                         out.push(GameCmd::Propose(Action::Deploy {
                             ship: id,
                             rear,
                             maneuver,
                         }));
                         ui.close();
+                    };
+                    if maneuver.tallon_offset().is_some() {
+                        ui.menu_button(label, |ui| {
+                            for (offset, _, name) in super::action_bar::ALIGNMENTS {
+                                if ui.button(name).clicked() {
+                                    deploy(ui, maneuver.with_tallon_offset(offset));
+                                }
+                            }
+                        });
+                    } else if ui.button(label).clicked() {
+                        deploy(ui, maneuver);
                     }
                 }
             });
@@ -1168,8 +1179,12 @@ fn bot_step(
         Prompt::Manual => (Kind::Primary, "Next".to_owned()),
         Prompt::Timed(left) => (Kind::Secondary, format!("Bot · {:.1} s", left.max(0.1))),
     };
+    let mut next = button(kind, &label).min_width(94.);
+    if prompt == Prompt::Manual {
+        next = next.key(super::hotkeys::SOLO_NEXT_KEY);
+    }
     if ui
-        .add(button(kind, &label).min_width(94.))
+        .add(next)
         .on_hover_text("Allow one bot action now. You can change the pace in Settings → Solo play.")
         .clicked()
     {
@@ -1517,6 +1532,9 @@ mod tests {
                 },
             );
             output.textures_delta.clear();
+            assert!(output.shapes.iter().any(|s| {
+                matches!(&s.shape, egui::Shape::Text(txt) if txt.galley.text() == "N")
+            }));
             let pos = output
                 .shapes
                 .iter()

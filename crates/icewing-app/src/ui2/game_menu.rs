@@ -273,6 +273,16 @@ pub fn overlay_keys(
         UiCmd::Cancel => {
             !overlays.esc(&mut import, menu_allowed) && !overlays.cancel_placement(&mut measure)
         }
+        UiCmd::SoloNext => {
+            !overlays.report
+                && !overlays.menu
+                && !overlays.settings
+                && !overlays.help
+                && !overlays.watch
+                && !overlays.mission
+                && !overlays.obstacles
+                && cards.menu.is_none()
+        }
         _ => !overlays.report,
     });
 }
@@ -894,6 +904,41 @@ mod tests {
         assert!(app.world().resource::<CardsUi>().pinned_lost.is_none());
         assert!(app.world().resource::<UiCmds>().0.is_empty());
         assert!(!app.world().resource::<Overlays>().menu);
+    }
+
+    #[test]
+    fn solo_next_cannot_advance_the_bot_behind_an_overlay() {
+        let mut app = App::new();
+        app.init_resource::<Overlays>()
+            .init_resource::<CardsUi>()
+            .init_resource::<Game>()
+            .init_resource::<Measure>()
+            .init_resource::<Selected>()
+            .init_resource::<ImportState>()
+            .init_resource::<UiCmds>()
+            .add_systems(Update, overlay_keys);
+        for name in [
+            "menu",
+            "settings",
+            "controls",
+            "tutorial",
+            "report",
+            "watch",
+            "mission",
+            "obstacles",
+            "none",
+        ] {
+            let mut overlays = app.world_mut().resource_mut::<Overlays>();
+            overlays.open_named("none").unwrap();
+            overlays.open_named(name).unwrap();
+            app.world_mut().resource_mut::<UiCmds>().0 = vec![UiCmd::SoloNext];
+            app.update();
+            assert_eq!(
+                app.world().resource::<UiCmds>().0.is_empty(),
+                name != "none",
+                "{name}"
+            );
+        }
     }
 
     #[test]

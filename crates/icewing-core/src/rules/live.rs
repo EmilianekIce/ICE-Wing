@@ -7,7 +7,7 @@
 //! możliwe. Przy zwykłej grze sekwencer sprawdza każdą intencję obu stron.
 
 use super::{RuleError, ability, activation};
-use crate::ability::{Ev, When, Window};
+use crate::ability::{ActionFilter, Ev, ShipRef, Step, When, Window};
 use crate::action::{ActionError, ShipAction};
 use crate::geometry::{ActionMove, ObjectId};
 use crate::squad::Difficulty;
@@ -24,12 +24,46 @@ fn last_action(st: &GameState) -> Option<&ability::Moment> {
         .filter(|m| m.ev == Ev::ActionPerformed)
 }
 
+fn open_coordinate(st: &GameState) -> Option<(ObjectId, ObjectId)> {
+    let m = last_action(st)?;
+    let target = m.other?;
+    (matches!(m.action, Some((ActionKind::Coordinate, _)))
+        && !ability::steps_action::coordinate_handled(st, m))
+    .then_some((m.subject, target))
+}
+
 pub(super) fn coordinated(st: &GameState, ship: ObjectId) -> bool {
-    last_action(st).is_some_and(|m| {
-        m.other == Some(ship)
-            && matches!(m.action, Some((ActionKind::Coordinate, _)))
-            && !ability::steps_action::coordinate_handled(st, m)
-    })
+    open_coordinate(st).is_some_and(|(_, target)| target == ship)
+}
+
+/// Nadawca i bieżący odbiorca koordynacji. Przy zwykłej akcji decyduje
+/// ostatnie zdarzenie, przy kartach (m.in. Squad Leader, Hux, Hondo)
+/// sam przebieg wskazuje, który statek ma teraz wybrać akcję.
+pub fn coordinate_action(st: &GameState) -> Option<(ObjectId, ObjectId)> {
+    let Some(f) = st.abilities.runs.last() else {
+        return open_coordinate(st);
+    };
+    let (_, Wait::Action { ship, .. }) = f.wait.as_ref()? else {
+        return None;
+    };
+    let coordinate = match f.current_step()? {
+        Step::Perform {
+            action: ActionKind::Coordinate,
+            ..
+        }
+        | Step::GrantAction {
+            filter: ActionFilter::GroupCoordinate,
+            ..
+        } => true,
+        Step::GrantAction {
+            who: ShipRef::EvOther,
+            ..
+        } => {
+            matches!(f.ctx.action, Some((ActionKind::Coordinate, _)))
+        }
+        _ => false,
+    };
+    coordinate.then_some((f.src.ship, *ship))
 }
 
 /// Koordynacja albo druga część akcji łączonej mogą przypaść poza kolejką
@@ -80,9 +114,9 @@ fn activation_order(st: &GameState, action: &Action) -> Result<(), RuleError> {
         return Ok(());
     };
     let blocked = match *action {
-        Action::DialReveal { ship: id, .. } | Action::ExecuteManeuver { ship: id, .. } => {
-            id != ship
-        }
+        Action::DialReveal { ship: id, .. }
+        | Action::ExecuteTallon { ship: id, .. }
+        | Action::ExecuteManeuver { ship: id, .. } => id != ship,
         Action::NextPhase | Action::Jettison { .. } => true,
         Action::UseCardAbility {
             ship: id,
@@ -359,17 +393,21 @@ pub(crate) fn validate_live_entry(
                 return Err(RuleError::DialRequired.into());
             }
         }
-        Action::ExecuteManeuver { ship, maneuver } => {
+        Action::ExecuteManeuver { ship, .. } | Action::ExecuteTallon { ship, .. } => {
             owned(st, actor, ship)?;
             if st.phase != Phase::Activation {
                 return Err(RuleError::WrongPhase.into());
             }
-            if st.ships[&ship].activated
-                || !st
-                    .dials
-                    .get(&ship)
-                    .is_some_and(|d| d.revealed == Some(maneuver) && !d.executed)
-            {
+            let revealed = st
+                .dials
+                .get(&ship)
+                .filter(|d| !d.executed)
+                .and_then(|d| d.revealed);
+            let matches = match *action {
+                Action::ExecuteManeuver { maneuver, .. } => revealed == Some(maneuver),
+                _ => super::tallon_run(st, ship).is_some(),
+            };
+            if st.ships[&ship].activated || !matches {
                 return Err(RuleError::DialRequired.into());
             }
         }
@@ -426,8 +464,10 @@ pub(crate) fn validate_live_entry(
         _ => {}
     }
     if let Some((ship, _)) = st.abilities.waiting()
-        && (matches!(action, Action::ExecuteManeuver { .. } | Action::Pass { .. })
-            || matches!(action, Action::DialReveal {ship: s, ..} if !st.abilities.showing_dial(*s))
+        && (matches!(
+            action,
+            Action::ExecuteManeuver { .. } | Action::ExecuteTallon { .. } | Action::Pass { .. }
+        ) || matches!(action, Action::DialReveal {ship: s, ..} if !st.abilities.showing_dial(*s))
             || matches!(action, Action::Engage {ship: s,..} | Action::EngageObstructed {ship: s,..}
                 if ability::attack_grant(st, *s).is_none()))
     {

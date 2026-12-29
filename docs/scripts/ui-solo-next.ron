@@ -1,0 +1,22 @@
+// Uruchamiaj przez test-solo-next.ps1. Cztery statki bota o inicjatywie 5
+// pasują przed eskortą gracza. Poza zasięgiem ataku nie ma żadnych rzutów.
+(steps: [
+    Setting("bot_manual", "true"), WaitSeq(2), LiveRules(false), Sleep(350),
+    Act(SetPose(object: 1, pose: (x: -80000, y: -320000, heading: 0))),
+    Act(SetPose(object: 2, pose: (x: 80000, y: -320000, heading: 0))),
+    Guest(Act(SetPose(object: 3, pose: (x: -300000, y: 320000, heading: 180000)))),
+    Guest(Act(SetPose(object: 4, pose: (x: -180000, y: 320000, heading: 180000)))),
+    Guest(Act(SetPose(object: 5, pose: (x: -60000, y: 320000, heading: 180000)))),
+    Guest(Act(SetPose(object: 6, pose: (x: 60000, y: 320000, heading: 180000)))),
+    Guest(Act(SetPose(object: 7, pose: (x: 180000, y: 320000, heading: 180000)))),
+    Guest(Act(SetPose(object: 8, pose: (x: 300000, y: 320000, heading: 180000)))),
+    Act(SetPhase(phase: Engagement, round: 1)), LiveRules(true),
+    WaitSeq(11), Sleep(800), PrintHash,
+    // Gracz ma czas na reakcję. N w czasie pauzy nie może sterować botem
+    // ani zostać w kolejce po wznowieniu.
+    PauseClock(true), Sleep(250), Key("N"), Sleep(250), PrintHash,
+    PauseClock(false), Sleep(800), PrintHash,
+    // Każde naciśnięcie daje dokładnie jeden wpis, potem Next wraca.
+    Key("N"), WaitSeq(12), Sleep(800), PrintHash,
+    Key("N"), WaitSeq(13), Sleep(800), PrintHash,
+])

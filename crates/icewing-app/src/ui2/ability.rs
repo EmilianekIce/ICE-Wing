@@ -746,14 +746,13 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
                                 choose(ui, "Skip bonus attack", Input::Done);
                             }
                             Wait::Action { ship, kinds, .. }
-                                if f.ctx.ev_other == Some(*ship)
-                                    && matches!(f.ctx.action, Some((icewing_core::state::ActionKind::Coordinate, _))) =>
+                                if icewing_core::rules::coordinate_action(st).is_some() =>
                             {
                                 ui.label(t::ship_label(st, *ship));
                                 if kinds.as_ref().is_some_and(Vec::is_empty) {
                                     ui.label("The ships have no actions in common.");
                                 } else {
-                                    ui.label("Select this ship and choose an action under Fly → Actions.");
+                                    ui.label("Choose a coordinated action under Fly → Actions.");
                                 }
                                 choose(ui, "Skip coordinated action", Input::Done);
                             }

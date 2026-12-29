@@ -18,9 +18,9 @@ Solo play is available from ICE-Wing 0.7.0. Version 0.8.0 adds Master, the expan
 
 ## Time to use a card
 
-Open **Bot pace** before a game or **Settings → Solo play** during play. The choice is saved in your local profile.
+**Bot pace** is always visible below the difficulty setting before a game. During play, go to **Settings → Solo play**. The choice is saved in your local profile.
 
-- **Next button** waits for **Next** in the top bar. Play your card first, resolve any prompts, then let the opponent take one step. A click applies only to the current position. This is the best setting for practicing narrow timing windows.
+- **Next button** waits for you to click **Next** in the top bar or press **N**. Play your card first, resolve any prompts, then let the opponent take one step. Each press applies only to the current position. The shortcut is inactive while typing or while the clock is paused.
 - **Timed** waits 0.5–30 seconds per step. The default is 2.5 seconds. Click the countdown to continue early. The timer waits for movement and dice animations and restarts after a card menu closes or an action changes the position.
 
 The pause is the same whether or not you have a playable card. It does not extend the legal window once the game advances. Hidden dial commitments, roster obstacle selection, phase confirmations and the session's roll protocol run automatically. Both sides still have to confirm each phase. **Next** controls the opponent only. Pause the match clock separately if needed. The tutorial uses its own timing.

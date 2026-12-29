@@ -10,6 +10,6 @@
     Dial(ship: 1, code: "s2"), Reveal(ship: 1), Move(ship: 1, code: "s2"),
     OpenMenu(1), ArmAction(ship: 1, action: Coordinate),
     ExpectToken(ship: 1, token: Stress, count: 1),
-    ExpectOverlay("none"),
+    ExpectOverlay("none"), WaitConsole(1, "Fly"),
     PrintHash,
 ])
