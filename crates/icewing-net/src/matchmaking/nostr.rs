@@ -26,7 +26,7 @@ pub(super) async fn run(topic: String, me: Advert, tx: Sender<Discovery>) {
 }
 
 pub(super) async fn run_relay(url: &str, topic: &str, me: Advert, tx: &Sender<Discovery>) {
-    let Ok(key) = SigningKey::from_bytes(&crate::random_bytes::<32>()) else {
+    let Ok(key) = SigningKey::from_slice(&crate::random_bytes::<32>()) else {
         return;
     };
     let mut delay = 5u64;
@@ -161,9 +161,7 @@ impl Event {
             sig: String::new(),
         };
         let digest = event.digest();
-        let signature = key
-            .sign_prehash_with_aux_rand(&digest, &crate::random_bytes())
-            .ok()?;
+        let signature = key.sign_raw(&digest, &crate::random_bytes()).ok()?;
         event.id = HEXLOWER.encode(&digest);
         event.sig = HEXLOWER.encode(&signature.to_bytes());
         Some(event)
@@ -184,14 +182,14 @@ impl Event {
         if self.id != HEXLOWER.encode(&digest) {
             return None;
         }
-        // k256 0.13 expects exactly 32 and 64 bytes even for fallible decoders.
+        // Check the fixed wire lengths before passing the fields to the verifier.
         let public: [u8; 32] = HEXLOWER
             .decode(self.pubkey.as_bytes())
             .ok()?
             .try_into()
             .ok()?;
         let signature: [u8; 64] = HEXLOWER.decode(self.sig.as_bytes()).ok()?.try_into().ok()?;
-        let key = VerifyingKey::from_bytes(&public).ok()?;
+        let key = VerifyingKey::from_slice(&public).ok()?;
         key.verify_raw(&digest, &Signature::try_from(signature.as_slice()).ok()?)
             .ok()?;
         Some(Advert {
@@ -307,7 +305,7 @@ mod tests {
             id: iroh::SecretKey::from_bytes(&[3; 32]).public(),
             kind,
         };
-        let key = SigningKey::from_bytes(&[5; 32]).unwrap();
+        let key = SigningKey::from_slice(&[5; 32]).unwrap();
         (me, Event::signed(&key, "queue", me, 1000).unwrap())
     }
 
