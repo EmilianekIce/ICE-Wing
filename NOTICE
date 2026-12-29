@@ -35,6 +35,9 @@ licenses and notices in LICENSES/Rust-dependencies.txt.
 
 Game data and media
 
+The three start menu images were rendered in Blender using the ship
+models, textures and playmats from the X-Wing mod for Tabletop Simulator.
+
 The following credits apply to ICE-Wing data packs distributed with
 the portable and web editions. See docs/third-party-assets.md
 for the contents of the bundled pack, sources and licensing limits.

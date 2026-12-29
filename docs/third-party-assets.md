@@ -1,14 +1,22 @@
 # Third-party assets in ICE-Wing
 
-ICE-Wing is an unofficial fan project. The pack for ICE-Wing 0.5.0 (protocol 32) includes card images, ship models, playmats, tokens and other materials from the projects listed below. The portable edition embeds the pack in the game executable. The web edition downloads assets from the same pack as needed. The source manifest and media index in the extracted desktop bundle are `pack/manifest.json` and `pack/media/index.json`.
+ICE-Wing is an unofficial fan project. The pack for ICE-Wing 0.7.0 (protocol 33) includes card images, ship models, playmats, tokens and other materials from the projects listed below. The portable edition embeds the pack in the game executable. The web edition downloads assets from the same pack as needed. The source manifest and media index in the extracted desktop bundle are `pack/manifest.json` and `pack/media/index.json`.
 
 **License scope.** [GPL-3.0-only](../LICENSE) covers the ICE-Wing code. The rights to the Star Wars brand, the X-Wing game, illustrations, card text, symbols, ship designs and models remain with their respective owners, including Lucasfilm Ltd., Disney, Fantasy Flight Games, Atomic Mass Games and the individual creators. This project operates independently of those parties.
 
 **We found no explicit permission in the available materials to redistribute all of the artwork, card text and models.** We also found no license for the version of the points tables used here. This list of sources documents where the files came from. Crediting the creators alone does not grant permission to redistribute their work.
 
+## Start menu
+
+The desktop and browser menus share [three 1200 × 1520 renders](../crates/icewing-app/assets/menu). The scenes were rendered in Blender with the same models, textures and mats as the game. The public match uses two T-65s above Blue Planet Moons, the invitation panel shows two TIE/ln fighters at Bespin Sunrise, and the bot panel uses a Vulture-class fighter against Purple Star Nebula. These source materials come from the Tabletop Simulator mod listed below. The same licensing limitations apply to the menu artwork.
+
+## Special Operatives card images
+
+The 0.7.0 pack adds 42 JPEG files from the color edition of [Special Ops Cards](https://www.xwing.life/content), released by the X-Wing Alliance on December 20, 2026. They show 23 pilots, including all five Resistance Racers, and 18 upgrades, including both faces of Power Diverted. The [offline import script](scripts/special_ops/import_cards.py) renders each card at 200 dpi from the supplied PDF. The source PDF and images remain outside the code repository. The same redistribution caveat applies to these images.
+
 ## Artwork and models
 
-The pack's `media` directory contains 2,740 asset files and one index. The counts below refer to files, including alternate artwork, card backs and textures. A single card or ship may have several files.
+The pack's `media` directory contains 2,782 asset files and one index. The counts below refer to files, including alternate artwork, card backs and textures. A single card or ship may have several files.
 
 | Source | Materials used | Files |
 |---|---|---:|
@@ -16,6 +24,7 @@ The pack's `media` directory contains 2,740 asset files and one index. The count
 | [Project Goldenrod, SogeMoge, branch 2.0-legacy](https://github.com/SogeMoge/x-wing2.0-project-goldenrod/tree/2.0-legacy/src/images/En) | 89 pilot images and 11 upgrade images | 100 |
 | [X-Wing mod for Tabletop Simulator, JohnnyCheese and contributors](https://github.com/JohnnyCheese/TTS_X-Wing2.0/tree/8a0fccbc6a804ae700951b9fcce958cf5926e290/assets) | Ships, textures and silhouette icons (562), dials and maneuvers (311), obstacles (167), tokens (141), bases and pegs (94), dice (31), playmats and tiles (29), bombs (12) | 1347 |
 | [X-Wing Miniatures Font](https://github.com/geordanr/xwing-miniatures-font) via the mod | Fonts for symbols and ship silhouettes | 2 |
+| [X-Wing Alliance Special Ops Cards](https://www.xwing.life/content) | 23 pilot and 19 upgrade images | 42 |
 | [ICE-Wing Special Operatives scripts](scripts/special_ops/build.py) | 8 ship models, 8 textures, 8 files locating engines and weapons, 9 silhouettes | 33 |
 
 We attributed the Goldenrod images by comparing the filenames in both sources with this pack's index. The manifest lists the Goldenrod branches without revision numbers. We saved 760 card images as PNG and 598 as JPEG. We reduced the size of some images. Conversion to JPEG gave transparent corners a dark background. Legacy images supplement the artwork. XWA remains the active points set.
@@ -49,7 +58,7 @@ The four new engine cues combine original OpenAI Sound flybys with the project's
 
 ## Card data and rules
 
-| Source | Use in ICE-Wing 0.5.0 | Licensing information |
+| Source | Use in ICE-Wing 0.7.0 | Licensing information |
 |---|---|---|
 | [xwing-data2 3.9.1](https://github.com/xwingtmg/xwing-data2/tree/0dc446f936e8a3f586195e372e5c31d6a62b78d4) | Base data for ships, pilots, upgrades, conditions, factions and the damage deck | © 2018 Guido Kessels, [MIT](../LICENSES/xwing-data2-MIT.txt). The project's README separately identifies the rights holders for the game's text and images. |
 | [YASB 2.5](https://github.com/raithos/xwing/tree/59e296d4ebb67c1b3cd5425c896dbac9e23f0f7b) | A snapshot of `cards-common.coffee` and `cards-en.coffee` that updates the base data | © 2012 Geordan Rosario, [MIT](../LICENSES/YASB-MIT.txt). The original `LICENSE` file is also included alongside the snapshot. |

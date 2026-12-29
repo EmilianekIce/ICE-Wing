@@ -1,0 +1,473 @@
+const release = {"root": "pack-ad1a4f09ee64e405", "data": "cards-b1bd1dff2251b569.bin", "glue": "client-3b4dc5fe02f8a6bf.js", "game": "client-e039d098ec876d28.bin", "bytes": 20126189, "webgl2": {"glue": "client-afc0e271674bad4a.js", "game": "client-3a933942ff7679fe.bin", "bytes": 20922988}};
+// build.py inserts the content-addressed release descriptor above this module.
+const $ = id => document.getElementById(id);
+const launch = $("launch");
+const key = $("key");
+const quality = $("quality");
+quality.value = "";
+globalThis.icewingLaunchQuality = () => observer ? "" : quality.value;
+const navigation = launch.querySelector("nav");
+const graphics = $("graphics");
+const preferences = $("preferences");
+let section = "";
+globalThis.icewingLaunchSection = () => observer ? "" : section;
+
+function settings(open) {
+  preferences.hidden = !open;
+  graphics.setAttribute("aria-expanded", String(open));
+}
+graphics.onclick = () => settings(preferences.hidden);
+document.addEventListener("pointerdown", e => {
+  if (!preferences.contains(e.target) && !graphics.contains(e.target)) settings(false);
+});
+quality.onchange = () => {
+  settings(false);
+  $("play").focus();
+};
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !preferences.hidden) {
+    settings(false);
+    graphics.focus();
+  }
+});
+function hideMenu() {
+  key.hidden = navigation.hidden = true;
+  settings(false);
+}
+
+// A small hint for future visits. Only the game decodes saves and chooses which
+// file to resume. Never accept a path, invitation or game action from a URL.
+const marker = "icewing:resume:";
+globalThis.icewingMarkResume = (path, active) => {
+  if (observer || !/^profile\/saves\/host-[^/]+\.icesave$/.test(path)) return;
+  const id = marker + path.slice(0, -".icesave".length);
+  try {
+    if (active && localStorage.getItem("icewing:v1:" + path)) {
+      localStorage.setItem(id, "1");
+    } else {
+      localStorage.removeItem(id);
+    }
+  } catch { /* Optional, including when a full profile cannot store the hint. */ }
+};
+function hasResume() {
+  return Object.keys(localStorage).some(k => k.startsWith(marker + "profile/saves/host-") &&
+    localStorage.getItem("icewing:v1:" + k.slice(marker.length) + ".icesave"));
+}
+const progress = $("progress");
+const status = $("status");
+const retry = $("retry");
+const canvas = $("icewing");
+const origin = location.origin;
+const compat = new URLSearchParams(location.search).get("renderer") === "webgl2";
+const switchRenderer = $("renderer");
+if (compat) {
+  $("compat").href = switchRenderer.href = "./";
+  $("compat").textContent = switchRenderer.textContent = "Use automatic graphics selection";
+}
+const pointer = matchMedia("(any-pointer: fine)");
+let ready = false;
+let starting = false;
+let fatal = false;
+// Only an observer address can come from the URL. A local save always
+// requires the private MessagePort handshake with the game window below.
+const remote = location.hash.startsWith("#watch=");
+const popup = location.hash === "#observer" && !!window.opener;
+const observer = remote || popup;
+let mode = remote ? location.hash.slice(1) : "play";
+globalThis.icewingObserverLink = token => {
+  const url = new URL("./", location.href);
+  url.hash = "watch=" + token;
+  return url.href;
+};
+// Pasting a link into an already open launcher or another live view may
+// change only the fragment. Never reload an active player's game here.
+window.addEventListener("hashchange", () => {
+  if (remote || (!starting && !popup && location.hash.startsWith("#watch="))) location.reload();
+});
+let watcher;
+let observerPort;
+let parentPort;
+let code;
+let client;
+const packets = [];
+
+// winit sizes the drawing buffer from the canvas's CSS content box × DPR.
+// Scale its parent back to the viewport so pointer offsets and rendering use
+// the same coordinates. Preserve the aspect ratio, including on ultrawide screens.
+function configureResolution(software) {
+  const surface = canvas.parentElement;
+  let budget;
+  let displayHeight;
+  function resize() {
+    displayHeight = innerHeight * devicePixelRatio;
+    const pixels = innerWidth * innerHeight * devicePixelRatio ** 2;
+    const scale = pixels > budget ? Math.sqrt(budget / pixels) : 1;
+    surface.style.width = surface.style.height = scale === 1 ? "" : scale * 100 + "%";
+    surface.style.transform = scale === 1 ? "" : "scale(" + 1 / scale + ")";
+  }
+  globalThis.icewingSoftware = () => software;
+  globalThis.icewingDisplayHeight = () => displayHeight;
+  globalThis.icewingResolution = height => {
+    const next = height ? height * height * 16 / 9 : Infinity;
+    if (budget === next) return;
+    budget = next;
+    resize();
+  };
+  window.addEventListener("resize", resize);
+  // Moving the window to another display can change DPR alone.
+  function watchDpr() {
+    matchMedia("(resolution: " + devicePixelRatio + "dppx)").addEventListener("change", () => {
+      resize();
+      watchDpr();
+    }, { once: true });
+  }
+  watchDpr();
+  globalThis.icewingResolution(software ? (observer ? 450 : 720) : 1080);
+}
+
+function fail(message) {
+  fatal = true;
+  hideMenu();
+  progress.hidden = $("software").hidden = true;
+  launch.hidden = false;
+  status.textContent = message;
+  if (popup) {
+    status.textContent += " Close this window and reopen it from ICE-Wing.";
+    return;
+  }
+  retry.hidden = false;
+  $("desktop").hidden = remote;
+  switchRenderer.hidden = !compat && client !== release;
+}
+globalThis.icewingObserverError = message => fail(message);
+retry.onclick = () => location.reload();
+
+// Feature checks are a usability gate. No fingerprinting or stored device identity.
+function checkDevice() {
+  if (!isSecureContext) return "Open the game over HTTPS or localhost.";
+  if (!globalThis.WebAssembly || !globalThis.DecompressionStream)
+    return "This browser cannot load ICE-Wing. Please update your browser.";
+  if (remote) return;
+  if (/iPhone|iPod|Android.*Mobile|Windows Phone/i.test(navigator.userAgent))
+    return "Play on a computer or Chromebook with a keyboard and mouse or trackpad.";
+  if (!pointer.matches) return "Connect a mouse or trackpad and a keyboard to play.";
+  try {
+    localStorage.setItem("icewing:test", "1");
+    localStorage.removeItem("icewing:test");
+  } catch {
+    return "Allow site storage to keep your game saves and settings on this device.";
+  }
+}
+
+function prompt() {
+  if (starting || fatal) return;
+  const problem = checkDevice();
+  status.textContent = problem || "";
+  key.hidden = navigation.hidden = !!problem;
+  if (problem) settings(false);
+  $("resume").hidden = !!problem || !hasResume();
+  $("controls").textContent = problem ? "Keyboard & mouse or trackpad" : "Enter · Open game menu";
+}
+
+// Test a throwaway canvas. Bevy creates the context on the game canvas.
+function probeWebGL2() {
+  let gl;
+  try {
+    gl = document.createElement("canvas").getContext("webgl2");
+    if (!gl || gl.isContextLost()) return;
+    // Use this optional hint only for this decision. Never retain the device name.
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    const renderer = info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL);
+    if (!renderer) return "unknown";
+    return /swiftshader|llvmpipe|softpipe|swrast|software rasterizer|microsoft basic render driver|mesa offscreen/i.test(renderer)
+      ? "software" : "accelerated";
+  } catch {
+    // Privacy settings can disable the renderer hint on a working context.
+    if (gl) return "unknown";
+  } finally {
+    try { gl?.getExtension("WEBGL_lose_context")?.loseContext(); } catch {}
+  }
+}
+
+async function probeWebGPU() {
+  const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" });
+  if (!adapter) return;
+  const fallback = adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter;
+  // Some browsers can enumerate the GPU but cannot open the shader compiler
+  // or create a device. Catch that before committing to the WebGPU download.
+  if (!fallback) {
+    const device = await adapter.requestDevice();
+    device.destroy();
+  }
+  return { fallback };
+}
+
+async function selectClient() {
+  if (!compat) {
+    let timer;
+    try {
+      // Match Bevy's adapter preference. An enabled API can still return no adapter.
+      const adapter = await Promise.race([
+        probeWebGPU(),
+        new Promise(resolve => { timer = setTimeout(resolve, 8000); })
+      ]);
+      if (adapter) {
+        if (!adapter.fallback) return { client: release };
+        // WebGL 2 can still have hardware acceleration. Even with both on
+        // SwiftShader it has lower frame times during camera movement.
+        const gl = probeWebGL2();
+        if (gl && gl !== "unknown") return { client: release.webgl2, software: gl === "software" };
+        return { client: release, software: true };
+      }
+    } catch {
+      // Some browser/driver combinations reject the request instead of returning null.
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  const gl = probeWebGL2();
+  if (gl) return { client: release.webgl2, software: gl === "software" };
+}
+
+async function start(shared) {
+  if (fatal || starting) return;
+  const problem = checkDevice();
+  if (problem) return remote ? fail(problem) : prompt();
+  starting = true;
+  hideMenu();
+  progress.hidden = false;
+  status.textContent = "Checking graphics support…";
+  const selected = await selectClient();
+  if (!selected) {
+    return fail(compat
+      ? "This browser could not open a WebGL 2 context. Try automatic graphics selection or the desktop app."
+      : "This page could not access a WebGPU adapter or open a WebGL 2 context. Try another desktop browser or the desktop app.");
+  }
+  client = selected.client;
+  configureResolution(!!selected.software);
+  $("software").hidden = !selected.software;
+  switchRenderer.hidden = true;
+  canvas.dataset.renderer = client === release ? "webgpu" : "webgl2";
+  const backend = client === release ? "WebGPU" : "WebGL 2";
+  if (shared?.game === client.game && shared.data === release.data) code = shared.code;
+  let received = 0;
+  let previous = -1;
+  async function load(name, type) {
+    // Binaries and on-demand media live next to this module, one level above play/.
+    const response = await fetch(new URL(name, import.meta.url));
+    if (!response.ok) throw new Error("Could not load " + name + " (" + response.status + ")");
+    const count = new TransformStream({
+      transform(chunk, controller) {
+        received += chunk.byteLength;
+        const percent = Math.min(100, Math.floor(100 * received / client.bytes));
+        if (percent !== previous) {
+          progress.value = percent / 100;
+          status.textContent = percent < 100
+            ? "Loading ICE-Wing · " + backend + " · " + percent + "%"
+            : "Starting the 3D table…";
+          previous = percent;
+        }
+        controller.enqueue(chunk);
+      }
+    });
+    const data = response.body.pipeThrough(count).pipeThrough(new DecompressionStream("gzip"));
+    return new Response(data, { headers: { "Content-Type": type } });
+  }
+  // Start compiling while bytes arrive. Load only the metadata and the game rules
+  // synchronously required at startup. Bevy fetches the rest on demand.
+  const [module, parts] = await Promise.all([
+    import("./" + client.glue),
+    code || Promise.all([
+      WebAssembly.compileStreaming(load(client.game, "application/wasm")),
+      load(release.data, "application/octet-stream").then(r => r.arrayBuffer())
+    ])
+  ]);
+  const [wasm, data] = parts;
+  code = parts;
+  progress.value = 1;
+  status.textContent = "Starting the 3D table…";
+  const length = new DataView(data).getUint32(0, true);
+  const { index, media } = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, length)));
+  const files = new Set([...Object.keys(index), ...media]);
+  const offset = 4 + length;
+  Object.assign(globalThis, {
+    icewingRead(name) {
+      const row = index[name];
+      if (row) return new Uint8Array(data, offset + row[0], row[1]);
+    },
+    icewingExists: name => files.has(name),
+    icewingFiles: dir => Object.keys(index).filter(k => k.startsWith(dir + "/")).map(k => k.slice(dir.length + 1)),
+    icewingAssetRoot: () => new URL(release.root, import.meta.url).pathname,
+    icewingMode: () => mode,
+    icewingReady() {
+      if (fatal) return;
+      ready = true;
+      launch.hidden = true;
+      canvas.focus({ preventScroll: true });
+    }
+  });
+  if (!popup && client === release) {
+    // A driver may hang after adapter selection. Offer another path without
+    // interrupting a slow startup or starting a second instance on this canvas.
+    setTimeout(() => {
+      if (!ready && !fatal) switchRenderer.hidden = false;
+    }, 20000);
+  }
+  await module.default({ module_or_path: wasm });
+}
+
+function problem(error) {
+  if (fatal || /Using exceptions for control flow/.test(String(error))) return;
+  if (!remote) console.error(error);
+  if (!ready || error instanceof WebAssembly.RuntimeError)
+    fail("ICE-Wing could not " + (ready ? "continue" : "start") + ". Check the connection and graphics support, then retry.");
+}
+window.addEventListener("unhandledrejection", e => problem(e.reason));
+window.addEventListener("error", e => {
+  if (e.error instanceof WebAssembly.RuntimeError) problem(e.error);
+});
+canvas.addEventListener("webglcontextlost", () => fail("The browser lost its WebGL 2 context. Reopen the game to reconnect."));
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+canvas.addEventListener("wheel", e => e.preventDefault(), { passive: false });
+
+// Keep the browser's real clipboard events, which bevy_egui already receives
+// on document. A shortcut must never type the literal 'v' into an invite.
+let selectAll = false;
+window.addEventListener("keydown", e => {
+  if (!ready || e.isComposing || e.altKey || !(e.ctrlKey || e.metaKey)) return;
+  switch (e.code) {
+    case "KeyA":
+      selectAll = true;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      break;
+    case "KeyV": case "KeyX": case "KeyC":
+      e.stopImmediatePropagation();
+  }
+}, true);
+globalThis.icewingSelectAll = () => {
+  const requested = selectAll;
+  selectAll = false;
+  return requested;
+};
+
+// Read the system clipboard only for an explicit Paste click. Ctrl+V also
+// works when the site has no permission to read the clipboard programmatically.
+let paste;
+let tipTimer;
+globalThis.icewingPaste = (field, clicked) => {
+  if (clicked) {
+    const request = paste = { field };
+    Promise.resolve().then(() => navigator.clipboard.readText()).then(text => {
+      if (paste !== request) return;
+      if (!text.trim()) throw new Error("empty");
+      request.text = text;
+      setTimeout(() => { if (paste === request) paste = undefined; }, 2500);
+    }).catch(() => {
+      if (paste !== request) return;
+      paste = undefined;
+      const tip = $("paste-tip");
+      tip.textContent = "Click the text field and press Ctrl+V or ⌘V to paste.";
+      tip.hidden = false;
+      clearTimeout(tipTimer);
+      tipTimer = setTimeout(() => { tip.hidden = true; }, 4500);
+    });
+  }
+  if (paste?.field === field && paste.text !== undefined) {
+    const result = paste.text;
+    paste = undefined;
+    return result;
+  }
+};
+
+// A transferred message port binds the public renderer to its opener. The URL
+// never contains a join ticket, a replay path, user names or the session log.
+Object.assign(globalThis, {
+  icewingWatch(view, fullHD) {
+    if (mode !== "play") return false;
+    const size = fullHD ? "width=1920,height=1080" : "width=1280,height=720";
+    const child = window.open(client === release.webgl2 ? "./?renderer=webgl2#observer" : "./#observer", "_blank", "popup," + size);
+    if (!child) return false;
+    const { port1, port2 } = new MessageChannel();
+    observerPort?.close();
+    watcher = child;
+    observerPort = port1;
+    const onMessage = e => {
+      if (e.origin !== origin || e.source !== child || e.data !== "icewing:connect") return;
+      window.removeEventListener("message", onMessage);
+      clearTimeout(timer);
+      if (child !== watcher) return;
+      // Reuse compiled code and immutable card data. Never forward the player's
+      // WebAssembly.Memory, browser storage or a session object to the renderer.
+      try {
+        child.postMessage({ view, code, game: client.game, data: release.data }, origin, [port2]);
+      } catch {
+        child.postMessage({ view }, origin, [port2]);
+      }
+    };
+    const timer = setTimeout(() => window.removeEventListener("message", onMessage), 30000);
+    window.addEventListener("message", onMessage);
+    return true;
+  },
+  icewingWatching: () => !!watcher && !watcher.closed,
+  icewingCloseWatch() {
+    observerPort?.close();
+    if (watcher && !watcher.closed) watcher.close();
+    watcher = observerPort = undefined;
+  },
+  icewingSendFrame(bytes) {
+    if (!watcher || watcher.closed) throw new Error("Observer closed");
+    const packet = bytes.slice();
+    observerPort.postMessage(packet, [packet.buffer]);
+  },
+  icewingReadFrame: () => packets.shift(),
+});
+
+if (observer) document.title = "ICE-Wing Observer";
+if (remote) {
+  document.querySelector(".subtitle").textContent = "Live observer";
+  $("controls").textContent = "Live only · No replay";
+  // Keep the address in the fragment, even when switching renderers.
+  switchRenderer.hash = location.hash;
+  // Skip the WASM download for malformed v1 links. Rust validates the
+  // endpoint and relay before connecting.
+  if (/^watch=v1[a-z2-7]{53}$/.test(mode)) {
+    start().catch(problem);
+  } else {
+    fail("This observer link is invalid. Ask a player for a new link.");
+  }
+} else if (popup) {
+  status.textContent = "Opening the observer…";
+  const timer = setTimeout(() => fail("The observer could not connect."), 15000);
+  const connect = e => {
+    if (e.origin !== origin || e.source !== window.opener || !e.ports[0]) return;
+    if (e.data.view !== "live" && !/^profile\/saves\/[^/\\]+\.icesave$/.test(e.data.view)) return;
+    window.removeEventListener("message", connect);
+    clearTimeout(timer);
+    mode = e.data.view;
+    parentPort = e.ports[0];
+    parentPort.onmessage = event => {
+      if (event.data instanceof Uint8Array) packets.push(event.data);
+    };
+    start(e.data).catch(problem);
+  };
+  window.addEventListener("message", connect);
+  window.opener.postMessage("icewing:connect", origin);
+} else {
+  prompt();
+  for (const button of launch.querySelectorAll("button[data-section]")) {
+    button.onclick = () => {
+      if (starting || fatal) return;
+      section = button.dataset.section;
+      start().catch(problem);
+    };
+  }
+  pointer.addEventListener("change", prompt);
+  window.addEventListener("keydown", e => {
+    if (!e.isTrusted || starting || fatal || e.repeat || e.isComposing || e.target.closest("a, button, select")) return;
+    if (e.key === "Enter" && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      start().catch(problem);
+    }
+  });
+}

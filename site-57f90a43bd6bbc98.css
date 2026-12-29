@@ -1,0 +1,184 @@
+@font-face { font-family: Inter; font-weight: 400; src: url("about/assets/Inter-Regular.woff2") }
+@font-face { font-family: Inter; font-weight: 600; src: url("about/assets/Inter-SemiBold.woff2") }
+:root {
+  color-scheme: dark;
+  background: #070e19;
+  color: #f0f7ff;
+  font: 16px/1.5 Inter, system-ui, sans-serif;
+}
+* { box-sizing: border-box }
+body, main, canvas, #launch { margin: 0; width: 100%; height: 100% }
+body { position: fixed; inset: 0; overflow: hidden }
+main { transform-origin: top left }
+canvas { display: block; outline: none; touch-action: none }
+#paste-tip {
+  position: absolute;
+  top: 10%;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 90%;
+  border: 1px solid #ffbc45;
+  border-radius: 6px;
+  background: #101725;
+  padding: .6em 1em;
+  pointer-events: none;
+}
+[hidden] { display: none !important }
+#launch {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  background: radial-gradient(ellipse at 50% 40%, #0c264195, #030811e8 90%), url("pack-ad1a4f09ee64e405/media/mats/standard-02-dark-blue-nebula.jpg") center / cover, #070e19;
+}
+p { margin: 0 }
+button, select { font: inherit; color: inherit; cursor: pointer }
+button { border: 0; background: none; padding: 0; font-weight: 600 }
+button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid #ffbc45; outline-offset: 4px }
+a { color: inherit; text-underline-offset: .26em }
+a:hover { color: white }
+.shell {
+  --w: min(88vw,164vh);
+  --h: min(66.5vh,55.44vw);
+  --cut: min(calc(var(--h)*.14),calc(var(--w)*.075));
+  --gap: clamp(5px,calc(var(--w)*.013),22px);
+  position: relative;
+  width: var(--w);
+}
+header, h1, nav, nav button { display: flex; align-items: center }
+header { justify-content: space-between; height: min(16.75vh,136px) }
+h1 { margin: 0; font-size: clamp(19px, min(2.16vw,4.03vh),44px); font-weight: 600; font-style: italic; letter-spacing: .095em; gap: .45em }
+h1 img { height: 1.4em; width: auto }
+nav { gap: .8em; font-size: clamp(13px,1vw,18px) }
+nav button { padding: .6em .8em; border-radius: 5px; gap: .52em; color: #c4d6eb }
+nav button:hover, nav button[aria-expanded=true] { color: #fff; background: #243a55 }
+nav svg { width: 1.3em; height: 1.3em; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; fill: none }
+#key { padding-bottom: min(16.75vh,136px); position: relative }
+.modes { display: flex; height: var(--h); align-items: center }
+.modes button {
+  position: relative;
+  height: 100%;
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: left;
+  background-color: #07101f;
+  clip-path: polygon(var(--cut) 0,100% 0,calc(100% - var(--cut)) 100%,0 100%);
+  transition: flex-grow .36s cubic-bezier(.22,.75,.22,1),height .36s ease;
+  animation: arrive .48s both ease-out;
+  container-type: inline-size;
+}
+.modes button + button { margin-left: calc(var(--gap) - var(--cut)) }
+.modes [data-section=public] { --accent: #60d3ff; --art: url("public-9077f6b15c66a6f8.jpg") }
+.modes [data-section=private] { --accent: #ffbf60; --art: url("private-0193aeb511049aee.jpg"); animation-delay: 60ms }
+.modes [data-section=bot] { --accent: #d3a6ff; --art: url("bot-310a7a696adb3ad4.jpg"); animation-delay: 120ms }
+.modes button::before, .modes button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  clip-path: inherit;
+  transition: transform .45s ease,filter .35s ease;
+}
+.modes button::before { background: var(--art) 50% 33% / cover; filter: brightness(.9) }
+.modes button::after {
+  background: linear-gradient(transparent 38%, #04091288 65%, #040912eb 82%, #040912 100%);
+  border-bottom: 3px solid var(--accent);
+}
+.modes button:is(:hover,:focus-visible) { flex-grow: 1.34; height: 105.6% }
+.modes button:is(:hover,:focus-visible)::before { filter: brightness(1.06); inset: 2px }
+.modes button:is(:hover,:focus-visible)::after { inset: 2px; border-bottom-width: 2px }
+.modes button:is(:hover,:focus-visible) { background-color: var(--accent) }
+.modes button:focus-visible::before { inset: 4px; transform: none }
+.copy {
+  display: grid;
+  position: absolute;
+  left: 12%;
+  bottom: 9.5%;
+  width: calc(81% - .84 * var(--cut));
+  z-index: 1;
+  font-size: min(6.6cqw,4.1vh);
+  color: white;
+  transition: bottom .32s ease;
+}
+.copy::before {
+  content: "";
+  height: .11em;
+  margin-bottom: .5em;
+  width: 1.9em;
+  background: linear-gradient(90deg, var(--accent) calc(100% - .5em), transparent 0 calc(100% - .35em),var(--accent) 0 calc(100% - .26em),transparent 0 calc(100% - .1em),var(--accent) 0);
+  transform: skewX(-22deg);
+  transition: width .32s ease;
+}
+.copy strong { font-style: italic; text-transform: uppercase; font-weight: 600; line-height: 1.23; white-space: nowrap }
+.copy span { margin-top: .55em; color: #c3d2e6; font-size: max(.53em,12px); font-weight: 400; line-height: 1.3 }
+.copy span::before, .copy span::after { content: ""; position: absolute; right: 0; bottom: .59em; background: var(--accent) }
+.copy span::before { height: 2px; width: 1.38em; transition: width .32s ease }
+.copy span::after { width: .56em; height: .56em; background: transparent; transform: translateY(36%) rotate(45deg); border: solid var(--accent); border-width: 2px 2px 0 0 }
+.modes button:is(:hover,:focus-visible) .copy { bottom: 11% }
+.modes button:is(:hover,:focus-visible) .copy::before { width: 3.2em }
+.modes button:is(:hover,:focus-visible) .copy span::before { width: 2.2em }
+@keyframes arrive { from { opacity: 0; transform: translateY(6%) } to { opacity: 1; transform: translateY(0) } }
+#preferences {
+  position: absolute;
+  right: 0;
+  top: min(13vh,106px);
+  z-index: 2;
+  width: min(100%,23rem);
+  border: 1px solid #415d7c;
+  box-shadow: 0 1.5rem 5rem #000b;
+  background: #0c1625;
+  border-radius: 8px;
+  padding: 1.25rem;
+  display: grid;
+  gap: .75rem;
+  font-size: .9rem;
+  color: #c3d3e6;
+}
+#preferences label { color: #93d6ff; font-weight: 600; font-size: 1.05rem }
+#quality { padding: .6rem; width: 100%; min-width: 0; border: 1px solid #47719c; border-radius: 5px; background: #12233b; color: #fff }
+#resume, #retry, #preferences button { background: #ffbc45; color: #170f02; padding: .62em 1.45em; border-radius: 5px }
+#resume:hover, #retry:hover, #preferences button:hover { background: #ffd383 }
+#resume { position: absolute; left: 50%; top: calc(var(--h) + min(6.8vh,56px)); transform: translate(-50%,-50%) }
+#state { display: grid; justify-items: center; gap: 1rem; text-align: center; margin-inline: auto; max-width: 32rem; text-wrap: balance; min-height: 9rem; align-content: start }
+#launch:has(#key:not([hidden])) #state, #state p:empty { display: none }
+.shell:has(#key[hidden]) header { justify-content: center }
+.shell:has(#key[hidden]) h1 { font-size: clamp(26px,5vw,52px) }
+.subtitle { color: #9edbff; letter-spacing: .15em; text-transform: uppercase }
+#software { color: #ffcb6e; font-size: .95rem }
+#state a { color: #a7d6fd; font-size: .9rem }
+progress { appearance: none; width: min(76%,22rem); height: 5px; background: #214063; border: 0; overflow: hidden; accent-color: #ffbc45 }
+progress::-webkit-progress-bar { background: #214063 }
+progress::-webkit-progress-value { background: #ffbc45 }
+progress::-moz-progress-bar { background: #ffbc45 }
+footer { position: absolute; bottom: 1rem; width: 100%; padding: 0 3vw; display: flex; gap: .6rem 1.6rem; align-items: center; flex-wrap: wrap; color: #9cafc6; font-size: .8rem }
+#controls { margin-right: auto }
+@media (max-width: 760px), (max-height: 540px) {
+  #launch { align-items: safe center; grid-template-rows: 1fr auto }
+  #key:not(:has(#resume:not([hidden]))) { padding-bottom: 12px }
+  .shell { --w: 92vw; --h: min(62vh,69vw) }
+  header { min-height: 64px }
+  nav { gap: 0 }
+  nav button { padding: .5em }
+  .copy span { display: none }
+  footer { position: static; padding: .75rem; justify-content: center; font-size: .74rem }
+  #controls { width: 100%; text-align: center }
+  #key { padding-bottom: 68px }
+  #resume { top: calc(var(--h) + 35px) }
+}
+@media (max-width: 520px) {
+  .shell { --cut: 24px; --h: max(390px,63vh) }
+  .modes { flex-direction: column; gap: 8px }
+  .modes button { width: 100%; background-position: center }
+  .modes button::before { background-position: 50% 34% }
+  .modes button::after { background: linear-gradient(70deg,#030912e8,transparent) }
+  .modes button + button { margin-left: 0 }
+  .copy { font-size: 5.2cqw; bottom: 14% }
+  nav svg { display: none }
+  nav { font-size: 12px }
+  h1 { font-size: 16px }
+}
+@media (prefers-reduced-motion: reduce) {
+  #launch *, #launch ::before, #launch ::after { animation: none; transition: none }
+  .modes button:is(:hover,:focus-visible) { flex-grow: 1; height: 100% }
+  .modes button:is(:hover,:focus-visible)::before { transform: none; inset: 2px }
+}
