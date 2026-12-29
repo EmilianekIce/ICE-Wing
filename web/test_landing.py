@@ -55,6 +55,9 @@ def check(browser, server, site):
     api = "https://api.github.com/repos/EmilianekIce/ICE-Wing/**"
     page.route(api, lambda r: r.fulfill(json=item if r.request.url.endswith("/latest") else releases))
     page.goto(server.url)
+    android = page.locator("[data-download=android]")
+    expect(android).to_have_attribute("href", f"{repo}/releases/latest")
+    expect(android.locator("[data-file-version]")).to_have_text("View release ↗")
     check_donate(page, "header #links")
     check_hero(page)
     expect(page.locator("#download a[href='play/']")).to_have_text("Play in browser")
@@ -101,24 +104,29 @@ def check(browser, server, site):
     # Return to a tab after a new upload. The download paths must stay current.
     item["tag_name"] = "v9.9.9"
     item["assets"][0]["size"] = 20000000
+    apk = "ICE-Wing-9.9.9-android.apk"
+    item["assets"].append(dict(name=apk, size=530000000))
     return_to_tab = """() => {
         const now = Date.now();
         Date.now = () => now + 120000;
         document.dispatchEvent(new Event('visibilitychange'));
     }"""
     page.evaluate(return_to_tab)
-    expect(page.locator("[data-file-version]")).to_have_text(["v9.9.9", "v9.9.9"])
+    expect(page.locator("[data-file-version]")).to_have_text(["v9.9.9"] * 3)
+    expect(android).to_have_attribute("href", f"{repo}/releases/download/v9.9.9/{apk}")
+    expect(android.locator("[data-size]")).to_have_text("530 MB")
     expect(page.locator("[data-size=windows]")).to_have_text("20 MB")
     for i, name in enumerate(files):
         expect(page.locator("[data-download]").nth(i)).to_have_attribute(
             "href", f"{repo}/releases/latest/download/{name}")
 
-    item["assets"].pop()
+    item["assets"].pop(1)
     page.evaluate(return_to_tab)
     expect(page.locator("[data-download=linux]")).to_have_attribute("href", f"{repo}/releases/latest")
     expect(page.locator("[data-size=linux]")).to_be_empty()
     expect(page.locator("[data-download=windows]")).to_have_attribute(
         "href", f"{repo}/releases/latest/download/{files[0]}")
+    expect(android).to_have_attribute("href", f"{repo}/releases/download/v9.9.9/{apk}")
     page.locator(".hero .actions a[href='#download']").click()
     expect(page.locator("#download h2")).to_be_in_viewport()
 
@@ -178,8 +186,14 @@ def check(browser, server, site):
     expect(page.locator("#release-status")).to_be_visible()
     saved = next(release for release in releases if release.get("latest"))
     expect(page.locator("#download [data-version]")).to_have_text(f"Last checked {saved['tag_name']}")
-    expect(page.locator("[data-file-version]")).to_have_text(["Latest", "Latest"])
-    expect(page.locator("[data-size]")).to_have_text(["", ""])
+    # Android has a versioned fallback in the HTML even when the API is offline.
+    for platform in ("windows", "linux"):
+        expect(page.locator(f"[data-download={platform}] [data-file-version]")).to_have_text("Latest")
+    expect(page.locator("[data-size]")).to_have_text([""] * 3)
+    fallback = android.locator("[data-file-version]").inner_text()
+    assert fallback.startswith("v") and fallback[1:].replace(".", "").isdigit()
+    expect(android).to_have_attribute(
+        "href", f"{repo}/releases/download/{fallback}/ICE-Wing-{fallback[1:]}-android.apk")
     for i, name in enumerate(files):
         expect(page.locator("[data-download]").nth(i)).to_have_attribute(
             "href", f"{repo}/releases/latest/download/{name}")
@@ -201,7 +215,12 @@ def check(browser, server, site):
     expect(page.locator("nav a").first).to_be_focused()
     page.locator("#links a[href='#download']").click()
     expect(page.locator("#links")).to_be_hidden()
-    expect(page.locator("[data-download=windows]")).to_be_in_viewport()
+    # On a narrow screen Android is first. Both desktop builds remain reachable.
+    expect(android).to_be_in_viewport()
+    for platform in ("windows", "linux"):
+        link = page.locator(f"[data-download={platform}]")
+        link.scroll_into_view_if_needed()
+        expect(link).to_be_in_viewport()
     assert not errors, errors
     page.close()
 
