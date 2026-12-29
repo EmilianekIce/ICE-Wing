@@ -752,7 +752,7 @@ pub(super) fn validate(
             ship,
             action: ShipAction::Lock { target },
             ..
-        } if ship != target && super::actions::protected_target(state, *target) => {
+        } if ship != target && super::actions::protected_target(state, *ship, *target) => {
             Err(RuleError::ProtectedFromLock)
         }
         Action::AddToken {

@@ -345,6 +345,32 @@ fn xwa_multiple_obstacles_resolve_in_flight_order_with_one_obstacle_hit_moment()
 }
 
 #[test]
+fn xwa_strut_lock_does_not_ignore_landing_or_allow_boost_onto_obstacle() {
+    let struts = |c: &mut ShipCard| {
+        c.ship_program = ron::from_str("(passives:[(hook:IgnorePassedObstacles)])").unwrap();
+    };
+    let (mut g, _) = setup(ROCK, -120, 2, struts);
+    g.activate(1);
+    damage(&mut g, 1, 0);
+    roll_as(&mut g, red_die(), DieFace::Focus);
+    assert_eq!(
+        g.rule(HOST, perform(ShipAction::Focus)),
+        RuleError::ActionStepClosed { ship: 1 }
+    );
+    check_replay(&g);
+
+    let (mut g, _) = setup(ROCK, -160, 1, struts);
+    g.activate(1);
+    let boost = ActionMove::Boost {
+        bearing: Bearing::Straight,
+        speed: 1,
+        direction: None,
+    };
+    let result = rules::resolve_ship_move(&g.s, 1, boost).unwrap();
+    assert_eq!(result.kind, MoveKind::Blocked);
+}
+
+#[test]
 fn xwa_notched_stabilizers_keep_the_contact_but_ignore_asteroid_when_boosting() {
     let (mut g, id) = setup(ROCK, -160, 1, |c| {
         c.ship_program =

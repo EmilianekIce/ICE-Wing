@@ -302,6 +302,48 @@ fn xwa_standardized_excludes_fixed_loadouts_and_other_ship_abilities() {
 
 #[test]
 #[ignore = "wymaga danych XWA 50P 2.2 po nakładce YASB (ICEWING_EFFECTIVE_DIR)"]
+fn xwa_action_color_force_side_and_standardization_follow_the_printed_requirements() {
+    use icewing_data::Difficulty::White;
+    let dir = std::env::var_os("ICEWING_EFFECTIVE_DIR").expect("ICEWING_EFFECTIVE_DIR");
+    let data = PackData::load(&PathBuf::from(dir)).unwrap();
+    for (xws, kind, color) in [
+        ("synchronizedconsole", "Lock", None),
+        ("electroprotonbomb", "Reload", None),
+        ("advancedslam", "SLAM", Some(White)),
+        ("energyshellcharges", "Calculate", Some(White)),
+    ] {
+        let actions: Vec<_> = data
+            .upgrade(xws)
+            .unwrap()
+            .restrictions
+            .iter()
+            .filter_map(|r| r.action.as_ref())
+            .map(|a| (a.kind.as_str(), a.difficulty))
+            .collect();
+        assert_eq!(actions, [(kind, color)], "{xws}");
+    }
+    for xws in ["graviticwell-legendsandrelics", "enhancedjammingsuite"] {
+        assert!(
+            data.upgrade(xws)
+                .unwrap()
+                .restrictions
+                .iter()
+                .any(|r| r.standardized == Some(true)),
+            "{xws}"
+        );
+    }
+    let anger = data.upgrade("roilinganger-legendsandrelics").unwrap();
+    assert!(anger.restrictions.iter().any(|r| r.force_side == ["dark"]));
+    assert!(anger.restrictions.iter().all(|r| r.keywords.is_empty()));
+    let child = data.upgrade("thechild").unwrap().sides[0]
+        .force
+        .as_ref()
+        .unwrap();
+    assert_eq!((child.value, child.recovers), (2, Some(0)));
+}
+
+#[test]
+#[ignore = "wymaga danych XWA 50P 2.2 po nakładce YASB (ICEWING_EFFECTIVE_DIR)"]
 fn xwa_december_restrictions_on_effective_cards() {
     let dir = std::env::var_os("ICEWING_EFFECTIVE_DIR").expect("ICEWING_EFFECTIVE_DIR");
     let data = PackData::load(&PathBuf::from(dir)).unwrap();

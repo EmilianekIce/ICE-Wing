@@ -827,6 +827,7 @@ fn num_ok(n: &Num) -> bool {
         | Num::HullRemaining(_)
         | Num::AttackDice
         | Num::DefenseDice
+        | Num::Rerollable
         | Num::DiceCount
         | Num::EvCount
         | Num::AttackResults(_)
@@ -860,6 +861,7 @@ fn cond_ok(c: &Cond) -> bool {
         | Cond::DeviceRoll
         | Cond::DroppedBomb
         | Cond::ObstacleRange { .. }
+        | Cond::ObjectiveRange(..)
         | Cond::DeviceRange { .. }
         | Cond::ObstructsAttack(_)
         | Cond::EquippedSide(..)
@@ -1052,6 +1054,7 @@ fn steps_ok(v: &[Step]) -> bool {
                 | ActionKind::Calculate
         ),
         Step::Damage { hits, crits, .. } => num_ok(hits) && num_ok(crits),
+        Step::UnshieldedHits(_, n) => num_ok(n),
         Step::Expose { n, .. } | Step::Roll { count: n, .. } | Step::RepairMany { n, .. } => {
             num_ok(n)
         }
@@ -1076,9 +1079,12 @@ fn steps_ok(v: &[Step]) -> bool {
         | Step::SharedToken(..)
         | Step::RememberMatchedAction
         | Step::RemoveRedOrOrange(_)
+        | Step::RemoveRed(_)
+        | Step::StraightBoost
         | Step::PreventRecovery(_)
         | Step::DiceChangeAny(_)
         | Step::DiceChangeFirst { .. }
+        | Step::RerollChosen
         | Step::RerollRequired { .. }
         | Step::DiceAdd(_)
         | Step::AttackFlag(_)
@@ -1094,6 +1100,7 @@ fn steps_ok(v: &[Step]) -> bool {
         | Step::Launch { .. }
         | Step::LaunchBomb(_)
         | Step::SelectStartingDamage
+        | Step::DestroyedStraight
         | Step::RepairAgain
         | Step::RepairOwnDamage
         | Step::DropEquipment(_)
@@ -1163,6 +1170,8 @@ pub fn supported(a: &AbilitySpec) -> bool {
                     | Ev::DeviceDropped
                     | Ev::DeviceDroppedOnly
                     | Ev::FaceupShipRepaired
+                    | Ev::DamageRepaired
+                    | Ev::RedTurnTemplate
                     | Ev::Detonated
                     | Ev::Decloaked
                     | Ev::ActionPerformed
@@ -1223,6 +1232,7 @@ fn modifies_dice(cost: &[Cost], steps: &[Step]) -> bool {
             | Step::DiceChangeFirst { .. }
             | Step::DiceAdd(_)
             | Step::DiceReroll { .. }
+            | Step::RerollChosen
             | Step::RerollRequired { .. } => true,
             Step::If(_, yes, no) => modifies_dice(&[], yes) && modifies_dice(&[], no),
             Step::Choose(opts) | Step::OpponentChooses(opts) | Step::ChooseBy(_, opts) => {
@@ -1302,8 +1312,18 @@ pub(crate) fn use_card(
     }
     // Krok P.13.3: zdolność modyfikująca kości okna, których nie wolno modyfikować (flaga z
     // karty, zasięg 0, Blinded Pilot) - odmowa z powodem zamiast pustego przebiegu.
-    if modifies_dice(&a.cost, &a.steps)
-        && let Some(side) = super::combat::modification_side(state)
+    let side = if matches!(a.when, When::Window(Window::AfterNeutralize))
+        && a.cost
+            .iter()
+            .any(|c| matches!(c, Cost::DieResult(crate::state::DieFace::Focus, _)))
+    {
+        Some(super::combat::side_of(state, modifier))
+    } else {
+        super::combat::modification_side(state)
+    };
+    let modifies = modifies_dice(&a.cost, &a.steps);
+    if modifies
+        && let Some(side) = side
         && !super::combat::weapon_allows(
             state,
             side,
@@ -1315,12 +1335,37 @@ pub(crate) fn use_card(
             reason: super::ModDenied::Locked,
         }));
     }
-    if modifies_dice(&a.cost, &a.steps)
-        && let Some(side) = super::combat::modification_side(state)
+    if modifies
+        && let Some(side) = side
         && let Err(reason) =
             super::combat::may_modify(state, side, super::combat::side_of(state, modifier))
     {
         return Err(ActionError::Rule(super::RuleError::CannotModify { reason }));
+    }
+    // Samodzielna zdolność nie powinna zużyć kosztu ani limitu w pustym
+    // przebiegu. Przerzut będący tylko częścią szerszego efektu wolno pominąć.
+    if modifies && steps_dice::focus_change_blocked(&env, modifier, &a.steps) {
+        return Err(ActionError::Rule(super::RuleError::CannotModify {
+            reason: super::ModDenied::Locked,
+        }));
+    }
+    if let [Step::DiceReroll { max, faces }] = a.steps.as_slice() {
+        if a.targets.is_empty() && env.num(max) <= 0 {
+            return Err(deny(AbilityDeny::Condition));
+        }
+        super::combat::check_rerollable(state, modifier, faces)
+            .map_err(|reason| ActionError::Rule(super::RuleError::CannotModify { reason }))?;
+    }
+    if let [
+        Step::BonusAttack {
+            who: ShipRef::This, ..
+        },
+    ] = a.steps.as_slice()
+        && state
+            .ship(ship)
+            .is_some_and(|s| s.attacks_round.iter().any(|r| r.bonus))
+    {
+        return Err(deny(AbilityDeny::Limit));
     }
     // Koszt i obrót karty można rozliczyć tylko, jeżeli gracz naprawdę
     // może wykonać wymagany przerzut. Dotyczy też limitów z cudzych kart.
@@ -1400,6 +1445,7 @@ pub(crate) fn use_card(
     }
     run::push_root(state, src, actor, &a, ctx);
     run::drive(state, fx);
+    steps_action::check_single_grant(state, src, &a.steps)?;
     if a.steps == [Step::PinpointTractorArray] {
         // Sprawdzamy już z uprawnieniem do białego obrotu. Jeśli obrót jest
         // niemożliwy, reducer odrzuca cały klik razem z kosztem i limitem.
@@ -1415,6 +1461,30 @@ pub(crate) fn input(
     input: &AbilityInput,
     fx: &mut Effects,
 ) -> Result<(), ActionError> {
+    // Po opłaceniu karty z kilkoma możliwościami (np. Alpha-3B) gracz
+    // nadal może wybrać pusty wynik, jeśli nie wolno już zmienić skupienia.
+    if let AbilityInput::Option(index) = input
+        && let Some(f) = state.abilities.runs.last()
+        && let Some((who, Wait::Option(choices))) = &f.wait
+        && *who == actor
+        && let Some(choice) = choices.get(usize::from(*index))
+    {
+        let env = eval::Env {
+            st: state,
+            src: f.src,
+            owner: f.owner,
+            ctx: &f.ctx,
+        };
+        if steps_dice::focus_change_blocked(&env, f.src.ship, &choice.steps)
+            && choices
+                .iter()
+                .any(|o| !steps_dice::focus_change_blocked(&env, f.src.ship, &o.steps))
+        {
+            return Err(ActionError::Rule(super::RuleError::CannotModify {
+                reason: super::ModDenied::Locked,
+            }));
+        }
+    }
     if matches!(input, AbilityInput::Done)
         && let Some(id) = super::tel::pending(state)
         && state.ship(id).is_some_and(|s| s.owner == actor)

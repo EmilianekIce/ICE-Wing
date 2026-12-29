@@ -1,4 +1,105 @@
 {
+    "upgrades.feedbackemitter-battleoverendor": [(
+        name: "Feedback Emitter jams only the lock holder, even at range three",
+        ships: [
+            (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.feedbackemitter-battleoverendor", slot: "Illicit", charges: 1)]),
+            (owner: Guest, at: (0, 290)),
+        ],
+        phase: Some(Activation),
+        steps: [
+            Do(Guest, PerformAction(ship: 2, action: Lock(target: 1), difficulty: White)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Do(Host, ResolveJam(ship: 2, token: Some(Lock(target: 1)))),
+        ],
+        expect: [Counter(1, UpgradeCharges(0), 0), Tokens(2, Lock(target: 1), 0), Tokens(2, Jam, 0)],
+    )],
+    "upgrades.blanksignature-battleoverendor": [
+        (
+            name: "Blank Signature converts a defense focus and spends a charge without the attacker's lock",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5),
+                (owner: Guest, at: (0, 180), upgrades: [(key: "upgrades.blanksignature-battleoverendor", slot: "Sensor", charges: 1)]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)), Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep), Do(Host, EndDiceStep), Roll(Guest, Defense(count: 2)),
+                Do(Guest, SetDieFace(roll: 2, die: 0, face: Focus)), Do(Guest, SetDieFace(roll: 2, die: 1, face: Blank)),
+                Do(Host, EndDiceStep), Do(Guest, UseCardAbility(ship: 2, card: Upgrade(0), ability: 0)),
+            ],
+            expect: [Faces(2, [Evade, Blank]), Counter(2, UpgradeCharges(0), 0), Waiting(None)],
+        ),
+        (
+            name: "Blank Signature cannot spend the charge while locked by the attacker",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Lock(target: 2)]),
+                (owner: Guest, at: (0, 180), upgrades: [(key: "upgrades.blanksignature-battleoverendor", slot: "Sensor", charges: 1)]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)), Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep), Do(Host, EndDiceStep), Roll(Guest, Defense(count: 2)),
+                Do(Guest, SetDieFace(roll: 2, die: 0, face: Focus)), Do(Host, EndDiceStep),
+                Fail(Guest, UseCardAbility(ship: 2, card: Upgrade(0), ability: 0)),
+            ],
+            expect: [Counter(2, UpgradeCharges(0), 1), Waiting(None)],
+        ),
+    ],
+    "upgrades.longrangescanners-alphaclassstarwing": [(
+        name: "Long-range Scanners spend a charge to extend only the chosen lock action",
+        ships: [
+            (owner: Host, at: (0, -320), bar: Some([(kind: Standard(Lock), color: White)]),
+                upgrades: [(key: "upgrades.longrangescanners-alphaclassstarwing", slot: "Sensor", charges: 2)]),
+            (owner: Guest, at: (0, 400)),
+        ],
+        phase: Some(Activation),
+        steps: [
+            Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+            Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+            Fail(Host, PerformAction(ship: 1, action: Lock(target: 2), difficulty: White)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Do(Host, PerformAction(ship: 1, action: Lock(target: 2), difficulty: White)),
+            Fail(Host, PerformAction(ship: 1, action: Lock(target: 2), difficulty: White)),
+        ],
+        expect: [Tokens(1, Lock(target: 2), 1), Counter(1, UpgradeCharges(0), 1), Waiting(None)],
+    )],
+    "upgrades.relaysystem-tiephphantom": [
+        (
+            name: "Relay System copies a nearby friendly ship's lock action",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 1, bar: Some([(kind: Standard(Lock), color: White)])),
+                (owner: Host, at: (100, 0), initiative: 4, upgrades: [(key: "upgrades.relaysystem-tiephphantom", slot: "Sensor")]),
+                (owner: Guest, at: (0, 230), initiative: 5),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Fail(Host, UseCardAbility(ship: 2, card: Upgrade(0), ability: 0)),
+                Do(Host, PerformAction(ship: 1, action: Lock(target: 3), difficulty: White)),
+                Do(Host, UseCardAbility(ship: 2, card: Upgrade(0), ability: 0)),
+            ],
+            expect: [Tokens(1, Lock(target: 3), 1), Tokens(2, Lock(target: 3), 1), Waiting(None)],
+        ),
+        (
+            name: "After a hit Relay System spends its lock and offers the same target to a nearby friend",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, tokens: [Lock(target: 3)],
+                    upgrades: [(key: "upgrades.relaysystem-tiephphantom", slot: "Sensor")]),
+                (owner: Host, at: (100, 0)),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 3)), Neutralize([Hit, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep), Roll(Guest, Damage(ship: 3, hits: 1, crits: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 1)),
+                Fail(Host, AbilityInput(input: Ships([1]))), Do(Host, AbilityInput(input: Ships([2]))),
+                Do(Host, AbilityInput(input: Yes)),
+            ],
+            expect: [Tokens(1, Lock(target: 3), 0), Tokens(2, Lock(target: 3), 1), Waiting(None)],
+        ),
+    ],
     "upgrades.deuteriumpowercells": [
         (name: "Spend a charge to replace a deplete token, then refuse while stressed",
             ships: [(owner: Host, at: (0,0), upgrades: [(key: "upgrades.deuteriumpowercells", charges: 2)])],

@@ -77,8 +77,10 @@ fn has_variant(
         rules::validate(st, ship.owner, &intent).is_ok()
     };
     let legal = |action| can_attempt(action) && check_target(st, id, ship, action).is_ok();
-    let reposition =
-        |mv| rules::action_template_allowed(st, id, mv) && legal(ShipAction::Reposition(mv));
+    let reposition = |mv| {
+        rules::action_template_for_color(st, id, mv, difficulty)
+            && legal(ShipAction::Reposition(mv))
+    };
     let ships = st.ships.keys().copied().filter(|&t| t != id);
     let devices = st.devices.tokens.iter().map(|d| d.id);
     match kind {

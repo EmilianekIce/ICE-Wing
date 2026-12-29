@@ -28,6 +28,83 @@ fn use_card(st: &mut GameState, card: CardSlot) {
 }
 
 #[test]
+fn mandatory_reroll_preserves_successes_and_spends_only_for_available_blanks() {
+    let mut st = dice_window(
+        AttackStep::DefenderModifiesDefense,
+        vec![Hit, Hit, Hit],
+        vec![Evade, Blank],
+    );
+    let mut spec = pilot_ability(
+        When::Window(Window::ModifyDefenseDice),
+        Step::RerollRequired { min: 2, max: 2 },
+    );
+    spec.cost = vec![Cost::Charge(1)];
+    let s = st.ships.get_mut(&2).unwrap();
+    s.counters.insert(Counter::Charges, 1);
+    let card = s.card.as_mut().unwrap();
+    card.charges = 1;
+    card.program.abilities.push(spec);
+    let pass = Some(Decision::Play(Action::EndDiceStep));
+    assert_eq!(combat(&st, FOE, Level::Expert), pass);
+    let card = st.ships.get_mut(&2).unwrap().card.as_mut().unwrap();
+    card.program.abilities[0].steps = vec![Step::RerollRequired { min: 1, max: 1 }];
+    st.attack.as_mut().unwrap().rerolled[1] = 2;
+    assert_eq!(combat(&st, FOE, Level::Expert), pass);
+    st.attack.as_mut().unwrap().rerolled[1] = 0;
+    let click = Action::UseCardAbility {
+        ship: 2,
+        card: CardSlot::Pilot,
+        ability: 0,
+    };
+    assert_eq!(
+        combat(&st, FOE, Level::Expert),
+        Some(Decision::Play(click.clone()))
+    );
+    apply(&mut st, FOE, &click).unwrap();
+    assert_eq!(
+        crate::choices::required(&st, FOE, Level::Expert),
+        Some(Decision::Roll(RollSpec::ModReroll {
+            source: ModSource::Card {
+                card: CardSlot::Pilot,
+                ability: 0
+            },
+            dice: vec![1],
+        }))
+    );
+}
+
+#[test]
+fn change_any_improves_blank_before_focus_and_does_not_downgrade_crit() {
+    let mut st = attack(vec![Crit, Focus, Blank]);
+    st.ships
+        .get_mut(&1)
+        .unwrap()
+        .card
+        .as_mut()
+        .unwrap()
+        .program
+        .abilities
+        .push(pilot_ability(
+            When::Window(Window::ModifyAttackDice),
+            Step::DiceChangeAny(Hit),
+        ));
+    let mut good = attack(vec![Hit, Crit, Hit]);
+    good.ships.get_mut(&1).unwrap().card = st.ships[&1].card.clone();
+    assert_eq!(
+        combat(&good, ME, Level::Master),
+        Some(Decision::Play(Action::EndDiceStep))
+    );
+    use_card(&mut st, CardSlot::Pilot);
+    play(
+        &mut st,
+        Action::AbilityInput {
+            input: AbilityInput::Option(0),
+        },
+    );
+    assert_eq!(dice::faces(&st), &[Crit, Focus, Hit]);
+}
+
+#[test]
 fn advanced_optics_only_spends_the_focus_when_it_cannot_convert_more_eyes() {
     for (roll, optics) in [
         (vec![Blank, Hit, Hit], true),

@@ -111,13 +111,9 @@ pub(super) fn recovery_plan(state: &GameState, id: ObjectId) -> Vec<(Counter, u1
         return Vec::new();
     };
     let mut plan = vec![(Counter::Charges, card.charges, card.charge_recover)];
-    if card.force_recover != 0
-        && super::ability::hooks::last(state, id, ship, |h| {
-            (*h == crate::ability::Hook::NoRecurringForce).then_some(())
-        })
-        .is_none()
-    {
-        plan.push((Counter::Force, card.force, card.force_recover));
+    let force = hooks::force_recovery(state, id, ship);
+    if force != 0 {
+        plan.push((Counter::Force, card.force, force));
     }
     for (i, u) in card.upgrades.iter().enumerate() {
         if let Ok(i) = u8::try_from(i) {

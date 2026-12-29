@@ -2013,7 +2013,7 @@ fn abil_dial_filters_use_printed_color_and_stack_with_other_cards() {
 }
 
 #[test]
-fn abil_reveal_and_execute_share_effective_initiative_and_difficulty() {
+fn xwa_revealed_color_is_printed_even_when_executed_difficulty_changes() {
     let mut g = G::new();
     let c = dial_card(|c| {
         c.program = prog(
@@ -2022,10 +2022,10 @@ fn abil_reveal_and_execute_share_effective_initiative_and_difficulty() {
         (hook:DialDifficulty,value:-1,cond:Initiative(This,Eq,N(7)))
     ],abilities:[
         (label:"Reveal",mode:Must,when:Event(DialRevealed,This),
-          cond:All([Maneuver(color:Some(White)),Revealed(who:This,color:Some(White))]),
+          cond:All([Maneuver(color:Some(Red)),Revealed(who:This,color:Some(Red))]),
           steps:[Gain(This,Focus,N(1))]),
         (label:"Execute",mode:Must,when:Event(ManeuverExecuted,This),
-          cond:Maneuver(color:Some(White),speed:Some((3,3))),steps:[Gain(This,Evade,N(1))])
+          cond:All([Maneuver(color:Some(White),speed:Some((3,3))),Revealed(who:This,color:Some(Red))]),steps:[Gain(This,Evade,N(1))])
     ])"#,
         )
     });

@@ -66,6 +66,19 @@ fn payable(state: &GameState, offer: Offer) -> bool {
 }
 
 impl Review {
+    /// Karta przydzielona bezpośrednio nie jest obrażeniem. Nie ma rzutu
+    /// (prawdziwe identyfikatory zaczynają się od 1), zdjęcia osłony ani
+    /// zdarzenia DamageSuffered. Po odpowiedzi wznawiamy krok na stosie.
+    pub(crate) fn facedown(state: &GameState, ship: ObjectId) -> Option<Self> {
+        let mut r = Self::new(state, ship, 0, 0, 0, [0; 32])?;
+        r.ask(state, &[DamageChange::DiscardForStrain], vec![]);
+        r.player.map(|_| r)
+    }
+
+    pub(crate) fn direct(&self) -> bool {
+        self.roll == 0
+    }
+
     pub(crate) fn new(
         state: &GameState,
         ship: ObjectId,
@@ -74,7 +87,7 @@ impl Review {
         crits: u8,
         key: Secret32,
     ) -> Option<Self> {
-        if hits + crits == 0 {
+        if roll != 0 && hits + crits == 0 {
             return None;
         }
         let victim = state.ship(ship)?;
@@ -97,7 +110,8 @@ impl Review {
                     let When::Window(Window::Damage(effect)) = a.when else {
                         continue;
                     };
-                    if !ability::supported(a)
+                    if (roll == 0 && effect != DamageChange::DiscardForStrain)
+                        || !ability::supported(a)
                         || (effect == DamageChange::PreventObstacleOrBomb && !hazard)
                     {
                         continue;
@@ -179,11 +193,32 @@ impl Review {
         })
     }
 
-    pub(crate) fn valid(&self, next: ObjectId) -> bool {
+    pub(crate) fn valid(&self, next: ObjectId, top: Option<&ability::Frame>) -> bool {
+        if self.direct() {
+            let Some(frame) = top else {
+                return false;
+            };
+            let step = usize::from(frame.pc)
+                .checked_sub(frame.cost.len() + 1)
+                .and_then(|i| frame.steps.get(i));
+            if frame.wait.is_some()
+                || !matches!(step, Some(crate::ability::Step::DealFacedown(_)))
+                || self.hits != 0
+                || self.crits != 0
+                || self.key != [0; 32]
+                || !self.answers.is_empty()
+                || self.cursor != 1
+                || self
+                    .offers
+                    .iter()
+                    .any(|o| o.src.ship != self.ship || o.effect != DamageChange::DiscardForStrain)
+            {
+                return false;
+            }
+        }
         self.ship != 0
             && self.ship < next
             && self.hits.saturating_add(self.crits) <= crate::action::MAX_DICE
-            && self.roll != 0
             && self.valid_draw()
             && self.answers.len() <= 256
             && self.choices.len() <= self.offers.len()
@@ -293,6 +328,9 @@ pub(crate) fn pending(st: &mut GameState) -> bool {
     let Some(r) = &st.abilities.damage_review else {
         return false;
     };
+    if r.direct() {
+        return r.player.is_some();
+    }
     let mut trial = st.clone();
     let mut fx = Effects {
         events: vec![],
@@ -367,6 +405,9 @@ pub(crate) fn answer(
                 ability: *ability,
                 cancelled: false,
             });
+            if offer.effect == DamageChange::DiscardForStrain {
+                super::give_token(st, actor, *ship, crate::state::Token::Strain, fx)?;
+            }
             if offer.effect == DamageChange::Compassion {
                 super::damage::deal_facedown(st, *ship, fx);
                 let helper = st.ships.get_mut(ship).ok_or(err)?;
@@ -390,6 +431,13 @@ pub(crate) fn answer(
         } => Answer::Done,
         _ => return Err(err),
     };
+    if r.direct() {
+        if choice == Answer::Done {
+            super::damage::deal_facedown(st, r.ship, fx);
+        }
+        ability::run::drive(st, fx);
+        return Ok(());
+    }
     let (roll, ship, hits, crits, key) = (r.roll, r.ship, r.hits, r.crits, r.key);
     r.answers.push((r.cursor, choice));
     r.reset();

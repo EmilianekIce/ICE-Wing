@@ -16,6 +16,7 @@ use icewing_core::state::{Counter, PlayerId};
 use icewing_net::Session;
 
 use crate::coords::viewport_to_egui;
+use crate::data_update::{AppSettings, ShipLabels};
 use crate::game::Game;
 use crate::table::{Ship, player_color};
 use crate::text as t;
@@ -35,7 +36,7 @@ const LABEL_ITEM_GAP: f32 = 5.0;
 
 /// Wymiary podpisu oblicza ten sam układ, który następnie malujemy. Symbole
 /// kadłuba i osłon pochodzą z czcionki X-Wing, tak jak w konsoli i na kartach.
-fn health_job(label: &str, symbols: bool) -> egui::text::LayoutJob {
+fn health_job(label: &str, symbols: bool, fields: ShipLabels) -> egui::text::LayoutJob {
     let th = theme::get();
     let mut job = egui::text::LayoutJob::default();
     let mut part = |text: &str, gap, font, color| {
@@ -45,10 +46,14 @@ fn health_job(label: &str, symbols: bool) -> egui::text::LayoutJob {
     };
     if let Some((hull, rest)) = label.split_once('/') {
         let (shield, suffix) = rest.split_at(rest.find(' ').unwrap_or(rest.len()));
-        for (sym, n, gap, color) in [
-            (Sym::Hull, hull, 0., th.col.hull),
-            (Sym::Shield, shield, 4., th.col.shield),
+        let mut gap = 0.;
+        for (sym, n, visible, color) in [
+            (Sym::Hull, hull, fields.hull, th.col.hull),
+            (Sym::Shield, shield, fields.shields, th.col.shield),
         ] {
+            if !visible {
+                continue;
+            }
             let (glyph, fallback) = sym.glyph();
             if symbols {
                 part(
@@ -61,14 +66,53 @@ fn health_job(label: &str, symbols: bool) -> egui::text::LayoutJob {
                 part(fallback, gap, th.small_strong(), color);
             }
             part(n, 1., th.small_strong(), color);
+            gap = 4.;
         }
         if !suffix.is_empty() {
+            let suffix = if fields.hull || fields.shields {
+                suffix
+            } else {
+                suffix.trim_start_matches(" · ")
+            };
             part(suffix, 0., th.small_strong(), th.col.text);
         }
     } else {
         part(label, 0., th.small_strong(), th.col.text);
     }
     job
+}
+
+/// Każdy widoczny element ma tylko jeden odstęp od poprzedniego.
+/// Pusta etykieta nie powinna przesuwać podpisów innych statków.
+fn label_width(
+    initiative: bool,
+    health: Option<f32>,
+    turret: bool,
+    dial_set: bool,
+    mark: Option<f32>,
+) -> f32 {
+    let mut width = 0.;
+    for item in [
+        initiative.then_some(LABEL_BADGE),
+        health,
+        turret.then_some(LABEL_BADGE),
+        if dial_set {
+            Some(7.)
+        } else {
+            mark.map(|w| w + 2. * LABEL_PAD_X)
+        },
+    ]
+    .into_iter()
+    .flatten()
+    {
+        width += if width == 0. {
+            2. * LABEL_PAD_X
+        } else {
+            LABEL_ITEM_GAP
+        };
+        width += item;
+    }
+    width
 }
 
 pub struct HudPlugin;
@@ -123,6 +167,9 @@ fn place_labels(
         .iter()
         .enumerate()
         .map(|(i, &r)| {
+            if !r.is_positive() {
+                return None;
+            }
             let obstacles = || {
                 placed
                     .iter()
@@ -281,6 +328,7 @@ fn paint_shot(
 fn ship_labels(
     mut contexts: EguiContexts,
     game: Res<Game>,
+    settings: Res<AppSettings>,
     layout: Res<Layout>,
     objectives: Res<ObjectiveBounds>,
     tokens: Res<crate::tokens_ui::TokenDiscs>,
@@ -300,6 +348,11 @@ fn ship_labels(
     let th = theme::get();
     let (camera, cam_t) = *camera;
     let (scale, ppp) = (window.scale_factor(), ctx.pixels_per_point());
+    let fields = settings.ship_labels;
+    // Podpowiedzi po najechaniu na żeton są niezależne od etykiet statków.
+    let mut blocked = layout.blocking().to_vec();
+    blocked.extend_from_slice(&objectives.0);
+    tokens.overlay(&ctx, &game, &window, (camera, cam_t), &mut blocked);
     let lock_offer = game
         .session
         .as_ref()
@@ -307,6 +360,9 @@ fn ship_labels(
     let decision_ship = lock_offer
         .map(|(ship, _)| ship)
         .or_else(|| icewing_core::rules::ability::choice_target(st, game.session.as_ref()?.me()));
+    if !fields.enabled && decision_ship.is_none() && st.attack.is_none() {
+        return Ok(());
+    }
     let mut labels = Vec::new();
     for (ship, gt, children) in &ships {
         let Some(id) = ship.game else { continue };
@@ -324,44 +380,42 @@ fn ship_labels(
         {
             continue;
         }
-        let turret = children.iter().find_map(|e| {
-            let (turret, pose) = pointers.get(e).ok()?;
-            let project = |p| camera.world_to_viewport(cam_t, p).ok();
-            let a = project(pose.translation())?;
-            let b = project(pose.transform_point(Vec3::NEG_Z * 1.28))?;
-            let axis = (b - a).try_normalize()?;
-            Some((vec2(axis.x, axis.y), *turret))
-        });
+        let turret = children
+            .iter()
+            .take_while(|_| fields.enabled && fields.turret)
+            .find_map(|e| {
+                let (turret, pose) = pointers.get(e).ok()?;
+                let project = |p| camera.world_to_viewport(cam_t, p).ok();
+                let a = project(pose.translation())?;
+                let b = project(pose.transform_point(Vec3::NEG_Z * 1.28))?;
+                let axis = (b - a).try_normalize()?;
+                Some((vec2(axis.x, axis.y), *turret))
+            });
         // Znacznik tarczy dla obu graczy: zakryta = sam znak bez treści; odsłonięta
         // i niewykonana = manewr w kolorze z tarczy statku; inaczej nic.
-        let mark = st
-            .dials
-            .get(&id)
-            .and_then(|d| match d.revealed.or(d.shown) {
-                None => None,
-                Some(m) if !d.executed => {
-                    let diff = s.card.as_ref().and_then(|c| {
-                        c.dial
-                            .iter()
-                            .find(|e| e.maneuver == m)
-                            .map(|_| icewing_core::rules::maneuver_difficulty(st, id, m))
-                    });
-                    Some((
-                        t::maneuver(&m),
-                        diff.map_or(th.col.text, |d| th.difficulty(d)),
-                    ))
-                }
-                Some(_) => None,
-            });
+        let dial = st.dials.get(&id).filter(|_| fields.enabled && fields.dial);
+        let mark = dial.and_then(|d| match d.revealed.or(d.shown) {
+            None => None,
+            Some(m) if !d.executed => {
+                let diff = s.card.as_ref().and_then(|c| {
+                    c.dial
+                        .iter()
+                        .find(|e| e.maneuver == m)
+                        .map(|_| icewing_core::rules::maneuver_difficulty(st, id, m))
+                });
+                Some((
+                    t::maneuver(&m),
+                    diff.map_or(th.col.text, |d| th.difficulty(d)),
+                ))
+            }
+            Some(_) => None,
+        });
         labels.push(Label {
             id,
             anchor,
             body,
             turret,
-            dial_set: st
-                .dials
-                .get(&id)
-                .is_some_and(|d| d.revealed.or(d.shown).is_none()),
+            dial_set: dial.is_some_and(|d| d.revealed.or(d.shown).is_none()),
             init: icewing_core::rules::initiative(st, id),
             player: s.owner.index() + 1,
             health: t::ship_label_status(
@@ -370,7 +424,8 @@ fn ship_labels(
                 s.counter(Counter::Hull),
                 s.counter(Counter::Shields),
             ),
-            integrity: i64::from(s.counter(Counter::Hull)) + i64::from(s.counter(Counter::Shields)),
+            integrity: i64::from(fields.hull) * i64::from(s.counter(Counter::Hull))
+                + i64::from(fields.shields) * i64::from(s.counter(Counter::Shields)),
             mark: match lock_offer {
                 _ if decision_ship == Some(id) => Some((format!("#{id}"), th.col.accent)),
                 Some((_, target)) if target == id => Some((format!("#{id}"), th.col.text)),
@@ -400,35 +455,36 @@ fn ship_labels(
             StrokeKind::Outside,
         );
     }
+    if !fields.enabled {
+        if let Some(attack) = &st.attack {
+            paint_shot(&painter, &labels, attack, &[]);
+        }
+        return Ok(());
+    }
     // Pomiar: plakietka, liczby, znacznik tarczy.
     let symbols = theme::symbols_ready(&ctx);
     let built: Vec<_> = labels
         .iter()
         .map(|l| {
-            let health = painter.layout_job(health_job(&l.health, symbols));
+            let job = health_job(&l.health, symbols, fields);
+            let health = (!job.text.is_empty()).then(|| painter.layout_job(job));
             let mark = l
                 .mark
                 .as_ref()
                 .map(|(m, col)| painter.layout_no_wrap(m.clone(), th.small(), *col));
-            let mut w_total = LABEL_PAD_X * 2.0 + LABEL_BADGE + LABEL_ITEM_GAP + health.size().x;
-            if l.turret.is_some() {
-                w_total += LABEL_ITEM_GAP + LABEL_BADGE;
-            }
-            if l.dial_set {
-                w_total += LABEL_ITEM_GAP + 7.;
-            }
-            if let Some(g) = &mark {
-                w_total += LABEL_ITEM_GAP + g.size().x + 2.0 * LABEL_PAD_X;
-            }
+            let w_total = label_width(
+                fields.initiative,
+                health.as_ref().map(|g| g.size().x),
+                l.turret.is_some(),
+                l.dial_set,
+                mark.as_ref().map(|g| g.size().x),
+            );
             let size = vec2(w_total, LABEL_BADGE + 2.0 * LABEL_PAD_Y);
             let rect = Rect::from_min_size(l.anchor - vec2(size.x * 0.5, 0.0), size);
             (rect, health, mark)
         })
         .collect();
     let wanted: Vec<Rect> = built.iter().map(|b| b.0).collect();
-    let mut blocked = layout.blocking().to_vec();
-    blocked.extend_from_slice(&objectives.0);
-    tokens.overlay(&ctx, &game, &window, (camera, cam_t), &mut blocked);
     let bodies: Vec<_> = labels.iter().map(|l| l.body).collect();
     let places = place_labels(&wanted, &blocked, layout.screen, &bodies);
     if let Some(a) = &st.attack {
@@ -442,7 +498,11 @@ fn ship_labels(
     for ((l, (rect, health, mark)), at) in labels.iter().zip(built).zip(places) {
         let Some(at) = at else { continue };
         let r = rect.translate(at - rect.min);
-        let flash = anim::flash(&ctx, egui::Id::new(("hull", st.game_id, l.id)), l.integrity);
+        let flash = anim::flash(
+            &ctx,
+            egui::Id::new(("hull", st.game_id, l.id, fields.hull, fields.shields)),
+            l.integrity,
+        );
         let color = if flash.rising {
             th.col.success
         } else {
@@ -459,19 +519,20 @@ fn ship_labels(
             StrokeKind::Inside,
         );
         let cy = r.center().y;
-        let badge = Rect::from_center_size(
-            egui::pos2(r.min.x + LABEL_PAD_X + LABEL_BADGE * 0.5, cy),
-            egui::Vec2::splat(LABEL_BADGE),
-        );
-        w::paint_init_badge(&painter, badge, l.init, l.player, false);
-        let hx = badge.max.x + LABEL_ITEM_GAP;
-        let health_w = health.size().x;
-        painter.galley(
-            egui::pos2(hx, cy - health.size().y * 0.5),
-            health,
-            th.col.text,
-        );
-        let mut x = hx + health_w + LABEL_ITEM_GAP;
+        let mut x = r.min.x + LABEL_PAD_X;
+        if fields.initiative {
+            let badge = Rect::from_center_size(
+                egui::pos2(x + LABEL_BADGE * 0.5, cy),
+                egui::Vec2::splat(LABEL_BADGE),
+            );
+            w::paint_init_badge(&painter, badge, l.init, l.player, false);
+            x += LABEL_BADGE + LABEL_ITEM_GAP;
+        }
+        if let Some(health) = health {
+            let at = egui::pos2(x, cy - health.size().y * 0.5);
+            x += health.size().x + LABEL_ITEM_GAP;
+            painter.galley(at, health, th.col.text);
+        }
         if let Some((axis, turret)) = l.turret {
             let center = egui::pos2(x + LABEL_BADGE * 0.5, cy);
             let [r, g, b] = turret.rgb();
@@ -496,7 +557,7 @@ fn ship_labels(
             painter.circle_filled(egui::pos2(x + 3.5, cy), 3.5, th.col.success);
         } else if let Some(g) = mark {
             let chip = Rect::from_min_size(
-                egui::pos2(x, badge.min.y),
+                egui::pos2(x, cy - LABEL_BADGE * 0.5),
                 vec2(g.size().x + 2.0 * LABEL_PAD_X, LABEL_BADGE),
             );
             painter.rect(
@@ -562,7 +623,7 @@ mod tests {
 
     #[test]
     fn labels_use_card_symbols_and_keep_towing_or_knowledge() {
-        let j = health_job("13/0 · Tow #2", true);
+        let j = health_job("13/0 · Tow #2", true, ShipLabels::default());
         assert_eq!(j.text, "&13*0 · Tow #2");
         for index in [0, 2] {
             assert_eq!(
@@ -571,9 +632,65 @@ mod tests {
             );
         }
         assert_eq!(
-            health_job("2/4 · Knowledge", false).text,
+            health_job("2/4 · Knowledge", false, ShipLabels::default()).text,
             "H2S4 · Knowledge"
         );
+    }
+
+    #[test]
+    fn ship_label_fields_do_not_reserve_invisible_space() {
+        for mask in 0..32 {
+            let f = ShipLabels {
+                initiative: mask & 1 != 0,
+                hull: mask & 2 != 0,
+                shields: mask & 4 != 0,
+                turret: mask & 8 != 0,
+                dial: mask & 16 != 0,
+                enabled: true,
+            };
+            let job = health_job("12/3", false, f);
+            let expected = match (f.hull, f.shields) {
+                (true, true) => "H12S3",
+                (true, false) => "H12",
+                (false, true) => "S3",
+                (false, false) => "",
+            };
+            assert_eq!(job.text, expected);
+            if !job.text.is_empty() {
+                assert_eq!(job.sections[0].leading_space, 0.);
+            }
+            let status = health_job("12/3 · Tow #1", false, f);
+            assert_eq!(
+                status.text,
+                if expected.is_empty() {
+                    "Tow #1".to_string()
+                } else {
+                    format!("{expected} · Tow #1")
+                }
+            );
+            let n = usize::from(f.initiative)
+                + usize::from(!expected.is_empty())
+                + usize::from(f.turret)
+                + usize::from(f.dial);
+            let health = (!expected.is_empty()).then_some(25.);
+            let width = label_width(f.initiative, health, f.turret, f.dial, None);
+            let content = 16. * (u8::from(f.initiative) + u8::from(f.turret)) as f32
+                + health.unwrap_or(0.)
+                + if f.dial { 7. } else { 0. };
+            assert_eq!(
+                width,
+                if n == 0 {
+                    0.
+                } else {
+                    content + 8. + 5. * (n - 1) as f32
+                }
+            );
+        }
+        assert_eq!(label_width(false, None, false, false, Some(12.)), 28.);
+        let empty = r(12., 15., 0., 20.);
+        let visible = r(12., 15., 24., 20.);
+        let positions = place_labels(&[empty, visible], &[], r(0., 0., 100., 100.));
+        assert_eq!(positions, [None, Some(visible.min)]);
     }
 
     fn r(x: f32, y: f32, w: f32, h: f32) -> Rect {

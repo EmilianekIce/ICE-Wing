@@ -122,7 +122,9 @@ pub(super) fn offers(st: &GameState, id: ObjectId, order: DeviceOrder) -> Vec<Of
                             || kind.is_mine()
                                 && matches!(
                                     order,
-                                    DeviceOrder::Device | DeviceOrder::EitherEnd
+                                    DeviceOrder::Device
+                                        | DeviceOrder::EitherEnd
+                                        | DeviceOrder::LaunchThree
                                 )) =>
                 {
                     (kind, speed, None)
@@ -132,8 +134,13 @@ pub(super) fn offers(st: &GameState, id: ObjectId, order: DeviceOrder) -> Vec<Of
                 Step::PlaceObstacle {
                     kind: DeviceKind::ElectroChaff,
                     bank,
-                } if order == DeviceOrder::EitherEnd => {
-                    let template = bank.map_or(Maneuver::straight(4), |d| Maneuver::bank(d, 3));
+                } if matches!(order, DeviceOrder::EitherEnd | DeviceOrder::LaunchThree) => {
+                    let speed = if order == DeviceOrder::LaunchThree {
+                        3
+                    } else {
+                        4
+                    };
+                    let template = bank.map_or(Maneuver::straight(speed), |d| Maneuver::bank(d, 3));
                     (DeviceKind::ElectroChaff, template.speed, Some(template))
                 }
                 _ => continue,
@@ -180,6 +187,17 @@ pub(super) fn offers(st: &GameState, id: ObjectId, order: DeviceOrder) -> Vec<Of
             for front in [false, true] {
                 match order {
                     DeviceOrder::StraightThree => add(Placement::straight(3, front)),
+                    DeviceOrder::LaunchThree if !front => {}
+                    DeviceOrder::LaunchThree => {
+                        let p = Placement::straight(3, true);
+                        add(p);
+                        for dir in [Direction::Left, Direction::Right] {
+                            add(Placement {
+                                template: Maneuver::bank(dir, 3),
+                                ..p
+                            });
+                        }
+                    }
                     DeviceOrder::StraightOrBank => {
                         let p = Placement::straight(1, front);
                         add(p);

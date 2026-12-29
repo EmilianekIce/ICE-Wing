@@ -10,7 +10,7 @@ pub mod links;
 pub mod matching;
 pub mod text;
 
-use crate::schema::{Action, Difficulty, Restriction, Stat};
+use crate::schema::{Action, BaseSize, Difficulty, Restriction, Stat};
 use coffee::Value;
 use std::collections::BTreeMap;
 
@@ -112,6 +112,7 @@ pub struct Upgrade {
     pub charge: Option<i32>,
     pub recurring: Option<i32>,
     pub force: Option<i32>,
+    pub force_recurring: Option<i32>,
     pub keywords: Vec<String>,
     pub attack: Option<i32>,
     pub attack_arc: Option<String>,
@@ -325,12 +326,31 @@ fn pilot_from(v: &Value, idx: usize, errors: &mut Vec<String>) -> Option<Pilot> 
     })
 }
 
+fn action_restriction(s: &str) -> Option<Action> {
+    let (list, _) = actions(&[s.strip_prefix("W-").unwrap_or(s).to_string()]);
+    let mut action = list.into_iter().next()?;
+    // Sam symbol wymaga akcji w dowolnym kolorze. Biała ikona na pasku
+    // i biała akcja w warunkach wyposażenia mają różny zapis w YASB.
+    if action.difficulty == Some(Difficulty::White) && !s.starts_with("W-") {
+        action.difficulty = None;
+    }
+    Some(action)
+}
+
 /// Tylko literały obsługiwane w XWA, bez wywoływania funkcji walidujących z CoffeeScript.
 fn restrictions(v: &Value, xws: &str) -> Vec<Restriction> {
     let mut out = Vec::new();
     if v.get("solitary").and_then(Value::as_bool) == Some(true) {
         out.push(Restriction {
             solitary: Some(true),
+            ..Default::default()
+        });
+    }
+    if v.get("standardized").and_then(Value::as_bool) == Some(true) || xws == "enhancedjammingsuite"
+    // XWA 50P 2.2, s. 39
+    {
+        out.push(Restriction {
+            standardized: Some(true),
             ..Default::default()
         });
     }
@@ -344,6 +364,28 @@ fn restrictions(v: &Value, xws: &str) -> Vec<Restriction> {
         };
         let mut item = Restriction::default();
         match rule.as_str() {
+            "Action" => item.action = arg.as_str().and_then(action_restriction),
+            // Kuiil w 59e296d4 ma wpis dla średnich i dużych statków,
+            // którego nie ma na karcie ani w XWA 50P 2.2, s. 36.
+            "Base" if xws != "kuiil" => {
+                let sizes = std::iter::once(arg)
+                    .chain(rest)
+                    .map(|s| match s.as_str()? {
+                        "Small" => Some(BaseSize::Small),
+                        "Medium" => Some(BaseSize::Medium),
+                        "Large" => Some(BaseSize::Large),
+                        "Huge" => Some(BaseSize::Huge),
+                        _ => None,
+                    })
+                    .collect::<Option<Vec<_>>>();
+                let Some(sizes) = sizes else { continue };
+                item.sizes = sizes;
+            }
+            "Equipped" => item.equipped = arg.str_list(),
+            "InitiativeLessThan" => item.initiative_less_than = int(Some(arg)),
+            "AgilityEquals" => item.agility_equals = int(Some(arg)),
+            "ShieldsGreaterThan" => item.shields_greater_than = int(Some(arg)),
+            "isUnique" if arg.as_bool() == Some(true) => item.limited = Some(true),
             "IsPilot" => item.pilot_names = arg.str_list(),
             "SquadKeyword" => item.squad_keywords = arg.str_list(),
             "FactionOrKeyword" => {
@@ -356,9 +398,17 @@ fn restrictions(v: &Value, xws: &str) -> Vec<Restriction> {
             // Gonky w 59e296d4 ma „Keyword”. Karta i XWA 50P 2.2 s. 45
             // wymagają tego słowa w eskadrze, również na innym statku.
             "Keyword" if xws == "gonky-specialoperatives" => item.squad_keywords = arg.str_list(),
+            "Keyword" => match arg.as_str() {
+                Some("Light Side") => item.force_side.push("light".into()),
+                Some("Dark Side") => item.force_side.push("dark".into()),
+                Some("Networked Calculations" | "Vectored Thrusters" | "Autothrusters") => {
+                    item.ship_ability = arg.str_list();
+                }
+                _ => item.keywords = arg.str_list(),
+            },
             _ => continue,
         }
-        if !item.squad_keywords.is_empty() || !item.pilot_names.is_empty() {
+        if item != Restriction::default() {
             out.push(item);
         }
     }
@@ -408,6 +458,7 @@ fn upgrade_from(v: &Value, idx: usize, errors: &mut Vec<String>) -> Option<Upgra
         charge: int(v.get("charge")),
         recurring: int(v.get("recurring")),
         force: int(v.get("force")),
+        force_recurring: int(v.get("forcerecurring")),
         keywords: v.get("keyword").map(Value::str_list).unwrap_or_default(),
         attack,
         attack_arc,

@@ -60,6 +60,21 @@
             expect: [Tokens(2, Strain, 1), Tokens(1, Strain, 0), Dice(3, 2)],
         ),
         (
+            name: "Gideon cannot give a depleted ally strain for a forbidden die at contact",
+            ships: [
+                (owner: Host, at: (-90, 0), pilot: Some("pilots.gideonhask-xiclasslightshuttle")),
+                (owner: Host, at: (0, 0), initiative: 6, tokens: [Deplete]),
+                (owner: Guest, at: (0, 40)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Roll(Guest, Damage(ship: 3, hits: 1, crits: 0)),
+                Do(Host, Engage(ship: 2, target: 3)),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Tokens(2, Strain, 0), Tokens(1, Strain, 0), Dice(2, 2)],
+        ),
+        (
             name: "Gideon cannot increase a three-die pool",
             ships: [
                 (owner: Host, at: (-90, 0), pilot: Some("pilots.gideonhask-xiclasslightshuttle")),

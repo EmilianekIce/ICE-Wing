@@ -290,6 +290,15 @@ fn useful(
                     && (faces.is_empty() || faces.contains(face))
             })
         }
+        // Po opłaceniu zdolności (np. Elusive) trzeba wykonać przerzut.
+        // Nie poświęcaj trafienia ani oka, które można zmienić żetonem.
+        Step::RerollRequired { min, max } if own => {
+            let picks = failures(dice, a.rerolled[usize::from(!attack)], odds::conversions(s));
+            picks.len() >= usize::from(min)
+                && (!attack
+                    || picks.len() <= usize::from(max)
+                    || s.token_count(Token::Lock { target: a.defender }) == 0)
+        }
         Step::RerollRequired { min, .. }
             if master && attack && a.step == AttackStep::AttackerModifiesDefense =>
         {
@@ -300,6 +309,7 @@ fn useful(
                 >= usize::from(min)
         }
         Step::AddAttackDieUpTo(limit) if master && attack => rules::attack_dice(state) < limit,
+        Step::DiceChangeAny(to) if own => dice.iter().any(|from| face_rank(to) > face_rank(*from)),
         Step::DiceChange { from, to, .. } | Step::DiceChangeFirst { from, to } => {
             dice.contains(&from)
                 && if own {

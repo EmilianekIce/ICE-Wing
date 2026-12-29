@@ -461,7 +461,7 @@
             (
                 label: "Extra attack die",
                 when: Window(BeforeAttackRoll),
-                cond: All([Is(This, Attacker), Attack(weapon: Primary),
+                cond: All([Is(This, Attacker), Attack(weapon: Primary, range: Some((1, 5))),
                     Revealed(who: This, speed: Some((3, 4)))]),
                 steps: [AttackDiceMod(N(1))],
             ),

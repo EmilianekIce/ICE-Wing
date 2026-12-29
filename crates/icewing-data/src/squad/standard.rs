@@ -225,6 +225,48 @@ struct Equipped<'a> {
     upgrades: &'a [&'a Upgrade],
 }
 
+/// RR Upgrade Cards. Razor Crest pomija koszt oraz wolne miejsce, ale nadal
+/// wymaga spełnienia warunków wyposażenia. O dostępności np. SLAM z Burnout
+/// Thrusters decyduje cały zestaw kart na początku gry.
+pub(super) fn filter_razor_crest(data: &PackData, squad: &mut Squad) {
+    for i in 0..squad.ships.len() {
+        let ship = &squad.ships[i];
+        if !ship.upgrades.iter().any(|u| !u.illicit_options.is_empty()) {
+            continue;
+        }
+        let (Some(pilot), Some(chassis)) = (data.pilot(&ship.pilot.xws), data.ship(&ship.ship.xws))
+        else {
+            continue;
+        };
+        let upgrades: Vec<_> = ship
+            .upgrades
+            .iter()
+            .filter_map(|u| data.upgrade(&u.card.xws))
+            .collect();
+        let ctx = Equipped {
+            data,
+            squad,
+            pilot,
+            chassis,
+            ship,
+            upgrades: &upgrades,
+        };
+        let allowed: BTreeSet<_> = ship
+            .upgrades
+            .iter()
+            .flat_map(|u| &u.illicit_options)
+            .filter_map(|o| data.upgrade(&o.card.xws))
+            .filter(|u| !upgrades.iter().any(|x| x.name == u.name))
+            .filter(|u| u.restrictions.iter().all(|r| ctx.unmet(u, r).is_none()))
+            .map(|u| u.xws.as_str())
+            .collect();
+        for u in &mut squad.ships[i].upgrades {
+            u.illicit_options
+                .retain(|o| allowed.contains(o.card.xws.as_str()));
+        }
+    }
+}
+
 fn ignores_standardized(p: &Pilot) -> bool {
     p.ship_ability
         .as_ref()
@@ -303,7 +345,7 @@ impl Equipped<'_> {
                 .keywords
                 .iter()
                 .chain(&self.chassis.keywords)
-                .any(|k| r.keywords.contains(k))
+                .any(|k| r.keywords.iter().any(|key| key.eq_ignore_ascii_case(k)))
         {
             return Some(format!("Requires {}.", r.keywords.join(" or ")));
         }
@@ -333,6 +375,9 @@ impl Equipped<'_> {
         if r.non_limited == Some(true) && p.limited > 0 {
             return Some("Requires a non-limited pilot.".into());
         }
+        if r.limited == Some(true) && p.limited == 0 {
+            return Some("Requires a limited pilot.".into());
+        }
         if r.has_force == Some(true) && self.ship.force == 0 {
             return Some("Requires Force.".into());
         }
@@ -341,7 +386,35 @@ impl Equipped<'_> {
         {
             return Some(format!("Requires initiative above {n}."));
         }
+        if let Some(n) = r.initiative_less_than
+            && p.initiative >= n
+        {
+            return Some(format!("Requires initiative below {n}."));
+        }
+        if let Some(n) = r.agility_equals
+            && i32::from(self.ship.agility) != n
+        {
+            return Some(format!("Requires agility {n}."));
+        }
+        if let Some(n) = r.shields_greater_than
+            && self.shields_before(u) <= i64::from(n)
+        {
+            return Some(format!("Requires a shield value above {n}."));
+        }
         None
+    }
+
+    // Angled Deflectors zużywa tarczę. Sprawdzamy wartość sprzed tej
+    // zmiany, również gdy pilot ma własne statystyki lub Shield Upgrade.
+    fn shields_before(&self, checked: &Upgrade) -> i64 {
+        super::shield_value(
+            self.pilot,
+            self.chassis,
+            self.upgrades
+                .iter()
+                .copied()
+                .filter(|u| u.xws != checked.xws),
+        )
     }
 
     fn has_side(&self, side: &str) -> bool {
@@ -429,10 +502,16 @@ fn check_slots(pilot: &Pilot, cards: &[&Upgrade], warnings: &mut Vec<String>) {
         Some("Versatile Frame") => &["Torpedo", "Missile"][..],
         _ => &[][..],
     };
-    if let Some((_, n)) = balance
-        .iter_mut()
-        .find(|(slot, n)| **n < 0 && flexible.contains(slot))
-    {
+    // RR FAQ, List Building. Weapon Hardpoint przyjmuje całą kartę
+    // z jednym pasującym symbolem. Nie pokrywa np. drugiego symbolu
+    // Barrage Rockets u Venisy Dozy, która ma już jedno miejsce Missile.
+    if let Some((_, n)) = balance.iter_mut().find(|(slot, n)| {
+        **n < 0
+            && flexible.contains(slot)
+            && cards
+                .iter()
+                .any(|u| u.slot == **slot && u.sides.first().is_some_and(|s| s.slots.len() <= 1))
+    }) {
         *n += 1;
     }
     for (slot, n) in balance {

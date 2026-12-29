@@ -147,6 +147,14 @@ fn drive_queue(state: &mut GameState, fx: &mut Effects, mut obstacle_first: bool
     // Strażnik: każdy obrót przesuwa licznik albo zdejmuje ramkę; limity programu (16 kroków,
     // głębokość 4, 32 statki w pętli) mieszczą się z zapasem.
     for _ in 0..8192 {
+        if state
+            .abilities
+            .damage_review
+            .as_ref()
+            .is_some_and(|r| r.direct())
+        {
+            return;
+        }
         match state.abilities.runs.last() {
             Some(top) if top.wait.is_none() => step(state, fx),
             // Krok P.13.3: przebieg czekający na atak dodatkowy nie wstrzymuje obowiązków

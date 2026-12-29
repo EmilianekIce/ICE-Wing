@@ -335,6 +335,12 @@ pub fn set(s: &mut AppSettings, name: &str, value: &str) -> Result<(), String> {
             }
         }
         "hover_cards" => s.hover_cards = parse_bool(value)?,
+        "ship_labels" => s.ship_labels.enabled = parse_bool(value)?,
+        "ship_labels.initiative" => s.ship_labels.initiative = parse_bool(value)?,
+        "ship_labels.hull" => s.ship_labels.hull = parse_bool(value)?,
+        "ship_labels.shields" => s.ship_labels.shields = parse_bool(value)?,
+        "ship_labels.turret" => s.ship_labels.turret = parse_bool(value)?,
+        "ship_labels.dial" => s.ship_labels.dial = parse_bool(value)?,
         "animations" => s.animations = parse_bool(value)?,
         "master_volume" => s.master_volume = parse_u16(name, value, (0, 100, 100))? as u8,
         "table_volume" => s.set_table_volume(parse_u16(name, value, (0, 65, 100))? as u8),
@@ -643,6 +649,52 @@ fn settings_bounds(screen: egui::Vec2) -> (f32, f32, f32) {
     )
 }
 
+fn ship_labels(ui: &mut Ui, s: &mut AppSettings) {
+    use super::hotkeys::{Panel, UiCmd, hint};
+    let touch = crate::mobile::touch_ui();
+    let labels = &mut s.ship_labels;
+    if touch {
+        bool_row(
+            ui,
+            "ship_labels",
+            t::SET_SHIP_LABELS,
+            t::SET_SHIP_LABELS_HINT,
+            &mut labels.enabled,
+        );
+    } else {
+        setting_row(
+            ui,
+            t::SET_SHIP_LABELS,
+            Some(t::SET_SHIP_LABELS_HINT),
+            |ui| {
+                switch(ui, Id::new(("ui2_set", "ship_labels")), &mut labels.enabled);
+                w::keycap(
+                    ui,
+                    hint(s.camera_controls, UiCmd::Toggle(Panel::ShipLabels)),
+                );
+            },
+        );
+    }
+    ui.add_enabled_ui(labels.enabled, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(4., 4.);
+            for (name, field) in [
+                ("Initiative", &mut labels.initiative),
+                ("Hull", &mut labels.hull),
+                ("Shields", &mut labels.shields),
+                ("Turret", &mut labels.turret),
+                ("Dial", &mut labels.dial),
+            ] {
+                let b = button(Kind::Secondary, name).selected(*field);
+                if ui.add(if touch { b } else { b.small() }).clicked() {
+                    *field = !*field;
+                }
+            }
+        });
+    });
+    ui.add_space(4.);
+}
+
 fn play_settings(ui: &mut Ui, s: &mut AppSettings, popups: &mut Vec<Id>) {
     let th = theme::of(ui);
     let touch = crate::mobile::touch_ui();
@@ -692,6 +744,7 @@ fn play_settings(ui: &mut Ui, s: &mut AppSettings, popups: &mut Vec<Id>) {
             &mut s.show_journal,
         );
     }
+    ship_labels(ui, s);
     setting_row(ui, t::SET_CARDS, Some(t::SET_CARDS_HINT), |ui| {
         let r = egui::ComboBox::from_id_salt("card_view")
             .width(200.)
@@ -1342,6 +1395,21 @@ mod tests {
         assert!(set(&mut s, "bot_delay_ms", "0").is_err());
         set(&mut s, "bot_manual", "false").unwrap();
         assert_eq!(s.bot_pace.seconds(), 4.5);
+    }
+
+    #[test]
+    fn ship_label_switch_remembers_individual_fields() {
+        let mut settings = AppSettings::default();
+        for field in ["initiative", "hull", "shields", "turret", "dial"] {
+            set(&mut settings, &format!("ship_labels.{field}"), "off").unwrap();
+        }
+        set(&mut settings, "ship_labels.hull", "on").unwrap();
+        set(&mut settings, "ship_labels", "false").unwrap();
+        assert!(!settings.ship_labels.enabled);
+        assert!(set(&mut settings, "ship_labels.hull", "?").is_err());
+        set(&mut settings, "ship_labels", "true").unwrap();
+        let l = settings.ship_labels;
+        assert!(l.enabled && l.hull && !l.shields && !l.initiative && !l.turret && !l.dial);
     }
 
     #[test]

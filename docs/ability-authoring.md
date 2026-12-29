@@ -10,6 +10,57 @@ Wykonanie: `crates\icewing-core\src\rules\ability\`. Próbki: `crates\icewing-pa
 - Pokrycie i nazwy: `cargo run -p icewing-pack -- check-abilities <kopia paczki> [--list]` (karta jest zautomatyzowana, gdy ma program i przypadek; literówka w `CardName`/`ShipType`/`HasShipAbility`/`HasCondition`/`HasUpgrade`/`Condition` jest błędem; opis: `docs\pack-format.md`). Klucz zdolności statku: `ship_ability_groups` (nazwa `a-z0-9`, przy kilku tekstach pod jedną nazwą sufiks statku).
 - Sprawdzenie: `cargo test -p icewing-pack ability_src` (składnia, limity, klucze) i `cargo test -p icewing-pack --test ability_cases` (przypadki na rdzeniu, z `Undo` po każdej akcji i odtworzeniem logu).
 
+## Sprawdzenie na kartach z aplikacji
+
+Po zmianie źródeł RON przebuduj kopię paczki. `ICEWING_TEST_PACK` wskazuje jej katalog
+z manifestem, a `ICEWING_EFFECTIVE_DIR` katalog pojedynczej wersji w magazynie po nałożeniu YASB.
+Numer wersji w ścieżce powinien odpowiadać `yasb.effective_hash` w manifeście.
+Przykładowy przebieg w PowerShell dla lokalnej kopii z migawką XWA 50P-2.2
+
+```powershell
+$env:ICEWING_TEST_PACK = (Resolve-Path scratch/card-qa/pack).Path
+$store = Join-Path (Get-Location) 'scratch/card-qa/live-store'
+cargo run --locked -p icewing-pack -- check-pack $env:ICEWING_TEST_PACK
+cargo run --locked -p icewing-pack -- check-abilities $env:ICEWING_TEST_PACK --list
+cargo run --locked -p icewing-cli -- data status --pack $env:ICEWING_TEST_PACK --data-dir $store --offline
+$manifest = Get-Content (Join-Path $env:ICEWING_TEST_PACK 'manifest.json') -Raw | ConvertFrom-Json
+$env:ICEWING_EFFECTIVE_DIR = Join-Path $store "versions/$($manifest.yasb.effective_hash)"
+cargo test --locked -p icewing-data -p icewing-ai -- --include-ignored --nocapture
+cargo test --locked -p icewing-pack --test ability_cases -- --nocapture
+cargo test --locked -p icewing-app --bin icewing -- dock_routes_every --ignored --nocapture
+```
+
+- `card_matrix` wykonuje import XWS każdego pilota, rozstawienie eskadry w stanie gry, kontrolę liczników i replay.
+  Osobno sprawdza przypisanie programu i paska każdej strony ulepszenia na każdym pilocie.
+  Próby odmów dotyczą błędnego gracza, fazy i indeksu przy braku otwartego okna.
+  Test aktywacji rozgrywa na pustej macie prostą z tarczy statku. Z kopii stanu po ruchu
+  próbuje wystawionych na pasku akcji Focus, Calculate, Evade, Cloak, Reinforce w obu
+  kierunkach i Coordinate bez celu. Obejmuje wariant bazowy, wyposażenie stałe oraz
+  pojedyncze ulepszenia z cennika, dla których importer zgłasza co najwyżej za mało
+  statków i punktów całej eskadry. Nie obejmuje wymagań spełnianych przez inne statki.
+- `dock_routes_every_optional_program_to_its_own_slot` sprawdza, czy kliknięcie karty lub pozycja menu
+  wysyła właściwy numer statku, karty i zdolności. Wymusza niezerowy indeks ulepszenia i obecność
+  Thermal Detonators, żeby sprawdzić również modyfikatory drugiego szablonu.
+- Obie macierze zawierają też pary niedozwolone w eskadrze. Wynik dotyczy powiązań w danych i interfejsie.
+  Do sprawdzenia skutku potrzebne są scenariusze pozytywne. `live_cards` sprawdza rzeczywiste tarcze
+  pilotów z Full Throttle, dodatkową i zwykłą akcję oraz przerzut C-3PO (Republika) w oknie obrońcy.
+  Oba testy oprócz wariantu bazowego sprawdzają każdy z dopuszczonych przez importer
+  wariantów z jeszcze jedną kartą i obie strony sesji. Bazowy test C-3PO obejmuje także
+  techniczne przypisanie załogi do wszystkich pilotów Republiki z miejscem Crew niezależnie od LV.
+  `ability_cases` sprawdza dodatkowo zgodność kliknięć i rzutów z kontrolą używaną przez sekwencer.
+
+Próby uruchomionej aplikacji z botem i zwykłymi regułami są w [uip-ric.ron](scripts/uip-ric.ron)
+i [uip-c3po.ron](scripts/uip-c3po.ron). Skrypty używają poleceń interfejsu i sprawdzają
+żetony po wykonaniu zdolności. Nie naciskają fizycznych przycisków myszy ani ekranu dotykowego.
+
+```powershell
+foreach ($test in 'ric', 'c3po') {
+    $dir = "scratch/card-qa/ui-$test-$(New-Guid)"
+    cargo run --locked -p icewing-app --bin icewing -- --offline --no-relay --bind 127.0.0.1:0 --pack $env:ICEWING_TEST_PACK --data-dir $dir --script "docs/scripts/uip-$test.ron" --size 1366x768 --screenshot "$dir.png" --exit-after 38
+    if ($LASTEXITCODE -ne 0) { throw $test }
+}
+```
+
 ## Wpis
 
 ```ron

@@ -201,6 +201,9 @@ pub const SET_JOURNAL: &str = "Show journal";
 pub const SET_JOURNAL_HINT: &str = "Add the game log next to Chat (J).";
 pub const SET_HOVER: &str = "Show cards on ship hover";
 pub const SET_HOVER_HINT: &str = "Hovering a ship on the table shows its cards (H).";
+pub const SET_SHIP_LABELS: &str = "Ship labels";
+pub const SET_SHIP_LABELS_HINT: &str =
+    "Show details beside ships on the table. Hiding labels keeps your choice of details.";
 pub const SET_ANIMATIONS: &str = "Animations";
 pub const SET_ANIMATIONS_HINT: &str =
     "Fly ships without pegs, add 3D terrain and animate combat, camera and menus.";
@@ -329,6 +332,7 @@ pub const KEY_UNDO: &str = "Undo";
 pub const KEY_CARDS: &str = "Show or hide the ship card";
 pub const KEY_JOURNAL: &str = "Toggle the Journal tab";
 pub const KEY_HOVER: &str = "Toggle cards on ship hover";
+pub const KEY_SHIP_LABELS: &str = "Toggle ship labels on the table";
 pub const KEY_FOCUS: &str = "Flip a held obstacle or focus the selected ship";
 pub const KEY_HELP: &str = "This help";
 

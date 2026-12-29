@@ -246,13 +246,21 @@ pub(super) fn action_source(
         }
         return Err(RuleError::ActionSource { ship }.into());
     }
-    if regular && on_bar {
-        return Ok(false);
-    }
-    // Samego wpisu w Ship::actions nie wystarczy. Mógł pochodzić z
-    // wcześniejszej fazy lub nieudanej próby. Wymagamy otwartego zdarzenia.
-    let previous = last_action(st)
-        .filter(|m| m.subject == ship)
+    // RR Linked Action: nie łączymy drugiej części z kolejną. Osobna akcja
+    // (także z karty) otwiera własne okno. Gdy rodzaj i kolor są identyczne
+    // z akcją zwykłą, najpierw rozpatrujemy wcześniejsze okno łączenia.
+    let previous = st
+        .abilities
+        .moments
+        .iter()
+        .rev()
+        .find(|m| {
+            matches!(
+                m.ev,
+                Ev::ActionPerformed | Ev::ActionFailed | Ev::LinkedAction
+            )
+        })
+        .filter(|m| m.subject == ship && m.ev == Ev::ActionPerformed)
         .and_then(|m| m.action);
     if let Some((first, _)) = previous
         && bar.windows(2).any(|p| {
@@ -264,6 +272,9 @@ pub(super) fn action_source(
         })
     {
         return Ok(true);
+    }
+    if regular && on_bar {
+        return Ok(false);
     }
     Err(if regular {
         RuleError::ActionSource { ship }

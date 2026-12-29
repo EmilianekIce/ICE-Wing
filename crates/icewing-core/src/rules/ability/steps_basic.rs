@@ -707,7 +707,7 @@ pub(crate) fn exec(state: &mut GameState, fx: &mut Effects, i: usize, s: &Step) 
             spec.count = (spec.count.0.min(cap), spec.count.1.min(cap));
             Flow::Wait(f.owner.opponent(), Wait::Ships(spec))
         }
-        Step::RemoveRedOrOrange(who) => {
+        Step::RemoveRedOrOrange(who) | Step::RemoveRed(who) => {
             use crate::ability::{Cond, LockOp, Num, Opt, ShipRef, ShipSet, TokenType};
             let Some(target) = env.ship(*who) else {
                 return Flow::Next;
@@ -726,7 +726,11 @@ pub(crate) fn exec(state: &mut GameState, fx: &mut Effects, i: usize, s: &Step) 
                 TokenType::Disarm,
             ] {
                 if token_of(kind).is_some_and(|t| {
-                    ship.token_count(t) > 0 && super::hooks::can_remove(state, target, t)
+                    ship.token_count(t) > 0
+                        && super::hooks::can_remove(state, target, t)
+                        && (!matches!(s, Step::RemoveRed(_))
+                            || super::super::tokens::color(t)
+                                == super::super::tokens::TokenColor::Red)
                 }) {
                     options.push(Opt {
                         label: format!("{kind:?}"),
@@ -920,6 +924,8 @@ pub(crate) fn exec(state: &mut GameState, fx: &mut Effects, i: usize, s: &Step) 
         | Step::AdjustDevice { .. }
         | Step::PlaceObstacle { .. } => super::super::devices::exec(state, fx, &f, s),
         Step::Reposition(kind) => super::steps_move::choose(state, &f, *kind),
+        Step::DestroyedStraight => super::steps_move::destroyed_straight(state, fx, &f),
+        Step::StraightBoost => super::steps_move::straight_boost(state, fx, &f),
         Step::MirrorDial => super::steps_move::mirror(state, fx, &f),
         Step::Destroy(who) => {
             if let Some(id) = env.ship(*who) {
@@ -1066,6 +1072,7 @@ pub(crate) fn exec(state: &mut GameState, fx: &mut Effects, i: usize, s: &Step) 
             super::steps_action::exec(state, fx, &f, s)
         }
         Step::Damage { .. }
+        | Step::UnshieldedHits(..)
         | Step::Repair { .. }
         | Step::RepairMany { .. }
         | Step::Expose { .. }
@@ -1157,6 +1164,7 @@ pub(crate) fn exec(state: &mut GameState, fx: &mut Effects, i: usize, s: &Step) 
         | Step::DiceChangeFirst { .. }
         | Step::DiceAdd(_)
         | Step::DiceReroll { .. }
+        | Step::RerollChosen
         | Step::RerollRequired { .. }
         | Step::AcceptHit(_)
         | Step::AddAttackDieUpTo(_)

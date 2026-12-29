@@ -1282,6 +1282,29 @@
             expect: [Dice(4, 3)],
         ),
         (
+            name: "Torra Doza may still add a defense die at contact but not an attack die",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.torradoza-specialoperatives"), initiative: 5),
+                (owner: Guest, at: (0, 40), pilot: Some("pilots.torradoza-specialoperatives")),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Reveal(2, (bearing: Straight, speed: 4, direction: None, extra: None)),
+                Do(Guest, Pass(ship: 2)),
+                Reveal(1, (bearing: Straight, speed: 3, direction: None, extra: None)),
+                Do(Host, Pass(ship: 1)),
+                Do(Host, NextPhase),
+                Do(Host, Engage(ship: 1, target: 2)),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Condition),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, EndDiceStep),
+                Do(Guest, UseCardAbility(ship: 2, card: Pilot, ability: 1)),
+                Roll(Guest, Defense(count: 3)),
+            ],
+            expect: [Dice(3, 3)],
+        ),
+        (
             name: "Torra Doza needs a revealed maneuver",
             ships: [
                 (owner: Host, at: (0, 0), pilot: Some("pilots.torradoza-specialoperatives"), initiative: 5),

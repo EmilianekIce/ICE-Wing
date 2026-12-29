@@ -27,6 +27,7 @@ pub fn describe(cmd: UiCmd) -> &'static str {
         UiCmd::Toggle(Panel::Cards) => t::KEY_CARDS,
         UiCmd::Toggle(Panel::Journal) => t::KEY_JOURNAL,
         UiCmd::Toggle(Panel::HoverCards) => t::KEY_HOVER,
+        UiCmd::Toggle(Panel::ShipLabels) => t::KEY_SHIP_LABELS,
         UiCmd::FocusCamera => t::KEY_FOCUS,
         UiCmd::Help => t::KEY_HELP,
     }
@@ -104,6 +105,7 @@ pub fn help_window(
                 for (title,details) in [
                     ("Table","Tap a ship to select it. Drag to position a piece during setup. Move two fingers to pan or pinch to zoom."),
                     ("Ships","Swipe either squad to see more ships. Tap a ship or its queue row to select it."),
+                    ("Ship labels","Choose which details appear beside ships in Settings under Play."),
                     ("Pilot","Use the tabs and scroll down for the full console. Tap the active bottom tab again to return to the table."),
                     ("Cards","Hold to read. Tap to use a card. Point mode sends a signal instead."),
                     ("Log","Check chat, your journal and the last dice rolls."),
@@ -178,6 +180,7 @@ mod tests {
         );
         assert!(rows.iter().any(|r| r.0 == "F1" && r.1 == t::KEY_HELP));
         assert!(rows.iter().any(|r| r.0 == "F" && r.1 == t::KEY_FOCUS));
+        assert!(rows.iter().any(|r| r.0 == "L" && r.1 == t::KEY_SHIP_LABELS));
         assert!(
             rows.iter()
                 .any(|r| r.0 == "N" && r.1 == describe(UiCmd::SoloNext))

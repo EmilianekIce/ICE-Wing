@@ -434,6 +434,17 @@ impl Run {
 
     /// Akcja z kontrolą cofania: `Undo` wraca do stanu sprzed akcji (na kopii stanu).
     fn act(&mut self, name: &str, who: PlayerId, a: Action) {
+        // Pozycja testowa może nie mieć zwykłego kroku akcji. Sprawdzamy
+        // oddzielnie kliknięcia i odpowiedzi, które nie wymagają tego kroku.
+        if matches!(a, Action::AbilityInput { .. })
+            || matches!(a, Action::UseCardAbility { ship, card, ability }
+                if self.s.ship(ship).and_then(|s| rules::ability::program(&self.s, s, card))
+                    .and_then(|p| p.abilities.get(usize::from(ability)))
+                    .is_some_and(|s| !matches!(s.when, icewing_core::ability::When::Action(_))))
+        {
+            rules::validate_live(&self.s, who, &a)
+                .unwrap_or_else(|e| panic!("{name} live {a:?}: {e}"));
+        }
         let invalid = match a {
             Action::UseCardAbility { ship, card, .. } => Some(Action::UseCardAbility {
                 ship,
@@ -478,7 +489,12 @@ impl Run {
     fn roll(&mut self, name: &str, who: PlayerId, spec: RollSpec) {
         self.n = self.n.wrapping_add(1);
         let roll = self.s.next_roll;
+        let from_card = matches!(spec, RollSpec::ModReroll { .. } | RollSpec::Ability { .. });
         let a = self.sec[usize::from(who.index())].commit_roll(spec, [self.n; 32]);
+        if from_card {
+            rules::validate_live(&self.s, who, &a)
+                .unwrap_or_else(|e| panic!("{name} live {a:?}: {e}"));
+        }
         self.exec(who, a)
             .unwrap_or_else(|e| panic!("{name}: commit {e}"));
         self.exec(who.opponent(), contribute(roll, [self.n ^ 0x55; 32]))
@@ -1041,6 +1057,7 @@ fn ability_cases() {
     let specs = ability_src::builtin().unwrap_or_else(|e| panic!("{e}"));
     let mut done = BTreeMap::new();
     let mut sum = Summary::default();
+    let mut failures = Vec::new();
     for (file, text) in ability_src::CASES {
         let cases: BTreeMap<String, Vec<Case>> =
             ron::from_str(text).unwrap_or_else(|e| panic!("{file}: {e}"));
@@ -1048,11 +1065,31 @@ fn ability_cases() {
             assert!(specs_has(&specs, key), "{file}: {key} bez wpisu programu");
             assert!(!list.is_empty(), "{file}: {key} bez przypadków");
             for c in list {
-                run_case(&specs, c, &mut sum);
+                // Każda próba buduje własny stan. Zbierz błędy z całego katalogu
+                // także wtedy, gdy pierwsza wadliwa karta jest na początku listy.
+                let mut result = Summary::default();
+                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    run_case(&specs, c, &mut result);
+                }))
+                .is_err()
+                {
+                    failures.push(format!("{file}: {key} — {}", c.name));
+                    continue;
+                }
+                sum.cases += result.cases;
+                sum.undos += result.undos;
+                sum.probes += result.probes;
+                sum.denied += result.denied;
+                sum.checkpoints += result.checkpoints;
             }
             done.insert(key.clone(), list.len());
         }
     }
+    assert!(
+        failures.is_empty(),
+        "Nieudane próby:\n{}",
+        failures.join("\n")
+    );
     let index =
         icewing_data::abilities::parse_specs_bytes(&serde_json::to_vec(&specs.to_file()).unwrap());
     assert!(index.warnings.is_empty(), "{:?}", index.warnings);

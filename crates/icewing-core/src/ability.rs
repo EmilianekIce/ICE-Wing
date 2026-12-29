@@ -200,6 +200,8 @@ pub enum DamageChange {
     DiscardShip,
     Compassion,
     ChooseThree,
+    /// R4-P17 (Siege of Coruscant): dowolna karta, łącznie z zakrytą.
+    DiscardForStrain,
 }
 
 /// Zdarzenie gry zapisywane jako moment. Etapy 13 i 14 dopisują swoje na końcu.
@@ -273,6 +275,12 @@ pub enum Ev {
     ObstacleToken,
     ManeuverSkipped,
     FaceupShipRepaired,
+    /// Każda naprawa, również usunięcie zakrytej karty lub naprawa karty pilota.
+    DamageRepaired,
+    /// Próba czerwonego dopalacza lub beczki z szablonem skrętu 1.
+    RedTurnTemplate,
+    /// Ostatnia wykonana akcja była drugą częścią akcji łączonej.
+    LinkedAction,
 }
 
 /// Czyje zdarzenie. Zbiór w `Friendly`/`Enemy`/`Any` ma `side` równe `Any` albo tej samej
@@ -458,6 +466,8 @@ pub enum CardSel {
     Named(String),
     /// Karta pilota lub ulepszenie, któremu brakuje nieodnawialnego ładunku.
     RecoverableCharge(ShipRef),
+    /// Karta pilota z symbolem odnawiania ładunku.
+    RecurringPilot,
 }
 
 /// Warunek na ładunki karty.
@@ -776,6 +786,8 @@ pub enum Cond {
     Allied(ShipRef),
     HasDial(ShipRef),
     PurpleAction(ActionKind),
+    /// Żeton celu scenariusza na macie, włącznie z nieaktywnym.
+    ObjectiveRange(ShipRef, u8, u8),
 }
 
 /// Liczba.
@@ -828,6 +840,8 @@ pub enum Num {
     RolledCount,
     /// Bieżący etap walki, także po ostatnim ataku danej inicjatywy.
     EngagementStep,
+    /// Liczba kości dostępnych do przerzutu z tej karty po uwzględnieniu limitów.
+    Rerollable,
 }
 
 impl Default for Num {
@@ -1010,6 +1024,8 @@ pub enum Fresh {
     RepeatWeapon,
     /// Kierunek użytej wieżyczki jest niedostępny do końca rundy.
     ConsumeTurretArc,
+    /// Koszt dodatkowego strzału opłacono przy użyciu karty (Saturation Rockets).
+    Prepaid,
 }
 
 /// Akcja dopisana do paska akcji (z opcjonalną akcją połączoną).
@@ -1243,6 +1259,14 @@ pub enum Hook {
     SkippedManeuver,
     /// W zasięgu value broniący się pożycza skupienie albo unik za nadwyrężenie dawcy.
     ShareDefenseTokens,
+    /// Top Cover chroni przed skutkami własnych urządzeń.
+    IgnoreFriendlyDevices,
+    /// Without a Trace pozostawia sojusznikom możliwość namierzenia.
+    CannotBeLockedByEnemies,
+    /// Reckless pozwala zamienić szablon wyłącznie w czerwonej akcji.
+    RedTurnTemplate,
+    /// Strut-Lock Override pomija przelot przez przeszkodę, ale nie lądowanie na niej.
+    IgnorePassedObstacles,
 }
 
 /// Zmiana jednego szablonu wystawienia. Parametry wybiera gracz na karcie.
@@ -1266,6 +1290,8 @@ pub enum DeviceChange {
     },
     StressBank(crate::geometry::Direction),
     TouchBomb,
+    /// Sol Sixxa może zastąpić tylko prostą o prędkości 1.
+    BankOne(crate::geometry::Direction),
 }
 
 /// Wyjątek od zwykłego wystawienia urządzenia w fazie systemowej.
@@ -1277,6 +1303,8 @@ pub enum DeviceOrder {
     EitherEnd,
     StraightThree,
     StraightOrBank,
+    /// Wyłącznie z przednich prowadnic, prosto lub łukiem 3.
+    LaunchThree,
 }
 
 /// Krok zdolności.
@@ -1564,6 +1592,16 @@ pub enum Step {
         from: DieFace,
         to: DieFace,
     },
+    /// Po zapłacie za wybraną liczbę kości przerzuć dokładnie tyle.
+    RerollChosen,
+    /// Dopalacz prostą 1, bez wykonywania akcji.
+    StraightBoost,
+    /// Usuń jeden czerwony żeton, także namierzenie na tym statku.
+    RemoveRed(ShipRef),
+    /// Obowiązkowa prosta 1 po zniszczeniu (Unstable Sublight Engines).
+    DestroyedStraight,
+    /// Zwykłe obrażenia z akcji SLAM, z pominięciem osłon.
+    UnshieldedHits(ShipRef, Num),
 }
 
 /// Rodzaj karty dodatkowej eskadry.
@@ -1855,6 +1893,10 @@ impl Ctx<'_> {
                 self.ship(*who)?;
                 check_range((*min, *max), "RemoteRange")
             }
+            Cond::ObjectiveRange(who, min, max) => {
+                self.ship(*who)?;
+                check_range((*min, *max), "ObjectiveRange")
+            }
             Cond::ViaProbe(who, min, max) => {
                 self.ship(*who)?;
                 check_range((*min, *max), "ViaProbe")
@@ -1951,14 +1993,13 @@ impl Ctx<'_> {
                 self.ship(*who)?;
                 self.ship(*on)
             }
-            Cond::WouldRecover(s) => {
+            Cond::WouldRecover(s) | Cond::NonRecurringForce(s) => {
                 if self.passive {
                     return bad("reguła bierna nie może sprawdzać odnowienia zasobu");
                 }
                 self.ship(*s)
             }
-            Cond::NonRecurringForce(s)
-            | Cond::HasEngaged(s)
+            Cond::HasEngaged(s)
             | Cond::HasRedOrOrange(s)
             | Cond::Droid(s)
             | Cond::ExecutedManeuver(s)
@@ -2013,6 +2054,8 @@ impl Ctx<'_> {
         Self::expr_depth(d)?;
         let d = d + 1;
         match n {
+            Num::Rerollable if self.passive => bad("reguła bierna nie może sprawdzać przerzutów"),
+            Num::Rerollable => Ok(()),
             Num::EngagementStep if self.passive => {
                 bad("reguła bierna nie może sprawdzać bieżącej inicjatywy kroku walki")
             }
@@ -2230,6 +2273,10 @@ impl Ctx<'_> {
                 self.num(hits, 1)?;
                 self.num(crits, 1)
             }
+            Step::UnshieldedHits(who, n) => {
+                self.ship(*who)?;
+                self.num(n, 1)
+            }
             Step::Repair { who, .. } | Step::SufferToCancel(who) | Step::DealFacedown(who) => {
                 self.ship(*who)
             }
@@ -2256,6 +2303,7 @@ impl Ctx<'_> {
                 bad("Pinpoint Tractor Array poza listą główną")
             }
             Step::Reposition(ActionKind::BarrelRoll | ActionKind::Boost | ActionKind::Cloak)
+            | Step::StraightBoost
             | Step::PinpointTractorArray
             | Step::StashIllicit
             | Step::RevealIllicit
@@ -2363,7 +2411,7 @@ impl Ctx<'_> {
             Step::AcceptHit(DieFace::Hit | DieFace::Crit) => Ok(()),
             Step::AcceptHit(_) => bad("AcceptHit wymaga Hit albo Crit"),
             Step::RerollMatching(_, 0) => bad("przerzut wymaga przynajmniej jednej kości"),
-            Step::RemoveRedOrOrange(s) => self.ship(*s),
+            Step::RemoveRedOrOrange(s) | Step::RemoveRed(s) => self.ship(*s),
             Step::SharedToken(TokenType::Focus, DieFace::Focus)
             | Step::SharedToken(TokenType::Evade, DieFace::Blank | DieFace::Focus) => Ok(()),
             Step::SharedToken(..) => bad("nieprawidłowy żeton lub wynik modyfikacji"),
@@ -2373,7 +2421,9 @@ impl Ctx<'_> {
             | Step::RerollMatching(..)
             | Step::RollAgain
             | Step::RepeatAbilityRoll(_) => Ok(()),
-            Step::RerollRequired { .. } | Step::AddAttackDieUpTo(_) => Ok(()),
+            Step::RerollRequired { .. } | Step::RerollChosen | Step::AddAttackDieUpTo(_) => Ok(()),
+            Step::DestroyedStraight if depth == 1 => Ok(()),
+            Step::DestroyedStraight => bad("DestroyedStraight wymaga kroku głównego"),
             Step::DiceReroll { max, faces } => {
                 check_list(faces, "DiceReroll")?;
                 self.num(max, 1)
@@ -2462,6 +2512,12 @@ impl AbilitySpec {
             .iter()
             .try_for_each(|c| ctx.cost(c, 1))
             .map_err(wrap)?;
+        if self.steps.contains(&Step::DestroyedStraight)
+            && (self.when != When::Event(Ev::ShipDestroyed, Subject::This)
+                || self.mode != Mode::Must)
+        {
+            return bad("DestroyedStraight wymaga obowiązkowego skutku zniszczenia nosiciela");
+        }
         if self.steps.contains(&Step::PinpointTractorArray)
             && (self.steps.len() != 1
                 || self.mode != Mode::May

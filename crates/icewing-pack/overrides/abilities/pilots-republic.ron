@@ -184,12 +184,12 @@
                 label: "Remove stress",
                 when: Event(ManeuverExecuted, This),
                 cond: All([
-                Maneuver(full: true),
-                Any([
-                    NumCmp(Count((side: Enemy, arc: Some(Front), range: Some((0, 1)))), Ge, N(1)),
-                    NumCmp(Count((side: Enemy, arc: Some(Bullseye))), Ge, N(1)),
+                    Maneuver(full: true), Removable(This, Kind(Stress)),
+                    Any([
+                        NumCmp(Count((side: Enemy, arc: Some(Front), range: Some((0, 1)))), Ge, N(1)),
+                        NumCmp(Count((side: Enemy, arc: Some(Bullseye))), Ge, N(1)),
+                    ]),
                 ]),
-            ]),
                 cost: [Force(1)],
                 steps: [Remove(This, Kind(Stress), N(1))],
             ),
@@ -525,7 +525,7 @@
             (
                 label: "Recover for rear shot",
                 when: Window(BeforeAttackRoll),
-                cond: All([Is(This, Attacker), Attack(weapon: Primary, arc: Some(Rear)), Counter(This, Charge, Eq, N(0))]),
+                cond: All([Is(This, Attacker), Attack(weapon: Primary, arc: Some(Rear), range: Some((1, 5))), Counter(This, Charge, Eq, N(0))]),
                 steps: [Recover(This, Charge, N(1)), AttackDiceMod(N(1))],
             ),
         ])),

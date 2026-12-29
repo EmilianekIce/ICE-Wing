@@ -69,9 +69,12 @@ For the full squad comparison, set `ICEWING_EFFECTIVE_DIR` to an installed **eff
 cargo test --locked -p icewing-ai -- --include-ignored
 cargo test --locked -p icewing-app --bin icewing -- game::solo::random:: game::solo::arena::generated_squads --ignored --nocapture
 cargo test --locked -p icewing-app --bin icewing -- game::solo::arena::play_all_missions --ignored --nocapture
+cargo test --locked -p icewing-app --bin icewing -- game::solo::arena::republic_card_interactions_both_seats_all_missions --ignored --nocapture
 ```
 
-The generator test checks at least 500 distinct pilot lineups per faction against XWA 50P-2.2. The arena runs seven games with generated squads. The separate `play_all_missions` test uses the two original saved-game fixtures to compare Expert against each lower level. For the practice and tournament pools, run the paired Master and Expert comparison. The default runs 56 games across all five missions. Set `ICEWING_AI_MISSION` to an index from 0 to 4 to run every roster on that mission with rotated matchups. A full pass is 280 games.
+The generator test checks at least 500 distinct pilot lineups per faction against XWA 50P-2.2. The arena runs seven games with generated squads. The separate `play_all_missions` test uses the two original saved-game fixtures to compare Expert against each lower level. The Republic test plays [a squad with Ric Olié and C-3PO](scripts/solo/qa-republic.json) from both seats in each of the five missions. Each series runs one game at a time by default. To run independent games in parallel, set `ICEWING_AI_WORKERS` to the number of workers per series.
+
+For the practice and tournament pools, run the paired Master and Expert comparison. The default runs 56 games across all five missions. Set `ICEWING_AI_MISSION` to an index from 0 to 4 to run every roster on that mission with rotated matchups. A full pass is 280 games.
 
 ```powershell
 try {

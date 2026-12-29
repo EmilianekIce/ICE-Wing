@@ -463,9 +463,19 @@
             (
                 label: "Remove a blue or red token",
                 when: Event(Defended, This),
-                cond: All([InArc(of: This, target: Attacker, arc: Firing), HasToken(This, AnyOf([Color(Blue), Color(Red)]), Ge, 1)]),
+                // Only cloak is a blue token on the ship. A lock is red on its target.
+                cond: All([InArc(of: This, target: Attacker, arc: Firing),
+                    Any([Removable(This, AnyOf([Kind(Cloak), Color(Red)])),
+                         NumCmp(Count((cond: HasLock(who: Each, on: This))), Ge, N(1))])]),
                 cost: [Force(1)],
-                steps: [Remove(This, AnyOf([Color(Blue), Color(Red)]), N(1))],
+                steps: [If(Removable(This, Kind(Cloak)), [
+                    If(Any([Removable(This, Color(Red)), NumCmp(Count((cond: HasLock(who: Each, on: This))), Ge, N(1))]), [
+                        Choose([
+                            (label: "Remove cloak", steps: [Remove(This, Kind(Cloak), N(1))]),
+                            (label: "Remove a red token", steps: [RemoveRed(This)]),
+                        ]),
+                    ], [Remove(This, Kind(Cloak), N(1))]),
+                ], [RemoveRed(This)])],
             ),
             (
                 label: "Act after a hit",

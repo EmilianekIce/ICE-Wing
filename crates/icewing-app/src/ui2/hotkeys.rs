@@ -37,6 +37,8 @@ pub enum Panel {
     Journal,
     /// Karty po najechaniu na statek (ustawienie `hover_cards`).
     HoverCards,
+    /// Podpisy przy modelach na planszy, bez zmiany wyboru pól.
+    ShipLabels,
 }
 
 /// Polecenie interfejsu z klawisza.
@@ -139,6 +141,7 @@ pub const BINDINGS: &[Binding] = &[
     key(KeyCode::KeyC, "C", UiCmd::Toggle(Panel::Cards)),
     key(KeyCode::KeyJ, "J", UiCmd::Toggle(Panel::Journal)),
     key(KeyCode::KeyH, "H", UiCmd::Toggle(Panel::HoverCards)),
+    key(KeyCode::KeyL, "L", UiCmd::Toggle(Panel::ShipLabels)),
     key(KeyCode::KeyF, "F", UiCmd::FocusCamera),
     key(KeyCode::F1, "F1", UiCmd::Help),
 ];
@@ -255,6 +258,9 @@ pub fn apply_cmds(
             UiCmd::Toggle(Panel::Cards) => cards.panel_open = !cards.panel_open,
             UiCmd::Toggle(Panel::Journal) => settings.show_journal = !settings.show_journal,
             UiCmd::Toggle(Panel::HoverCards) => settings.hover_cards = !settings.hover_cards,
+            UiCmd::Toggle(Panel::ShipLabels) => {
+                settings.ship_labels.enabled = !settings.ship_labels.enabled;
+            }
             UiCmd::SelectOwn(n) => {
                 let Some(s) = game.session.as_ref() else {
                     continue;
@@ -324,6 +330,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn label_shortcut_only_toggles_local_visibility_in_either_camera_mode() {
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<EguiWantsInput>()
+            .init_resource::<AppSettings>()
+            .init_resource::<Game>()
+            .init_resource::<GameInbox>()
+            .init_resource::<UiCmds>()
+            .init_resource::<Selected>()
+            .init_resource::<SelectGameShip>()
+            .init_resource::<ConsoleState>()
+            .init_resource::<CardsUi>()
+            .init_resource::<FocusRequest>()
+            .add_systems(Update, (read_keys, apply_cmds).chain());
+        for mode in [CameraControls::Orbit, CameraControls::Tts] {
+            let mut s = app.world_mut().resource_mut::<AppSettings>();
+            s.camera_controls = mode;
+            s.ship_labels.shields = false;
+            let initial = s.clone();
+            for (modifier, enabled) in [
+                (Some(KeyCode::AltLeft), true),
+                (Some(KeyCode::ControlLeft), true),
+                (Some(KeyCode::ShiftLeft), true),
+                (None, false),
+                (None, true),
+            ] {
+                let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+                keys.reset_all();
+                if let Some(key) = modifier {
+                    keys.press(key);
+                }
+                keys.press(KeyCode::KeyL);
+                app.update();
+                let mut expected = initial.clone();
+                expected.ship_labels.enabled = enabled;
+                assert_eq!(app.world().resource::<AppSettings>(), &expected);
+                assert!(app.world().resource::<GameInbox>().0.is_empty());
+            }
+        }
+    }
+
+    #[test]
     fn names_are_unique_and_found() {
         for (i, a) in BINDINGS.iter().enumerate() {
             for b in &BINDINGS[i + 1..] {
@@ -336,6 +384,7 @@ mod tests {
         assert_eq!(cmd_for_name("shift+tab"), Some(UiCmd::CycleOwn(-1)));
         assert_eq!(cmd_for_name("ctrl+z"), Some(UiCmd::Undo));
         assert_eq!(cmd_for_name("n"), Some(UiCmd::SoloNext));
+        assert_eq!(cmd_for_name("l"), Some(UiCmd::Toggle(Panel::ShipLabels)));
         assert_eq!(cmd_for_name("9"), None);
         assert_eq!(cmd_for_name("Z"), None);
     }
@@ -376,6 +425,7 @@ mod tests {
             UiCmd::Toggle(Panel::Cards),
             UiCmd::Toggle(Panel::Journal),
             UiCmd::Toggle(Panel::HoverCards),
+            UiCmd::Toggle(Panel::ShipLabels),
             UiCmd::FocusCamera,
             UiCmd::Help,
         ] {

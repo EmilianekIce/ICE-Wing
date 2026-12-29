@@ -171,7 +171,13 @@ fn reduce_action(
     state.seq += 1;
     // Silnik zdolności (krok P.13.1): migawka przed akcją, zamknięcie momentów krokiem gry.
     let abilities_before = state.abilities.clone();
-    let closing = rules::ability::active(state)
+    let linked = if legacy {
+        None
+    } else {
+        activation::linked_action(state, action)
+    };
+    let closing = linked.is_none()
+        && rules::ability::active(state)
         && rules::ability::moments::closes_with_rules(state, action, legacy);
     if closing {
         rules::ability::moments::close(state);
@@ -193,7 +199,8 @@ fn reduce_action(
     if closing && state.phase != Phase::System {
         state.devices.clear_adjustments();
     }
-    let granted_action = matches!(action, Action::PerformAction {ship, action, ..}
+    let granted_action = linked.is_some()
+        || matches!(action, Action::PerformAction {ship, action, ..}
         if rules::ability::grant_for(state, *ship, Some(action.kind().into())).is_some()
             && !rules::ability::run::replaces_regular(state))
         || rules::ability::run::granted_card_action(state, action);
@@ -1133,6 +1140,7 @@ fn reduce_action(
             &fx.events,
             action_step,
             legacy,
+            linked,
         );
         rules::ability::moments::after(
             state,

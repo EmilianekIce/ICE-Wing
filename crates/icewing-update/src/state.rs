@@ -9,7 +9,7 @@ pub const STATE_FILE: &str = "state.json";
 pub const STATE_SCHEMA: u32 = 1;
 /// Podnieść, gdy te same źródła i baza zaczynają dawać inny wynik nakładki.
 /// Poprzednie magazyny bez znacznika mają wartość 0.
-pub(crate) const OVERLAY_REVISION: u32 = 1;
+pub(crate) const OVERLAY_REVISION: u32 = 2;
 
 /// Skąd wersja pochodzi.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

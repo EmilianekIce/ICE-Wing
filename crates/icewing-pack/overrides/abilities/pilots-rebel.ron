@@ -734,14 +734,15 @@
             (
                 label: "Clear red on acquiring lock",
                 when: Event(LockAcquired, This),
-                cond: HasToken(This, Color(Red), Ge, 1),
-                steps: [Remove(This, Color(Red), N(1))],
+                cond: Any([Removable(This, Color(Red)), NumCmp(Count((cond: HasLock(who: Each, on: This))), Ge, N(1))]),
+                steps: [RemoveRed(This)],
             ),
             (
                 label: "Clear red on spending lock",
                 when: Event(TokenSpent, This),
-                cond: All([EvToken(Kind(Lock)), HasToken(This, Color(Red), Ge, 1)]),
-                steps: [Remove(This, Color(Red), N(1))],
+                cond: All([EvToken(Kind(Lock)), Any([Removable(This, Color(Red)),
+                    NumCmp(Count((cond: HasLock(who: Each, on: This))), Ge, N(1))])]),
+                steps: [RemoveRed(This)],
             ),
         ])),
         // When spending a lock during an attack choose an ally at range 1-3 that may lock the defender.

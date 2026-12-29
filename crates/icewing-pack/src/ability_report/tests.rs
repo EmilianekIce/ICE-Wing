@@ -3,6 +3,46 @@
 use super::*;
 use crate::ability_src::load;
 
+#[test]
+fn xwa_includes_unpriced_upgrades_from_both_standard_loadout_sources() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../icewing-data/tests/fixtures/pack");
+    let mut d = PackData::load(&path).unwrap();
+    let key = "boostcoil";
+    let u = d.upgrades.iter_mut().find(|u| u.xws == key).unwrap();
+    u.rulesets.clear();
+    u.standard_loadout_only = true;
+    d.points.get_mut("XWA").unwrap().upgrades.remove(key);
+    let included = |d: &PackData| {
+        universe(d, &mut vec![])[&Section::Upgrades]
+            .iter()
+            .any(|c| c.key == key && c.xwa)
+    };
+    let i = d.pilots.iter().position(|p| p.xws == "aceone").unwrap();
+    d.pilots[i].standard_loadout = Some(vec![key.into()]);
+    assert!(included(&d));
+    d.pilots[i].standard_loadout = None;
+    d.points
+        .get_mut("XWA")
+        .unwrap()
+        .pilots
+        .get_mut("aceone")
+        .unwrap()
+        .standard_loadout = Some(vec![key.into()]);
+    assert!(included(&d));
+    d.pilots[i].standard_loadout = Some(vec![]);
+    assert!(!included(&d));
+    d.pilots[i].standard_loadout = Some(vec!["unknown".into()]);
+    let mut report = Report::default();
+    assert!(report.passes());
+    universe(&d, &mut report.missing_loadout);
+    assert_eq!(report.missing_loadout, ["aceone / unknown"]);
+    assert!(!report.passes());
+    report.missing_loadout.clear();
+    report.untested_xwa.push("upgrades.boostcoil".into());
+    assert!(!report.passes());
+}
+
 fn program(src: &str) -> CardProgram {
     let s = load(&[(
         "t.ron",

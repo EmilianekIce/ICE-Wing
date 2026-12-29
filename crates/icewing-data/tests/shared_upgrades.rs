@@ -79,13 +79,102 @@ fn weapons_using_only_shared_attack_rules_import_all_their_terms() {
             on_hit,
         };
         assert_eq!(upgrade.attack, Some(attack), "{xws}");
-        if xws == "dorsalturret" || xws == "ioncannonturret" {
+        if arc == turret {
             assert!(
                 upgrade.bar[0]
                     .iter()
                     .any(|a| a.kind == BarKind::RotateArc && a.color == Difficulty::White),
                 "{xws}"
             );
+        }
+    }
+}
+
+#[test]
+#[ignore = "wymaga danych efektywnych XWA 50P22 (ICEWING_EFFECTIVE_DIR)"]
+fn legends_actions_retain_color_links_and_equip_requirements() {
+    use ActionKind::{Calculate, Coordinate, Jam, Lock};
+    use BarKind::{Boost, Standard};
+    use Difficulty::{Red, White};
+    let data = data();
+    let catalog = PackCatalog::new(&data, None);
+    let ship = catalog.pilot("lukeskywalker").unwrap().unwrap();
+    for (xws, bar) in [
+        ("c3po", vec![(Standard(Calculate), White, false)]),
+        ("c3po-republic", vec![(Standard(Calculate), White, false)]),
+        (
+            "c3po-crew",
+            vec![
+                (Standard(Calculate), White, false),
+                (Standard(Coordinate), Red, false),
+            ],
+        ),
+        (
+            "sabinewren-command",
+            vec![(Standard(Coordinate), Red, false)],
+        ),
+        ("thrawn-legendsandrelics", vec![(Standard(Jam), Red, false)]),
+        (
+            "zoriibliss-legendsandrelics",
+            vec![(Standard(Jam), White, false)],
+        ),
+        (
+            "r7t1-legendsandrelics",
+            vec![(Standard(Lock), White, false), (Boost, Red, true)],
+        ),
+    ] {
+        let u = catalog
+            .upgrade(xws, &data.upgrade(xws).unwrap().slot, &ship)
+            .unwrap();
+        let actual: Vec<_> = u.bar[0]
+            .iter()
+            .map(|a| (a.kind, a.color, a.linked))
+            .collect();
+        assert_eq!(actual, bar, "{xws}");
+    }
+    assert_eq!(
+        data.upgrade("sabinewren-command").unwrap().sides[0].slots,
+        ["Command", "Crew"],
+    );
+    let list = json!({"faction":"resistance", "pilots":[
+        {"id":"aftabackbar", "upgrades":{"crew":["zoriibliss-legendsandrelics"],"astromech":["r7t1-legendsandrelics"]}}
+    ]});
+    let (_, imported) = import(&list.to_string(), &data, None).unwrap();
+    for reason in [
+        "Requires Jam on the action bar",
+        "Requires White Lock on the action bar",
+    ] {
+        assert!(
+            imported.warnings.iter().any(|w| w.contains(reason)),
+            "{:?}",
+            imported.warnings
+        );
+    }
+}
+
+#[test]
+#[ignore = "wymaga danych efektywnych XWA 50P22 (ICEWING_EFFECTIVE_DIR)"]
+fn printed_loadouts_keep_their_own_r5d8_and_selfless() {
+    let data = data();
+    let catalog = PackCatalog::new(&data, None);
+    for (pilot, key, charges) in [
+        ("jekporkins-battleofyavin", "r5d8-battleofyavin", 2),
+        ("jekporkins-swz106", "r5d8", 3),
+        ("biggsdarklighter-battleofyavin", "selfless-talent", 0),
+        ("oddball-siegeofcoruscant", "selfless", 0),
+    ] {
+        let ship = catalog.pilot(pilot).unwrap().unwrap();
+        let upgrade = ship.upgrades.iter().find(|u| u.card.xws == key).unwrap();
+        assert_eq!(upgrade.charges, charges);
+        assert_eq!(upgrade.points, 0);
+        assert_eq!(
+            data.upgrade(key).unwrap().limited,
+            i32::from(key != "selfless")
+        );
+    }
+    for u in &data.upgrades {
+        if u.dual {
+            assert_eq!(u.sides.len(), 2, "{}", u.xws);
         }
     }
 }

@@ -572,7 +572,7 @@ fn ability_specs_in_pack_and_report() {
     let out = tmp("specs");
     build_with(&out, true, false, false);
     let eff = effective(&out);
-    let uni = universe(&eff);
+    let uni = universe(&eff, &mut Vec::new());
     let pilots = &uni[&Section::Pilots];
     assert!(!pilots.is_empty());
     let key = pilots[0].key.clone();

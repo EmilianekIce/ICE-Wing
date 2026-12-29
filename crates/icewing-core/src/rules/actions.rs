@@ -233,10 +233,14 @@ fn range_for(
 
 /// Ograniczenia zdobywania namierzeń obowiązują też przy efekcie karty,
 /// którego własny zasięg ustala zbiór celów.
-pub(super) fn protected_target(state: &GameState, target: ObjectId) -> bool {
+pub(super) fn protected_target(state: &GameState, locker: ObjectId, target: ObjectId) -> bool {
     state.ship(target).is_some_and(|s| {
+        let enemy = state
+            .unit_owner(locker)
+            .is_some_and(|owner| owner != s.owner);
         hooks::last(state, target, s, |h| {
-            (*h == Hook::CannotBeLocked).then_some(())
+            (*h == Hook::CannotBeLocked || (enemy && *h == Hook::CannotBeLockedByEnemies))
+                .then_some(())
         })
         .is_some()
     })
@@ -246,7 +250,7 @@ pub(super) fn lock_forbidden(state: &GameState, id: ObjectId, target: ObjectId) 
     let Some(ship) = state.ship(id) else {
         return true;
     };
-    protected_target(state, target)
+    protected_target(state, id, target)
         || super::obstacle::gas_blocks_lock(state, id, target)
         || range_for(state, id, ActionKind::Lock, Some(target), false).is_some_and(|r| {
             let band = lock_band(state, ship, target);
@@ -491,8 +495,9 @@ pub(super) fn validate(
         return Ok(());
     }
     check_grant(state, id, Some(a.kind().into()))?;
+    let color = action_difficulty(state, id, a.kind(), *difficulty);
     if let ShipAction::Reposition(mv) = a {
-        super::ability::steps_move::check_template(state, id, *mv)?;
+        super::ability::steps_move::check_template(state, id, *mv, Some(color))?;
     }
     if hooks::last(state, id, ship, |h| {
         (*h == Hook::ForbidAction(a.kind())).then_some(())
@@ -501,7 +506,6 @@ pub(super) fn validate(
     {
         return Err(RuleError::NotGranted { ship: id });
     }
-    let color = action_difficulty(state, id, a.kind(), *difficulty);
     if stress_blocks(state, id, ship, a.kind(), color) {
         return Err(RuleError::Stressed { ship: id });
     }

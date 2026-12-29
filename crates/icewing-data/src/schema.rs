@@ -462,6 +462,14 @@ pub struct Restriction {
     pub has_force: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initiative_greater_than: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initiative_less_than: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agility_equals: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shields_greater_than: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limited: Option<bool>,
 }
 
 /// Zachowania ulepszenia zapisane w modzie.

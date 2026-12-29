@@ -171,6 +171,7 @@
             (
                 label: "Spend shield to recharge",
                 when: Phase(Activation, Start),
+                cond: BelowCapacity(This, Charge),
                 cost: [Shield(1)],
                 steps: [Recover(This, Charge, N(2))],
             ),

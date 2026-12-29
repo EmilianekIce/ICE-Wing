@@ -2,7 +2,7 @@
 
 The browser runs the same Rust client as Windows and Linux. It uses WebAssembly, WebGPU or WebGL 2, Web Audio and the usual ICE-Wing invite codes.
 
-The [public game](https://icewing.net/play/) uses protocol 34 in 0.8.2 through 0.8.5 for Tallon Roll placement. Releases 0.6.0 through 0.8.1 use protocol 33. Both players need matching protocols and card data. Versions 0.5.0 and 0.5.1 use protocol 32. Save format 27 is unchanged. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
+The [public game](https://icewing.net/play/) uses protocol 35 with the card and linked action rules from 0.8.6. Both players should reload the game before connecting. Finish older games in the original version if the replay check fails. Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement. Releases 0.6.0 through 0.8.1 use protocol 33. Both players need matching protocols and card data. Versions 0.5.0 and 0.5.1 use protocol 32. Save format 27 is unchanged. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
 Reload the game to get the 0.7.1 tutorial. Choose **Tutorial** on the launch page to start a practice round. At a live table, **Tutorial** opens a separate window. Allow pop-ups for the site if the browser blocks it. A long transfer can keep going as long as data arrives within the connection limits. During play, the status bar shows how long you have been waiting if the host takes more than half a second to confirm an action.
 

@@ -1578,7 +1578,40 @@
     ],
     "pilots.countdooku": [
         (
-            name: "Count Dooku chooses stress instead of his own lock",
+            name: "Count Dooku cannot spend Force to remove his own lock",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6),
+                (owner: Guest, at: (0, 180), pilot: Some("pilots.countdooku"), tokens: [Lock(target: 1)], force: 2),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Deny(Guest, UseCardAbility(ship: 2, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Tokens(2, Lock(target: 1), 1), Counter(2, Force, 2), Waiting(None)],
+        ),
+        (
+            name: "Count Dooku chooses an incoming red lock over cloak after defending",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6, tokens: [Lock(target: 2)]),
+                (owner: Guest, at: (0, 180), pilot: Some("pilots.countdooku"), tokens: [Cloak], force: 2),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Blank, Blank, Blank], [Blank, Blank, Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Do(Guest, UseCardAbility(ship: 2, card: Pilot, ability: 0)),
+                Do(Guest, AbilityInput(input: Option(1))),
+            ],
+            expect: [Tokens(1, Lock(target: 2), 0), Tokens(2, Cloak, 1), Counter(2, Force, 1), Waiting(None)],
+        ),
+        (
+            name: "Count Dooku removes stress and preserves his own lock",
             ships: [
                 (owner: Host, at: (0, 0), initiative: 6),
                 (owner: Guest, at: (0, 180), pilot: Some("pilots.countdooku"), tokens: [Stress, Lock(target: 1)], force: 2),
@@ -1590,7 +1623,6 @@
                 Do(Host, EndDiceStep),
                 Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
                 Do(Guest, UseCardAbility(ship: 2, card: Pilot, ability: 0)),
-                Do(Guest, AbilityInput(input: Token(Stress))),
             ],
             expect: [Tokens(2, Stress, 0), Tokens(2, Lock(target: 1), 1), Counter(2, Force, 1)],
         ),

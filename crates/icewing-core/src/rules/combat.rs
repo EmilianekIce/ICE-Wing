@@ -617,6 +617,9 @@ fn pay_weapon(state: &mut GameState, ship: ObjectId, w: Weapon, fx: &mut Effects
     let Weapon::Card { card } = w else {
         return;
     };
+    if super::ability::steps_dice::prepaid(state, ship, w, None) {
+        return;
+    }
     let Some(cost) = state
         .ship(ship)
         .and_then(|s| weapon(s, w))
@@ -688,7 +691,12 @@ pub(crate) fn end_dice_step(state: &mut GameState) -> Result<Effects, ActionErro
                 a.step = AttackStep::AttackerAfterNeutralize;
             }
         }
-        AttackStep::AttackerAfterNeutralize => set_step(state, AttackStep::DefenderAfterNeutralize),
+        AttackStep::AttackerAfterNeutralize => {
+            if let Some(a) = state.attack.as_mut() {
+                a.step = AttackStep::DefenderAfterNeutralize;
+                a.spent_focus_results = 0;
+            }
+        }
         AttackStep::DefenderAfterNeutralize | AttackStep::Damage => {
             return Err(RuleError::WrongAttackStep.into());
         }
@@ -1805,19 +1813,12 @@ fn change_results(state: &mut GameState, by_ship: ObjectId, op: DiceOp, fx: &mut
         });
         return true;
     }
-    let modifies = !matches!(op, DiceOp::Cancel { .. });
-    if modifies && may_modify(state, 0, by).is_err() {
-        return false;
-    }
     if let DiceOp::Spend {
         face: DieFace::Focus,
         count,
     } = op
     {
-        if count > focus_limit(state, by)
-            || attack_results(state, a, DieFace::Focus).saturating_sub(a.spent_focus_results)
-                < count
-        {
+        if spendable(state, by_ship, DieFace::Focus) < count {
             return false;
         }
         card_attack(state, fx, |a| {
@@ -1827,6 +1828,10 @@ fn change_results(state: &mut GameState, by_ship: ObjectId, op: DiceOp, fx: &mut
             a.modified[by] = a.modified[by].saturating_add(1);
         });
         return true;
+    }
+    let modifies = !matches!(op, DiceOp::Cancel { .. });
+    if modifies && may_modify(state, 0, by).is_err() {
+        return false;
     }
     let (from, to, n) = match op {
         DiceOp::Change { from, to, count } => (Some(from), Some(to), count),
@@ -1869,18 +1874,26 @@ fn change_results(state: &mut GameState, by_ship: ObjectId, op: DiceOp, fx: &mut
 /// (koszt `DieResult`); 0, gdy modyfikacja zablokowana.
 pub(crate) fn spendable(state: &GameState, by_ship: ObjectId, face: DieFace) -> u8 {
     if let Some(a) = state.attack.as_ref().filter(|a| a.step.after_neutralize()) {
+        let by = side_of(state, by_ship);
+        // Targeting Matrix i Chaff Particles korzystają z własnego rzutu.
+        // Trafienia i krytyki nadal należą do wspólnej puli wyników ataku.
+        if face == DieFace::Focus {
+            if by != usize::from(a.step.defender_acts()) || may_modify(state, by, by).is_err() {
+                return 0;
+            }
+            let roll = if by == 0 {
+                a.attack_roll
+            } else {
+                a.defense_roll
+            };
+            return count(faces(state, roll), face)
+                .saturating_sub(a.spent_focus_results)
+                .min(focus_limit(state, by));
+        }
         return a
             .result
-            .filter(|_| may_modify(state, 0, side_of(state, by_ship)).is_ok())
-            .map_or(0, |r| {
-                if face == DieFace::Focus {
-                    attack_results(state, a, face)
-                        .saturating_sub(a.spent_focus_results)
-                        .min(focus_limit(state, side_of(state, by_ship)))
-                } else {
-                    remaining(&r, face)
-                }
-            });
+            .filter(|_| may_modify(state, 0, by).is_ok())
+            .map_or(0, |r| remaining(&r, face));
     }
     let Some((_, side, _, faces)) = target_faces(state) else {
         return 0;
@@ -2145,33 +2158,49 @@ fn card_reroll_check(
 
 /// Kości, które przerzut z karty może objąć teraz (do decyzji, czy krok `DiceReroll` czeka).
 pub(crate) fn rerollable(state: &GameState, by_ship: ObjectId, filter: &[DieFace]) -> u8 {
-    let Some((_, side, _, faces)) = target_faces(state) else {
-        return 0;
-    };
-    if may_modify(state, side, side_of(state, by_ship)).is_err() {
-        return 0;
+    check_rerollable(state, by_ship, filter).unwrap_or_default()
+}
+
+/// Jak `rerollable`, ale z powodem odmowy przy próbie użycia karty.
+pub(crate) fn check_rerollable(
+    state: &GameState,
+    by_ship: ObjectId,
+    filter: &[DieFace],
+) -> Result<u8, ModDenied> {
+    let (_, side, _, faces) = target_faces(state).ok_or(ModDenied::NoDice)?;
+    let by = side_of(state, by_ship);
+    may_modify(state, side, by)?;
+    if faces.is_empty() {
+        return Err(ModDenied::NoDice);
     }
     let mask = state.attack.as_ref().map_or(0, |a| a.rerolled[side]);
-    let mut budget = focus_limit(state, side_of(state, by_ship));
-    let n = faces
-        .iter()
-        .enumerate()
-        .filter(|(i, f)| {
-            if (*i < 16 && mask & (1 << i) != 0) || (!filter.is_empty() && !filter.contains(f)) {
-                return false;
+    let mut budget = focus_limit(state, by);
+    let limit = reroll_limit(state, side, by);
+    let mut reason = ModDenied::NoMatchingDie;
+    let mut n = 0u8;
+    for (i, face) in faces.iter().enumerate() {
+        if !filter.is_empty() && !filter.contains(face) {
+            continue;
+        }
+        if i < 16 && mask & (1 << i) != 0 {
+            if reason == ModDenied::NoMatchingDie {
+                reason = ModDenied::AlreadyRerolled;
             }
-            if **f == DieFace::Focus {
-                if budget == 0 {
-                    return false;
-                }
-                budget -= 1;
-            }
-            true
-        })
-        .count();
-    u8::try_from(n)
-        .unwrap_or(u8::MAX)
-        .min(reroll_limit(state, side, side_of(state, by_ship)))
+            continue;
+        }
+        if limit == 0 || (*face == DieFace::Focus && budget == 0) {
+            reason = ModDenied::Locked;
+            continue;
+        }
+        if *face == DieFace::Focus {
+            budget -= 1;
+        }
+        n += 1;
+        if n == limit {
+            break;
+        }
+    }
+    (n > 0).then_some(n).ok_or(reason)
 }
 
 /// Atak zadeklarowany przez statek `ship` (krok P.13.3): zapis w `Ship::attacks_round` (cel,

@@ -79,7 +79,7 @@ use crate::reducer::reduce;
 use crate::squad::AttackReq;
 use crate::state::{GameState, Phase, PlayerId, RollSpec};
 
-pub use ability::steps_move::action_template_allowed;
+pub use ability::steps_move::{action_template_allowed, action_template_for_color};
 pub use ability::{supported as ability_supported, usable};
 pub(crate) use actions::give as give_token;
 pub(crate) use actions::granted_move;

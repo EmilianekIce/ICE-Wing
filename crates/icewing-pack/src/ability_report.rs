@@ -5,8 +5,8 @@
 //! Karta (ma tekst zdolności) jest **zautomatyzowana**, gdy ma program (albo `None("powód")`) i
 //! co najmniej jeden przypadek testowy; `Same` dziedziczy przypadek celu. Na rodzaj karty raport
 //! wypisuje: z programem i przypadkiem, program bez przypadku, `None`, bez wpisu (`manual`) i
-//! programy z `Special`. Kod wyjścia 1: choć jedna karta XWA `manual` (bramka wydania) albo nazwa
-//! w programie, której nie ma w danych (literówka = cicho martwy warunek).
+//! programy z `Special`. Bramka wydania wykrywa też brak próby, brak karty
+//! w gotowym zestawie, nieznane nazwy i nieaktualne programy w paczce.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,15 +25,34 @@ pub struct Card {
 }
 
 /// Karty z tekstem zdolności po sekcjach (klucze jak we wpisach źródeł).
-pub fn universe(d: &PackData) -> BTreeMap<Section, Vec<Card>> {
+pub fn universe(d: &PackData, missing: &mut Vec<String>) -> BTreeMap<Section, Vec<Card>> {
     let text = |t: Option<&String>| t.is_some_and(|t| !t.trim().is_empty());
     let mut out: BTreeMap<Section, Vec<Card>> = BTreeMap::new();
     let xwa = |r: &[String]| r.iter().any(|x| x == "XWA");
+    // Karta z gotowego zestawu pilota często nie ma własnej ceny ani wpisu
+    // w rulesets. Stosujemy ten sam priorytet list i aliasy co PackCatalog.
+    let points = d.points.get(icewing_data::overlay::XWA_SET);
+    let mut built_in = BTreeSet::new();
     for p in &d.pilots {
+        let price = points.and_then(|set| set.pilots.get(&p.xws));
+        let included = xwa(&p.rulesets) || price.is_some();
+        if included {
+            let loadout = p
+                .standard_loadout
+                .as_ref()
+                .or_else(|| price?.standard_loadout.as_ref());
+            for key in loadout.into_iter().flatten() {
+                if let Some(u) = d.upgrade(key) {
+                    built_in.insert(u.xws.as_str());
+                } else {
+                    missing.push(format!("{} / {key}", p.xws));
+                }
+            }
+        }
         if text(p.ability.as_ref()) {
             out.entry(Section::Pilots).or_default().push(Card {
                 key: p.xws.clone(),
-                xwa: xwa(&p.rulesets),
+                xwa: included,
             });
         }
     }
@@ -53,7 +72,9 @@ pub fn universe(d: &PackData) -> BTreeMap<Section, Vec<Card>> {
                 };
                 out.entry(Section::Upgrades).or_default().push(Card {
                     key,
-                    xwa: xwa(&u.rulesets),
+                    xwa: xwa(&u.rulesets)
+                        || built_in.contains(u.xws.as_str())
+                        || points.is_some_and(|set| set.upgrades.contains_key(&u.xws)),
                 });
             }
         }
@@ -198,6 +219,8 @@ pub struct Report {
     pub orphan_cases: Vec<String>,
     /// Klucze kart `manual` XWA (do wypisania z `--list`).
     pub manual_xwa: Vec<String>,
+    pub untested_xwa: Vec<String>,
+    pub missing_loadout: Vec<String>,
     /// Klucze pozostałych ręcznych wpisów spoza Standard.
     pub outside: Vec<String>,
     /// Obsługa w silniku, przy imporcie lub wyłącznie w budowie listy.
@@ -207,18 +230,21 @@ pub struct Report {
 }
 
 impl Report {
-    /// Bramka wydania: 0 kart `manual` wśród XWA i brak nieznanych nazw.
+    /// Każda karta XWA ma wpis, a każdy program ma przynajmniej jedną próbę.
     pub fn passes(&self) -> bool {
-        self.unknown_names.is_empty() && self.sections.values().all(|c| c.manual_xwa == 0)
+        self.unknown_names.is_empty()
+            && self.manual_xwa.is_empty()
+            && self.untested_xwa.is_empty()
+            && self.missing_loadout.is_empty()
     }
 }
 
 /// Raport pokrycia: karty z `d`, wpisy ze `specs`, klucze przypadków `cases` (`sekcja.xws`).
 pub fn analyze(d: &PackData, specs: &Specs, cases: &[String]) -> Report {
     let cases: BTreeSet<&str> = cases.iter().map(String::as_str).collect();
-    let uni = universe(d);
     let known = Known::new(d);
     let mut rep = Report::default();
+    let uni = universe(d, &mut rep.missing_loadout);
     for section in Section::ALL {
         let mut c = Counts::default();
         let cards = uni.get(&section).map(Vec::as_slice).unwrap_or_default();
@@ -256,6 +282,10 @@ pub fn analyze(d: &PackData, specs: &Specs, cases: &[String]) -> Report {
                         c.automated += 1;
                     } else {
                         c.no_case += 1;
+                        if card.xwa {
+                            rep.untested_xwa
+                                .push(format!("{}.{}", section.name(), card.key));
+                        }
                     }
                     let program = match e {
                         SpecEntry::Program(p) => Some(p),
@@ -359,6 +389,12 @@ fn print(rep: &Report, list: bool) {
     for u in &rep.unknown_names {
         println!("BŁĄD: {u}");
     }
+    for k in &rep.untested_xwa {
+        println!("BŁĄD: brak próby programu XWA {k}");
+    }
+    for k in &rep.missing_loadout {
+        println!("BŁĄD: brak karty wbudowanego wyposażenia {k}");
+    }
     for k in &rep.excluded_devices {
         println!("manual poza Standard (wykluczone ulepszenie Epic): {k}");
     }
@@ -391,21 +427,27 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let fresh = to_json_bytes(&specs.to_file());
     match &d.ability_specs {
         Some(b) if *b == fresh => {}
-        Some(_) => println!(
-            "uwaga: {} w paczce różni się od źródeł w repo (przebudować: build-data)",
-            icewing_data::ABILITY_SPECS_FILE
-        ),
-        None => println!(
-            "uwaga: paczka nie ma {} (przebudować: build-data)",
-            icewing_data::ABILITY_SPECS_FILE
-        ),
+        Some(_) => {
+            return Err(format!(
+                "{} w paczce różni się od źródeł w repo (przebudować: build-data)",
+                icewing_data::ABILITY_SPECS_FILE
+            ));
+        }
+        None => {
+            return Err(format!(
+                "paczka nie ma {} (przebudować: build-data)",
+                icewing_data::ABILITY_SPECS_FILE
+            ));
+        }
     }
     if rep.passes() {
         Ok(())
     } else {
         let manual: usize = rep.sections.values().map(|c| c.manual_xwa).sum();
         Err(format!(
-            "bramka: {manual} kart XWA bez wpisu (manual), {} nieznanych nazw w programach",
+            "bramka: {manual} kart XWA bez wpisu, {} bez próby, {} braków wyposażenia, {} nieznanych nazw",
+            rep.untested_xwa.len(),
+            rep.missing_loadout.len(),
             rep.unknown_names.len()
         ))
     }

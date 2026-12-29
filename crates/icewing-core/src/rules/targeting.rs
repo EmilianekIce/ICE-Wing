@@ -41,7 +41,7 @@ use crate::state::{Counter, DamageKind, GameState, PlayerId, Ship, Token};
 
 use super::RuleError;
 use super::ability::{self, RunCtx, hooks};
-use super::damage::crit_active;
+use super::damage::crit_count;
 use crate::ability::Hook;
 
 /// Szerokość pasa bullseye (mm), `ArcCheck.bullseye_data.size`.
@@ -1407,7 +1407,7 @@ pub(super) fn dice_counts(
         notes.push(DiceNote::Deplete);
     }
     // FlyCasual: WeaponsFailure.cs:39-44 (krok 12b.5; tylko karta odkryta).
-    if me.is_some_and(|s| crit_active(s, DamageKind::WeaponsFailure)) {
+    for _ in 0..me.map_or(0, |s| crit_count(s, DamageKind::WeaponsFailure)) {
         attack -= 1;
         notes.push(DiceNote::WeaponsFailure);
     }
@@ -1437,7 +1437,7 @@ pub(super) fn dice_counts(
             notes.push(DiceNote::Tractor);
         }
         // FlyCasual: StructuralDamage.cs:28-35 (krok 12b.5; tylko karta odkryta).
-        if crit_active(t, DamageKind::StructuralDamage) {
+        for _ in 0..crit_count(t, DamageKind::StructuralDamage) {
             defense -= 1;
             notes.push(DiceNote::StructuralDamage);
         }
@@ -1560,6 +1560,7 @@ pub(crate) fn declare_line(
     // FlyCasual: GenericSpecialWeapon.cs:73 (LEG-3); u nas koszt N ładunków, nie "ma ładunek".
     if let Weapon::Card { card } = weapon_choice
         && stats.charge_cost > 0
+        && !super::ability::steps_dice::prepaid(state, ship, weapon_choice, None)
         && me.counter(Counter::UpgradeCharges(card)) < u16::from(stats.charge_cost)
     {
         return Err(RuleError::CannotPayWeapon {

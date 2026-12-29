@@ -5,6 +5,37 @@
 // karty. Plik stały: fale P.14 dopisują wpisy, ale go nie tworzą ani nie przemianowują.
 (
     upgrades: {
+        // Feedback Emitter. After an object acquires a lock on you, spend a
+        // non-recoverable charge to jam that object, ignoring range.
+        "feedbackemitter-battleoverendor": Program((abilities: [(
+            label: "Jam the lock holder", when: Event(LockAcquired, Any((other: true))),
+            cond: Is(EvOther, This), cost: [Charge(1)],
+            steps: [Perform(who: This, action: Jam, target: Some(Ev), ignore_range: true)],
+        )])),
+        // While defending, if the attacker has no lock on you, spend a charge to convert a focus to evade.
+        "blanksignature-battleoverendor": Program((abilities: [(
+            label: "Change a focus to an evade", when: Window(ModifyDefenseDice),
+            cond: All([Is(This, Defender), Not(HasLock(who: Attacker, on: This)), HasDie(Focus)]),
+            cost: [Charge(1)], steps: [DiceChange(from: Focus, to: Evade, count: N(1))],
+        )])),
+        // Spend a charge to acquire a lock on an object at any range during this lock action.
+        "longrangescanners-alphaclassstarwing": Program((
+            abilities: [(label: "Ignore lock range", when: Window(ReplaceAction(Lock)), cond: CanPay([Charge(1)]),
+                steps: [GrantAction(who: This, filter: Kinds([Lock])),
+                    If(AttemptedAction, [Lose(This, Charge, N(1))], [])])],
+            passives: [(hook: LockBeyondThree, cond: ReplacingAction)],
+        )),
+        // Acquire the same lock as a friendly ship at range 0–2 after its lock action.
+        // After hitting, spend your lock to let another friendly ship at range 0–1 lock the defender.
+        "relaysystem-tiephphantom": Program((abilities: [
+            (label: "Acquire the same lock", when: Event(ActionPerformed, Friendly((range: Some((0, 2))))),
+                cond: All([EvAction(kind: Some(Lock)), Lockable(This, EvOther)]),
+                steps: [Lock(Acquire(who: This, on: EvOther))]),
+            (label: "Spend lock to share it", when: Event(AttackEnd, This), cond: Attack(hit: Some(true)),
+                targets: [(side: Friendly, other: true, range: Some((0, 1)), cond: Lockable(Each, EvOther))],
+                cost: [LockOn(EvOther)],
+                steps: [May("Acquire lock?", [Lock(Acquire(who: Target(0), on: EvOther))])]),
+        ])),
         "deuteriumpowercells": Program((abilities: [
             (label: "Disarm to recover a shield", when: Phase(System, During), cond: BelowCapacity(This, Shield),
                 cost: [Charge(1)], steps: [Gain(This, Disarm, N(1)), Recover(This, Shield, N(1))]),

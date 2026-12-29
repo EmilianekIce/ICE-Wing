@@ -1,0 +1,17 @@
+// L hides the labels and restores the same fields. The local switches never advance the game.
+(host: true, bot: true, steps: [
+    Camera(focus: (0.0, 0.0), heading: 0.0, pitch: 67.0, distance: 940.0),
+    Squad("ui-cards-rebels.json"),
+    Guest(Squad("uip-empire.json")),
+    WaitShips(5),
+    Act(SetPose(object: 1, pose: (x: -92000, y: -102000, heading: 10000))),
+    Act(SetPose(object: 2, pose: (x: 63000, y: -117000, heading: 0))),
+    Guest(Act(SetPose(object: 3, pose: (x: 0, y: 145000, heading: 180000)))),
+    Guest(Act(SetPose(object: 4, pose: (x: -154000, y: 97000, heading: 165000)))),
+    Guest(Act(SetPose(object: 5, pose: (x: 154000, y: 97000, heading: 195000)))),
+    PrintHash,
+    Setting("ship_labels.initiative", "false"),
+    Key("L"), Sleep(50),
+    Key("L"), Sleep(50),
+    PrintHash,
+])

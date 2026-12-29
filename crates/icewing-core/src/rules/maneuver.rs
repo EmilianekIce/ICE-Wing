@@ -33,7 +33,7 @@ use crate::squad::Difficulty;
 use crate::state::{Counter, DamageKind, GameState, Ship, Token};
 
 use super::Effects;
-use super::damage::crit_active;
+use super::damage::crit_count;
 
 /// Pół boku maty (914,4 mm) w mm.
 const MAT_HALF_MM: f64 = 457.2;
@@ -74,7 +74,15 @@ pub fn dial_difficulty(ship: &Ship, maneuver: Maneuver) -> Difficulty {
     difficulty(None, ship, maneuver)
 }
 
-/// Wspólna trudność dla tarczy, odsłonięcia i wykonania przed zamianą za stres lub jony.
+/// RR FAQ, Cova Nell oraz Hera. Odsłonięty symbol ma kolor z tarczy.
+pub(super) fn printed_difficulty(ship: &Ship, maneuver: Maneuver) -> Difficulty {
+    ship.card
+        .as_ref()
+        .and_then(|c| c.dial.iter().find(|d| d.maneuver == maneuver.on_dial()))
+        .map_or(Difficulty::White, |d| d.difficulty)
+}
+
+/// Trudność przy wykonaniu przed zamianą za stres lub jony.
 pub fn maneuver_difficulty(st: &GameState, id: ObjectId, maneuver: Maneuver) -> Difficulty {
     st.ship(id).map_or(Difficulty::White, |ship| {
         difficulty(Some((st, id)), ship, maneuver)
@@ -152,18 +160,16 @@ fn difficulty(game: Option<(&GameState, ObjectId)>, ship: &Ship, maneuver: Maneu
     use super::ability::{MomentManeuver, RunCtx, hooks};
     use crate::ability::Hook;
     use Difficulty::*;
-    let printed = ship
-        .card
-        .as_ref()
-        .and_then(|c| c.dial.iter().find(|d| d.maneuver == maneuver))
-        .map_or(White, |d| d.difficulty);
+    let printed = printed_difficulty(ship, maneuver);
     if printed == Purple {
         return Purple;
     }
     let basic = maneuver.extra == ManeuverExtra::None && maneuver.speed > 0;
-    let mut delta = i64::from(
-        basic && maneuver.bearing == Bearing::Turn && crit_active(ship, DamageKind::DamagedEngine),
-    );
+    let mut delta = if basic && maneuver.bearing == Bearing::Turn {
+        crit_count(ship, DamageKind::DamagedEngine) as i64
+    } else {
+        0
+    };
     let rank = |d| match d {
         Blue => 0i64,
         White => 1,

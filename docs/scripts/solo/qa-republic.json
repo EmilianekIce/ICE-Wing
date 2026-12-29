@@ -1,0 +1,15 @@
+{
+  "name": "Republic card interactions",
+  "faction": "galacticrepublic",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["coreasteroid3", "gascloud5", "pomdebris3"],
+  "pilots": [
+    {"id": "ricolie", "ship": "nabooroyaln1starfighter", "points": 11, "upgrades": {"talent": ["juke"], "sensor": ["firecontrolsystem"], "tech": ["patternanalyzer"]}},
+    {"id": "squadsevenveteran", "ship": "arc170starfighter", "points": 12, "upgrades": {"crew": ["c3po-republic"], "astromech": ["r2c4"], "talent": ["elusive"]}},
+    {"id": "padmeamidala", "ship": "nabooroyaln1starfighter", "points": 10, "upgrades": {"talent": ["predator"], "sensor": ["firecontrolsystem"], "astromech": ["r3astromech"]}},
+    {"id": "dineeellberger", "ship": "nabooroyaln1starfighter", "points": 9, "upgrades": {"talent": ["juke"], "sensor": ["firecontrolsystem"]}},
+    {"id": "naboohandmaiden", "ship": "nabooroyaln1starfighter", "points": 8, "upgrades": {"talent": ["elusive"]}}
+  ]
+}

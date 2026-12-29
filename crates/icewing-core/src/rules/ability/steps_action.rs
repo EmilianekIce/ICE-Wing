@@ -22,6 +22,49 @@ use super::eval::Env;
 use super::steps_basic::Flow;
 use super::{Frame, Moment, Wait, steps_lock};
 
+/// Jedyny efekt klikniętej karty to prosta akcja tego statku, bez celu,
+/// szablonu ani wyboru innego rodzaju akcji. Sprawdzamy ją już po nadaniu
+/// uprawnienia, żeby uwzględnić wyjątki od stresu i zmianę koloru.
+pub(super) fn check_single_grant(
+    state: &GameState,
+    src: super::AbilityRef,
+    steps: &[Step],
+) -> Result<(), super::super::RuleError> {
+    let [
+        Step::GrantAction {
+            who: ShipRef::This,
+            filter: ActionFilter::Kinds(kinds),
+            ..
+        },
+    ] = steps
+    else {
+        return Ok(());
+    };
+    let action = match kinds.as_slice() {
+        [ActionKind::Evade] => ShipAction::Evade,
+        [ActionKind::Calculate] => ShipAction::Calculate,
+        [ActionKind::Focus] => ShipAction::Focus,
+        [ActionKind::Cloak] => ShipAction::Cloak,
+        _ => return Ok(()),
+    };
+    let Some(frame) = state.abilities.runs.last().filter(|f| f.src == src) else {
+        return Ok(());
+    };
+    let Some((Some(difficulty), _)) = super::grant_for(state, src.ship, Some(action.kind().into()))
+    else {
+        return Ok(());
+    };
+    super::super::actions::validate(
+        state,
+        frame.owner,
+        &crate::Action::PerformAction {
+            ship: src.ship,
+            action,
+            difficulty,
+        },
+    )
+}
+
 /// Niektóre karty rozpatrują akcję koordynowanego statku wewnątrz
 /// programu, żeby później odwołać się do jej wyniku. Kilka takich
 /// kart obserwuje ten sam wybór, także gdy gracz z niego rezygnuje.

@@ -10,7 +10,7 @@
 
 Play in a desktop browser with WebGPU or WebGL 2, a keyboard and a mouse or trackpad. Choose a mode on the new play page or press **Enter** to open the game menu. [Browser guide](docs/web.md)
 
-[Download the Android APK](https://github.com/EmilianekIce/ICE-Wing/releases/download/v0.8.5/ICE-Wing-0.8.5-android.apk) for Android 11 or later. Read about [installation and updates](docs/android.md) and [touch controls for phones and tablets](docs/web.md#touch-controls).
+[Download the Android APK](https://github.com/EmilianekIce/ICE-Wing/releases/download/v0.8.6/ICE-Wing-0.8.6-android.apk) for Android 11 or later. Read about [installation and updates](docs/android.md) and [touch controls for phones and tablets](docs/web.md#touch-controls).
 
 ![Wedge Antilles fires past the Millennium Falcon as violet lightning spreads across a TIE Defender’s shields.](docs/screenshots/dogfight.jpg)
 
@@ -129,6 +129,13 @@ The **FIRST** marker identifies the first player. At equal initiative, that play
 - **End** — Both players see the points earned this round, including objectives and the points awarded for each damaged or lost ship. Click the score to review earlier rounds. Resolve any pending end-of-round effects. In the 50-point missions, the game checks for elimination, the score threshold and the 12-round limit.
 
 **Attack targets** lists legal ships and remote objects for your weapon, along with range and obstruction. Select a row or click the target on the table.
+
+### Changes in 0.8.6
+
+- Press **L** to hide or restore ship labels. Under **Settings → Interface → Ship labels**, choose which values to show beside each ship. The game remembers your choices for initiative, hull, shields, turret and dial.
+- Linked actions after a card effect now preserve the normal action step. The game also checks reroll costs and Padmé’s limit before spending tokens.
+- Fixed loadouts, titles and upgrade requirements now work together more reliably when you import a squad.
+- Both players need 0.8.6. Finish ongoing matches in the original version before updating. See [save compatibility](#versions-and-older-saves).
 
 ### Changes in 0.8.5
 
@@ -260,13 +267,16 @@ Add `-Capture` to verify the starting state and both replays without opening int
 
 [All releases](https://github.com/EmilianekIce/ICE-Wing/releases) · [Latest release notes](https://github.com/EmilianekIce/ICE-Wing/releases/latest)
 
-Both players need the same protocol and card data. Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement on Windows, Linux and the web. Players on these versions can play together. Versions 0.8.1, 0.8.0, 0.7.1, 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Update both clients to 0.8.0 or later to use the Salvage fix. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.8.5 writes save format 27 and also reads formats 25 and 26. Use 0.8.2 or later for saves with the new Tallon Roll choice. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
+Both players need the same protocol and card data. Version 0.8.6 uses protocol 35 for the revised card and linked action rules. Save format 27 is unchanged. When the game checks an older replay, a linked action or another change in the rules can produce a different game state. Keep a backup of your saves and use the original version with its card data to finish those matches.
+
+Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement on Windows, Linux and the web. Players on these versions can play together. Versions 0.8.1, 0.8.0, 0.7.1, 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Update both clients to 0.8.0 or later to use the Salvage fix. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.8.5 writes save format 27 and also reads formats 25 and 26. Use 0.8.2 or later for saves with the new Tallon Roll choice. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
 <details>
 <summary>Check compatibility by version</summary>
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Android, browser and portable release 0.8.6](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.6) | `icewing/35` | 27, reads 25 and 26 | Yes |
 | [Android, browser and portable release 0.8.5](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.5) | `icewing/34` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.8.4](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.4) | `icewing/34` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.8.3](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.3) | `icewing/34` | 27, reads 25 and 26 | Yes |
@@ -285,7 +295,7 @@ Both players need the same protocol and card data. Versions 0.8.2 through 0.8.5 
 | [Portable release 0.2.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.1) | `icewing/27` | 24 | Yes |
 | [Portable release 0.2.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.0) | `icewing/27` | 24 | Yes |
 | [Portable release 0.1.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.1.0) | `icewing/26` | 23 | No |
-| [Build from source](#build-from-source) | `icewing/34` | 27, reads 25 and 26 | Yes |
+| [Build from source](#build-from-source) | `icewing/35` | 27, reads 25 and 26 | Yes |
 
 For earlier saves and replays, open the matching version with `--offline`. Multiplayer still works with that flag. The updater keeps the old executable next to the new one in a folder ending in the previous version number.
 

@@ -5,6 +5,102 @@
 // karty. Plik stały: fale P.14 dopisują wpisy, ale go nie tworzą ani nie przemianowują.
 (
     upgrades: {
+        // After you are destroyed, you must execute a [1 [Straight]] maneuver, then
+        // each other ship at range 0-1 suffers 1 [Hit] damage.
+        "unstablesublightengines-battleofyavin": Program((abilities: [(
+            label: "Move straight and damage nearby ships",
+            when: Event(ShipDestroyed, This), mode: Must,
+            steps: [
+                DestroyedStraight,
+                ForEach(Where((other: true, range: Some((0, 1)))), [Damage(who: Each, hits: N(1))]),
+            ],
+        )])),
+        // After a primary attack, spend a charge to reload.
+        "automatedloaders-swz98": Same("automatedloaders-legendsandrelics"),
+        // Spend a focus result at the end of neutralization to strain the defender after the attack.
+        "targetingmatrix-battleoverendor": Same("targetingmatrix-legendsandrelics"),
+        // Reduce the difficulty of bank maneuvers while unshielded.
+        "l337sprogramming-battleofyavin": Same("l337-sideb"),
+        // While defending, spend a focus result after neutralization to remove a red or orange token.
+        "chaffparticles-battleoverendor": Program((abilities: [(
+            label: "Spend focus result to remove a token", when: Window(AfterNeutralize),
+            cond: All([Is(This, Defender), HasRedOrOrange(This)]), cost: [DieResult(Focus, 1)],
+            steps: [RemoveRedOrOrange(This)],
+        )])),
+        // After fully executing a maneuver, spend a charge to boost or barrel roll.
+        "computerassistedhandling-battleoverendor": Program((abilities: [(
+            label: "Boost or barrel roll", when: Event(ManeuverExecuted, This),
+            cond: Maneuver(full: true), cost: [Charge(1)],
+            steps: [GrantAction(who: This, filter: Kinds([Boost, BarrelRoll]), color: Some(White))],
+        )])),
+        // When destroyed, another friendly ship with this card at range 0–3 may act even while stressed.
+        "contingencyprotocol-siegeofcoruscant": Program((abilities: [(
+            label: "Grant another ship an action", when: Event(BeforeRemoval, This),
+            targets: [(side: Friendly, other: true, range: Some((0, 3)),
+                cond: All([Not(Destroyed(Each)), Equipped(Each, "contingencyprotocol-siegeofcoruscant")]))],
+            steps: [GrantAction(who: Target(0), filter: Any, even_stressed: true)],
+        )])),
+        // Treat red evade actions as white if an obstacle or scenario feature is at range 1.
+        "evasionsequence7-siegeofcoruscant": Program((passives: [(
+            hook: ActionColorFrom(Evade, Red, White),
+            cond: Any([ObstacleRange(who: This, min: 1, max: 1), ObjectiveRange(This, 1, 1)]),
+        )])),
+        // Spend a charge to increase the template speed of a boost or barrel roll by one.
+        "fuelinjectionoverride-battleoverendor": Program((abilities: [
+            (label: "Long boost", when: Window(ReplaceAction(Boost)), cond: CanPay([Charge(1)]),
+                steps: [GrantAction(who: This, filter: LongReposition(Boost)),
+                    If(AttemptedAction, [Lose(This, Charge, N(1))], [])]),
+            (label: "Long barrel roll", when: Window(ReplaceAction(BarrelRoll)), cond: CanPay([Charge(1)]),
+                steps: [GrantAction(who: This, filter: LongReposition(BarrelRoll)),
+                    If(AttemptedAction, [Lose(This, Charge, N(1))], [])]),
+        ])),
+        // After fully executing a Koiogran turn, spend a charge to act even while stressed.
+        "ionmaneuveringjet-battleoverendor": Program((abilities: [(
+            label: "Act after a Koiogran turn", when: Event(ManeuverExecuted, This),
+            cond: All([Maneuver(full: true), Extra(Koiogran)]), cost: [Charge(1)],
+            steps: [GrantAction(who: This, filter: Any, even_stressed: true)],
+        )])),
+        // Spend a charge to use a speed-2 bank instead of a speed-2 straight when decloaking.
+        "manualailerons-tiephphantom": Program((abilities: [(
+            label: "Decloak with a bank", when: Phase(System, During), limit: PerRound,
+            cond: All([HasToken(This, Kind(Cloak), Ge, 1), NoDeviceThisRound]), cost: [Charge(1)],
+            steps: [Timed(hook: BankDecloak, value: 1, who: This, until: EndOfPhase), Reposition(Cloak)],
+        )])),
+        // Reroll one die while attacking or defending with a non-lock red or orange token.
+        "millenniumfalcon-battleoverendor": Program((abilities: [
+            (label: "Reroll one attack die", when: Window(ModifyAttackDice),
+                cond: All([Is(This, Attacker), HasToken(This, AnyOf([Color(Red), Color(Orange)]), Ge, 1),
+                    NumCmp(Rerollable, Ge, N(1))]),
+                steps: [RerollRequired(min: 1, max: 1)]),
+            (label: "Reroll one defense die", when: Window(ModifyDefenseDice),
+                cond: All([Is(This, Defender), HasToken(This, AnyOf([Color(Red), Color(Orange)]), Ge, 1),
+                    NumCmp(Rerollable, Ge, N(1))]),
+                steps: [RerollRequired(min: 1, max: 1)]),
+        ])),
+        // While defending, a friendly lock on the attacker lets you change one hit to a focus.
+        "sensorjammer-battleofyavin": Program((abilities: [(
+            label: "Change a hit to a focus", when: Window(ModifyAttackDice),
+            cond: All([Is(This, Defender), NumCmp(FriendlyLocks(Attacker), Ge, N(1)), HasDie(Hit)]),
+            steps: [DiceChange(from: Hit, to: Focus, count: N(1))],
+        )])),
+        // At the start of activation spend a charge to ignore obstacles when moving through them this round.
+        "strutlockoverride-siegeofcoruscant": Program((abilities: [(
+            label: "Ignore obstacles while moving", when: Window(BeforeActivate), cost: [Charge(1)],
+            steps: [Timed(hook: IgnorePassedObstacles, value: 1, who: This, until: EndOfRound)],
+        )])),
+        // After fully executing a maneuver, spend a charge to boost even while stressed.
+        "stygiumreserve-tiephphantom": Program((abilities: [(
+            label: "Boost even while stressed", when: Event(ManeuverExecuted, This),
+            cond: Maneuver(full: true), cost: [Charge(1)],
+            steps: [GrantAction(who: This, filter: Kinds([Boost]), color: Some(White), even_stressed: true)],
+        )])),
+        // Before engaging with no green tokens and an enemy object in your front arc, gain a calculate.
+        "targetassistalgorithm-battleoverendor": Program((abilities: [(
+            label: "Gain a calculate", when: Window(BeforeEngage), mode: Must,
+            cond: All([HasToken(This, Color(Green), Eq, 0),
+                NumCmp(Count((side: Enemy, objects: true, arc: Some(Front))), Ge, N(1))]),
+            steps: [Gain(This, Calculate, N(1))],
+        )])),
         "razorcrest": Program((abilities: [
             (label: "Place a non-limited illicit face down", when: Setup, mode: Must, limit: PerGame, steps: [StashIllicit]),
             (label: "Reveal and equip the illicit", when: Phase(System, During), limit: Unlimited, cond: HasStash, steps: [RevealIllicit]),
@@ -13,6 +109,8 @@
             label: "Join the rebellion", when: Event(ShipDestroyed, Any((other: true))),
             mode: Must, cond: All([Allied(Ev), Limited(Ev)]), steps: [Gain(This, Focus, N(1)), Flip(This)],
         )])),
+        // The flipped side changes faction relations in rules::ability::hooks::allied.
+        "initforthemoney-sideb": None("Allied ships are now friendly (rules::ability::hooks::allied)"),
         "graviticwell-legendsandrelics": Program((abilities: [(
             label: "Strain nearby small ships", when: Phase(Engagement, Start), mode: Must,
             cond: Any([All([Size(This, Small), HasToken(This, Kind(Tractor), Ge, 1)]), All([Size(This, Medium), HasToken(This, Kind(Tractor), Ge, 2)]), HasToken(This, Kind(Tractor), Ge, 3)]),

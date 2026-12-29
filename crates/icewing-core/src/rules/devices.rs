@@ -329,6 +329,7 @@ pub(super) fn cannot_reload(xws: &str) -> bool {
             | "discordmissiles"
             | "drk1probedroids"
             | "contrabandcybernetics"
+            | "feedbackemitter-battleoverendor"
             | "l337-crew"
             | "clanwrencommandos"
             | "deathwatchcommandos"
@@ -630,6 +631,7 @@ fn adjusted(
             Bank(dir) if drop && m.bearing == Bearing::Straight => {
                 p.template = Maneuver::bank(dir, m.speed)
             }
+            BankOne(dir) if one => p.template = Maneuver::bank(dir, 1),
             TurnOne(dir) if one => p.template = Maneuver::turn(dir, 1),
             TurnThree(dir) if one => p.template = Maneuver::turn(dir, 3),
             StraightThree if one => p.template = Maneuver::straight(3),
@@ -2164,6 +2166,14 @@ fn detonate(st: &mut GameState, d: Device, mut ships: Vec<ObjectId>, fx: &mut Ef
                 },
             )
         } else if let Some(s) = st.ship(id).filter(|s| !destroyed(s)) {
+            if d.owner == s.owner
+                && super::ability::hooks::last(st, id, s, |h| {
+                    (*h == crate::ability::Hook::IgnoreFriendlyDevices).then_some(())
+                })
+                .is_some()
+            {
+                continue;
+            }
             let Some(steps) = program(st, d.owner, d.kind) else {
                 continue;
             };

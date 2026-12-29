@@ -1,0 +1,9 @@
+{
+  "name": "Republic C-3PO",
+  "faction": "galacticrepublic",
+  "pilots": [{
+    "id": "squadsevenveteran",
+    "ship": "arc170starfighter",
+    "upgrades": {"crew": ["c3po-republic"]}
+  }]
+}

@@ -1,6 +1,6 @@
 # Play a match and check synchronization
 
-Use the same build and base pack on both sides. Version 0.8.2 uses **protocol 34** and **save format 27**. Public releases from 0.6.0 through 0.8.1 use protocol 33. See the [network protocol](protocol.md) for version history.
+Use the same build and base pack on both sides. Version 0.8.6 uses **protocol 35** and **save format 27**. Releases 0.8.2 through 0.8.5 use protocol 34. Public releases from 0.6.0 through 0.8.1 use protocol 33. See the [network protocol](protocol.md) for version history.
 
 [Connect](#connect-two-players) · [Set up the table](#set-up-a-mission-with-obstacles) · [Play a round](#play-a-round) · [Check combat](#resolve-an-attack) · [Reconnect](#reconnect-and-resume) · [Run the scripts](#automated-interface-and-save-checks)
 
@@ -157,6 +157,7 @@ These shortcuts apply to the player window. Click outside chat and other text fi
 | Allow one bot action when **Next** appears | `N` |
 | Request an undo | `Ctrl+Z` |
 | Toggle cards, card previews on hover, or the Journal tab | `C`, `H` or `J` respectively |
+| Hide or restore ship labels on the board | `L`. Choose initiative, hull, shields, turret and dial in **Settings → Interface → Ship labels**. Each player keeps their own choices. |
 | Orbit, pan or zoom | Right drag, middle drag or mouse wheel |
 | Pan with the keyboard in TTS | `WASD` |
 | Zoom to the pointer and back in TTS | `Z` or middle click |

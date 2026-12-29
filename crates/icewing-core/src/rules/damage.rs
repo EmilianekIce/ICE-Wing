@@ -181,6 +181,14 @@ pub fn crit_active(ship: &Ship, kind: DamageKind) -> bool {
     ship.damage.iter().any(|c| c.faceup && c.kind == Some(kind))
 }
 
+/// Każda odkryta kopia z modyfikatorem liczbowym działa osobno.
+pub(super) fn crit_count(ship: &Ship, kind: DamageKind) -> usize {
+    ship.damage
+        .iter()
+        .filter(|c| c.faceup && c.kind == Some(kind))
+        .count()
+}
+
 /// Indeksy odkrytych kart rodzaju `kind` statku (kolejność kart na statku).
 fn faceup_cards(ship: &Ship, kind: DamageKind) -> Vec<usize> {
     (0..ship.damage.len())
@@ -224,6 +232,11 @@ fn self_repair(ship: &mut Ship, id: ObjectId, index: usize, events: &mut Vec<Eve
 ///   nie ma: każde dołożone trafienie zużywa odkrytą kartę albo tożsamość z puli.
 fn run(state: &mut GameState, id: ObjectId, hits: u16, crits: u16, d: &mut Deal) {
     let (mut hits, mut crits) = (hits, crits);
+    // Heroic Sacrifice nadal zadaje obrażenia. Zachowujemy reakcje, Hull Breach
+    // i losowanie uszkodzeń. Dodatkowe trafienia z talii mają zwykłe osłony.
+    let pierced = state.abilities.runs.last().is_some_and(|frame|
+        matches!(frame.current_step(), Some(Step::UnshieldedHits(..)))
+        && matches!(frame.wait, Some((_, super::ability::Wait::Damage { ship, .. })) if ship == id));
     use super::review::Answer;
     use crate::ability::DamageChange::*;
     if let Some(review) = &mut d.review {
@@ -243,7 +256,12 @@ fn run(state: &mut GameState, id: ObjectId, hits: u16, crits: u16, d: &mut Deal)
             _ => {}
         }
     }
+    let mut unshielded = if pierced { hits } else { 0 };
     loop {
+        let bypass = unshielded > 0 && hits == unshielded;
+        if bypass {
+            unshielded -= 1;
+        }
         let crit = if hits > 0 {
             hits -= 1;
             false
@@ -286,9 +304,9 @@ fn run(state: &mut GameState, id: ObjectId, hits: u16, crits: u16, d: &mut Deal)
             Vec::new()
         };
         let shields = ship.counter(Counter::Shields);
-        if state.reserve.take_shield(id, &mut d.tokens) {
+        if !bypass && state.reserve.take_shield(id, &mut d.tokens) {
             d.shields_lost = d.shields_lost.saturating_add(1);
-        } else if shields > 0 {
+        } else if !bypass && shields > 0 {
             set_counter(ship, Counter::Shields, shields - 1);
             d.shields_lost = d.shields_lost.saturating_add(1);
         } else {
@@ -368,6 +386,11 @@ fn deal_card(
         && !full
         && selected.is_none()
     {
+        if r.asks(DiscardForStrain)
+            && r.ask(state, &[DiscardForStrain], vec![]) == Answer::Card(DiscardForStrain)
+        {
+            return 0;
+        }
         if !crit && r.ask(state, &[DealFaceup], vec![]) == Answer::Card(DealFaceup) {
             if fuse_instead(state, id, &mut d.tokens) {
                 return 0;

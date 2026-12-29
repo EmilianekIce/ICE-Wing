@@ -774,7 +774,7 @@ pub struct Attack {
     pub rerolled: [u16; 2],
     /// Od wykonanych przez obrońcę odróżniamy przerzuty własnych kości atakującego.
     pub attacker_rerolls: u8,
-    /// Skupienia wydane z wyników po neutralizacji, bez modyfikacji historii rzutu.
+    /// Skupienia wydane w bieżącym oknie po neutralizacji. Każda strona ma swój rzut.
     pub spent_focus_results: u8,
     /// Licznik modyfikacji (rośnie przy każdej; krok 12b.3), żeby wpisy cofania sprzed
     /// modyfikacji były nieaktualne.
@@ -1713,7 +1713,10 @@ fn abilities_ok(rt: &AbilityRuntime, next_id: ObjectId) -> bool {
         && rt.illicit.keys().all(|ship| id(*ship))
         && rt.tractored_this_round.iter().copied().all(id)
         && rt.runs.len() <= MAX_RUNS
-        && rt.damage_review.as_ref().is_none_or(|r| r.valid(next_id))
+        && rt
+            .damage_review
+            .as_ref()
+            .is_none_or(|r| r.valid(next_id, rt.runs.last()))
         && rt.moments.len() <= MAX_MOMENTS
         && rt.used.len() <= MAX_USED
         && rt.runs.iter().all(|f| {

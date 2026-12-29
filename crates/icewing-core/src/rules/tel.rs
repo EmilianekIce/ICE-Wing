@@ -39,7 +39,12 @@ pub(crate) fn before_removal(st: &GameState, id: ObjectId) -> bool {
                 .destroyed_for
                 .iter()
                 .any(|src| !m.used.contains(src) && st.ship(src.ship).is_some())
-                || st.abilities.runs.iter().any(|f| f.ctx.moment == Some(m.id)))
+                || st.abilities.runs.iter().any(|f| f.ctx.moment == Some(m.id))
+                || st
+                    .abilities
+                    .queue
+                    .iter()
+                    .any(|q| q.ctx.moment == Some(m.id)))
     })
 }
 

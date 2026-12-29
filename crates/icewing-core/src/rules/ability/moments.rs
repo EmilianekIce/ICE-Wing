@@ -22,7 +22,9 @@ use crate::state::{ActionKind, Counter, DamageKind, GameState, Phase, PlayerId, 
 
 use super::super::damage::crit_active;
 use super::super::tokens::{gain, gained, ionized};
-use super::super::{Effects, RuleError, initiative::current_for_window, maneuver_difficulty};
+use super::super::{
+    Effects, RuleError, initiative::current_for_window, maneuver::printed_difficulty,
+};
 use super::eval::Env;
 use super::{
     AbilityRef, MAX_MOMENTS, MAX_QUEUE, MAX_USED, Moment, MomentManeuver, RunCtx, Used, program,
@@ -32,7 +34,8 @@ use super::{
 /// Akcja zamyka otwarte momenty (P-D14 pkt 5): następny krok przebiegu gry. Kroki wewnątrz
 /// ataku ich nie zamykają.
 pub fn closes_moments(state: &GameState, action: &Action) -> bool {
-    closes_with_rules(state, action, false)
+    super::super::activation::linked_action(state, action).is_none()
+        && closes_with_rules(state, action, false)
 }
 
 pub(crate) fn closes_with_rules(state: &GameState, action: &Action, legacy: bool) -> bool {
@@ -148,15 +151,26 @@ fn moment_of(state: &GameState, ev: &Event) -> Vec<(Ev, ObjectId, Option<ObjectI
         Event::DamageRepaired {
             ship,
             card,
-            kind: Some(kind),
-            discarded: false,
-        } if !kind.is_pilot() => {
-            out.push((
-                Ev::FaceupShipRepaired,
-                *ship,
-                None,
-                Extra::Count(None, u16::from(*card)),
-            ));
+            kind,
+            discarded,
+        } => {
+            if !discarded && kind.is_some_and(|k| !k.is_pilot()) {
+                out.push((
+                    Ev::FaceupShipRepaired,
+                    *ship,
+                    None,
+                    Extra::Count(None, u16::from(*card)),
+                ));
+            }
+            // Stare zapisy bez tej zdolności muszą zachować numerację momentów.
+            if state.ships.values().any(|s| {
+                super::iter_slots(s)
+                    .filter_map(|slot| program(state, s, slot))
+                    .flat_map(|p| &p.abilities)
+                    .any(|a| matches!(a.when, When::Event(Ev::DamageRepaired, _)))
+            }) {
+                out.push((Ev::DamageRepaired, *ship, None, Extra::None));
+            }
         }
         Event::DeviceDetonated { device } => {
             for (&id, s) in &state.ships {
@@ -173,7 +187,11 @@ fn moment_of(state: &GameState, ev: &Event) -> Vec<(Ev, ObjectId, Option<ObjectI
             out.push((Ev::SecretRevealedAtEnd, *ship, None, Extra::None));
         }
         Event::DialRevealed { ship, maneuver } => {
-            let difficulty = maneuver_difficulty(state, *ship, *maneuver);
+            let difficulty = state
+                .ship(*ship)
+                .map_or(crate::squad::Difficulty::White, |s| {
+                    printed_difficulty(s, *maneuver)
+                });
             out.push((
                 Ev::DialRevealed,
                 *ship,
@@ -392,6 +410,20 @@ fn moment_of(state: &GameState, ev: &Event) -> Vec<(Ev, ObjectId, Option<ObjectI
             }
         }
         _ => {}
+    }
+    if let Event::ActionPerformed {
+        ship,
+        action: ShipAction::Reposition(mv),
+        difficulty: Difficulty::Red,
+    }
+    | Event::ActionFailed {
+        ship,
+        action: ShipAction::Reposition(mv),
+        difficulty: Difficulty::Red,
+    } = ev
+        && super::steps_move::red_turn(state, *ship, *mv)
+    {
+        out.push((Ev::RedTurnTemplate, *ship, None, Extra::None));
     }
     if let Event::ActionPerformed {
         ship,
@@ -1400,6 +1432,7 @@ pub(super) fn remember_action(state: &mut GameState, id: ObjectId, kind: crate::
 /// Podczas dodatkowego rzutu model zostaje na stole. Limit chroni przed
 /// ponownym uruchomieniem przy kolejnych krokach protokołu rzutu.
 pub(crate) fn before_removal(state: &mut GameState, ship: ObjectId, fx: &mut Effects) {
+    let mut effects = Vec::new();
     // Opcjonalne skutki wymagające modelu rozstrzyga gracz, również
     // gdy zniszczenie i zdjęcie przypadają w tym samym wpisie.
     if !state
@@ -1418,11 +1451,31 @@ pub(crate) fn before_removal(state: &mut GameState, ship: ObjectId, fx: &mut Eff
                 present = true;
             }
         });
-        if present {
+        // Mercenary pobiera żeton, gdy oba modele nadal stoją na stole.
+        // Ten sam odbiorca może rozliczyć kilka strat w jednej fazie. Do
+        // kolejki dopisujemy obowiązek tylko przy tworzeniu tego momentu.
+        each_must(state, |src, owner, a| {
+            if let When::Event(Ev::BeforeRemoval, subject) = &a.when
+                && *subject != Subject::This
+                && subject_ok(state, src, owner, subject, &m)
+                && limit_ok(state, src, a, Some(m.id))
+            {
+                let ctx = ctx_of(&m);
+                let env = Env {
+                    st: state,
+                    src,
+                    owner,
+                    ctx: &ctx,
+                };
+                if env.cond(&a.cond) {
+                    effects.push((src, owner, a.clone(), ctx));
+                }
+            }
+        });
+        if present || !effects.is_empty() {
             m.record(state);
         }
     }
-    let mut effects = Vec::new();
     each_must(state, |src, owner, a| {
         if src.ship != ship
             || !matches!(a.when, When::Event(Ev::BeforeRemoval, Subject::This))
@@ -1802,6 +1855,15 @@ pub(crate) fn after(
             timing.action_step.take(),
             stressed,
         );
+        // Zachowujemy właściwe ActionPerformed również dla efektów kart.
+        // Znacznik ogranicza tylko możliwość ponownego łączenia.
+        if let Some(ship) = timing.linked.take()
+            && fx.events[idx..]
+                .iter()
+                .any(|e| matches!(e, Event::ActionPerformed { ship: id, .. } if *id == ship))
+        {
+            Moment::new(state.abilities.next_moment, Ev::LinkedAction, ship, None).record(state);
+        }
         if state.phase != Phase::Setup {
             let seen = destroyed.len();
             for (&id, ship) in &state.ships {

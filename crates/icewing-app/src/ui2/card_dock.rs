@@ -1566,6 +1566,219 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "wymaga efektywnego katalogu ICEWING_EFFECTIVE_DIR"]
+    fn dock_routes_every_optional_program_to_its_own_slot() {
+        use icewing_core::{GameId, ability::Mode, apply, geometry::Pose, xws::Catalog};
+        use icewing_data::{PackData, squad::PackCatalog};
+        let dir = std::path::PathBuf::from(std::env::var_os("ICEWING_EFFECTIVE_DIR").unwrap());
+        let data = PackData::load(&dir).unwrap();
+        let catalog = PackCatalog::new(&data, None);
+        let pack = Pack::default();
+        let mut st = GameState::new(GameId([7; 16]));
+        let owner = PlayerId::Host;
+        let mut routed = 0;
+        let mut checked = 0;
+        let mut verify = |st: &GameState, key: CardKey, slots: &[CardSlot]| {
+            let click = card_click_for(st, &pack, owner, key);
+            let buttons = match click {
+                CardClick::Use(b) => vec![b],
+                CardClick::Menu(menu) => menu,
+                _ => vec![],
+            };
+            let actual: Vec<_> = buttons
+                .iter()
+                .filter(|b| b.program.is_some())
+                .map(|b| abilities_ui::use_action(1, core_slot(key.slot), b))
+                .collect();
+            let mut expected = Vec::new();
+            for &slot in slots {
+                if let Some(program) = rules::ability::program(st, &st.ships[&1], slot) {
+                    for (i, a) in program.abilities.iter().enumerate() {
+                        if a.mode == Mode::May {
+                            expected.push(Action::UseCardAbility {
+                                ship: 1,
+                                card: slot,
+                                ability: i as u8,
+                            });
+                        }
+                    }
+                }
+            }
+            assert_eq!(actual, expected, "{} {key:?}", st.ships[&1].name);
+            routed += actual.len();
+            checked += 1;
+        };
+        apply(
+            &mut st,
+            owner,
+            &Action::SpawnTestShip {
+                owner,
+                size: icewing_core::geometry::BaseSize::Small,
+                pose: Pose::new(0, 0, 0),
+                name: "Catalog".into(),
+            },
+        )
+        .unwrap();
+        for p in &data.pilots {
+            let mut card = catalog.pilot(&p.xws).unwrap().unwrap();
+            // Także warianty drugiego szablonu detonatorów i indeksy inne niż zero.
+            let pair = catalog
+                .upgrade("thermaldetonators", "Device", &card)
+                .unwrap();
+            card.upgrades.push(pair);
+            let index = card.upgrades.len() as u8;
+            let ship = st.ships.get_mut(&1).unwrap();
+            ship.name = p.xws.clone();
+            ship.size = card.size;
+            ship.card = Some(card.clone());
+            verify(
+                &st,
+                CardKey::pilot(1),
+                &[CardSlot::Pilot, CardSlot::ShipAbility],
+            );
+            for u in &data.upgrades {
+                let mut equipped = card.clone();
+                let upgrade = catalog.upgrade(&u.xws, &u.slot, &equipped).unwrap();
+                let dual = upgrade.dual;
+                catalog.upgrade_stats(&u.xws, &mut equipped);
+                equipped.upgrades.push(upgrade);
+                st.ships.get_mut(&1).unwrap().card = Some(equipped);
+                let key = CardKey::upgrade(1, index);
+                verify(&st, key, &[CardSlot::Upgrade(index)]);
+                if dual {
+                    st.ships.get_mut(&1).unwrap().flipped.insert(index);
+                    verify(&st, key, &[CardSlot::Upgrade(index)]);
+                    st.ships.get_mut(&1).unwrap().flipped.remove(&index);
+                }
+            }
+        }
+        assert!(routed > 0);
+        eprintln!("Card dock: {checked} clicks, {routed} optional actions");
+    }
+
+    #[test]
+    fn pilot_card_full_throttle_keeps_the_regular_action_after_evade_or_skip() {
+        use PlayerId::{Guest, Host};
+        use icewing_core::action::{AbilityInput, ShipAction};
+        use icewing_core::geometry::{BaseSize, Maneuver, Pose};
+        use icewing_core::squad::{DialManeuver, Difficulty};
+        use icewing_core::state::{ActionKind, Token};
+        use icewing_core::{GameId, apply};
+
+        let mut st = GameState::new(GameId([7; 16]));
+        apply(
+            &mut st,
+            Host,
+            &Action::SpawnTestShip {
+                owner: Host,
+                size: BaseSize::Small,
+                pose: Pose::new(0, -200_000, 0),
+                name: "Ric Olié".into(),
+            },
+        )
+        .unwrap();
+        let maneuver = Maneuver::straight(3);
+        let mut card = testships::test_card("Ric Olié", 5, &["Front Arc"]);
+        card.ship_ability_name = Some("Full Throttle".into());
+        card.ship_program = ron::from_str(
+            r#"(abilities:[(
+            label:"Evade after fast maneuver", when:Event(ManeuverExecuted,This),
+            cond:Maneuver(speed:Some((3,5)),full:true),
+            steps:[GrantAction(who:This,filter:Kinds([Evade]),color:Some(White))],
+        )])"#,
+        )
+        .unwrap();
+        card.bar = Some(ron::from_str("[(kind:Standard(Focus),color:White)]").unwrap());
+        card.dial.push(DialManeuver {
+            maneuver,
+            difficulty: Difficulty::White,
+        });
+        let ship = st.ships.get_mut(&1).unwrap();
+        ship.counters.insert(Counter::Hull, 3);
+        ship.card = Some(card);
+        st.phase = Phase::Activation;
+        let key = CardKey::pilot(1);
+        let pack = Pack::default();
+        let pilot_click = card_click_for(&st, &pack, Host, key);
+        assert_eq!(card_click_for(&st, &pack, Guest, key), CardClick::Nothing);
+        for action in [
+            Action::DialCommit {
+                ship: 1,
+                commit: icewing_core::fair::dial_commit(&maneuver, &[0; 32]),
+            },
+            Action::DialReveal {
+                ship: 1,
+                maneuver,
+                nonce: [0; 32],
+            },
+            Action::ExecuteManeuver { ship: 1, maneuver },
+        ] {
+            apply(&mut st, Host, &action).unwrap();
+        }
+        assert_eq!(card_click_for(&st, &pack, Host, key), pilot_click);
+        let mut out = vec![];
+        click_card(
+            &st,
+            &pack,
+            Host,
+            key,
+            &mut None,
+            &mut ConsoleState::default(),
+            &mut out,
+        );
+        let [GameCmd::Propose(use_ship)] = out.as_slice() else {
+            panic!()
+        };
+        assert_eq!(
+            *use_ship,
+            Action::UseCardAbility {
+                ship: 1,
+                card: CardSlot::ShipAbility,
+                ability: 0
+            }
+        );
+        rules::validate_live(&st, Host, use_ship).unwrap();
+        apply(&mut st, Host, use_ship).unwrap();
+        assert!(matches!(
+            super::super::action_bar::fixed_grant(&st, 1),
+            Some(([ActionKind::Evade], Difficulty::White))
+        ));
+        for take_evade in [false, true] {
+            let mut st = st.clone();
+            let response = if take_evade {
+                Action::PerformAction {
+                    ship: 1,
+                    action: ShipAction::Evade,
+                    difficulty: Difficulty::White,
+                }
+            } else {
+                Action::AbilityInput {
+                    input: AbilityInput::Done,
+                }
+            };
+            rules::validate_live(&st, Host, &response).unwrap();
+            apply(&mut st, Host, &response).unwrap();
+            assert_eq!(rules::action_required(&st), Some(1));
+            let actions = rules::available_actions(&st, 1);
+            assert_eq!(actions.len(), 1);
+            assert_eq!(actions[0].kind.action_kind(), Some(ActionKind::Focus));
+            let focus = Action::PerformAction {
+                ship: 1,
+                action: ShipAction::Focus,
+                difficulty: Difficulty::White,
+            };
+            rules::validate_live(&st, Host, &focus).unwrap();
+            apply(&mut st, Host, &focus).unwrap();
+            assert_eq!(
+                st.ships[&1].token_count(Token::Evade),
+                u16::from(take_evade)
+            );
+            assert_eq!(st.ships[&1].token_count(Token::Focus), 1);
+            assert_eq!(rules::action_required(&st), None);
+        }
+    }
+
+    #[test]
     fn lost_ship_peek_draws_pilot_and_loadout_without_enabling_actions() {
         use crate::script::{Script, Step};
         use icewing_core::{GameId, apply};

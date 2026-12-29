@@ -20,11 +20,32 @@ pub(super) fn ignored(
     moving: bool,
     attacking: bool,
 ) -> bool {
+    ignored_at(state, id, object, moving, attacking, None)
+}
+
+fn ignored_at(
+    state: &GameState,
+    id: ObjectId,
+    object: ObjectId,
+    moving: bool,
+    attacking: bool,
+    landed: Option<bool>,
+) -> bool {
     let Some(ship) = state.ship(id) else {
         return false;
     };
     super::ability::hooks::last(state, id, ship, |h| match h {
         Hook::IgnoreObstacles => Some(()),
+        // Electro-Chaff Cloud jest urządzeniem i przeszkodą. Sam Blaze,
+        // luźny ładunek i części zapasowe są wyłącznie przeszkodami.
+        Hook::IgnoreFriendlyDevices
+            if state
+                .devices
+                .token(object)
+                .is_some_and(|d| d.owner == ship.owner && d.kind.is_device()) =>
+        {
+            Some(())
+        }
         Hook::IgnoreObstacle(o) if *o == object => Some(()),
         Hook::IgnoreAtZero if obstacle::at_zero_of(state, ship.pose, ship.size, object) => Some(()),
         Hook::IgnoreOverlapping
@@ -43,6 +64,15 @@ pub(super) fn ignored(
             if moving && k.is_none_or(|k| k == obstacle::kind(state, object)) =>
         {
             Some(())
+        }
+        // RR Move Through i Overlap. W trakcie obliczania ruchu znamy
+        // końcowe nałożenie z geometrii, po ruchu mierzymy z pozycji statku.
+        Hook::IgnorePassedObstacles if moving => {
+            let overlaps = landed.unwrap_or_else(|| {
+                obstacle::shapes(state)
+                    .any(|(o, s)| o == object && s.overlaps(&ship_shape(ship.pose, ship.size)))
+            });
+            (!overlaps).then_some(())
         }
         _ => None,
     })
@@ -98,8 +128,8 @@ pub fn resolve_ship_move(
             ship.pose, m, ship.size, &blockers,
         )?);
     }
-    let result = resolve_move_with(ship.pose, m, ship.size, &blockers, |a, object| {
-        ignored(state, id, object, true, false)
+    let result = resolve_move_with(ship.pose, m, ship.size, &blockers, |a, object, landed| {
+        ignored_at(state, id, object, true, false, Some(landed))
             || (crate::squad::BarKind::from_move(a).is_some()
                 && super::ability::hooks::last(state, id, ship, |h| {
                     matches!(h, Hook::RepositionAcrossObstacles).then_some(())

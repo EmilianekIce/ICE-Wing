@@ -70,6 +70,7 @@
                 (
                     label: "Strain: recover charge",
                     when: Action(White),
+                    cond: BelowCapacity(This, Charge),
                     steps: [Gain(This, Strain, N(1)), Recover(This, Charge, N(1))],
                 ),
                 (
@@ -90,9 +91,8 @@
                 label: "Lend actions",
                 when: Action(White),
                 targets: [
-                    (other: true, range: Some((0, 3)), cond: Not(Size(Each, Huge))),
+                    (range: Some((0, 3)), cond: Not(Size(Each, Huge))),
                     (
-                        other: true,
                         range: Some((0, 3)),
                         cond: All([Not(Size(Each, Huge)), Not(SameSide(Each, Target(0)))]),
                     ),
@@ -405,13 +405,13 @@
                 (
                     label: "Blank enemy focus (defense)",
                     when: Window(ModifyAttackDice),
-                    cond: All([Is(Defender, This), SameBearing(This, Attacker)]),
+                    cond: All([Is(Defender, This), SameBearing(This, Attacker), HasDie(Focus)]),
                     steps: [DiceChange(from: Focus, to: Blank, count: N(1))],
                 ),
                 (
                     label: "Blank enemy focus (attack)",
                     when: Window(ModifyDefenseDice),
-                    cond: All([Is(Attacker, This), SameBearing(This, Defender)]),
+                    cond: All([Is(Attacker, This), SameBearing(This, Defender), HasDie(Focus)]),
                     steps: [DiceChange(from: Focus, to: Blank, count: N(1))],
                 ),
             ],
@@ -472,7 +472,7 @@
             abilities: [(
                 label: "Blank to hit",
                 when: Window(ModifyAttackDice),
-                cond: Is(Attacker, This),
+                cond: All([Is(Attacker, This), HasDie(Blank)]),
                 cost: [Force(1)],
                 steps: [DiceChange(from: Blank, to: Hit, count: N(1))],
             )],
@@ -578,6 +578,7 @@
             abilities: [(
                 label: "Recover shield",
                 when: Event(DialRevealed, This),
+                cond: BelowCapacity(This, Shield),
                 cost: [Charge(1)],
                 steps: [Gain(This, Disarm, N(1)), Recover(This, Shield, N(1))],
             )],
@@ -614,7 +615,7 @@
                 steps: [
                     Gain(This, Ion, N(1)),
                     Gain(This, Disarm, N(1)),
-                    ForEach(Where((other: true, range: Some((0, 0)))), [Damage(who: Each, hits: N(1))]),
+                    ForEach(Where((range: Some((0, 0)))), [Damage(who: Each, hits: N(1))]),
                 ],
             )],
         )),
@@ -628,10 +629,12 @@
                 when: Phase(Engagement, Start),
                 targets: [(other: true, range: Some((0, 2)), arc: Some(Firing))],
                 cost: [Force(1)],
-                steps: [ChooseBy(Target(0), [
-                    (label: "Remove 1 green token", cost: [TokenOf(Target(0), Color(Green), 1)]),
-                    (label: "Suffer 1 damage", steps: [Damage(who: Target(0), hits: N(1))]),
-                ])],
+                steps: [If(Removable(Target(0), Color(Green)), [
+                    ChooseBy(Target(0), [
+                        (label: "Remove 1 green token", steps: [Remove(Target(0), Color(Green), N(1))]),
+                        (label: "Suffer 1 damage", steps: [Damage(who: Target(0), hits: N(1))]),
+                    ]),
+                ], [Damage(who: Target(0), hits: N(1))])],
             )],
         )),
 
@@ -1027,7 +1030,7 @@
             abilities: [(
                 label: "Hit to crit",
                 when: Window(ModifyAttackDice),
-                cond: All([Is(Attacker, This), InArc(of: This, target: Defender, arc: Bullseye)]),
+                cond: All([Is(Attacker, This), InArc(of: This, target: Defender, arc: Bullseye), HasDie(Hit)]),
                 steps: [DiceChange(from: Hit, to: Crit, count: N(1))],
             )],
         )),
@@ -1056,7 +1059,7 @@
                     when: Window(ModifyDefenseDice),
                     cond: Is(Defender, This),
                     cost: [Charge(1)],
-                    steps: [DiceReroll(max: N(1))],
+                    steps: [RerollRequired(min: 1, max: 1)],
                 ),
                 (
                     label: "Recover charge",
@@ -1080,7 +1083,7 @@
                         NumCmp(Count((side: Friendly, other: true, range: Some((0, 2)))), Eq, N(0)),
                     ]),
                     cost: [Charge(1)],
-                    steps: [DiceReroll(max: N(1))],
+                    steps: [RerollRequired(min: 1, max: 1)],
                 ),
                 (
                     label: "Reroll defense die",
@@ -1090,7 +1093,7 @@
                         NumCmp(Count((side: Friendly, other: true, range: Some((0, 2)))), Eq, N(0)),
                     ]),
                     cost: [Charge(1)],
-                    steps: [DiceReroll(max: N(1))],
+                    steps: [RerollRequired(min: 1, max: 1)],
                 ),
             ],
         )),
@@ -1141,14 +1144,16 @@
                 label: "Reroll for charges",
                 when: Window(ModifyAttackDice),
                 cond: All([
+                    Is(Attacker, This),
                     Attack(weapon: ThisCard),
                     InArc(of: This, target: Defender, arc: Bullseye),
                     Counter(This, Charge, Ge, N(1)),
+                    NumCmp(Rerollable, Ge, N(1)),
                 ]),
                 steps: [
-                    ChooseNumber(Counter(This, Charge)),
+                    ChooseNumber(Min(Counter(This, Charge), Rerollable)),
                     Lose(This, Charge, Chosen),
-                    DiceReroll(max: Chosen),
+                    RerollChosen,
                 ],
             )],
         )),

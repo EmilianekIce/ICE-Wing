@@ -5,6 +5,39 @@
 // karty. Plik stały: fale P.14 dopisują wpisy, ale go nie tworzą ani nie przemianowują.
 (
     upgrades: {
+        // Endor and Yavin printings. The charges belong to each printed card.
+        "modifiedr4punit-battleoverendor": Same("modifiedr4punit-legendsandrelics"),
+        "r5d8-battleofyavin": Same("r5astromech"),
+        "r5k6-battleofyavin": Same("r5astromech"),
+        // After performing an action, spend a charge to perform a red lock action.
+        "preciseastromech-battleofyavin": Program((abilities: [(
+            label: "Perform a red lock", when: Event(ActionPerformed, This),
+            cost: [Charge(1)],
+            steps: [GrantAction(who: This, filter: Kinds([Lock]), color: Some(Red))],
+        )])),
+        // R2-A3. After performing an action, spend a charge to acquire a lock.
+        "r2a3-battleoverendor": Program((abilities: [(
+            label: "Acquire a lock", when: Event(ActionPerformed, This),
+            targets: [(objects: true, other: true, cond: Lockable(This, Each))],
+            cost: [Charge(1)], steps: [Lock(Acquire(who: This, on: Target(0)))],
+        )])),
+        // When dealt a damage card outside defense, spend a charge and gain strain to discard it.
+        "r4p17-siegeofcoruscant": Program((abilities: [(
+            label: "Take strain to discard damage", when: Window(Damage(DiscardForStrain)),
+            cond: All([Is(This, Ev), Not(Is(This, Defender))]), cost: [Charge(1)],
+        )])),
+        // After fully executing a maneuver, spend a charge for a white action even while stressed.
+        "stabilizingastromech-battleoverendor": Program((abilities: [(
+            label: "Perform a white action", when: Event(ManeuverExecuted, This),
+            cond: Maneuver(full: true), cost: [Charge(1)],
+            steps: [GrantAction(who: This, filter: White, color: Some(White), even_stressed: true)],
+        )])),
+        // After a lock action, perform a red rotate action.
+        "targetingastromech-battleofyavin": Program((abilities: [(
+            label: "Perform a red rotate", when: Event(ActionPerformed, This),
+            cond: EvAction(kind: Some(Lock)),
+            steps: [GrantAction(who: This, filter: Kinds([RotateArc]), color: Some(Red))],
+        )])),
         // Chopper. Spend one non-recurring upgrade charge to recover a shield.
         // Alternatively spend two shields to restore a non-recurring upgrade charge.
         "chopper": Program((abilities: [

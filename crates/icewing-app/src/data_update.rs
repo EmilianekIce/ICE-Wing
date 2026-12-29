@@ -94,6 +94,32 @@ pub struct AppSettings {
     pub camera_controls: CameraControls,
     /// Local pacing only. Both players still use the same match clock.
     pub bot_pace: BotPace,
+    /// Etykiety przy modelach. Wyłącznie lokalnie, także dla statków przeciwnika.
+    pub ship_labels: ShipLabels,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(default)]
+pub struct ShipLabels {
+    pub enabled: bool,
+    pub initiative: bool,
+    pub hull: bool,
+    pub shields: bool,
+    pub turret: bool,
+    pub dial: bool,
+}
+
+impl Default for ShipLabels {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            initiative: true,
+            hull: true,
+            shields: true,
+            turret: true,
+            dial: true,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -274,6 +300,7 @@ impl Default for AppSettings {
             token_volume: None,
             camera_controls: CameraControls::default(),
             bot_pace: BotPace::default(),
+            ship_labels: ShipLabels::default(),
         }
     }
 }
@@ -1084,6 +1111,14 @@ mod tests {
                 manual: true,
                 delay_ms: 8500,
             },
+            ship_labels: ShipLabels {
+                enabled: false,
+                initiative: false,
+                hull: true,
+                shields: false,
+                turret: false,
+                dial: true,
+            },
             dice: DiceSettings {
                 attack: DiceSkin::Crystal,
                 defense: DiceSkin::Marbled,
@@ -1116,6 +1151,15 @@ mod tests {
         assert!(old.auto_update_app);
         assert_eq!(old.camera_controls, CameraControls::Tts);
         assert_eq!(old.bot_pace, BotPace::default());
+        assert_eq!(old.ship_labels, ShipLabels::default());
+        let partial: AppSettings = ron::from_str("(ship_labels: (shields: false))").unwrap();
+        assert_eq!(
+            partial.ship_labels,
+            ShipLabels {
+                shields: false,
+                ..Default::default()
+            }
+        );
         assert_eq!(
             old,
             AppSettings {

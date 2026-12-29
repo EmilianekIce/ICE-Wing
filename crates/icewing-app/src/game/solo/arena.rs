@@ -253,6 +253,56 @@ fn generated_squads_finish_and_replay() {
     }
 }
 
+/// Each task uses its own sessions and secrets. Keep a single worker by default
+/// so the normal match log stays in order.
+fn series<T: Send>(count: usize, run: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let workers = std::env::var("ICEWING_AI_WORKERS")
+        .ok()
+        .and_then(|n| n.parse::<usize>().ok())
+        .unwrap_or(1)
+        .clamp(1, count);
+    if workers == 1 {
+        return (0..count).map(run).collect();
+    }
+    let run = &run;
+    std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..workers)
+            .map(|start| {
+                scope.spawn(move || (start..count).step_by(workers).map(run).collect::<Vec<_>>())
+            })
+            .collect();
+        threads
+            .into_iter()
+            .flat_map(|t| t.join().unwrap())
+            .collect()
+    })
+}
+
+#[test]
+#[ignore = "requires ICEWING_EFFECTIVE_DIR pointing to XWA 50P-2.2"]
+fn republic_card_interactions_both_seats_all_missions() {
+    let dir = PathBuf::from(std::env::var_os("ICEWING_EFFECTIVE_DIR").unwrap());
+    let data = PackData::load(&dir).unwrap();
+    let republic = include_str!("../../../../../docs/scripts/solo/qa-republic.json");
+    let other = include_str!("../../../../../docs/scripts/solo/practice/naboo-guard.json");
+    for roster in [republic, other] {
+        let (_, imported) = import(roster, &data, None).unwrap();
+        assert_eq!(imported.squad.points, 50);
+        assert!(imported.warnings.is_empty(), "{:?}", imported.warnings);
+        assert!(icewing_data::squad::matches_pack(&imported.squad, &data));
+    }
+    series(mission::XWA_MISSIONS.len(), |i| {
+        for lists in [[republic, other], [other, republic]] {
+            duel(
+                &data,
+                mission::XWA_MISSIONS[i],
+                [Level::Expert, Level::Expert],
+                lists,
+            );
+        }
+    });
+}
+
 #[test]
 #[ignore = "requires ICEWING_EFFECTIVE_DIR pointing to an installed card version"]
 fn play_all_missions() {
@@ -266,11 +316,19 @@ fn play_all_missions() {
     }
     for challenger in [Level::Cadet, Level::Pilot, Level::Ace] {
         let mut wins = [0; 2];
-        for scenario in mission::XWA_MISSIONS {
+        let scores = series(mission::XWA_MISSIONS.len(), |i| {
+            let scenario = mission::XWA_MISSIONS[i];
+            let mut score = [0; 2];
             for levels in [[Level::Expert, challenger], [challenger, Level::Expert]] {
                 if let Some(winner) = duel(&data, scenario, levels, lists) {
-                    wins[usize::from(levels[usize::from(winner.index())] == Level::Expert)] += 1;
+                    score[usize::from(levels[usize::from(winner.index())] == Level::Expert)] += 1;
                 }
+            }
+            score
+        });
+        for score in scores {
+            for (sum, n) in wins.iter_mut().zip(score) {
+                *sum += n;
             }
         }
         println!("Wins [{challenger:?}, Expert] = {wins:?}");
@@ -307,11 +365,12 @@ fn master_vs_expert() {
     } else {
         entries.len() / 2
     };
-    for game in 0..pairs {
+    let scores = series(pairs, |game| {
+        let mut score = [0; 3];
         let lists = if mirror {
             // Same loadout, both seats, ordinary independent session dice.
             if round.is_some_and(|i| i != game % mission::XWA_MISSIONS.len()) {
-                continue;
+                return score;
             }
             [entries[game]; 2]
         } else {
@@ -338,7 +397,13 @@ fn master_vs_expert() {
             let index = duel(&data, mission, levels, lists).map_or(2, |p| {
                 usize::from(levels[usize::from(p.index())] == Level::Master)
             });
-            wins[index] += 1;
+            score[index] += 1;
+        }
+        score
+    });
+    for score in scores {
+        for (sum, n) in wins.iter_mut().zip(score) {
+            *sum += n;
         }
     }
     println!("Wins [Expert, Master, draw] = {wins:?}");

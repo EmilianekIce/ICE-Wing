@@ -81,7 +81,7 @@ pub fn resolve_move(
     size: BaseSize,
     blockers: &[Blocker],
 ) -> Result<MoveResult, MoveError> {
-    resolve_move_with(start, m.into(), size, blockers, |_, _| false)
+    resolve_move_with(start, m.into(), size, blockers, |_, _, _| false)
 }
 
 /// Karty mogą pozwolić na wykonanie akcji na przeszkodzie. Sam kontakt
@@ -91,7 +91,7 @@ pub(crate) fn resolve_move_with(
     m: Move,
     size: BaseSize,
     blockers: &[Blocker],
-    may_cross: impl Fn(ActionMove, ObjectId) -> bool,
+    may_cross: impl Fn(ActionMove, ObjectId, bool) -> bool,
 ) -> Result<MoveResult, MoveError> {
     let spec = spec(m, size)?;
     let ships: Vec<&Blocker> = blockers
@@ -167,7 +167,7 @@ pub(crate) fn resolve_move_with(
                 }
                 // RR BOOST, BARREL ROLL, DECLOAK. SLAM jest manewrem.
                 if let Move::Action(a) = m
-                    && !may_cross(a, b.id)
+                    && !may_cross(a, b.id, landed)
                 {
                     return Ok(MoveResult {
                         pose: start,

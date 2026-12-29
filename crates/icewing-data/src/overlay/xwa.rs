@@ -31,16 +31,30 @@ pub(super) fn fill_loadouts(
             continue;
         };
         let rec = &mut out.pilots[i];
-        if rec.standard_loadout.is_some() || rec.standardized_upgrades.is_empty() {
-            continue;
-        }
         let entries = pilot
             .upgrades
             .iter()
             .map(|name| by_name.get(name).map(|key| (*key).clone()))
             .collect::<Option<Vec<_>>>();
         if let Some(keys) = entries {
-            rec.standard_loadout = Some(keys);
+            if let Some(existing) = &mut rec.standard_loadout {
+                // Zachowaj kolejność bazy (indeksy kart w logu). Dwa wydania
+                // wskazywały inną wersję karty niż wydruk i lista YASB.
+                let (old, new) = match key.as_str() {
+                    "jekporkins-swz106" => ("r5d8-battleofyavin", "r5d8"),
+                    "biggsdarklighter-battleofyavin" => ("selfless", "selfless-talent"),
+                    _ => continue,
+                };
+                let Some(i) = existing.iter().position(|k| k == old) else {
+                    continue;
+                };
+                if !keys.iter().any(|k| k == new) {
+                    continue;
+                }
+                existing[i] = new.into();
+            } else {
+                rec.standard_loadout = Some(keys);
+            }
             rep.changed_pilots.push(key.clone());
         } else {
             for name in pilot.upgrades.iter().filter(|n| !by_name.contains_key(n)) {
@@ -80,6 +94,34 @@ pub(super) fn merge_upgrade(
         }
     }
     for r in &yu.restrictions {
+        if let Some(action) = &r.action
+            && let Some(base) = rec
+                .restrictions
+                .iter_mut()
+                .filter_map(|r| r.action.as_mut())
+                .find(|a| a.kind == action.kind)
+        {
+            // XWA 50P 2.2, s. 41 i 48. W bazie te dwie karty wymagały
+            // białego symbolu. Advanced SLAM i Energy-Shell nadal go wymagają.
+            if matches!(
+                rec.xws.as_str(),
+                "synchronizedconsole" | "electroprotonbomb"
+            ) {
+                base.difficulty = action.difficulty;
+            }
+            continue;
+        }
+        if !r.force_side.is_empty() {
+            // Roiling Anger. Strona Mocy była błędnie zakodowana jako
+            // słowo kluczowe. Nie usuwaj przy tym pozostałych wymagań.
+            rec.restrictions.retain_mut(|old| {
+                if matches!(old.keywords.as_slice(), [k] if k == "Dark Side" || k == "Light Side") {
+                    old.keywords.clear();
+                    return old != &Restriction::default();
+                }
+                true
+            });
+        }
         if !rec.restrictions.contains(r) {
             rec.restrictions.push(r.clone());
         }
@@ -92,7 +134,7 @@ pub(super) fn merge_upgrade(
             .chain(yu.additional_slots.iter().map(|s| slot_name(s)))
             .collect();
     }
-    // Oznaczenia z kart Special Operatives (s. 3, 6, 10, 13). W YASB te
+    // Oznaczenia z kart, w tym Special Operatives (s. 3, 6, 10, 13). W YASB te
     // zmiany bywają ukryte w funkcjach modifier_func, których nie wykonujemy.
     let commands: &[&str] = match rec.xws.as_str() {
         // Gauntlet zajmuje Title i Modification. W bazie Crew ma odwrotny
@@ -132,7 +174,34 @@ pub(super) fn merge_upgrade(
         }
         "themarauder-specialoperatives" => &["Focus", "R-> Reinforce"],
         "defenseassistmgk300-specialoperatives" => &["Calculate", "Reinforce", "> Calculate"],
-        "burstlaserturret-legendsandrelics" => &["Rotate Arc"],
+        "burstlaserturret-legendsandrelics" | "dorsalturret-turret" => &["Rotate Arc"],
+        "thrawn-legendsandrelics" => &["R-Jam"],
+        "zoriibliss-legendsandrelics" => &["Jam"],
+        "r7t1-legendsandrelics" => &["Lock", "R-> Boost"],
+        // Sabine Wren z Trials of the Darksaber. Klucz bazy kończy się
+        // na -crew, ale na karcie i w YASB #422 są Command + Crew.
+        "sabinewren-crew" if yu.xws == "sabinewren-command" => {
+            rec.slot = "Command".into();
+            side.kind = rec.slot.clone();
+            side.slots = vec!["Command".into(), "Crew".into()];
+            &["R-Coordinate"]
+        }
+        "initforthemoney" => {
+            if let Some((front, back)) = side
+                .ability
+                .as_deref()
+                .and_then(|s| s.strip_prefix("In It For The Money:"))
+                .and_then(|s| s.split_once("In It For Your Rebellion:"))
+            {
+                let mut other = side.clone();
+                other.title = "In It For Your Rebellion".into();
+                other.ability = Some(back.trim().to_string());
+                side.ability = Some(front.trim().to_string());
+                rec.dual = true;
+                rec.sides = vec![side.clone(), other];
+            }
+            return;
+        }
         "powerdiverted-specialoperatives" => {
             if let Some(other) = power_diverted(side) {
                 rec.dual = true;

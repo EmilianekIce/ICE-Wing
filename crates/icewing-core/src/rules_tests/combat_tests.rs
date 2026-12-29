@@ -10,6 +10,7 @@ use crate::rules::ModDenied;
 use crate::state::{Attack, AttackResult, DieColor, ModSource, RollId};
 
 mod knowledge_tests;
+mod modifier_interactions;
 
 /// Karta pilota: inicjatywa, wartość ataku (łuk przedni), zwrotność, kadłub; bez tarcz.
 fn pilot(initiative: u8, attack: u8, agility: u8, hull: u16) -> ShipCard {

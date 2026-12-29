@@ -1,4 +1,130 @@
 {
+    "upgrades.preciseastromech-battleofyavin": [(
+        name: "Precise Astromech performs a red lock after focus",
+        ships: [
+            (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.preciseastromech-battleofyavin", slot: "Astromech", charges: 2)]),
+            (owner: Guest, at: (0, 180)),
+        ],
+        phase: Some(Activation),
+        steps: [
+            Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Fail(Host, PerformAction(ship: 1, action: Evade, difficulty: White)),
+            // The grant forces red even if a client supplies a white action.
+            Do(Host, PerformAction(ship: 1, action: Lock(target: 2), difficulty: White)),
+        ],
+        expect: [Tokens(1, Lock(target: 2), 1), Tokens(1, Stress, 1), Counter(1, UpgradeCharges(0), 1), Waiting(None)],
+    )],
+    "upgrades.r2a3-battleoverendor": [(
+        name: "R2-A3 acquires a lock without taking a second action",
+        ships: [
+            (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.r2a3-battleoverendor", slot: "Astromech", charges: 1)]),
+            (owner: Guest, at: (0, 180)),
+            (owner: Guest, at: (0, 380)),
+        ],
+        phase: Some(Activation),
+        steps: [
+            Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Fail(Host, AbilityInput(input: Ships([3]))),
+            Do(Host, AbilityInput(input: Ships([2]))),
+        ],
+        expect: [Tokens(1, Lock(target: 2), 1), Tokens(1, Stress, 0), Counter(1, UpgradeCharges(0), 0), Waiting(None)],
+    )],
+    "upgrades.r4p17-siegeofcoruscant": [(
+        name: "R4-P17 discards a directly dealt Concussion Bomb card, then the bomb continues",
+        ships: [
+            (owner: Host, at: (0, 0), upgrades: [
+                (key: "upgrades.concussionbombs", slot: "Device", charges: 3),
+                (key: "upgrades.trajectorysimulator", slot: "Sensor"),
+            ]),
+            (owner: Guest, at: (0, 235), initiative: 4, shields: 2,
+                upgrades: [(key: "upgrades.r4p17-siegeofcoruscant", slot: "Astromech", charges: 2)]),
+        ],
+        phase: Some(System),
+        steps: [
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(1), ability: 0)),
+            Do(Host, NextPhase),
+            Do(Host, Pass(ship: 1)), Do(Guest, Pass(ship: 2)),
+            Do(Host, NextPhase),
+            Fail(Host, AbilityInput(input: Done)),
+            Fail(Guest, AbilityInput(input: Option(1))),
+            Do(Guest, UseCardAbility(ship: 2, card: Upgrade(0), ability: 0)),
+            Waiting(Guest),
+            Do(Guest, AbilityInput(input: Option(1))),
+        ],
+        expect: [Devices([]), DamageCount(2, 0), Counter(2, Shields, 2), Counter(2, Hull, 3),
+            Tokens(2, Strain, 2), Counter(2, UpgradeCharges(0), 1), Waiting(None), Review(None)],
+    ), (
+        name: "Declining R4-P17 deals exactly one facedown card without spending a charge",
+        ships: [(owner: Host, at: (0, 0), shields: 1, upgrades: [
+            (key: "upgrades.concussionbombs", slot: "Device", charges: 3),
+            (key: "upgrades.r4p17-siegeofcoruscant", slot: "Astromech", charges: 2),
+        ])],
+        phase: Some(System),
+        steps: [
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Do(Host, NextPhase), Do(Host, Pass(ship: 1)), Do(Host, NextPhase),
+            Do(Host, AbilityInput(input: Done)),
+            Waiting(Host),
+            Do(Host, AbilityInput(input: Option(1))),
+        ],
+        expect: [Devices([]), DamageCount(1, 1), Counter(1, Shields, 1), Counter(1, Hull, 2),
+            Tokens(1, Strain, 1), Counter(1, UpgradeCharges(1), 2), Waiting(None), Review(None)],
+    ), (
+        name: "R4-P17 can discard a facedown card and a critical outside defense, each for a strain",
+        ships: [(owner: Host, at: (0, 0), upgrades: [(key: "upgrades.r4p17-siegeofcoruscant", slot: "Astromech", charges: 2)])],
+        phase: Some(Activation),
+        steps: [
+            Roll(Host, Damage(ship: 1, hits: 1, crits: 1)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Roll(Host, Damage(ship: 1, hits: 1, crits: 0)),
+        ],
+        expect: [DamageCount(1, 1), Counter(1, Hull, 2), Tokens(1, Strain, 2), Counter(1, UpgradeCharges(0), 0), Review(None)],
+    ), (
+        name: "R4-P17 cannot prevent damage while defending",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 6),
+            (owner: Guest, at: (0, 180), upgrades: [(key: "upgrades.r4p17-siegeofcoruscant", slot: "Astromech", charges: 2)]),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Engage(ship: 1, target: 2)),
+            Neutralize([Hit, Blank, Blank], [Blank, Blank]),
+            Do(Host, EndDiceStep),
+            Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
+        ],
+        expect: [DamageCount(2, 1), Tokens(2, Strain, 0), Counter(2, UpgradeCharges(0), 2), Review(None)],
+    )],
+    "upgrades.stabilizingastromech-battleoverendor": [(
+        name: "Stabilizing Astromech permits a white action after a red maneuver",
+        ships: [(owner: Host, at: (0, 0), bar: Some([(kind: Standard(Focus), color: White), (kind: Standard(Evade), color: Red)]),
+            upgrades: [(key: "upgrades.stabilizingastromech-battleoverendor", slot: "Astromech", charges: 1)])],
+        phase: Some(Activation),
+        steps: [
+            Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+            Do(Host, ExecuteManeuverAs(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: Red, keep_red: false)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Fail(Host, PerformAction(ship: 1, action: Evade, difficulty: White)),
+            Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+        ],
+        expect: [Tokens(1, Focus, 1), Tokens(1, Stress, 1), Counter(1, UpgradeCharges(0), 0), Waiting(None)],
+    )],
+    "upgrades.targetingastromech-battleofyavin": [(
+        name: "Targeting Astromech rotates the turret as a red action",
+        ships: [
+            (owner: Host, at: (0, 0), attacks: ["Single Turret Arc"], upgrades: [(key: "upgrades.targetingastromech-battleofyavin", slot: "Astromech")]),
+            (owner: Guest, at: (0, 180)),
+        ],
+        phase: Some(Activation),
+        steps: [
+            Do(Host, PerformAction(ship: 1, action: Lock(target: 2), difficulty: White)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Do(Host, PerformAction(ship: 1, action: RotateArc(Right), difficulty: Red)),
+        ],
+        expect: [Tokens(1, Lock(target: 2), 1), Tokens(1, Stress, 1), Waiting(None)],
+    )],
     "upgrades.chopper": [(
         name: "Chopper pays with the selected upgrade only and requires a missing shield",
         ships: [
@@ -957,6 +1083,7 @@
                 Do(Host, NextPhase),
                 Reveal(1, (bearing: Straight, speed: 0, direction: None, extra: None)),
                 Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 0, direction: None, extra: None))),
+                Do(Host, SkipAction(ship: 1)),
                 Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 2)),
                 Fail(Host, AbilityInput(input: Ships([1]))),
                 Do(Host, AbilityInput(input: Ships([2]))),
@@ -991,6 +1118,7 @@
                 Roll(Host, Damage(ship: 1, hits: 1, crits: 0)),
                 Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
                 Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Do(Host, SkipAction(ship: 1)),
                 Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
             ],
             expect: [DamageCount(1, 0), Counter(1, UpgradeCharges(0), 1), Tokens(1, Deplete, 1), Waiting(None)],

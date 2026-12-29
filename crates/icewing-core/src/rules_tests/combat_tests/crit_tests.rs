@@ -299,6 +299,23 @@ fn xwa_crit_structural_damage() {
     };
     assert_eq!((d.attack, d.defense), (3, 1));
     assert!(d.notes.contains(&rules::DiceNote::StructuralDamage));
+    // Diamond-Boron Missiles porównują zwinność, a nie aktualną pulę kości.
+    let env = rules::ability::eval::Env {
+        st: &g.s,
+        src: rules::ability::AbilityRef {
+            ship: h,
+            card: crate::signal::CardSlot::Pilot,
+            ability: 0,
+        },
+        owner: HOST,
+        ctx: &Default::default(),
+    };
+    assert_eq!(
+        env.num(&crate::ability::Num::Agility(
+            crate::ability::ShipRef::Defender
+        )),
+        2
+    );
     // Atakujący z tą kartą nie traci kości obrońcy; zakryta karta nie działa.
     flip(&mut g, x, 0, false);
     assert_eq!(rules::defense_dice(&g.s), 2);
@@ -308,6 +325,30 @@ fn xwa_crit_structural_damage() {
         .damage
         .push(up(DamageKind::StructuralDamage));
     assert_eq!(rules::defense_dice(&g.s), 2);
+}
+
+#[test]
+fn xwa_each_faceup_damage_card_applies_its_own_modifier() {
+    let (mut g, h, x) = duel_at_range_2(pilot(5, 3, 2, 9), pilot(4, 3, 2, 9));
+    for (id, kind) in [
+        (h, DamageKind::WeaponsFailure),
+        (x, DamageKind::StructuralDamage),
+    ] {
+        g.s.ships
+            .get_mut(&id)
+            .unwrap()
+            .damage
+            .extend([up(kind), up(kind)]);
+    }
+    let (from, start) = (g.s.clone(), g.log.len());
+    g.ok(HOST, engage(h, x));
+    assert_eq!(
+        (rules::attack_dice(&g.s), rules::defense_dice(&g.s)),
+        (1, 0)
+    );
+    g.ok(HOST, Action::RepairDamage { ship: h, card: 1 });
+    assert_eq!(rules::attack_dice(&g.s), 2);
+    replays(&g, &from, start);
 }
 
 #[test]
@@ -351,6 +392,14 @@ fn xwa_crit_damaged_engine() {
     ] {
         assert_eq!(colour(&g, m), want, "{m:?}");
     }
+    g.s.ships
+        .get_mut(&h)
+        .unwrap()
+        .damage
+        .push(up(DamageKind::DamagedEngine));
+    assert_eq!(colour(&g, tl(1)), Difficulty::Red);
+    flip(&mut g, h, 1, false);
+    assert_eq!(colour(&g, tl(1)), Difficulty::White);
     // Manewr z tarczy: biały skręt wykonany jako czerwony, stres +1.
     let (from, start) = (g.s.clone(), g.log.len());
     let ev = g.maneuver(h, tl(2));

@@ -1,4 +1,300 @@
 {
+    "upgrades.aceinthehole-battleoverendor": [(
+        name: "Ace in the Hole grants only barrel roll, after taking jam and spending a charge",
+        ships: [(owner: Host, at: (0, 0), upgrades: [(key: "upgrades.aceinthehole-battleoverendor", slot: "Talent", charges: 2)])],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Fail(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+            Do(Host, PerformAction(ship: 1, action: Reposition(BarrelRoll(direction: Right, length: 1, offset: Center)), difficulty: White)),
+        ],
+        expect: [Tokens(1, Jam, 1), Counter(1, UpgradeCharges(0), 1), Waiting(None)],
+    )],
+    "upgrades.apexpredator-battleoverendor": [(
+        name: "Apex Predator rerolls a primary against lower initiative",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.apexpredator-battleoverendor", slot: "Talent")]),
+            (owner: Guest, at: (0, 180), initiative: 4),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Engage(ship: 1, target: 2)),
+            Roll(Host, Attack(count: 3)), Do(Guest, EndDiceStep),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Roll(Host, ModReroll(source: Card(card: Upgrade(0), ability: 0), dice: [0])),
+        ],
+        expect: [Faces(1, [Hit, Hit, Hit]), Waiting(None)],
+    ), (
+        name: "Apex Predator excludes an equal initiative defender",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.apexpredator-battleoverendor", slot: "Talent")]),
+            (owner: Guest, at: (0, 180), initiative: 5),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Engage(ship: 1, target: 2)),
+            Roll(Host, Attack(count: 3)), Do(Guest, EndDiceStep),
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+        ],
+        expect: [Waiting(None)],
+    )],
+    "upgrades.attackspeed-battleofyavin": [(
+        name: "Attack Speed performs a straight boost without spending the boost action",
+        ships: [(owner: Host, at: (0, 0), upgrades: [(key: "upgrades.attackspeed-battleofyavin", slot: "Talent")])],
+        phase: Some(Activation),
+        steps: [
+            Reveal(1, (bearing: Straight, speed: 3, direction: None, extra: None)),
+            Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 3, direction: None, extra: None))),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Do(Host, PerformAction(ship: 1, action: Reposition(Boost(bearing: Straight, direction: None, speed: 1)), difficulty: White)),
+        ],
+        expect: [Position(1, 0, 320000), Heading(1, 0), Waiting(None)],
+    ), (
+        name: "Attack Speed cannot follow a two straight",
+        ships: [(owner: Host, at: (0, 0), upgrades: [(key: "upgrades.attackspeed-battleofyavin", slot: "Talent")])],
+        phase: Some(Activation),
+        steps: [
+            Reveal(1, (bearing: Straight, speed: 2, direction: None, extra: None)),
+            Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 2, direction: None, extra: None))),
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+        ],
+        expect: [Position(1, 0, 120000), Waiting(None)],
+    )],
+    "upgrades.collected-battleoverendor": [(
+        name: "Collected trades a focus for two evades after a primary miss",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 6, tokens: [Focus], upgrades: [(key: "upgrades.collected-battleoverendor", slot: "Talent")]),
+            (owner: Guest, at: (0, 180)),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Engage(ship: 1, target: 2)), Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+            Do(Host, EndDiceStep), Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+        ],
+        expect: [Tokens(1, Focus, 0), Tokens(1, Evade, 2), Waiting(None)],
+    )],
+    "upgrades.efficientprocessing-swz103": [(
+        name: "Efficient Processing adds a second calculate for an action only",
+        ships: [(owner: Host, at: (0, 0), upgrades: [(key: "upgrades.efficientprocessing-swz103", slot: "Talent")])],
+        phase: Some(Activation),
+        steps: [
+            Do(Host, AddToken(ship: 1, token: Calculate)),
+            Do(Host, PerformAction(ship: 1, action: Calculate, difficulty: White)),
+        ],
+        expect: [Tokens(1, Calculate, 3), Waiting(None)],
+    )],
+    "upgrades.fanatic-battleofyavin": [(
+        name: "Fanatic converts focus after taking hull damage",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 6, upgrades: [(key: "upgrades.fanatic-battleofyavin", slot: "Talent")]),
+            (owner: Guest, at: (0, 180)),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Roll(Host, Damage(ship: 1, hits: 1, crits: 0)),
+            Do(Host, Engage(ship: 1, target: 2)),
+            Roll(Host, Attack(count: 3)), Do(Guest, EndDiceStep),
+            Do(Host, SetDieFace(roll: 2, die: 0, face: Focus)),
+            Do(Host, SetDieFace(roll: 2, die: 1, face: Blank)),
+            Do(Host, SetDieFace(roll: 2, die: 2, face: Hit)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+        ],
+        expect: [Faces(2, [Hit, Blank, Hit]), Waiting(None)],
+    )],
+    "upgrades.itsatrap-battleoverendor": [(
+        name: "It's a Trap rerolls a defense blank with one friend and no enemy at range one",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 5),
+            (owner: Guest, at: (0, 180), upgrades: [(key: "upgrades.itsatrap-battleoverendor", slot: "Talent")]),
+            (owner: Guest, at: (80, 180)),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Engage(ship: 1, target: 2)),
+            Roll(Host, Attack(count: 3)), Do(Guest, EndDiceStep), Do(Host, EndDiceStep),
+            Roll(Guest, Defense(count: 2)), Do(Host, EndDiceStep),
+            Do(Guest, SetDieFace(roll: 2, die: 0, face: Blank)),
+            Do(Guest, UseCardAbility(ship: 2, card: Upgrade(0), ability: 0)),
+            Roll(Guest, ModReroll(source: Card(card: Upgrade(0), ability: 0), dice: [0])),
+        ],
+        expect: [Faces(2, [Focus, Evade]), Waiting(None)],
+    )],
+    "upgrades.mercenary-swz103": [(
+        name: "Mercenary must transfer one of two green tokens before removing its ally",
+        ships: [
+            (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.mercenary-swz103", slot: "Talent")]),
+            (owner: Host, at: (0, 180), hull: 1, tokens: [Evade, Focus]),
+            (owner: Guest, at: (300, 180)),
+        ],
+        phase: Some(Activation),
+        steps: [
+            Roll(Host, Damage(ship: 2, hits: 1, crits: 0)),
+            Waiting(Host),
+            Fail(Guest, AbilityInput(input: Token(Focus))),
+            Do(Host, AbilityInput(input: Token(Evade))),
+        ],
+        expect: [Tokens(1, Evade, 1), Tokens(1, Focus, 0), Removed(2), Waiting(None)],
+    )],
+    "upgrades.noescape-battleoverendor": [(
+        name: "No Escape excludes the defender itself when comparing nearby ships",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 6, upgrades: [(key: "upgrades.noescape-battleoverendor", slot: "Talent")]),
+            (owner: Host, at: (100, 180)), (owner: Guest, at: (0, 180)),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Engage(ship: 1, target: 3)),
+            Roll(Host, Attack(count: 3)), Do(Guest, EndDiceStep),
+            Do(Host, SetDieFace(roll: 1, die: 0, face: Blank)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Roll(Host, ModReroll(source: Card(card: Upgrade(0), ability: 0), dice: [0])),
+        ],
+        expect: [Faces(1, [Hit, Hit, Hit]), Waiting(None)],
+    )],
+    "upgrades.pushthelimit-battleoverendor": [(
+        name: "Push the Limit swaps stress from a full red maneuver only once while strained",
+        ships: [(owner: Host, at: (0, 0), upgrades: [(key: "upgrades.pushthelimit-battleoverendor", slot: "Talent")],
+            bar: Some([(kind: Standard(Focus), color: Red)]))],
+        phase: Some(Activation),
+        steps: [
+            Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+            Do(Host, ExecuteManeuverAs(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: Red, keep_red: false)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Do(Host, PerformAction(ship: 1, action: Focus, difficulty: Red)),
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 1), Condition),
+        ],
+        expect: [Tokens(1, Focus, 1), Tokens(1, Strain, 1), Tokens(1, Stress, 1), Waiting(None)],
+    ), (
+        name: "Push the Limit can instead remove stress from a red action",
+        ships: [(owner: Host, at: (0, 0), upgrades: [(key: "upgrades.pushthelimit-battleoverendor", slot: "Talent")],
+            bar: Some([(kind: Standard(Focus), color: Red)]))],
+        phase: Some(Activation),
+        steps: [
+            Do(Host, PerformAction(ship: 1, action: Focus, difficulty: Red)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 1)),
+        ],
+        expect: [Tokens(1, Focus, 1), Tokens(1, Strain, 1), Tokens(1, Stress, 0), Waiting(None)],
+    )],
+    "upgrades.silenthunter-tiephphantom": [(
+        name: "Silent Hunter locks a bullseye ship after decloaking",
+        ships: [
+            (owner: Host, at: (0, 0), tokens: [Cloak], upgrades: [(key: "upgrades.silenthunter-tiephphantom", slot: "Talent")]),
+            (owner: Guest, at: (0, 300)), (owner: Guest, at: (80, 260)),
+        ],
+        phase: Some(System),
+        steps: [
+            Do(Host, ExecuteActionMove(ship: 1, action_move: DecloakForward)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Fail(Host, AbilityInput(input: Ships([3]))),
+            Do(Host, AbilityInput(input: Ships([2]))),
+        ],
+        expect: [Tokens(1, Lock(target: 2), 1), Tokens(1, Cloak, 0), Waiting(None)],
+    )],
+    "upgrades.stealthgambit-tiephphantom": [(
+        name: "Stealth Gambit drops cloak without a decloak maneuver after a friendly attack hits",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 6),
+            (owner: Host, at: (60, 0), tokens: [Cloak], upgrades: [(key: "upgrades.stealthgambit-tiephphantom", slot: "Talent")]),
+            (owner: Guest, at: (0, 180)),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Engage(ship: 1, target: 3)), Neutralize([Hit, Blank, Blank], [Blank, Blank]),
+            Do(Host, EndDiceStep), Roll(Guest, Damage(ship: 3, hits: 1, crits: 0)),
+            Do(Host, UseCardAbility(ship: 2, card: Upgrade(0), ability: 0)),
+            Do(Host, Engage(ship: 2, target: 3)),
+        ],
+        expect: [Tokens(2, Cloak, 0), Tokens(2, Strain, 1), Attacks(2, 1), Waiting(Some(Host))],
+    )],
+    "upgrades.swiftapproach-swz98": [(
+        name: "Swift Approach grants a white boost after a System drop despite stress",
+        ships: [(owner: Host, at: (0, 0), tokens: [Stress], upgrades: [
+            (key: "upgrades.swiftapproach-swz98", slot: "Talent"),
+            (key: "upgrades.protonbombs", slot: "Device", charges: 2),
+        ])],
+        phase: Some(System),
+        steps: [
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(1), ability: 0)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Do(Host, PerformAction(ship: 1, action: Reposition(Boost(bearing: Straight, direction: None, speed: 1)), difficulty: White)),
+        ],
+        expect: [Position(1, 0, 80000), Tokens(1, Stress, 1), Waiting(None)],
+    )],
+    "upgrades.topcover-swz98": [(
+        name: "Top Cover launches a device with a speed-three bank after a nearby ally defends",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 6),
+            (owner: Guest, at: (0, 180)),
+            (owner: Guest, at: (100, 180), upgrades: [
+                (key: "upgrades.topcover-swz98", slot: "Talent"), (key: "upgrades.protonbombs", slot: "Device", charges: 2),
+            ]),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Engage(ship: 1, target: 2)), Neutralize([Blank, Blank, Blank], [Blank, Blank]),
+            Do(Host, EndDiceStep), Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+            Do(Guest, UseCardAbility(ship: 3, card: Upgrade(0), ability: 0)),
+            Fail(Guest, AbilityInput(input: Option(3))),
+            Do(Guest, AbilityInput(input: Option(2))),
+        ],
+        expect: [Devices([(ProtonBomb, 3, 0)]), Counter(3, UpgradeCharges(1), 1), Waiting(None)],
+    ), (
+        name: "Top Cover ignores friendly Ion Bombs while the enemy is still affected",
+        ships: [
+            (owner: Host, at: (0, 0), upgrades: [
+                (key: "upgrades.topcover-swz98", slot: "Talent"), (key: "upgrades.ionbombs", slot: "Device", charges: 2),
+            ]),
+            (owner: Guest, at: (0, -200), initiative: 4),
+        ],
+        phase: Some(System),
+        steps: [
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(1), ability: 0)),
+            Do(Host, NextPhase), Do(Host, Pass(ship: 1)), Do(Guest, Pass(ship: 2)), Do(Host, NextPhase),
+        ],
+        expect: [Devices([]), Tokens(1, Ion, 0), Tokens(2, Ion, 3), Waiting(None)],
+    )],
+    "upgrades.truegrit-swz98": [(
+        name: "True Grit takes a strain to remove stress at the end of Activation",
+        ships: [(owner: Host, at: (0, 0), tokens: [Stress], upgrades: [(key: "upgrades.truegrit-swz98", slot: "Talent")])],
+        phase: Some(Activation),
+        steps: [
+            Do(Host, Pass(ship: 1)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+        ],
+        expect: [Tokens(1, Stress, 0), Tokens(1, Strain, 1), Waiting(None)],
+    )],
+    "upgrades.vengeful-battleofyavin": [(
+        name: "Vengeful restores a spent recurring pilot charge on the loss of a nearby limited pilot",
+        ships: [
+            (owner: Host, at: (0, 0), charges: 1, charge_recover: 1, upgrades: [(key: "upgrades.vengeful-battleofyavin", slot: "Talent")]),
+            (owner: Host, at: (0, 180), hull: 1, limited: 1),
+            (owner: Guest, at: (300, 180)),
+        ],
+        phase: Some(Activation),
+        steps: [
+            Do(Host, SetCounter(ship: 1, counter: Charges, value: 0)),
+            Roll(Host, Damage(ship: 2, hits: 1, crits: 0)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+        ],
+        expect: [Counter(1, Charges, 1), Removed(2), Waiting(None)],
+    )],
+    "upgrades.withoutatrace-tiephphantom": [(
+        name: "Without a Trace breaks an incoming lock and prevents enemy locks only",
+        ships: [
+            (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.withoutatrace-tiephphantom", slot: "Talent")]),
+            (owner: Host, at: (100, 0)),
+            (owner: Guest, at: (0, 180), tokens: [Lock(target: 1)]),
+        ],
+        phase: Some(Activation),
+        steps: [
+            Do(Host, AddToken(ship: 1, token: Cloak)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Fail(Guest, PerformAction(ship: 3, action: Lock(target: 1), difficulty: White)),
+            Do(Host, PerformAction(ship: 2, action: Lock(target: 1), difficulty: White)),
+        ],
+        expect: [Tokens(1, Cloak, 1), Tokens(3, Lock(target: 1), 0), Tokens(2, Lock(target: 1), 1), Waiting(None)],
+    )],
     "upgrades.cutthroat": [
         (
             name: "The owner may choose charge recovery instead of clearing a red token",
@@ -444,6 +740,7 @@
                 Deny(Guest, UseCardAbility(ship: 3, card: Upgrade(0), ability: 0), Condition),
                 Do(Guest, RemoveToken(ship: 3, token: Strain)),
                 Do(Guest, UseCardAbility(ship: 3, card: Upgrade(0), ability: 0)),
+                Deny(Guest, AbilityInput(input: Done), BadInput),
                 Roll(Guest, ModReroll(source: Card(card: Upgrade(0), ability: 0), dice: [0])),
             ],
             expect: [Tokens(3, Strain, 1), Waiting(None)],
@@ -552,6 +849,7 @@
             ],
             phase: Some(Engagement),
             steps: [
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
                 Do(Host, SetCounter(ship: 1, counter: Force, value: 0)),
                 Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
             ],
@@ -567,6 +865,7 @@
             ],
             phase: Some(Engagement),
             steps: [
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
                 Do(Host, SetCounter(ship: 1, counter: Force, value: 0)),
                 Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
             ],
@@ -737,6 +1036,24 @@
     ],
     "upgrades.marksmanship": [
         (
+            name: "Marksmanship stays available if the first click has no hit",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.marksmanship", slot: "Talent")]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)), Do(Guest, EndDiceStep),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Blank)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Blank)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Hit)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            ],
+            expect: [Faces(1, [Focus, Crit, Blank]), Waiting(None)],
+        ),
+        (
             name: "Marksmanship changes exactly one hit in bullseye",
             ships: [
                 (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.marksmanship", slot: "Talent")]),
@@ -822,6 +1139,27 @@
         ),
     ],
     "upgrades.elusive": [
+        (
+            name: "Lone Wolf uses the only defense die and Elusive keeps its charge",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5),
+                (owner: Guest, at: (0, 180), agility: 1, upgrades: [
+                    (key: "upgrades.lonewolf", slot: "Talent", charges: 1),
+                    (key: "upgrades.elusive", slot: "Talent", charges: 1),
+                ]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)), Do(Guest, EndDiceStep), Do(Host, EndDiceStep),
+                Roll(Guest, Defense(count: 1)), Do(Host, EndDiceStep),
+                Do(Guest, UseCardAbility(ship: 2, card: Upgrade(0), ability: 1)),
+                Deny(Guest, AbilityInput(input: Done), BadInput),
+                Roll(Guest, ModReroll(source: Card(card: Upgrade(0), ability: 1), dice: [0])),
+                Deny(Guest, UseCardAbility(ship: 2, card: Upgrade(1), ability: 0), Condition),
+            ],
+            expect: [Counter(2, UpgradeCharges(0), 0), Counter(2, UpgradeCharges(1), 1), Waiting(None)],
+        ),
         (
             name: "Elusive does not recover after a partial red maneuver",
             ships: [
@@ -1211,6 +1549,24 @@
     ],
     "upgrades.fearless": [
         (
+            name: "Fearless changes the only non-hit without offering missing faces",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.fearless", slot: "Talent")]),
+                (owner: Guest, at: (0, 100)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 4)), Do(Guest, EndDiceStep),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Blank)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Hit)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Hit)),
+                Do(Host, SetDieFace(roll: 1, die: 3, face: Hit)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            ],
+            expect: [Faces(1, [Hit, Hit, Hit, Hit]), Waiting(None)],
+        ),
+        (
             name: "Fearless at range one may turn a chosen result into a hit",
             ships: [
                 (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.fearless", slot: "Talent")]),
@@ -1474,9 +1830,31 @@
                 Deny(Host, AbilityInput(input: Ships([3])), WrongSide),
                 Do(Host, AbilityInput(input: Ships([2]))),
                 Do(Host, AbilityInput(input: Yes)),
-                Do(Host, AbilityInput(input: Option(1))),
             ],
             expect: [Faces(1, [Hit, Hit, Hit]), Waiting(None)],
+        ),
+        (
+            name: "Ruthless deals damage even without a result to change",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.ruthless", slot: "Talent")]),
+                (owner: Host, at: (100, 180)),
+                (owner: Guest, at: (0, 180), hull: 4),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 3)),
+                Roll(Host, Attack(count: 3)), Do(Guest, EndDiceStep),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Hit)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, AbilityInput(input: Ships([2]))),
+                Do(Host, EndDiceStep), Roll(Guest, Defense(count: 2)),
+                Do(Host, EndDiceStep), Do(Guest, EndDiceStep),
+                Do(Host, EndDiceStep), Do(Guest, EndDiceStep),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 3, hits: 1, crits: 0)),
+                Roll(Host, Damage(ship: 2, hits: 1, crits: 0)),
+            ],
+            expect: [Counter(2, Hull, 2), Counter(3, Hull, 3), Waiting(None)],
         ),
     ],
     "upgrades.hopeful": [
@@ -2175,6 +2553,45 @@
             expect: [Removed(1), Devices([(ProtonBomb, 1, 0)]), Waiting(None)],
         ),
     ],
+    "upgrades.reckless-battleoverendor": [(
+        name: "Reckless only grants the tight turn on a red boost",
+        ships: [(owner: Host, at: (0, 0), upgrades: [(key: "upgrades.reckless-battleoverendor", slot: "Talent")])],
+        phase: Some(Activation),
+        steps: [
+            Fail(Host, PerformAction(ship: 1, action: Reposition(Boost(bearing: Turn, direction: Some(Left), speed: 1)), difficulty: White)),
+            Do(Host, PerformAction(ship: 1, action: Reposition(Boost(bearing: Turn, direction: Some(Left), speed: 1)), difficulty: Red)),
+            Waiting(Host), Roll(Host, Ability(color: Red, count: 1)),
+        ],
+        expect: [Tokens(1, Stress, 1), Waiting(None)],
+    ), (
+        name: "Reckless allows a red barrel roll with the turn template",
+        ships: [(owner: Host, at: (0, 0), upgrades: [(key: "upgrades.reckless-battleoverendor", slot: "Talent")])],
+        phase: Some(Activation),
+        steps: [
+            Do(Host, PerformAction(ship: 1, action: Reposition(ViperTurnRoll(direction: Right, slant: Forward, offset: Center)), difficulty: Red)),
+            Waiting(Host), Roll(Host, Ability(color: Red, count: 1)),
+        ],
+        expect: [Tokens(1, Stress, 1), Waiting(None)],
+    )],
+    "upgrades.heroicsacrifice-battleoverendor": [(
+        name: "A stressed pilot SLAMs into a large ship and damages its hull directly",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 1, tokens: [Stress],
+             dial: [(maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White)],
+             bar: Some([(kind: Slam, color: White)]),
+             upgrades: [(key: "upgrades.heroicsacrifice-battleoverendor", slot: "Talent")]),
+            (owner: Guest, at: (0, 200), size: Large, shields: 3, hull: 6),
+        ],
+        phase: Some(Activation),
+        steps: [
+            Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+            Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+            Do(Host, PerformAction(ship: 1, action: Slam((bearing: Straight, speed: 1, direction: None, extra: None)), difficulty: White)),
+            Roll(Host, Ability(color: Red, count: 5)),
+            Roll(Guest, Damage(ship: 2, hits: 3, crits: 0)),
+        ],
+        expect: [Removed(1), Counter(2, Shields, 3), DamageCount(2, 3), Review(None)],
+    )],
     "upgrades.backwardstailslide": [
         (
             name: "Closed S-foils permit a boost through a cloud and grant evade once clear",

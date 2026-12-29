@@ -1,6 +1,10 @@
-# Protokół sieci ICE-Wing (`icewing/34`)
+# Protokół sieci ICE-Wing (`icewing/35`)
 
-Obie strony używają protokołu 34 i formatu zapisu 27. Program otwiera też zapis 26 z protokołów 29 i 30 oraz zapis 25 z protokołu 28. Wersja 27 wymaga zapisu 24. Wersja 26 wymaga zapisu 23. Wersja 25 wymaga zapisu 22. Wersja 24 wymaga zapisu 21. Wersja 23 wymaga zapisu 20. Wersja 22 wymaga zapisu 19. Wersja 21 wymaga zapisu 18. Wersja 20 z przeszkodami używała zapisu 17, a wersja 19 z misjami zapisu 16. Do odtworzenia starszej partii zachowaj odpowiadający jej program.
+Obie strony używają protokołu 35 i formatu zapisu 27. Program otwiera też zapis 26 z protokołów 29 i 30 oraz zapis 25 z protokołu 28. Wersja 27 wymaga zapisu 24. Wersja 26 wymaga zapisu 23. Wersja 25 wymaga zapisu 22. Wersja 24 wymaga zapisu 21. Wersja 23 wymaga zapisu 20. Wersja 22 wymaga zapisu 19. Wersja 21 wymaga zapisu 18. Wersja 20 z przeszkodami używała zapisu 17, a wersja 19 z misjami zapisu 16. Do odtworzenia starszej partii zachowaj odpowiadający jej program.
+
+## Reguły kart i akcje łączone w protokole 35
+
+Od wersji 0.8.6 akcja łączona może pozostawić zwykły krok akcji po zdolności karty. Obie strony muszą rozliczać identycznie także koszty, modyfikacje kości i nowy moment `Ev::LinkedAction`. Inny protokół uniemożliwia połączenie ze starszym silnikiem. Format pliku pozostaje ten sam. Jeżeli po zmianie reguł odtworzenie da inny skrót, do dokończenia partii użyj poprzedniej wersji i odpowiadających jej danych.
 
 ## Obserwacja na żywo (`icewing-observer/1`)
 
@@ -114,7 +118,7 @@ Do odczytu zapisów z wersji 13 użyj starszego buildu. Rozwojowe wersje 11 prot
 ## Transport
 
 - Biblioteka: `iroh 1.5.0` (QUIC w implementacji `noq 1.5`, TLS przez `rustls` + `ring`).
-- ALPN: `icewing/34`. Niezgodna zmiana formatu ramek = nowy ALPN (etap 1 miał `icewing/1`,
+- ALPN: `icewing/35`. Niezgodna zmiana formatu ramek = nowy ALPN (etap 1 miał `icewing/1`,
   etap 6 `icewing/2`, krok 8b.4 `icewing/3`, 10b.2 `icewing/4`, 10c.1 `icewing/5`, 10c.1b `icewing/6`: zobowiązania w stanie, 10c.2 `icewing/7`: automaty manewrów, `UseAbility`, odnawianie, 10c.4 `icewing/8`: ładunki strony B kart dwustronnych, etap 11 `icewing/9`: broń w `Engage`, `RotateTurret`, wieżyczka w stanie, broń specjalna w kartach, razem z krokiem 12a: akcje statku `PerformAction`, zagłuszenie `ResolveJam`, 12b `icewing/10`: atak w stanie, nowe akcje i rzuty, patrz "Atak i rzuty 12b", P.13.1 `icewing/11`: silnik zdolności kart, patrz "Zdolności kart P.13.1"). Program z innym ALPN nie przejdzie TLS (iroh
   odrzuca połączenie przed `Hello`); kod zamknięcia 2 dostaje peer z tym samym ALPN i innym
   `Hello.proto`.
@@ -153,7 +157,7 @@ enum Frame {                                   // indeks wariantu = varint postc
     HostMat(String),                                       // 19 host -> gość
 }
 struct Hello {
-    proto: u32,            // PROTO_VERSION = 34 (34: ustawienie po Tallon Roll, 33: podgląd łuku i koordynacja bez celu, 32: ruch za traktor, 31: strona przeszkody, 30: mata hosta, 29: prywatny import i pauza, 28: zgody, zegar, wybór kości, 27: obrót celów, 26: akcje kart i tarcze, 25: rezerwa, dokowanie i okna kart, 24: komandosi i decyzje z kart, 23: zdalne, naprawy i liczba skutków zdarzenia, 22: kolejność urządzeń i pola kart, 21: urządzenia, 20: przeszkody i rozstawienie, 19: misje XWA 50P, aktywacja i karty przed neutralizacją, 18: neutralizacja, 17: akcje warunkowe, 16: inicjatywa i tarcza, 15: reguły walki, 14: pasek akcji i OnBarOf, 13: reguły P.13.4, 12: integracja P.13, SAVE_FORMAT 13; 11: silnik zdolności kart P.13.1, SAVE_FORMAT 12; 10: atak, rzuty ataku i obrażeń, krok 12b, SAVE_FORMAT 11; 3: krok 8b.4; 4: ramka Signal, Action::Undo bez pól; 5: zasady 10c.1, SAVE_FORMAT 6; 6: zobowiązania 10c.1b; 7: automaty 10c.2, SAVE_FORMAT 8; 8: strona B kart 10c.4, SAVE_FORMAT 9; 9: łuki i broń, etap 11, oraz akcje statku 12a, SAVE_FORMAT 10)
+    proto: u32,            // PROTO_VERSION = 35 (35: reguły kart i akcje łączone, 34: ustawienie po Tallon Roll, 33: podgląd łuku i koordynacja bez celu, 32: ruch za traktor, 31: strona przeszkody, 30: mata hosta, 29: prywatny import i pauza, 28: zgody, zegar, wybór kości, 27: obrót celów, 26: akcje kart i tarcze, 25: rezerwa, dokowanie i okna kart, 24: komandosi i decyzje z kart, 23: zdalne, naprawy i liczba skutków zdarzenia, 22: kolejność urządzeń i pola kart, 21: urządzenia, 20: przeszkody i rozstawienie, 19: misje XWA 50P, aktywacja i karty przed neutralizacją, 18: neutralizacja, 17: akcje warunkowe, 16: inicjatywa i tarcza, 15: reguły walki, 14: pasek akcji i OnBarOf, 13: reguły P.13.4, 12: integracja P.13, SAVE_FORMAT 13; 11: silnik zdolności kart P.13.1, SAVE_FORMAT 12; 10: atak, rzuty ataku i obrażeń, krok 12b, SAVE_FORMAT 11; 3: krok 8b.4; 4: ramka Signal, Action::Undo bez pól; 5: zasady 10c.1, SAVE_FORMAT 6; 6: zobowiązania 10c.1b; 7: automaty 10c.2, SAVE_FORMAT 8; 8: strona B kart 10c.4, SAVE_FORMAT 9; 9: łuki i broń, etap 11, oraz akcje statku 12a, SAVE_FORMAT 10)
     app_version: String,
     data_hash: [u8; 32],   // skrót danych efektywnych kart; zera = bez paczki (statki testowe)
     base_hash: [u8; 32],   // skrót warstwy bazowej paczki (bez YASB); zera = brak
@@ -497,7 +501,7 @@ Osobny protokół `icewing-match/1` działa przed utworzeniem sesji. Zwykłe zap
 
 Status telefonu i filtr są deklaracjami klienta. Ogłoszenie Nostr ich nie zawiera. W prywatnym strumieniu kandydaci wymieniają je wraz z nazwą gracza nawet wtedy, gdy później filtr odrzuci parę. W ramce `Hello` po dotychczasowym pakiecie postcard występuje druga wartość `Preferences { is_phone, opponents }`. Czytnik do 0.8.4 odczytuje tylko pierwszą wartość. Brak drugiej wartości oznacza wcześniejszego klienta komputerowego z **All players**. Niepełne lub nieznane rozszerzenie kończy kontakt. Filtr nie weryfikuje sprzętu i nie ma wpływu na zaproszenia prywatne.
 
-Przy jednoczesnych próbach połączenia strumień wybiera strona z mniejszym identyfikatorem. W Quick jest też hostem. W Browse gracz wybiera stół przez `Request`. Obaj muszą zarezerwować miejsce i wyrazić zgodę w ciągu 30 s. Gość przekazuje swój identyfikator sesji. Host rezerwuje dla niego połączenie przed pierwszym `Hello` gry i przekazuje wyłącznie identyfikator hosta i adres standardowego przekaźnika. Dopiero po potwierdzeniu odbioru obie strony przechodzą do zwykłej partii. Brak zmian ramek `icewing/34`, logu i zapisu. Powrót po zamknięciu programu odbywa się przez Continue i kod.
+Przy jednoczesnych próbach połączenia strumień wybiera strona z mniejszym identyfikatorem. W Quick jest też hostem. W Browse gracz wybiera stół przez `Request`. Obaj muszą zarezerwować miejsce i wyrazić zgodę w ciągu 30 s. Gość przekazuje swój identyfikator sesji. Host rezerwuje dla niego połączenie przed pierwszym `Hello` gry i przekazuje wyłącznie identyfikator hosta i adres standardowego przekaźnika. Dopiero po potwierdzeniu odbioru obie strony przechodzą do zwykłej partii. Brak zmian ramek `icewing/35`, logu i zapisu. Powrót po zamknięciu programu odbywa się przez Continue i kod.
 
 ## Ticket
 

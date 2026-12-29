@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use icewing_data::PackData;
 use icewing_data::squad::{import, matches_pack};
-use icewing_data::yasb::{COMMON_FILE, EN_FILE, links::LinkIndex};
+use icewing_data::yasb::{self, COMMON_FILE, EN_FILE, links::LinkIndex};
 
 fn fixture() -> (LinkIndex, PackData) {
     let index = LinkIndex::from_sources(
@@ -75,17 +75,115 @@ fn earlier_links_recalculate_points_with_a_warning() {
 fn effective() -> (LinkIndex, PackData) {
     let dir = PathBuf::from(std::env::var_os("ICEWING_EFFECTIVE_DIR").unwrap());
     let data = PackData::load(&dir).unwrap();
+    let (common, en) = sources(&data);
+    let index = LinkIndex::from_sources(&common, &en).unwrap();
+    (index, data)
+}
+
+fn sources(data: &PackData) -> (String, String) {
     let sha = &data.manifest.yasb.as_ref().unwrap().sha;
     assert!(sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()));
     let src = PathBuf::from(std::env::var_os("ICEWING_TEST_PACK").unwrap())
         .join("yasb")
         .join(sha);
-    let index = LinkIndex::from_sources(
-        &std::fs::read_to_string(src.join(COMMON_FILE)).unwrap(),
-        &std::fs::read_to_string(src.join(EN_FILE)).unwrap(),
+    (
+        std::fs::read_to_string(src.join(COMMON_FILE)).unwrap(),
+        std::fs::read_to_string(src.join(EN_FILE)).unwrap(),
     )
-    .unwrap();
-    (index, data)
+}
+
+#[test]
+#[ignore = "wymaga ICEWING_TEST_PACK i ICEWING_EFFECTIVE_DIR z danymi XWA 50P22"]
+fn yasb_ids_distinguish_crew_factions_and_slots() {
+    let (index, data) = effective();
+    for (faction, code, slot, xws) in [
+        ("rebelalliance", "42X18", "Crew", "c3po"),
+        ("resistance", "244X191", "Crew", "c3po-crew"),
+        ("galacticrepublic", "342X254", "Crew", "c3po-republic"),
+        ("scumandvillainy", "89X22", "Crew", "chewbacca-crew"),
+        ("rebelalliance", "42X56", "Crew", "r2d2-crew"),
+        ("rebelalliance", "4X3", "Astromech", "r2d2"),
+        ("rebelalliance", "42X57", "Crew", "sabinewren"),
+        ("rebelalliance", "42X379", "Gunner", "sabinewren-gunner"),
+        ("rebelalliance", "42X422", "Command", "sabinewren-crew"),
+    ] {
+        let link = format!("https://yasb.app/?f={faction}&d=v10ZsZ50Z{code}");
+        let (_, cards) = index.import(&link, &data, None).unwrap();
+        let ship = &cards.squad.ships[0];
+        assert_eq!(ship.faction, faction);
+        assert_eq!(ship.upgrades.len(), 1);
+        let upgrade = &ship.upgrades[0];
+        assert_eq!(upgrade.card.xws, xws, "{link}");
+        assert_eq!(upgrade.slot, slot, "{link}");
+        assert_eq!(
+            &upgrade.program,
+            data.upgrade_program(xws, false).unwrap(),
+            "{link}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "wymaga ICEWING_TEST_PACK i ICEWING_EFFECTIVE_DIR z danymi XWA 50P22"]
+fn every_supported_yasb_export_resolves_the_intended_card_and_fixed_loadout() {
+    let (index, data) = effective();
+    let (common, en) = sources(&data);
+    let aliases = data.yasb_aliases.as_ref().unwrap();
+    let cards = icewing_data::overlay::without_excluded(
+        &yasb::parse(&common, &en).unwrap(),
+        &aliases.excluded,
+    );
+    let mut by_name = std::collections::BTreeMap::new();
+    let mut upgrades = 0;
+    for u in &cards.upgrades {
+        let key = match u.name.as_str() {
+            // Oba wydania mają ten sam klucz eksportu co zwykły członek załogi Scum.
+            "Chewbacca (BoY)" => "chewbacca-battleofyavin",
+            "Chewbacca (AaD)" => "chewbacca-armedanddangerous",
+            _ => aliases.upgrades.get(&u.xws).unwrap_or(&u.xws).as_str(),
+        };
+        assert!(by_name.insert(u.name.as_str(), key).is_none());
+        if u.standard_loadout_only {
+            continue;
+        }
+        // Stały pilot testowy. Liczy się tożsamość z linku, niezależnie
+        // od ostrzeżeń o kosztach i legalności wyposażenia w eskadrze.
+        let link = format!("https://yasb.app/?f=rebelalliance&d=v10ZsZ50Z42X{}", u.id);
+        let (list, resolved) = index.import(&link, &data, None).unwrap();
+        let card = &resolved.squad.ships[0].upgrades[0];
+        assert_eq!(list.pilots[0].upgrades[0].1, u.xws, "{}", u.name);
+        assert_eq!(card.card.xws, key, "{}", u.name);
+        let slot = if u.slot == "Force" {
+            "Force Power"
+        } else {
+            &u.slot
+        };
+        assert_eq!(card.slot, slot, "{}", u.name);
+        upgrades += 1;
+    }
+    let mut fixed = 0;
+    for p in &cards.pilots {
+        let link = format!("https://yasb.app/?f={}&d=v10ZsZ50Z{}X", p.faction, p.id);
+        let (list, resolved) = index.import(&link, &data, None).unwrap();
+        let ship = &resolved.squad.ships[0];
+        assert_eq!(list.pilots[0].id, p.xws);
+        assert_eq!(
+            &ship.pilot.xws,
+            aliases.pilots.get(&p.xws).unwrap_or(&p.xws)
+        );
+        assert_eq!(ship.faction, p.faction, "{}", p.name);
+        let mut actual: Vec<_> = ship.upgrades.iter().map(|u| u.card.xws.as_str()).collect();
+        let mut expected: Vec<_> = p.upgrades.iter().map(|n| by_name[n.as_str()]).collect();
+        actual.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(actual, expected, "{}", p.name);
+        fixed += usize::from(!expected.is_empty());
+    }
+    assert!(cards.pilots.len() >= 700 && upgrades >= 400 && fixed >= 116);
+    println!(
+        "YASB: {} pilots, {fixed} fixed loadouts, {upgrades} standalone upgrades",
+        cards.pilots.len()
+    );
 }
 
 fn compare(index: &LinkIndex, data: &PackData, link: &str, xws: &str) {

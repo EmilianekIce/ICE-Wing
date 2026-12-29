@@ -3280,6 +3280,38 @@
     ],
     "pilots.derekklivian": [
         (
+            name: "Derek chooses which incoming red lock to remove and keeps his new lock",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.derekklivian"), initiative: 6),
+                (owner: Guest, at: (0, 180), tokens: [Lock(target: 1)]),
+                (owner: Guest, at: (120, 180), tokens: [Lock(target: 1)]),
+            ],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, PerformAction(ship: 1, action: Lock(target: 2), difficulty: White)),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+                Deny(Host, AbilityInput(input: Ships([1])), BadTarget),
+                Do(Host, AbilityInput(input: Ships([3]))),
+            ],
+            expect: [Tokens(1, Lock(target: 2), 1), Tokens(2, Lock(target: 1), 1), Tokens(3, Lock(target: 1), 0), Waiting(None)],
+        ),
+        (
+            name: "Derek also removes an incoming lock after spending his own",
+            ships: [
+                (owner: Host, at: (0, 0), pilot: Some("pilots.derekklivian"), initiative: 6, tokens: [Lock(target: 2)]),
+                (owner: Guest, at: (0, 180), tokens: [Lock(target: 1)]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Roll(Host, ModReroll(source: Token(Lock(target: 2)), dice: [0])),
+                Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 1)),
+            ],
+            expect: [Tokens(1, Lock(target: 2), 0), Tokens(2, Lock(target: 1), 0), Waiting(None)],
+        ),
+        (
             name: "Derek chooses a red token after gaining a lock",
             ships: [
                 (owner: Host, at: (0, 0), pilot: Some("pilots.derekklivian"), initiative: 6, tokens: [Deplete, Strain]),
@@ -3289,7 +3321,7 @@
             steps: [
                 Do(Host, PerformAction(ship: 1, action: Lock(target: 2), difficulty: White)),
                 Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
-                Do(Host, AbilityInput(input: Token(Deplete))),
+                Do(Host, AbilityInput(input: Option(1))),
             ],
             expect: [Tokens(1, Lock(target: 2), 1), Tokens(1, Deplete, 0), Tokens(1, Strain, 1)],
         ),

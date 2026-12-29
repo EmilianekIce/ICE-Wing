@@ -1039,6 +1039,24 @@
             ],
             expect: [Faces(1, [Blank, Hit, Focus]), Counter(1, Force, 0)],
         ),
+        (
+            name: "Battle of Yavin Vader keeps his Force if the roll has no blank",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, pilot: Some("pilots.darthvader-battleofyavin"), force: 2),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, SetDieFace(roll: 1, die: 0, face: Crit)),
+                Do(Host, SetDieFace(roll: 1, die: 1, face: Hit)),
+                Do(Host, SetDieFace(roll: 1, die: 2, face: Focus)),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Faces(1, [Crit, Hit, Focus]), Counter(1, Force, 2)],
+        ),
     ],
     "pilots.howlrunner": [
         (
@@ -1311,6 +1329,20 @@
                 Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Condition),
             ],
             expect: [Results(0, 0), Counter(1, Force, 2)],
+        ),
+        (
+            name: "Second Sister cannot turn an already neutralized hit into a critical result",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, pilot: Some("pilots.secondsister"), force: 2),
+                (owner: Guest, at: (0, 150), initiative: 2),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Hit, Crit, Blank], [Evade, Blank]),
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Results(0, 1), Counter(1, Force, 2)],
         ),
     ],
     "pilots.countdown": [
@@ -2248,6 +2280,21 @@
                 Do(Host, UseCardAbility(ship: 2, card: Pilot, ability: 0)),
             ],
             expect: [Counter(2, Charges, 0), Dice(4, 2)],
+        ),
+        (
+            name: "Gar Saxon keeps his charge when a rear attack is at contact",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6),
+                (owner: Host, at: (100, 0), pilot: Some("pilots.garsaxon"), charges: 1),
+                (owner: Guest, at: (0, 40)),
+            ],
+            steps: [
+                Do(Guest, SetPose(object: 3, pose: (x: 0, y: 40000, heading: 0))),
+                Do(Host, SetPhase(phase: Engagement, round: 1)),
+                Do(Host, Engage(ship: 1, target: 3)),
+                Deny(Host, UseCardAbility(ship: 2, card: Pilot, ability: 0), Condition),
+            ],
+            expect: [Counter(2, Charges, 1), Dice(3, 2)],
         ),
         (
             name: "Gar Saxon checks defender front",

@@ -206,9 +206,31 @@ pub(crate) fn exec(state: &mut GameState, fx: &mut Effects, f: &Frame, s: &Step)
                 return Flow::Wait(s.owner, Wait::StartingDamage { ship: id });
             }
             if let Some(id) = env.ship(*who) {
-                super::super::damage::deal_facedown(state, id, fx);
+                if let Some(review) = super::super::review::Review::facedown(state, id) {
+                    state.abilities.damage_review = Some(review);
+                } else {
+                    super::super::damage::deal_facedown(state, id, fx);
+                }
             }
             Flow::Next
+        }
+        Step::UnshieldedHits(who, n) => {
+            let Some(ship) = env.ship(*who) else {
+                return Flow::Next;
+            };
+            let hits = dice(env.num(n));
+            match owner(ship) {
+                Some(o) if hits > 0 => Flow::Wait(
+                    o,
+                    Wait::Damage {
+                        ship,
+                        hits,
+                        crits: 0,
+                        roll: None,
+                    },
+                ),
+                _ => Flow::Next,
+            }
         }
         Step::Damage { who, hits, crits } => {
             let Some(id) = env.ship(*who) else {

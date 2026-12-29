@@ -21,6 +21,201 @@ fn roll() -> ActionMove {
 }
 
 #[test]
+fn linked_action_after_a_grant_keeps_the_maneuver_and_regular_action_open() {
+    use crate::signal::CardSlot;
+    use crate::state::ActionKind::Calculate;
+    let mut c = ship(1, &[]);
+    let linked = |kind| BarEntry {
+        linked: true,
+        ..entry(kind, White)
+    };
+    c.bar = Some(vec![
+        entry(Focus, White),
+        linked(Evade),
+        entry(Evade, White),
+        linked(Calculate),
+        entry(Boost, White),
+        linked(Calculate),
+        entry(BarrelRoll, White),
+    ]);
+    c.program = ron::from_str(r#"(abilities: [
+        (label: "Free focus", when: Event(ManeuverExecuted, This),
+            steps: [GrantAction(who: This, filter: Kinds([Focus]), color: Some(White))]),
+        (label: "Free boost", when: Event(ManeuverExecuted, This),
+            steps: [GrantAction(who: This, filter: Kinds([Boost]), color: Some(White))]),
+        (label: "After evade", when: Event(ActionPerformed, This), cond: EvAction(kind: Some(Evade)),
+            steps: [Gain(This, Focus, N(1))]),
+    ])"#).unwrap();
+    let click = |ability| Action::UseCardAbility {
+        ship: 1,
+        card: CardSlot::Pilot,
+        ability,
+    };
+    let mut g = fixture(vec![c]);
+    g.activate(1);
+    legal(&mut g, click(0));
+    legal(&mut g, perform(1, ShipAction::Focus));
+    assert_eq!(rules::action_required(&g.s), Some(1));
+    assert!(rules::available_actions(&g.s, 1).contains(&linked(Evade)));
+    let before = g.s.clone();
+    legal(&mut g, perform(1, ShipAction::Evade));
+    assert_eq!(rules::action_required(&g.s), Some(1));
+    refused(&g, perform(1, ShipAction::Calculate));
+    legal(&mut g, Action::Undo);
+    assert_eq!(g.s.abilities, before.abilities);
+    assert_eq!(g.s.activation, before.activation);
+    assert_eq!(g.s.ships, before.ships);
+    legal(&mut g, perform(1, ShipAction::Evade));
+    legal(&mut g, click(2));
+    assert_eq!(g.tok(1, Token::Focus), 2);
+    refused(&g, click(0));
+    legal(&mut g, click(1));
+    legal(
+        &mut g,
+        perform(
+            1,
+            ShipAction::Reposition(ActionMove::Boost {
+                bearing: Bearing::Straight,
+                direction: None,
+                speed: 1,
+            }),
+        ),
+    );
+    assert!(rules::available_actions(&g.s, 1).contains(&linked(Calculate)));
+    legal(&mut g, perform(1, ShipAction::Calculate));
+    assert_eq!(rules::action_required(&g.s), Some(1));
+    legal(&mut g, perform(1, ShipAction::Reposition(roll())));
+    assert_eq!(rules::action_required(&g.s), None);
+    assert_eq!(replay(GameState::new(GAME), &g.log).unwrap(), g.s);
+}
+
+#[test]
+fn skipping_the_regular_step_still_allows_a_link_from_a_card_action() {
+    let mut c = ship(1, &[]);
+    let linked = BarEntry {
+        linked: true,
+        ..entry(Evade, White)
+    };
+    c.bar = Some(vec![entry(Focus, White), linked, entry(BarrelRoll, White)]);
+    c.program = ron::from_str(
+        r#"(passives: [(hook: SkipActionStep)], abilities: [
+        (label: "Free focus", when: Event(ManeuverExecuted, This),
+            steps: [GrantAction(who: This, filter: Kinds([Focus]), color: Some(White))]),
+    ])"#,
+    )
+    .unwrap();
+    let mut g = fixture(vec![c]);
+    g.activate(1);
+    assert_eq!(rules::action_required(&g.s), None);
+    refused(&g, perform(1, ShipAction::Focus));
+    legal(
+        &mut g,
+        Action::UseCardAbility {
+            ship: 1,
+            card: crate::signal::CardSlot::Pilot,
+            ability: 0,
+        },
+    );
+    legal(&mut g, perform(1, ShipAction::Focus));
+    assert_eq!(rules::available_actions(&g.s, 1), [linked]);
+    legal(&mut g, perform(1, ShipAction::Evade));
+    refused(&g, perform(1, ShipAction::Reposition(roll())));
+    assert_eq!(rules::action_required(&g.s), None);
+    assert_eq!(replay(GameState::new(GAME), &g.log).unwrap(), g.s);
+}
+
+#[test]
+fn linked_coordinate_keeps_both_ships_reactions_and_round_trips_the_snapshot() {
+    let linked = |kind| BarEntry {
+        linked: true,
+        ..entry(kind, White)
+    };
+    let mut sender = ship(1, &[]);
+    sender.bar = Some(vec![
+        entry(Focus, White),
+        linked(Coordinate),
+        entry(Evade, White),
+    ]);
+    sender.program = ron::from_str(
+        r#"(abilities: [
+        (label: "Free focus", when: Event(ManeuverExecuted, This),
+            steps: [GrantAction(who: This, filter: Kinds([Focus]), color: Some(White))]),
+        (label: "After coordinate", when: Event(ActionPerformed, This),
+            cond: EvAction(kind: Some(Coordinate)), steps: [Gain(This, Focus, N(1))]),
+    ])"#,
+    )
+    .unwrap();
+    let mut recipient = ship(2, &[]);
+    recipient.bar = Some(vec![
+        entry(Focus, White),
+        linked(Evade),
+        entry(BarrelRoll, White),
+    ]);
+    let mut g = fixture(vec![sender, recipient]);
+    g.activate(1);
+    let click = |ability| Action::UseCardAbility {
+        ship: 1,
+        card: crate::signal::CardSlot::Pilot,
+        ability,
+    };
+    legal(&mut g, click(0));
+    legal(&mut g, perform(1, ShipAction::Focus));
+    legal(&mut g, perform(1, ShipAction::Coordinate { target: 2 }));
+    assert_eq!(rules::coordinate_action(&g.s), Some((1, 2)));
+    let snapshot: GameState = postcard::from_bytes(&postcard::to_stdvec(&g.s).unwrap()).unwrap();
+    assert_eq!(snapshot, g.s);
+    let cursor = g.log.len();
+    legal(&mut g, perform(2, ShipAction::Focus));
+    assert_eq!(rules::coordinate_action(&g.s), None);
+    assert_eq!(rules::available_actions(&g.s, 2), [linked(Evade)]);
+    legal(&mut g, perform(2, ShipAction::Evade));
+    g.ok(GUEST, Action::Chat { text: "ok".into() });
+    legal(&mut g, Action::Undo);
+    assert_eq!(rules::available_actions(&g.s, 2), [linked(Evade)]);
+    legal(&mut g, perform(2, ShipAction::Evade));
+    refused(&g, perform(2, ShipAction::Reposition(roll())));
+    legal(&mut g, click(1));
+    assert_eq!(g.tok(1, Token::Focus), 2);
+    assert_eq!(rules::action_required(&g.s), Some(1));
+    legal(&mut g, perform(1, ShipAction::Evade));
+    assert_eq!(rules::action_required(&g.s), None);
+    let save = crate::SaveFile::new(snapshot, g.log[cursor..].to_vec());
+    assert_eq!(save.checked_restore().unwrap(), g.s);
+    assert_eq!(replay(GameState::new(GAME), &g.log).unwrap(), g.s);
+}
+
+#[test]
+fn linked_action_cannot_start_a_second_link_after_a_regular_action() {
+    let mut c = ship(1, &[]);
+    c.bar = Some(vec![
+        entry(Focus, White),
+        BarEntry {
+            linked: true,
+            ..entry(BarrelRoll, White)
+        },
+        entry(BarrelRoll, White),
+        BarEntry {
+            linked: true,
+            ..entry(Evade, Red)
+        },
+    ]);
+    let mut g = fixture(vec![c]);
+    g.activate(1);
+    legal(&mut g, perform(1, ShipAction::Focus));
+    legal(&mut g, perform(1, ShipAction::Reposition(roll())));
+    assert!(rules::available_actions(&g.s, 1).is_empty());
+    refused(
+        &g,
+        Action::PerformAction {
+            ship: 1,
+            action: ShipAction::Evade,
+            difficulty: Red,
+        },
+    );
+    assert_eq!(replay(GameState::new(GAME), &g.log).unwrap(), g.s);
+}
+
+#[test]
 fn user_barrel_roll_leaves_only_the_red_link_and_undo_restores_the_bar() {
     let mut c = ship(1, &[]);
     let barrel = entry(BarrelRoll, White);

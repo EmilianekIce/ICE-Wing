@@ -351,7 +351,7 @@
         "secondsister": Program((abilities: [(
             label: "Change hits to critical hits",
             when: Window(AfterNeutralize),
-            cond: All([Is(This, Attacker), Attack(hit: Some(true))]),
+            cond: All([Is(This, Attacker), Attack(hit: Some(true)), NumCmp(RemainingHits, Ge, N(1))]),
             cost: [Force(2)],
             steps: [DiceChange(from: Hit, to: Crit, count: N(127))],
         )])),
@@ -582,7 +582,7 @@
             (
                 label: "Add die from behind",
                 when: Window(BeforeAttackRoll),
-                cond: All([Side(Attacker, Friendly), Range(a: This, b: Attacker, min: 0, max: 2), Attack(weapon: Primary), InArc(of: Defender, target: Attacker, arc: Rear)]),
+                cond: All([Side(Attacker, Friendly), Range(a: This, b: Attacker, min: 0, max: 2), Attack(weapon: Primary, range: Some((1, 5))), InArc(of: Defender, target: Attacker, arc: Rear)]),
                 cost: [Charge(1)],
                 steps: [AttackDiceMod(N(1))],
             ),

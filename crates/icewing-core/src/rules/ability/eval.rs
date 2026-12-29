@@ -14,7 +14,7 @@ use crate::ability::{
     ArcSel, CardFace, CardSel, ChargeSel, Cmp, Cond, Cost, Num, Res, ShipRef, ShipSet, ShipSize,
     Side, TokenColor as TCol, TokenSel, TokenType,
 };
-use crate::geometry::{BaseSize, Bearing, ManeuverExtra, ObjectId};
+use crate::geometry::{BaseSize, ManeuverExtra, ObjectId};
 use crate::signal::CardSlot;
 use crate::squad::UpgradeCard;
 use crate::state::{Counter, GameState, PlayerId, Ship, Token};
@@ -54,19 +54,17 @@ pub(crate) fn token_of(t: TokenType) -> Option<Token> {
     })
 }
 
-/// Klucz kierunku manewru wg RR ("bearing"): kształt i odmiana, bez strony i prędkości.
-/// Założenie (P.13.1, do sprawdzenia z RR): odmiany beczki Talona to jeden kierunek, prosta 0
-/// to "stationary".
-pub(crate) fn bearing_key(m: crate::geometry::Maneuver) -> (Bearing, ManeuverExtra, bool) {
-    let extra = match m.extra {
-        ManeuverExtra::TalonForward | ManeuverExtra::TalonBackward => ManeuverExtra::Talon,
-        e => e,
-    };
-    (m.bearing, extra, m.speed == 0)
+/// RR BEARING. Lewy i prawy symbol są różne. Pozycja końcowa Tallona
+/// nie zmienia symbolu na tarczy, a stop ma inny symbol niż prosta.
+pub(crate) fn same_bearing(a: crate::geometry::Maneuver, b: crate::geometry::Maneuver) -> bool {
+    let (a, b) = (a.on_dial(), b.on_dial());
+    a.bearing == b.bearing
+        && a.extra == b.extra
+        && a.direction == b.direction
+        && (a.speed == 0) == (b.speed == 0)
 }
 
-/// Manewr zaawansowany. ZAŁOŻENIE (P.13.1; definicji nie ma w docs\rules-notes.md, RR nie
-/// sprawdzone): każdy manewr poza podstawowymi (prosta, łuk, skręt do przodu z prędkością > 0),
+/// RR BEARING. Każdy manewr poza podstawowymi (prosta, łuk, skręt do przodu z prędkością > 0),
 /// czyli Koiogran, Segnor, Talon, wsteczny, ślizg boczny i stop.
 pub(crate) fn advanced(m: crate::geometry::Maneuver) -> bool {
     m.extra != ManeuverExtra::None || m.speed == 0
@@ -223,6 +221,10 @@ impl Env<'_> {
         match c {
             CardSel::This => Some((self.src.ship, self.src.card)),
             CardSel::Chosen => self.ctx.card,
+            CardSel::RecurringPilot => {
+                let ship = self.st.ship(self.src.ship)?;
+                (ship.card.as_ref()?.charge_recover > 0).then_some((self.src.ship, CardSlot::Pilot))
+            }
             CardSel::Named(key) => {
                 let ship = self.src.ship;
                 let card = self.st.ship(ship)?.card.as_ref()?;
@@ -360,11 +362,8 @@ impl Env<'_> {
             Num::Agility(who) => self.get(*who).map_or(0, |(id, ship)| {
                 let base = super::super::targeting::base_agility(self.st, id, ship);
                 let cloaked = super::super::tokens::cloaked(ship);
-                let damaged = super::super::damage::crit_active(
-                    ship,
-                    crate::state::DamageKind::StructuralDamage,
-                );
-                (base + 2 * i32::from(cloaked) - i32::from(damaged)).max(0)
+                // RR AGILITY. Structural Damage odejmuje kość tylko przy obronie.
+                base.saturating_add(2 * i32::from(cloaked)).max(0)
             }),
             Num::FriendlyBombs(r) | Num::FriendlyDevicesInArc(r) => {
                 self.ship(*r).map_or(0, |ship| {
@@ -400,6 +399,11 @@ impl Env<'_> {
             Num::AttackDice | Num::DefenseDice => self.fight().map_or(0, |a| {
                 i32::from(a.rolled_dice[usize::from(matches!(n, Num::DefenseDice))])
             }),
+            Num::Rerollable => i32::from(super::super::combat::rerollable(
+                self.st,
+                self.src.ship,
+                &[],
+            )),
             Num::DiceCount | Num::DieCount(_) => {
                 let dice = super::super::combat::current_faces(self.st);
                 match n {
@@ -585,8 +589,17 @@ impl Env<'_> {
             if !self.side_ok(id, s.side) {
                 return Some(SetMiss::Side);
             }
-        } else if !s.objects || s.side != Side::Any || !self.st.lock_target(id) {
+        } else if !s.objects || !self.st.lock_target(id) {
             return Some(SetMiss::Other);
+        } else if s.side != Side::Any
+            && !self
+                .st
+                .devices
+                .token(id)
+                .is_some_and(|d| (s.side == Side::Friendly) == (d.owner == self.owner))
+        {
+            // RR Enemy/Friendly: dotyczy także urządzeń, ale nie przeszkód.
+            return Some(SetMiss::Side);
         }
         if s.other && id == self.src.ship {
             return Some(SetMiss::Other);
@@ -733,6 +746,15 @@ impl Env<'_> {
                         && (*side == Side::Any || (*side == Side::Friendly) == (d.owner == self.owner))
                         && super::super::range_band(distance).is_some_and(|r| (*min..=*max).contains(&r))
                 })
+            }),
+            Cond::ObjectiveRange(who, min, max) => self.get(*who).is_some_and(|(_, s)| {
+                let mission = &self.st.mission;
+                (0..mission.satellites().len())
+                    .filter_map(|i| mission.objective_pose(i))
+                    .any(|pose| {
+                        let distance = super::super::mission::satellite_distance(s, pose);
+                        super::super::range_band(distance).is_some_and(|r| (*min..=*max).contains(&r))
+                    })
             }),
             Cond::DeviceRange {
                 who,
@@ -909,8 +931,10 @@ impl Env<'_> {
             Cond::DefendedThisRound(who) => self.ship(*who).is_some_and(|id| {
                 self.st.ships.values().any(|s| s.attacks_round.iter().any(|r| r.target == id))
             }),
-            Cond::NonRecurringForce(who) => self.get(*who)
-                .and_then(|(_, ship)| ship.card.as_ref()).is_some_and(|card| card.force_recover <= 0),
+            Cond::NonRecurringForce(who) => self.get(*who).is_some_and(|(id, ship)| {
+                ship.card.as_ref().is_some_and(|c| c.force > 0
+                    && super::hooks::force_recovery(self.st, id, ship) <= 0)
+            }),
             Cond::AttackFlagged(flag) => self.fight().is_some_and(|a| a.flags.contains(flag)),
             Cond::PilotDamageDealt => self.ctx.moment.is_some_and(|id| {
                 self.st.abilities.moments.iter().any(|m| m.id == id && m.pilot_damage)
@@ -928,7 +952,7 @@ impl Env<'_> {
             Cond::Extra(extra) => self.ctx.maneuver.is_some_and(|m| {
                 m.maneuver.extra == *extra
                     || (*extra == ManeuverExtra::Talon
-                        && bearing_key(m.maneuver).1 == ManeuverExtra::Talon)
+                        && m.maneuver.on_dial().extra == ManeuverExtra::Talon)
             }),
             Cond::Maneuver {
                 color,
@@ -949,18 +973,18 @@ impl Env<'_> {
                 bearing,
                 speed,
                 advanced: adv,
-            } => self.get(*who).is_some_and(|(id, _)| {
+            } => self.get(*who).is_some_and(|(id, ship)| {
                 let Some(m) = self.st.dials.get(&id).and_then(|d| d.revealed) else {
                     return false;
                 };
-                color.is_none_or(|c| c == super::super::maneuver_difficulty(self.st, id, m))
+                color.is_none_or(|c| c == super::super::maneuver::printed_difficulty(ship, m))
                     && bearing.is_none_or(|b| b == m.bearing)
                     && speed.is_none_or(|(lo, hi)| (lo..=hi).contains(&m.speed))
                     && adv.is_none_or(|a| a == advanced(m))
             }),
             // Brak odsłoniętego manewru u któregokolwiek = fałsz (decyzja kierownika).
             Cond::SameBearing(a, b) => match (self.revealed(*a), self.revealed(*b)) {
-                (Some(a), Some(b)) => bearing_key(a) == bearing_key(b),
+                (Some(a), Some(b)) => same_bearing(a, b),
                 _ => false,
             },
             Cond::EvToken(sel) => self.ctx.ev_token.is_some_and(|t| self.tokens_match(sel, t)),
@@ -1062,7 +1086,8 @@ impl Env<'_> {
                 })
                 .is_some_and(|w| {
                     if matches!(c, Cond::WeaponChargeSpent) {
-                        w.charge_cost > 0
+                        w.charge_cost > 0 && !self.fight().is_some_and(|a|
+                            super::steps_dice::prepaid(self.st, a.attacker, a.weapon, Some(a.seq)))
                     } else if matches!(c, Cond::AttackRequiresLock) {
                         w.requires.lock
                     } else {

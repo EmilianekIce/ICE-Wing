@@ -18,7 +18,7 @@
         "gideonhask-xiclasslightshuttle": Program((abilities: [(
             label: "Gain strain for an extra attack die", when: Window(BeforeAttackRoll),
             cond: All([
-                Attack(weapon: Primary), Damaged(Defender), AttackPoolAtMost(2),
+                Attack(weapon: Primary, range: Some((1, 5))), Damaged(Defender), AttackPoolAtMost(2),
                 Any([Is(This, Attacker), All([Side(Attacker, Friendly), Size(Attacker, Small), Range(a: This, b: Attacker, min: 0, max: 2)])]),
             ]),
             steps: [Gain(Attacker, Strain, N(1)), AttackDiceMod(N(1))],

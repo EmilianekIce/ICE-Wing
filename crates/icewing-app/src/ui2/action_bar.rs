@@ -132,9 +132,10 @@ fn bar_items(state: &GameState, id: ObjectId, groups: &mut [MoveGroup]) -> Vec<B
         let difficulty = entry.color;
         if matches!(entry.kind, BarKind::BarrelRoll | BarKind::Boost) {
             for group in groups.iter().filter(|g| {
-                g.moves
-                    .first()
-                    .is_some_and(|(_, mv)| BarKind::from_move(*mv) == Some(entry.kind))
+                g.moves.first().is_some_and(|(_, mv)| {
+                    BarKind::from_move(*mv) == Some(entry.kind)
+                        && rules::action_template_for_color(state, id, *mv, difficulty)
+                })
             }) {
                 out.push(BarItem {
                     item: Item::Move(group.set),

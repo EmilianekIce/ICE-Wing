@@ -171,14 +171,22 @@
         ])),
         // Replace a 1 straight drop with any speed 1 template.
         "solsixxa": Program((abilities: [
-            (label: "Device: bank left", when: Phase(System, During), limit: Unlimited,
-                steps: [AdjustDevice(change: Bank(Left))]),
-            (label: "Device: bank right", when: Phase(System, During), limit: Unlimited,
-                steps: [AdjustDevice(change: Bank(Right))]),
+            (label: "Device: 1 bank left", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: BankOne(Left))]),
+            (label: "Device: 1 bank right", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: BankOne(Right))]),
             (label: "Device: 1 turn left", when: Phase(System, During), limit: Unlimited,
                 steps: [AdjustDevice(change: TurnOne(Left))]),
             (label: "Device: 1 turn right", when: Phase(System, During), limit: Unlimited,
                 steps: [AdjustDevice(change: TurnOne(Right))]),
+            (label: "Second device: 1 bank left", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: BankOne(Left), second: true)]),
+            (label: "Second device: 1 bank right", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: BankOne(Right), second: true)]),
+            (label: "Second device: 1 turn left", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: TurnOne(Left), second: true)]),
+            (label: "Second device: 1 turn right", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: TurnOne(Right), second: true)]),
         ])),
         // Replace a 1 straight drop with a 3 turn or straight.
         "emonazzameen": Program((abilities: [
@@ -188,6 +196,12 @@
                 steps: [AdjustDevice(change: StraightThree)]),
             (label: "Device: 3 turn right", when: Phase(System, During), limit: Unlimited,
                 steps: [AdjustDevice(change: TurnThree(Right))]),
+            (label: "Second device: 3 turn left", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: TurnThree(Left), second: true)]),
+            (label: "Second device: 3 straight", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: StraightThree, second: true)]),
+            (label: "Second device: 3 turn right", when: Phase(System, During), limit: Unlimited,
+                steps: [AdjustDevice(change: TurnThree(Right), second: true)]),
         ])),
         // After you defend or perform an attack, if the attack missed, gain 1 evade token.
         "laetinashera": Program((abilities: [
@@ -298,7 +312,7 @@
             (
                 label: "Extra attack die",
                 when: Window(BeforeAttackRoll),
-                cond: All([Is(This, Attacker), Attack(weapon: Primary, obstructed: Some(true))]),
+                cond: All([Is(This, Attacker), Attack(weapon: Primary, range: Some((1, 5)), obstructed: Some(true))]),
                 steps: [AttackDiceMod(N(1))],
             ),
             (

@@ -5,6 +5,32 @@
 // karty. Plik stały: fale P.14 dopisują wpisy, ale go nie tworzą ani nie przemianowują.
 (
     upgrades: {
+        // Standard Loadout reprints with the same effect as the standalone weapon.
+        "precisiontunedcannons-battleoverendor": Same("precisiontunedcannons-legendsandrelics"),
+        "seekermissiles-swz103": Same("seekermissiles-legendsandrelics"),
+        // Only a primary front arc attack may convert critical results to ion tokens.
+        "ancillaryionweapons-siegeofcoruscant": Program((abilities: [(
+            label: "Ionize critical hits", when: Window(BeforeAttackRoll),
+            cond: All([Is(This, Attacker), Attack(weapon: Primary, arc: Some(Front))]),
+            cost: [Charge(2)], steps: [AttackFlag(IonizeCriticalHits)],
+        )])),
+        // Heavy Plasma Missiles remove one shield on hit, with normal cancellation order.
+        "heavyplasmamissiles-alphaclassstarwing": Program((abilities: [(
+            label: "Defender loses a shield", when: Event(AttackHit, This), mode: Must,
+            cond: Attack(weapon: ThisCard), steps: [Lose(Defender, Shield, N(1))],
+        )])),
+        // The extra die and bonus shot are independent purchases. Only the bonus
+        // shot paid for here waives the normal cost of two charges.
+        "saturationrockets-alphaclassstarwing": Program((abilities: [
+            (label: "Roll an extra attack die", when: Window(BeforeAttackRoll),
+             cond: All([Attack(weapon: ThisCard), InArc(of: This, target: Defender, arc: Front)]),
+             cost: [Charge(1)], steps: [AttackDiceMod(N(1))]),
+            (label: "Fire at a different target", when: Event(AttackEnd, This),
+             cond: All([Attack(weapon: ThisCard), CanPay([Charge(1)])]),
+             targets: [(side: Enemy, from: Defender, range: Some((0, 1)), cond: Not(Is(Each, Defender)))],
+             cost: [Charge(1)],
+             steps: [BonusAttack(who: This, weapon: ThisCard, target: Some(Target(0)), fresh: Prepaid)]),
+        ])),
         // Energy-Shell Charges: pay a calculate to convert a focus to a critical
         // with this missile. The card action reloads this weapon and disarms the ship.
         "energyshellcharges": Program((abilities: [

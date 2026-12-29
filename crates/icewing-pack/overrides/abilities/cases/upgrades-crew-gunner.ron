@@ -1,5 +1,147 @@
 {
+    "upgrades.airencracken-battleoverendor": [
+        (
+            name: "Airen retaliates only against the attacker with a depleted primary",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6),
+                (owner: Host, at: (90, 0)),
+                (owner: Guest, at: (0, 180), shields: 1, upgrades: [
+                    (key: "upgrades.airencracken-battleoverendor", slot: "Gunner"),
+                    (key: "warhead", slot: "Missile", attack: Some((arc: "Front Arc", value: 4, min_range: 1, max_range: 3, ordnance: true, requires: (lock: false, focus: false, calculate: false), charge_cost: 0))),
+                ]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 3)),
+                Neutralize([Hit, Blank, Blank], [Blank, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 3, hits: 1, crits: 0)),
+                Do(Guest, UseCardAbility(ship: 3, card: Upgrade(0), ability: 0)),
+                Fail(Guest, Engage(ship: 3, target: 2)),
+                Fail(Guest, Engage(ship: 3, target: 1, weapon: Card(card: 1))),
+                Do(Guest, Engage(ship: 3, target: 1)),
+            ],
+            expect: [Tokens(3, Deplete, 1), Attacks(3, 1), Dice(2, 2)],
+        ),
+        (
+            name: "Airen has no bonus attack after a miss",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6),
+                (owner: Guest, at: (0, 180), upgrades: [(key: "upgrades.airencracken-battleoverendor", slot: "Gunner")]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Neutralize([Hit, Blank, Blank], [Evade, Blank]),
+                Do(Host, EndDiceStep),
+                Roll(Guest, Damage(ship: 2, hits: 0, crits: 0)),
+                Deny(Guest, UseCardAbility(ship: 2, card: Upgrade(0), ability: 0), Condition),
+            ],
+            expect: [Tokens(2, Deplete, 0), Attacks(2, 0), Waiting(None)],
+        ),
+    ],
+    "upgrades.chewbacca-battleofyavin": [(
+        name: "Yavin Chewbacca responds to an evade action only once, not to receiving evade",
+        ships: [(owner: Host, at: (0, 0), upgrades: [(key: "upgrades.chewbacca-battleofyavin", slot: "Crew")])],
+        phase: Some(Activation),
+        steps: [
+            Do(Host, AddToken(ship: 1, token: Evade)),
+            Fail(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Do(Host, PerformAction(ship: 1, action: Evade, difficulty: White)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Fail(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+        ],
+        expect: [Tokens(1, Focus, 1), Tokens(1, Evade, 2), Waiting(None)],
+    )],
+    "upgrades.leebo-swz103": [
+        (
+            name: "Leebo grants an action on the bar after discarding a facedown card",
+            ships: [(owner: Host, at: (0, 0), upgrades: [(key: "upgrades.leebo-swz103", slot: "Crew")],
+                bar: Some([(kind: Standard(Focus), color: White)]))],
+            phase: Some(Activation),
+            steps: [
+                Roll(Host, Damage(ship: 1, hits: 1, crits: 0)),
+                Fail(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, RepairDamage(ship: 1, card: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Fail(Host, PerformAction(ship: 1, action: Evade, difficulty: White)),
+                Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+                Fail(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            ],
+            expect: [Counter(1, Hull, 3), Tokens(1, Focus, 1), Waiting(None)],
+        ),
+        (
+            name: "Leebo also triggers on a faceup repair from a card and can decline the action",
+            ships: [(owner: Host, at: (0, 0), upgrades: [
+                (key: "upgrades.leebo-swz103", slot: "Crew"),
+                (key: "upgrades.chewbacca", slot: "Crew", charges: 2),
+            ])],
+            steps: [
+                Roll(Host, Damage(ship: 1, hits: 0, crits: 1)),
+                Do(Host, SetPhase(phase: Engagement, round: 1)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(1), ability: 0)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Do(Host, AbilityInput(input: Done)),
+            ],
+            expect: [Counter(1, Hull, 2), Tokens(1, Focus, 0), Waiting(None)],
+        ),
+    ],
+    "upgrades.wolfpack-siegeofcoruscant": [
+        (
+            name: "Siege Wolfpack spends only Plo Koon's lock, even at long range",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6, upgrades: [(key: "upgrades.wolfpack-siegeofcoruscant", slot: "Crew")]),
+                (owner: Host, at: (360, 0), pilot_name: Some("Plo Koon"), tokens: [Lock(target: 4)]),
+                (owner: Host, at: (90, 0), tokens: [Lock(target: 4)]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 4)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Fail(Host, AbilityInput(input: Ships([3]))),
+                Do(Host, AbilityInput(input: Ships([2]))),
+                Roll(Host, ModReroll(source: Card(card: Upgrade(0), ability: 0), dice: [0, 1, 2])),
+            ],
+            expect: [Tokens(2, Lock(target: 4), 0), Tokens(3, Lock(target: 4), 1), Waiting(None)],
+        ),
+        (
+            name: "Siege Wolfpack accepts Born for This only with a lock on the defender",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 6, upgrades: [(key: "upgrades.wolfpack-siegeofcoruscant", slot: "Crew")]),
+                (owner: Host, at: (90, 0), ship_ability_name: Some("Born for This"), tokens: [Lock(target: 4)]),
+                (owner: Host, at: (-90, 0), ship_ability_name: Some("Born for This"), tokens: [Lock(target: 2)]),
+                (owner: Guest, at: (0, 180)),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 4)),
+                Roll(Host, Attack(count: 3)),
+                Do(Guest, EndDiceStep),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+                Fail(Host, AbilityInput(input: Ships([3]))),
+                Do(Host, AbilityInput(input: Ships([2]))),
+                Roll(Host, ModReroll(source: Card(card: Upgrade(0), ability: 0), dice: [1])),
+            ],
+            expect: [Tokens(2, Lock(target: 4), 0), Tokens(3, Lock(target: 2), 1), Waiting(None)],
+        ),
+    ],
     "upgrades.garsaxon-gunner": [
+        (
+            name: "Gar Saxon cannot remove a token for a forbidden extra die at range zero",
+            ships: [
+                (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.garsaxon-gunner", slot: "Gunner")], initiative: 6),
+                (owner: Guest, at: (0, 40), tokens: [Stress]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, Engage(ship: 1, target: 2)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+            ],
+            expect: [Tokens(2, Stress, 1), Dice(3, 2)],
+        ),
         (
             name: "Gar Saxon may remove one of two enemy tokens himself",
             ships: [
@@ -2126,6 +2268,49 @@
         ),
     ],
     "upgrades.c3po-republic": [(
+        name: "4-LOM forbids spending calculate but C-3PO can reroll and Elusive cannot pay for that die again",
+        ships: [
+            (owner: Host, at: (0, 0), initiative: 5, upgrades: [(key: "upgrades.4lom", slot: "Crew")]),
+            (owner: Guest, at: (0, 200), agility: 1, tokens: [Calculate],
+                upgrades: [(key: "upgrades.elusive", slot: "Talent", charges: 1), (key: "upgrades.c3po-republic", slot: "Crew")]),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Engage(ship: 1, target: 2)),
+            Roll(Host, Attack(count: 3)), Do(Guest, EndDiceStep),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Do(Host, AbilityInput(input: Option(2))),
+            Do(Host, EndDiceStep), Roll(Guest, Defense(count: 1)), Do(Host, EndDiceStep),
+            Do(Guest, SetDieFace(roll: 2, die: 0, face: Focus)),
+            Fail(Guest, ModifyDice(source: Token(Calculate), dice: [0])),
+            Do(Guest, UseCardAbility(ship: 2, card: Upgrade(1), ability: 0)),
+            Roll(Guest, ModReroll(source: Card(card: Upgrade(1), ability: 0), dice: [0])),
+            Deny(Guest, UseCardAbility(ship: 2, card: Upgrade(0), ability: 0), Condition),
+        ],
+        expect: [Tokens(1, Ion, 2), Tokens(2, Calculate, 1), Counter(2, UpgradeCharges(0), 1), Waiting(None)],
+    ), (
+        name: "Padme blocks a second focus modification but still permits C-3PO to reroll a blank",
+        ships: [
+            (owner: Host, at: (0, 0), pilot: Some("pilots.padmeamidala"), initiative: 5),
+            (owner: Guest, at: (0, 200), agility: 3, tokens: [Calculate, Calculate],
+                upgrades: [(key: "upgrades.c3po-republic", slot: "Crew")]),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, Engage(ship: 1, target: 2)),
+            Roll(Host, Attack(count: 3)), Do(Guest, EndDiceStep), Do(Host, EndDiceStep),
+            Roll(Guest, Defense(count: 3)), Do(Host, EndDiceStep),
+            Do(Guest, SetDieFace(roll: 2, die: 0, face: Focus)),
+            Do(Guest, SetDieFace(roll: 2, die: 1, face: Focus)),
+            Do(Guest, SetDieFace(roll: 2, die: 2, face: Blank)),
+            Do(Guest, ModifyDice(source: Token(Calculate), dice: [0])),
+            Do(Guest, UseCardAbility(ship: 2, card: Upgrade(0), ability: 0)),
+            Fail(Guest, RollCommit(spec: ModReroll(source: Card(card: Upgrade(0), ability: 0), dice: [1]), commit: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))),
+            Roll(Guest, ModReroll(source: Card(card: Upgrade(0), ability: 0), dice: [2])),
+            Fail(Guest, ModifyDice(source: Token(Calculate), dice: [1])),
+        ],
+        expect: [Tokens(2, Calculate, 1), Waiting(None)],
+    ), (
         name: "Republic C-3PO: extra calculate and optional defense reroll",
         ships: [
             (owner: Host, at: (0, 0), initiative: 5),
@@ -2440,6 +2625,16 @@
         ),
     ],
     "upgrades.maul": [
+        (
+            name: "Maul cannot take stress to recover Force when already at capacity",
+            ships: [(owner: Host, at: (0, 0), force: 1, shields: 1, upgrades: [(key: "upgrades.maul", slot: "Crew")])],
+            phase: Some(Activation),
+            steps: [
+                Roll(Host, Damage(ship: 1, hits: 1, crits: 0)),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+            ],
+            expect: [Counter(1, Force, 1), Counter(1, Shields, 0), Tokens(1, Stress, 0)],
+        ),
         (
             name: "Maul reacts after suffering damage even if it only removes a shield",
             ships: [
@@ -3326,16 +3521,30 @@
         (
             name: "GNK “Gonk” Droid starts discharged and recovers a charge as an action",
             ships: [
-                (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.gnkgonkdroid", slot: "Crew", charges: 1)]),
+                (owner: Host, at: (0, 0), shields: 1, upgrades: [(key: "upgrades.gnkgonkdroid", slot: "Crew", charges: 1)]),
             ],
             phase: Some(Activation),
             steps: [
+                Do(Host, SetCounter(ship: 1, counter: Shields, value: 0)),
                 Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
                 Do(Host, ExecuteManeuverAs(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None), difficulty: White, keep_red: false)),
                 Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 2), CannotPay),
                 Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 1)),
             ],
             expect: [Counter(1, UpgradeCharges(0), 1)],
+        ),
+        (
+            name: "GNK cannot spend a charge with no inactive shields",
+            ships: [(owner: Host, at: (0, 0), shields: 1, upgrades: [(key: "upgrades.gnkgonkdroid", slot: "Crew", charges: 1)])],
+            phase: Some(Activation),
+            steps: [
+                Do(Host, SetCounter(ship: 1, counter: UpgradeCharges(0), value: 1)),
+                Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 2), Condition),
+                Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+            ],
+            expect: [Counter(1, UpgradeCharges(0), 1), Counter(1, Shields, 1), Tokens(1, Focus, 1)],
         ),
         (
             name: "GNK “Gonk” Droid trades the stored charge for a missing shield",
@@ -4717,6 +4926,20 @@
     ],
     "upgrades.themandalorian": [
         (
+            name: "The Child suppresses the printed recovery so The Mandalorian can recover one Force",
+            ships: [
+                (owner: Host, at: (0, 0), initiative: 5, force: 3, force_recover: 1,
+                 upgrades: [(key: "upgrades.themandalorian", slot: "Crew"),
+                            (key: "upgrades.thechild", name: Some("The Child"), slot: "Crew")]),
+            ],
+            phase: Some(Engagement),
+            steps: [
+                Do(Host, SetCounter(ship: 1, counter: Force, value: 0)),
+                Do(Host, Pass(ship: 1)), Do(Host, NextPhase),
+            ],
+            expect: [Counter(1, Force, 1), Phase(End)],
+        ),
+        (
             name: "The Mandalorian recovers non-recurring Force after a quiet round",
             ships: [
                 (owner: Host, at: (0, 0), initiative: 5, force: 2,
@@ -5311,6 +5534,7 @@
                 Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), NotNow),
                 Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
                 Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Do(Host, SkipAction(ship: 1)),
                 Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
                 Do(Host, AbilityInput(input: Token(Strain))),
                 Fail(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
@@ -5328,6 +5552,7 @@
             steps: [
                 Reveal(1, (bearing: Straight, speed: 1, direction: None, extra: None)),
                 Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 1, direction: None, extra: None))),
+                Do(Host, SkipAction(ship: 1)),
                 Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
                 Do(Host, Pass(ship: 2)),
                 Do(Host, NextPhase),

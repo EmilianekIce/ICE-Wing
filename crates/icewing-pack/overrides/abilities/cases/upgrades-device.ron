@@ -100,6 +100,21 @@
         expect: [Devices([(BlazerBomb, 1, 0)]), DevicePosition(0, 0, -75500), Counter(1, UpgradeCharges(0), 0)],
     )],
     "upgrades.electrochaffmissiles": [(
+        name: "Top Cover ignores a friendly Electro-Chaff Cloud on placement and at lock range zero",
+        ships: [
+            (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.electrochaffmissiles", slot: "Missile", charges: 1)]),
+            (owner: Host, at: (0, 212), upgrades: [(key: "upgrades.topcover-swz98", slot: "Talent")]),
+            (owner: Guest, at: (180, 212), tokens: [Lock(target: 2)]),
+        ],
+        phase: Some(System),
+        steps: [
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Do(Host, NextPhase),
+            Do(Host, PerformAction(ship: 2, action: Lock(target: 3), difficulty: White)),
+        ],
+        expect: [Devices([(ElectroChaff, 1, 1)]), Tokens(2, Jam, 0), Tokens(2, Lock(target: 3), 1),
+            Tokens(3, Lock(target: 2), 1), Waiting(None)],
+    ), (
         name: "The affected player rolls for the new cloud and loses locks in both directions",
         ships: [
             (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.electrochaffmissiles", slot: "Missile", charges: 1)],
@@ -251,6 +266,15 @@
             Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 1), NotNow),
         ],
         expect: [Devices([(Bomblet, 1, 0)]), Counter(1, Shields, 1), Counter(1, UpgradeCharges(0), 2)],
+    ), (
+        name: "Bomblet Generator cannot spend a shield at full charge",
+        ships: [(owner: Host, at: (0, 0), shields: 2, upgrades: [(key: "upgrades.bombletgenerator", slot: "Device", charges: 2)])],
+        phase: Some(System),
+        steps: [
+            Do(Host, NextPhase),
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 1), Condition),
+        ],
+        expect: [Counter(1, Shields, 2), Counter(1, UpgradeCharges(0), 2)],
     )],
     "upgrades.electroprotonbomb": [(
         name: "Electro-Proton Bomb starts with a fuse and cannot reload",

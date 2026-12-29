@@ -5,6 +5,136 @@
 // karty. Plik stały: fale P.14 dopisują wpisy, ale go nie tworzą ani nie przemianowują.
 (
     upgrades: {
+        // Standard loadouts. These reprints share the effect but have their own charges.
+        "partinggift-battleoverendor": Same("partinggift-legendsandrelics"),
+        "roilinganger-siegeofcoruscant": Same("roilinganger-legendsandrelics"),
+        // Ace in the Hole. At start of Engagement spend one charge and gain jam for a barrel roll.
+        "aceinthehole-battleoverendor": Program((abilities: [(
+            label: "Take jam to barrel roll", when: Phase(Engagement, Start), cost: [Charge(1)],
+            steps: [Gain(This, Jam, N(1)), GrantAction(who: This, filter: Kinds([BarrelRoll]), color: Some(White))],
+        )])),
+        // Apex Predator. Reroll one primary attack die against a lower initiative defender.
+        "apexpredator-battleoverendor": Program((abilities: [(
+            label: "Reroll one attack die", when: Window(ModifyAttackDice),
+            cond: All([Is(This, Attacker), Attack(weapon: Primary), Initiative(Defender, Lt, Initiative(This))]),
+            steps: [RerollRequired(min: 1, max: 1)],
+        )])),
+        // Attack Speed. After a full 3/4 straight maneuver, boost straight 1 without an action.
+        "attackspeed-battleofyavin": Program((abilities: [(
+            label: "Boost straight", when: Event(ManeuverExecuted, This),
+            cond: Maneuver(full: true, speed: Some((3, 4)), bearing: Some(Straight), advanced: Some(false)),
+            steps: [StraightBoost],
+        )])),
+        // Collected. Spend one focus after a primary attack to gain two evades.
+        "collected-battleoverendor": Program((abilities: [(
+            label: "Spend focus for two evades", when: Event(AttackEnd, This),
+            cond: Attack(weapon: Primary), cost: [Token(Kind(Focus), 1)],
+            steps: [Gain(This, Evade, N(2))],
+        )])),
+        // Efficient Processing. Gain a calculate after a calculate action.
+        "efficientprocessing-swz103": Program((abilities: [(
+            label: "Gain a second calculate", when: Event(ActionPerformed, This), mode: Must,
+            cond: EvAction(kind: Some(Calculate)), steps: [Gain(This, Calculate, N(1))],
+        )])),
+        // Fanatic. On a primary attack, while damaged, change one focus to a hit.
+        "fanatic-battleofyavin": Program((abilities: [(
+            label: "Change focus to hit", when: Window(ModifyAttackDice),
+            cond: All([Is(This, Attacker), Attack(weapon: Primary), NumCmp(DamageCards(This), Ge, N(1)), HasDie(Focus)]),
+            steps: [DiceChange(from: Focus, to: Hit, count: N(1))],
+        )])),
+        // It's a Trap! While defending, reroll one blank when other friends outnumber enemies at R0-1.
+        "itsatrap-battleoverendor": Program((abilities: [(
+            label: "Reroll a blank defense die", when: Window(ModifyDefenseDice),
+            cond: All([Is(This, Defender), CanReroll(Blank), NumCmp(
+                Count((side: Friendly, other: true, range: Some((0, 1)))),
+                Gt, Count((side: Enemy, range: Some((0, 1)))))]),
+            steps: [RerollMatching(Blank, 1)],
+        )])),
+        // Mercenary. Transfer a green token from another destroyed friendly at R0-2 before removal.
+        "mercenary-swz103": Program((abilities: [(
+            label: "Transfer a green token", mode: Must,
+            when: Event(BeforeRemoval, Friendly((other: true, range: Some((0, 2))))),
+            cond: Removable(Ev, Color(Green)),
+            steps: [Transfer(from: Ev, to: This, sel: Color(Green), n: N(1))],
+        )])),
+        // No Escape. Count friends and other enemies around the defender for a blank primary reroll.
+        "noescape-battleoverendor": Program((abilities: [(
+            label: "Reroll a blank attack die", when: Window(ModifyAttackDice),
+            cond: All([Is(This, Attacker), Attack(weapon: Primary), CanReroll(Blank), NumCmp(
+                Count((side: Friendly, from: Defender, range: Some((0, 1)))),
+                Gt, Count((side: Enemy, from: Defender, range: Some((0, 1)), cond: Not(Is(Each, Defender)))))]),
+            steps: [RerollMatching(Blank, 1)],
+        )])),
+        // Push the Limit. After fully executing a red maneuver or performing a red action,
+        // an unstrained ship may gain a strain to remove a stress.
+        "pushthelimit-battleoverendor": Program((abilities: [
+            (label: "Trade stress after maneuver", when: Event(ManeuverExecuted, This),
+                cond: All([Maneuver(full: true, color: Some(Red)), HasToken(This, Kind(Strain), Eq, 0), Removable(This, Kind(Stress))]),
+                steps: [Gain(This, Strain, N(1)), Remove(This, Kind(Stress), N(1))]),
+            (label: "Trade stress after action", when: Event(ActionPerformed, This),
+                cond: All([EvAction(color: Some(Red)), HasToken(This, Kind(Strain), Eq, 0), Removable(This, Kind(Stress))]),
+                steps: [Gain(This, Strain, N(1)), Remove(This, Kind(Stress), N(1))]),
+        ])),
+        // Silent Hunter. Acquire a lock on an enemy in bullseye after decloaking.
+        "silenthunter-tiephphantom": Program((abilities: [(
+            label: "Lock an enemy in bullseye", when: Event(Decloaked, This),
+            targets: [(side: Enemy, arc: Some(Bullseye), cond: Lockable(This, Each))],
+            steps: [Lock(Acquire(who: This, on: Target(0)))],
+        )])),
+        // Stealth Gambit. A friendly hit on an enemy in front permits strain and
+        // removal of cloak for a bonus primary. At end of Engagement gain evade if strained.
+        "stealthgambit-tiephphantom": Program((abilities: [
+            (label: "Lose cloak for a bonus attack", when: Event(AttackEnd, Friendly(())),
+                cond: All([Attack(hit: Some(true)), Side(EvOther, Enemy),
+                    InArc(of: This, target: EvOther, arc: Front), Removable(This, Kind(Cloak))]),
+                steps: [Gain(This, Strain, N(1)), Remove(This, Kind(Cloak), N(1)),
+                    BonusAttack(who: This, weapon: Primary, target: Some(EvOther))]),
+            (label: "Gain evade while strained", when: Phase(Engagement, End), mode: Must,
+                cond: HasToken(This, Kind(Strain), Ge, 1), steps: [Gain(This, Evade, N(1))]),
+        ])),
+        // Swift Approach. White barrel roll or boost even while stressed after a System drop or launch.
+        "swiftapproach-swz98": Program((abilities: [(
+            label: "Barrel roll or boost", when: Event(DeviceDropped, This), cond: Phase(System),
+            steps: [GrantAction(who: This, filter: Kinds([BarrelRoll, Boost]), color: Some(White), even_stressed: true)],
+        )])),
+        // Top Cover. Launch a device with a 3 straight or bank after a nearby friendly defends.
+        // Ignore the effects of friendly devices.
+        "topcover-swz98": Program((
+            passives: [(hook: IgnoreFriendlyDevices)],
+            abilities: [(label: "Launch a device", when: Event(Defended, Friendly((range: Some((0, 1))))),
+                cond: NoDeviceThisRound, steps: [DropEquipment(LaunchThree)])],
+        )),
+        // True Grit. At the end of Activation, gain strain to remove a non-lock red or orange token.
+        "truegrit-swz98": Program((abilities: [(
+            label: "Take strain to remove a token", when: Phase(Activation, End),
+            cond: All([HasToken(This, Kind(Strain), Eq, 0), Removable(This, AnyOf([Color(Red), Color(Orange)]))]),
+            steps: [Gain(This, Strain, N(1)), Remove(This, AnyOf([
+                Kind(Stress), Kind(Deplete), Kind(Ion), Color(Orange),
+            ]), N(1))],
+        )])),
+        // Vengeful. On loss of a limited friendly at R0-3 remove red or restore one recurring pilot charge.
+        "vengeful-battleofyavin": Program((abilities: [(
+            label: "Remove red or recover charge",
+            when: Event(ShipDestroyed, Friendly((range: Some((0, 3)), cond: Limited(Each)))),
+            cond: Any([Removable(This, Color(Red)), NumCmp(Count((cond: HasLock(who: Each, on: This))), Ge, N(1)),
+                BelowCapacity(This, ChargeOf(RecurringPilot))]),
+            steps: [If(BelowCapacity(This, ChargeOf(RecurringPilot)), [
+                If(Any([Removable(This, Color(Red)), NumCmp(Count((cond: HasLock(who: Each, on: This))), Ge, N(1))]), [
+                    Choose([
+                        (label: "Remove a red token", steps: [RemoveRed(This)]),
+                        (label: "Recover pilot charge", steps: [Recover(This, ChargeOf(RecurringPilot), N(1))]),
+                    ]),
+                ], [Recover(This, ChargeOf(RecurringPilot), N(1))]),
+            ], [RemoveRed(This)])],
+        )])),
+        // Without a Trace. Remove a red token on gaining cloak. Only enemies are prevented from locking.
+        "withoutatrace-tiephphantom": Program((
+            passives: [(hook: CannotBeLockedByEnemies, cond: HasToken(This, Kind(Cloak), Ge, 1))],
+            abilities: [(label: "Remove a red token", when: Event(TokenGained, This),
+                cond: All([EvToken(Kind(Cloak)), Any([Removable(This, Color(Red)),
+                    NumCmp(Count((cond: HasLock(who: Each, on: This))), Ge, N(1))])]),
+                steps: [RemoveRed(This)])],
+        )),
         // After another friendly ship at range 0-3 is destroyed, if that ship is limited or has the Cutthroat upgrade, you may remove 1 of your orange or red tokens, or recover 1 non-recurring [Charge] on your ship card or one of your equipped upgrade cards.
         "cutthroat": Program((abilities: [(
             label: "Remove a red or orange token or recover a charge", when: Event(ShipDestroyed, Friendly((other: true, range: Some((0, 3)), cond: Any([Limited(Each), Equipped(Each, "cutthroat")])))),
@@ -142,9 +272,9 @@
                 Range(a: This, b: Defender, min: 0, max: 2),
                 InArc(of: This, target: Defender, arc: AnyOf([Left, Right])),
                 Any([Limited(Defender), CardName(Defender, "Dedicated")]),
-                HasToken(This, Kind(Strain), Eq, 0), HasDie(Blank),
+                HasToken(This, Kind(Strain), Eq, 0), CanReroll(Blank),
             ]),
-            steps: [Gain(This, Strain, N(1)), DiceReroll(max: N(1), faces: [Blank])],
+            steps: [Gain(This, Strain, N(1)), RerollMatching(Blank, 1)],
         )])),
         // Ensnare: at the end of Activation, while tractored, transfer one
         // tractor token to a ship at range 0-1 in the single turret arc.
@@ -185,14 +315,14 @@
         "patience": Program((abilities: [(
             label: "Take deplete for Force",
             when: Phase(Engagement, Start),
-            cond: NumCmp(Count((side: Enemy, arc: Some(Front))), Ge, N(1)),
+            cond: All([BelowCapacity(This, Force), NumCmp(Count((side: Enemy, arc: Some(Front))), Ge, N(1))]),
             steps: [Gain(This, Deplete, N(1)), Recover(This, Force, N(1))],
         )])),
         // At the start of the Engagement Phase, if you are in an enemy ship's [Front Arc], you may gain 1 strain token to recover 1 [Force].
         "roilinganger-legendsandrelics": Program((abilities: [(
             label: "Take strain for Force",
             when: Phase(Engagement, Start),
-            cond: NumCmp(Count((side: Enemy, cond: InArc(of: Each, target: This, arc: Front))), Ge, N(1)),
+            cond: All([BelowCapacity(This, Force), NumCmp(Count((side: Enemy, cond: InArc(of: Each, target: This, arc: Front))), Ge, N(1))]),
             steps: [Gain(This, Strain, N(1)), Recover(This, Force, N(1))],
         )])),
         // After you defend, if the attacker is in your [Front Arc], you may spend 1 [Charge]. If you do, the attacker gains 1 strain token.
@@ -287,11 +417,7 @@
             label: "Change result to hit",
             when: Window(ModifyAttackDice),
             cond: All([Is(This, Attacker), Attack(weapon: Primary, arc: Some(Front), range: Some((1, 1))), InArc(of: Defender, target: This, arc: Front), Any([HasDie(Blank), HasDie(Focus), HasDie(Crit)])]),
-            steps: [Choose([
-                (label: "Blank to hit", steps: [DiceChange(from: Blank, to: Hit, count: N(1))]),
-                (label: "Focus to hit", steps: [DiceChange(from: Focus, to: Hit, count: N(1))]),
-                (label: "Critical hit to hit", steps: [DiceChange(from: Crit, to: Hit, count: N(1))]),
-            ])],
+            steps: [DiceChangeAny(Hit)],
         )])),
         // While you defend, if you are not in the attacker's [Bullseye Arc], you may spend 1 [Force] to change 2
         // of your [Focus] results to [Evade] results.
@@ -367,16 +493,12 @@
         "ruthless": Program((abilities: [(
             label: "Damage ally for hit",
             when: Window(ModifyAttackDice),
-            cond: All([Is(This, Attacker), Any([HasDie(Focus), HasDie(Blank), HasDie(Crit)])]),
+            cond: Is(This, Attacker),
             targets: [(side: Friendly, other: true, from: Defender, range: Some((0, 1)))],
             steps: [Damage(who: Target(0), hits: N(1)),
-            May("Change a result to hit?", [
-                Choose([
-                    (label: "Blank to hit", steps: [DiceChange(from: Blank, to: Hit, count: N(1))]),
-                    (label: "Focus to hit", steps: [DiceChange(from: Focus, to: Hit, count: N(1))]),
-                    (label: "Critical hit to hit", steps: [DiceChange(from: Crit, to: Hit, count: N(1))]),
-                ]),
-            ])],
+                If(Any([HasDie(Focus), HasDie(Blank), HasDie(Crit)]),
+                    [May("Change a result to hit?", [DiceChangeAny(Hit)])], []),
+            ],
         )])),
         // After another friendly ship at range 0-3 is destroyed, if that ship is limited or has the Hopeful
         // upgrade, you may perform a [Focus] or [Boost] action.
@@ -580,6 +702,30 @@
         // While you boost or barrel roll, if your equipped [Configuration] upgrade has the “(Closed)” side
         // faceup, you can move through and overlap obstacles. After you boost or barrel roll through an
         // obstacle, if you are not at range 0 of it, gain 1 evade token.
+        "reckless-battleoverendor": Program((
+            passives: [(hook: RedTurnTemplate)],
+            abilities: [(
+                label: "Roll for stress after choosing the turn template",
+                when: Event(RedTurnTemplate, This), mode: Must,
+                steps: [
+                    Roll(color: Red, count: N(1)),
+                    If(NumCmp(Add(Rolled(Hit), Rolled(Crit)), Ge, N(1)), [Gain(This, Stress, N(1))], []),
+                ],
+            )],
+        )),
+        "heroicsacrifice-battleoverendor": Program((
+            passives: [(hook: ActWhileStressed(Slam))],
+            abilities: [(
+                label: "Damage touching large and huge ships, then destroy this ship",
+                when: Event(ActionPerformed, This), mode: Must, cond: EvAction(kind: Some(Slam)),
+                steps: [
+                    Roll(color: Red, count: N(5)),
+                    ForEach(Where((range: Some((0, 0)), cond: Any([Size(Each, Large), Size(Each, Huge)]))),
+                        [UnshieldedHits(Each, Add(Rolled(Hit), Rolled(Crit)))]),
+                    Destroy(This),
+                ],
+            )],
+        )),
         "backwardstailslide": Program((
             passives: [
                 (hook: RepositionAcrossObstacles, cond: Any([

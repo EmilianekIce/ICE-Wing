@@ -205,7 +205,19 @@ pub(super) fn check(
     action: ShipAction,
     difficulty: Difficulty,
 ) -> Result<(), RuleError> {
-    check_overlap(state, ship, action.kind())?;
+    // Pominięcie zwykłego kroku nie blokuje drugiej części akcji z karty.
+    // action_source wymaga udanej pierwszej części i braku zaległych rzutów.
+    if let Err(err) = check_overlap(state, ship, action.kind())
+        && super::live::action_source(
+            state,
+            state.ships[&ship].owner,
+            ship,
+            action.kind(),
+            Some(difficulty),
+        ) != Ok(true)
+    {
+        return Err(err);
+    }
     if let ShipAction::Slam(m) = action {
         let s = &state.ships[&ship];
         let legal = current(state, ship).is_some_and(|a| {
@@ -406,6 +418,22 @@ fn step_after(
 pub(crate) struct Timing {
     pub action_step: Option<ObjectId>,
     pub defer_next: bool,
+    pub linked: Option<ObjectId>,
+}
+
+/// Ustal źródło przed zamknięciem momentów, tak samo jak pasek akcji.
+pub(crate) fn linked_action(st: &GameState, action: &Action) -> Option<ObjectId> {
+    let Action::PerformAction {
+        ship,
+        action,
+        difficulty,
+    } = *action
+    else {
+        return None;
+    };
+    let owner = st.ship(ship)?.owner;
+    (super::live::action_source(st, owner, ship, action.kind(), Some(difficulty)) == Ok(true))
+        .then_some(ship)
 }
 
 pub(crate) fn timing(
@@ -415,6 +443,7 @@ pub(crate) fn timing(
     events: &[Event],
     action_step: Option<ObjectId>,
     legacy: bool,
+    linked: Option<ObjectId>,
 ) -> Timing {
     let defer_next = !legacy
         && st.phase == Phase::Activation
@@ -430,6 +459,7 @@ pub(crate) fn timing(
     Timing {
         action_step,
         defer_next,
+        linked,
     }
 }
 

@@ -29,6 +29,43 @@ fn n(v: i32) -> u8 {
     u8::try_from(v.clamp(0, 127)).unwrap_or(0)
 }
 
+/// Czy jedynym skutkiem wybranej gałęzi jest zablokowana zmiana skupienia?
+/// HasDie sprawdza samo występowanie ścianki i musi nadal widzieć wynik
+/// po wykorzystaniu limitu Padmé. Nie odrzucamy osobnych skutków karty.
+pub(super) fn focus_change_blocked(env: &Env, by: ObjectId, steps: &[Step]) -> bool {
+    fn requires_focus(env: &Env, steps: &[Step]) -> bool {
+        match steps {
+            [
+                Step::DiceChange {
+                    from: DieFace::Focus,
+                    ..
+                }
+                | Step::DiceChangeFirst {
+                    from: DieFace::Focus,
+                    ..
+                },
+            ] => true,
+            [Step::DiceChangeAny(to)] => {
+                let faces = combat::current_faces(env.st);
+                *to != DieFace::Focus
+                    && faces.contains(&DieFace::Focus)
+                    && faces
+                        .iter()
+                        .all(|face| *face == DieFace::Focus || face == to)
+            }
+            [Step::If(test, yes, no)] => requires_focus(env, if env.cond(test) { yes } else { no }),
+            [Step::Choose(options)] => {
+                !options.is_empty() && options.iter().all(|o| requires_focus(env, &o.steps))
+            }
+            _ => false,
+        }
+    }
+
+    combat::dice_target(env.st).is_some()
+        && combat::focus_limit(env.st, combat::side_of(env.st, by)) == 0
+        && requires_focus(env, steps)
+}
+
 fn modifier(state: &GameState, f: &Frame) -> ObjectId {
     if super::spec(state, f.src).is_some_and(|a| {
         matches!(
@@ -226,17 +263,22 @@ pub(crate) fn exec(state: &mut GameState, fx: &mut Effects, f: &Frame, s: &Step)
                 },
             )
         }
-        Step::RerollRequired { min, max } => {
+        Step::RerollRequired { .. } | Step::RerollChosen => {
             let available = combat::rerollable(state, by, &[]);
-            let min = if *min == 127 { available } else { *min };
-            if available == 0 || available < min {
+            let (min, max) = if let Step::RerollRequired { min, max } = s {
+                (if *min == 127 { available } else { *min }, *max)
+            } else {
+                let count = f.ctx.chosen.unwrap_or(0);
+                (count, count)
+            };
+            if min == 0 || available < min {
                 return Flow::Next;
             }
             Flow::Wait(
                 f.owner,
                 Wait::Reroll {
                     min,
-                    max: available.min(*max),
+                    max: available.min(max),
                     faces: Vec::new(),
                     roll: None,
                 },
@@ -335,6 +377,27 @@ pub fn only_bonus_weapon(state: &GameState, ship: ObjectId) -> Option<crate::rul
     weapons.next().is_none().then_some(weapon)
 }
 
+/// Tylko własny dodatkowy strzał tej samej karty może zastąpić koszt broni.
+/// Podczas deklaracji nie ma jeszcze numeru ataku. Przy modyfikacjach trzeba
+/// rozpoznać ten sam atak także pod ramką innego programu, np. Munitions Failsafe.
+pub(crate) fn prepaid(
+    state: &GameState,
+    ship: ObjectId,
+    weapon: crate::rules::Weapon,
+    seq: Option<u64>,
+) -> bool {
+    let crate::rules::Weapon::Card { card } = weapon else {
+        return false;
+    };
+    state.abilities.runs.iter().any(|f| {
+        f.src.ship == ship
+            && f.src.card == crate::signal::CardSlot::Upgrade(card)
+            && matches!(&f.wait, Some((_, Wait::Attack {
+                ship: id, weapon: WeaponSel::ThisCard, fresh: Fresh::Prepaid, started, ..
+            })) if *id == ship && *started == seq)
+    })
+}
+
 /// `Engage` z uprawnienia przebiegu (`Wait::Attack`): broń, cel, łuk i `fresh` zgodne z kartą
 /// (krok P.13.3). `None` = zgodne; inaczej powód odmowy.
 pub(crate) fn bonus_mismatch(
@@ -394,7 +457,7 @@ fn check_bonus(
         return Some(AbilityDeny::BadTarget);
     }
     match fresh {
-        Fresh::No | Fresh::ConsumeTurretArc => None,
+        Fresh::No | Fresh::ConsumeTurretArc | Fresh::Prepaid => None,
         Fresh::RepeatWeapon => s
             .attacks_round
             .last()

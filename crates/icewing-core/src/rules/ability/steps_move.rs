@@ -62,12 +62,47 @@ fn template_cost(
 /// Wariant już dostępnej akcji dopalacza lub beczki. Sprawdzamy wyłącznie
 /// uprawnienie do szablonu i koszt próby, bez obliczania końcowej pozycji.
 pub fn action_template_allowed(state: &GameState, id: ObjectId, mv: ActionMove) -> bool {
+    template_allowed(state, id, mv, None)
+}
+
+fn template_allowed(
+    state: &GameState,
+    id: ObjectId,
+    mv: ActionMove,
+    color: Option<Difficulty>,
+) -> bool {
     state
         .ship(id)
         .is_some_and(|s| crate::geometry::allows_partial(mv, s.size).is_ok())
         && standard_template(state, id, mv)
-        && check_template(state, id, mv).is_ok()
+        && check_template(state, id, mv, color).is_ok()
         && template_cost(state, id, mv, true).is_ok()
+}
+
+pub fn action_template_for_color(
+    state: &GameState,
+    id: ObjectId,
+    mv: ActionMove,
+    color: Difficulty,
+) -> bool {
+    template_allowed(state, id, mv, Some(color))
+}
+
+pub(super) fn red_turn(state: &GameState, id: ObjectId, mv: ActionMove) -> bool {
+    matches!(
+        mv,
+        ActionMove::ViperTurnRoll { .. }
+            | ActionMove::Boost {
+                bearing: Bearing::Turn,
+                speed: 1,
+                ..
+            }
+    ) && state.ship(id).is_some_and(|s| {
+        hooks::last(state, id, s, |h| {
+            (*h == Hook::RedTurnTemplate).then_some(())
+        })
+        .is_some()
+    })
 }
 
 /// Wybór łuku jest deklaracją użycia opcjonalnego efektu. Koszt dotyczy
@@ -119,7 +154,12 @@ pub(crate) fn check_template(
     state: &GameState,
     id: ObjectId,
     mv: ActionMove,
+    color: Option<Difficulty>,
 ) -> Result<(), RuleError> {
+    let reckless = color.is_none_or(|d| d == Difficulty::Red) && red_turn(state, id, mv);
+    if matches!(mv, ActionMove::ViperTurnRoll { .. }) && !reckless {
+        return Err(RuleError::NotGranted { ship: id });
+    }
     if matches!(
         mv,
         ActionMove::Boost {
@@ -127,14 +167,16 @@ pub(crate) fn check_template(
             speed: 1,
             ..
         }
-    ) && state.ship(id).is_some_and(|s| {
-        s.card.is_some()
-            && hooks::last(state, id, s, |h| (*h == Hook::TurnBoost).then_some(())).is_none()
-    }) && !state
-        .abilities
-        .runs
-        .iter()
-        .any(|f| matches!(grant_filter(f, id), Some(ActionFilter::TurnBoost)))
+    ) && !reckless
+        && state.ship(id).is_some_and(|s| {
+            s.card.is_some()
+                && hooks::last(state, id, s, |h| (*h == Hook::TurnBoost).then_some(())).is_none()
+        })
+        && !state
+            .abilities
+            .runs
+            .iter()
+            .any(|f| matches!(grant_filter(f, id), Some(ActionFilter::TurnBoost)))
     {
         return Err(RuleError::NotGranted { ship: id });
     }
@@ -184,6 +226,7 @@ pub(crate) fn standard_template(state: &GameState, id: ObjectId, mv: ActionMove)
     match mv {
         ActionMove::BarrelRoll { length: 1, .. } => bank(state, id, true) != Some(Bank::Required),
         ActionMove::ViperRoll { length: 1, .. } => bank(state, id, true).is_some(),
+        ActionMove::ViperTurnRoll { .. } => red_turn(state, id, mv),
         // Dodatkowe wymagania skrętu i kart przyznających boost w check_template.
         ActionMove::Boost { speed: 1, .. } => true,
         _ => false,
@@ -529,6 +572,50 @@ pub(super) fn reposition(
     move_ship(state, fx, f, mv, kind == ActionKind::Cloak)
 }
 
+/// Ruch wraku rozstrzygamy jak manewr, także przy częściowym wykonaniu.
+/// Nie otwieramy kroku akcji i nie przejmujemy aktywacji innego statku.
+pub(super) fn destroyed_straight(state: &mut GameState, fx: &mut Effects, f: &Frame) -> Flow {
+    let id = f.src.ship;
+    if !state.ship(id).is_some_and(crate::rules::destroyed) {
+        return Flow::Abort;
+    }
+    let run = crate::rules::ManeuverRun {
+        maneuver: Maneuver::straight(1),
+        difficulty: Difficulty::White,
+        replaced: None,
+    };
+    let Ok((mut events, ops)) =
+        crate::reducer::execute_move(state, id, run.maneuver.into(), Some(run), false)
+    else {
+        return Flow::Abort;
+    };
+    fx.ops.extend(ops);
+    if state
+        .ship(id)
+        .is_some_and(|s| crate::rules::off_mat(s.pose, s.size))
+    {
+        fx.events.extend(events);
+        crate::reducer::remove_ship(state, id, true, &mut fx.events, &mut fx.ops);
+        return Flow::Finish;
+    }
+    super::super::obstacle_effects::enqueue(state, id, f.owner, &mut events);
+    fx.events.extend(events);
+    crate::rules::damage_after_maneuver(state, id, &run, fx);
+    Flow::Next
+}
+
+pub(super) fn straight_boost(state: &mut GameState, fx: &mut Effects, f: &Frame) -> Flow {
+    let mv = ActionMove::Boost {
+        speed: 1,
+        bearing: Bearing::Straight,
+        direction: None,
+    };
+    match move_ship(state, fx, f, mv, false) {
+        Ok(()) => Flow::Next,
+        Err(_) => Flow::Abort,
+    }
+}
+
 fn move_ship(
     state: &mut GameState,
     fx: &mut Effects,
@@ -539,8 +626,10 @@ fn move_ship(
     let id = f.src.ship;
     let (events, ops) = crate::reducer::execute_move(state, id, mv.into(), None, false)?;
     if decloak {
-        // Sensor Scramblers: nieudana próba też usuwa maskowanie.
-        if !events.iter().any(|e| matches!(e, Event::Decloaked { .. }))
+        // Sensor Scramblers i Cloaking Device wymuszają utratę maskowania.
+        // Dobrowolna próba w fazie systemowej podlega zwykłym zasadom RR.
+        if state.phase != Phase::System
+            && !events.iter().any(|e| matches!(e, Event::Decloaked { .. }))
             && let Some(s) = state.ships.get_mut(&id)
         {
             super::super::tokens::lose(s, id, Token::Cloak, fx);
@@ -607,8 +696,9 @@ fn dial_choices(env: &super::eval::Env, step: &Step) -> Option<(ObjectId, Vec<Ma
         .get(&id)
         .filter(|dial| !dial.executed)?
         .revealed?;
-    let card = env.st.ship(id)?.card.as_ref()?;
-    let difficulty = |m| super::super::maneuver_difficulty(env.st, id, m);
+    let ship = env.st.ship(id)?;
+    let card = ship.card.as_ref()?;
+    let difficulty = |m| super::super::maneuver::printed_difficulty(ship, m);
     let mut list = Vec::new();
     for m in card.dial.iter().map(|d| d.maneuver) {
         if matches!(step, Step::FasterBasic(_))
@@ -623,9 +713,7 @@ fn dial_choices(env: &super::eval::Env, step: &Step) -> Option<(ObjectId, Vec<Ma
             && (!speed || old.speed == m.speed)
             && (!color || difficulty(m) == difficulty(old))
             && (!change_speed
-                || (m.speed.abs_diff(old.speed) == 1
-                    && m.direction == old.direction
-                    && super::eval::bearing_key(m) == super::eval::bearing_key(old)))
+                || (m.speed.abs_diff(old.speed) == 1 && super::eval::same_bearing(m, old)))
             && !list.contains(&m)
         {
             list.push(m);

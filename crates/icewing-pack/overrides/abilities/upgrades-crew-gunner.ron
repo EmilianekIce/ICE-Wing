@@ -5,12 +5,43 @@
 // karty. Plik stały: fale P.14 dopisują wpisy, ale go nie tworzą ani nie przemianowują.
 (
     upgrades: {
+        // After defending, if the attack hit, you may gain 1 deplete token to perform
+        // a bonus primary attack targeting the attacker.
+        "airencracken-battleoverendor": Program((abilities: [(
+            label: "Gain deplete to fire back", when: Event(Defended, This),
+            cond: Attack(hit: Some(true)),
+            steps: [Gain(This, Deplete, N(1)), BonusAttack(who: This, weapon: Primary, target: Some(Attacker))],
+        )])),
+        // After you perform an [Evade] action, you may gain 1 focus token.
+        "chewbacca-battleofyavin": Program((abilities: [(
+            label: "Gain focus after evading", when: Event(ActionPerformed, This),
+            cond: EvAction(kind: Some(Evade)),
+            steps: [Gain(This, Focus, N(1))],
+        )])),
+        // After you repair a damage card, you may perform an action from your action bar.
+        "leebo-swz103": Program((abilities: [(
+            label: "Act after repairing damage", when: Event(DamageRepaired, This),
+            steps: [GrantAction(who: This, filter: OnBarOf(This))],
+        )])),
+        // While you perform an attack, you may spend a lock belonging to a friendly Plo Koon
+        // ship or ship with the Born for This ability that is on the defender to reroll any
+        // number of attack dice.
+        "wolfpack-siegeofcoruscant": Program((abilities: [(
+            label: "Spend a friendly lock to reroll", when: Window(ModifyAttackDice),
+            cond: Is(This, Attacker),
+            targets: [(side: Friendly, cond: All([
+                HasLock(who: Each, on: Defender),
+                Any([CardName(Each, "Plo Koon"), HasShipAbility(Each, "Born for This")]),
+            ]))],
+            cost: [TokenOf(Target(0), LockOn(Defender), 1)],
+            steps: [DiceReroll(max: N(127))],
+        )])),
         // While you perform the [Lock] action, you can only choose an object in your [Front Arc] or [Rear Arc]. While you perform a primary attack, if the defender is in your [Front Arc] or [Rear Arc], you may remove 1 orange or red token from the defender to roll 1 additional die, to a maximum of 4.
         "garsaxon-gunner": Program((
             passives: [(hook: AxialLock)],
             abilities: [(
                 label: "Remove a red or orange token for an extra die", when: Window(BeforeAttackRoll),
-                cond: All([Is(This, Attacker), Attack(weapon: Primary), AttackPoolAtMost(3), HasRedOrOrange(Defender),
+                cond: All([Is(This, Attacker), Attack(weapon: Primary, range: Some((1, 5))), AttackPoolAtMost(3), HasRedOrOrange(Defender),
                     InArc(of: This, target: Defender, arc: AnyOf([Front, Rear]))]),
                 steps: [RemoveRedOrOrange(Defender), AddAttackDieUpTo(4)],
             )],
@@ -247,7 +278,7 @@
             cond: InArc(of: This, target: EvOther, arc: Firing),
             cost: [Charge(1)],
             steps: [
-                If(HasToken(EvOther, Color(Green), Ge, 1), [
+                If(Removable(EvOther, Color(Green)), [
                     ChooseBy(EvOther, [
                         (label: "Remove a green token", steps: [Remove(EvOther, Color(Green), N(1))]),
                         (label: "Let Dengar roll", steps: [
@@ -645,7 +676,7 @@
         "gonky-specialoperatives": Program((abilities: [(
             label: "Recover shield",
             when: Event(ActionPerformed, This),
-            cond: All([EvAction(kind: Some(Reinforce)), Counter(This, Shield, Eq, N(0))]),
+            cond: All([EvAction(kind: Some(Reinforce)), Counter(This, Shield, Eq, N(0)), BelowCapacity(This, Shield)]),
             cost: [Charge(2)],
             steps: [Gain(This, Strain, N(1)), Recover(This, Shield, N(1))],
         )])),
@@ -821,6 +852,7 @@
         "maul": Program((abilities: [(
             label: "Stress to recover Force",
             when: Event(DamageSuffered, This),
+            cond: BelowCapacity(This, Force),
             steps: [Gain(This, Stress, N(1)), Recover(This, Force, N(1))],
         )])),
         // While another friendly ship defends or performs an attack, you may spend 1 [Force] to modify 1 of its
@@ -1089,14 +1121,14 @@
             (
                 label: "Restore Force after maneuver",
                 when: Event(ManeuverExecuted, Friendly((other: true, range: Some((0, 2))))),
-                cond: Maneuver(color: Some(Purple), full: true),
+                cond: All([Maneuver(color: Some(Purple), full: true), BelowCapacity(Ev, Force)]),
                 cost: [Force(1)],
                 steps: [Recover(Ev, Force, N(1))],
             ),
             (
                 label: "Restore Force after action",
                 when: Event(ActionPerformed, Friendly((other: true, range: Some((0, 2))))),
-                cond: EvAction(color: Some(Purple)),
+                cond: All([EvAction(color: Some(Purple)), BelowCapacity(Ev, Force)]),
                 cost: [Force(1)],
                 steps: [Recover(Ev, Force, N(1))],
             ),
@@ -1164,6 +1196,7 @@
             (
                 label: "Use charge to restore shield",
                 when: Action(White),
+                cond: BelowCapacity(This, Shield),
                 cost: [Charge(1)],
                 steps: [Recover(This, Shield, N(1))],
             ),
@@ -1276,7 +1309,7 @@
         "r2d2-crew": Program((abilities: [(
             label: "Roll to recover shield",
             when: Phase(End, During),
-            cond: All([Damaged(This), Counter(This, Shield, Eq, N(0))]),
+            cond: All([Damaged(This), Counter(This, Shield, Eq, N(0)), BelowCapacity(This, Shield)]),
             steps: [Roll(color: Red, count: N(1)), Recover(This, Shield, N(1)),
             If(Rolled(Hit, Ge, 1), [Expose(who: This, n: N(1))], [])],
         )])),

@@ -115,7 +115,6 @@ fn apply_upgrade_stats(card: &mut ShipCard, u: &Upgrade) {
         };
         match target {
             "hull" => card.hull = clamp_u16(i32::from(card.hull) + amount),
-            "shields" => card.shields = clamp_u16(i32::from(card.shields) + amount),
             "agility" => card.agility = clamp_u8(i32::from(card.agility) + amount),
             // Wartość ataku w łuku (np. Delta-7B: +1 w łuku przednim; Moldy Crow: nowy łuk
             // przedni 3), liczona do kości ataku w rdzeniu (etap 11).
@@ -165,14 +164,20 @@ pub fn import(
 ) -> Result<(SquadList, Resolved), XwsError> {
     let list = xws::parse(text)?;
     let catalog = PackCatalog::new(data, set);
-    let mut resolved = xws::resolve(&list, &catalog)?;
+    let mut resolved = resolve(&list, &catalog)?;
     if let Some(points) = catalog.points.filter(|p| p.id == crate::overlay::XWA_SET) {
         standard::check(data, points, &list, &resolved.squad, &mut resolved.warnings);
     }
-    let (extras, warning) = extras_for(&resolved.squad, data);
+    Ok((list, resolved))
+}
+
+fn resolve(list: &SquadList, catalog: &PackCatalog<'_>) -> Result<Resolved, XwsError> {
+    let mut resolved = xws::resolve(list, catalog)?;
+    standard::filter_razor_crest(catalog.data, &mut resolved.squad);
+    let (extras, warning) = extras_for(&resolved.squad, catalog.data);
     resolved.squad.extras = extras;
     resolved.warnings.extend(warning);
-    Ok((list, resolved))
+    Ok(resolved)
 }
 
 /// Odtwarza karty z kluczy XWS na wersji efektywnej uzgodnionej przez graczy.
@@ -224,11 +229,7 @@ pub fn matches_pack(squad: &Squad, data: &PackData) -> bool {
             })
             .collect(),
     };
-    let Ok(mut expected) = xws::resolve(&list, &catalog) else {
-        return false;
-    };
-    expected.squad.extras = extras_for(&expected.squad, data).0;
-    expected.squad == *squad
+    resolve(&list, &catalog).is_ok_and(|expected| expected.squad == *squad)
 }
 
 /// Karty stanu i urządzenia, do których odwołują się programy eskadry (Condition, Drop, Launch),
@@ -567,9 +568,46 @@ fn canonicalize(s: &str) -> String {
         .collect()
 }
 
+fn shield_change(u: &Upgrade) -> i64 {
+    u.sides
+        .first()
+        .into_iter()
+        .flat_map(|s| &s.grants)
+        .filter(|g| {
+            g.kind == "stat" && matches!(&g.value, crate::GrantValue::Name(s) if s == "shields")
+        })
+        .map(|g| i64::from(g.amount.unwrap_or(1)))
+        .sum()
+}
+
+/// Nie obcinamy ujemnych wyników cząstkowych. Przy zerowej liczbie tarcz
+/// Angled Deflectors i Shield Upgrade znoszą się w obu kolejnościach.
+fn shield_value<'a>(
+    pilot: &Pilot,
+    chassis: &crate::Ship,
+    cards: impl Iterator<Item = &'a Upgrade>,
+) -> i64 {
+    let base = pilot
+        .stats
+        .as_ref()
+        .map_or(chassis.shields, |stats| stat(stats, "shields").unwrap_or(0));
+    i64::from(base) + cards.map(shield_change).sum::<i64>()
+}
+
 impl PackCatalog<'_> {
     fn apply_upgrade(&self, card: &mut ShipCard, u: &Upgrade) {
         apply_upgrade_stats(card, u);
+        if shield_change(u) != 0
+            && let Some(pilot) = self.data.pilot(&card.pilot.xws)
+            && let Some(chassis) = self.data.ship(&card.ship.xws)
+        {
+            let cards = card
+                .upgrades
+                .iter()
+                .filter_map(|equipped| self.data.upgrade(&equipped.card.xws))
+                .chain(std::iter::once(u));
+            card.shields = shield_value(pilot, chassis, cards).clamp(0, i64::from(u16::MAX)) as u16;
+        }
         // Konfiguracje ze zdolnością zastępczą wyłączają dotychczasową nawet
         // wtedy, gdy nowa wymaga obsługi ręcznej (np. Vectored Cannons).
         if let Some(sa) = u.sides.first().and_then(|side| side.ship_ability.as_ref()) {

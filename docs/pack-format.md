@@ -349,9 +349,12 @@ przez `check-pack` (przez `to_files`).
 - `icewing-pack check-abilities [pack] [--list]`: raport pokrycia (karty z tekstem zdolności po sekcjach: zautomatyzowane =
   program albo `Same` z przypadkiem w `cases\`, program bez przypadku, `None`, `manual` = bez wpisu, `manual XWA`,
   programy z `Special`), wpisy bez karty w danych, przypadki bez wpisu i nazwy z programów, których nie ma w danych
-  (`CardName`, `ShipType`, `HasShipAbility`, `HasCondition`, `HasUpgrade`, `Step::Condition`). Karty z danych
-  efektywnych, wpisy ze źródeł w repo; ostrzega, gdy `ability_specs.json` paczki różni się od źródeł. Kod wyjścia 1, gdy
-  jest choć jedna karta XWA `manual` albo nieznana nazwa (bramka wydania).
+  (`CardName`, `ShipType`, `HasShipAbility`, `HasCondition`, `HasUpgrade`, `Step::Condition`).
+  Raport uwzględnia wyposażenie stałe pilotów XWA, również bez ceny własnej i bez wpisu w `rulesets`.
+  Najpierw sprawdza listę pilota, potem listę w punktach. Rozpoznaje aliasy tak jak import XWS.
+  Kontrola zwraca kod 1, gdy programu XWA brakuje, nie ma próby programu, brakuje wbudowanego
+  ulepszenia, nazwa jest nieznana albo `ability_specs.json` w paczce jest nieobecny lub różny od
+  źródeł. Aktualne wpisy trzeba włączyć do paczki przez `build-data` przed kontrolą.
 
 ## Broń specjalna i wieżyczka z tekstu kart (krok 12b.4)
 

@@ -805,6 +805,80 @@ mod tests {
     }
 
     #[test]
+    fn defense_card_reroll_uses_one_chosen_die_and_waits_for_confirmation() {
+        use icewing_core::rules::ability::{AbilityRef, Frame, Wait};
+        use icewing_core::signal::CardSlot;
+        use icewing_core::state::{DieColor, RollResult};
+
+        let mut st = attack();
+        let me = PlayerId::Guest;
+        let a = st.attack.as_mut().unwrap();
+        a.attack_roll = Some(1);
+        a.defense_roll = Some(2);
+        a.step = DefenderModifiesDefense;
+        st.roll_results.insert(
+            2,
+            RollResult {
+                owner: me,
+                outcome: RollOutcome::Dice {
+                    color: DieColor::Green,
+                    faces: vec![DieFace::Evade, DieFace::Blank],
+                },
+            },
+        );
+        let card = CardSlot::Upgrade(1);
+        let wait = |roll| Wait::Reroll {
+            min: 0,
+            max: 1,
+            faces: vec![],
+            roll,
+        };
+        st.abilities.runs.push(Frame {
+            src: AbilityRef {
+                ship: 2,
+                card,
+                ability: 0,
+            },
+            owner: me,
+            root: true,
+            mode: Default::default(),
+            ctx: Default::default(),
+            targets: vec![],
+            started: true,
+            cost: vec![],
+            steps: vec![],
+            pc: 0,
+            each: vec![],
+            wait: Some((me, wait(None))),
+        });
+        assert!(may_select(&st, me, 2));
+        assert!(!may_select(&st, me, 1));
+        assert!(!may_select(&st, PlayerId::Host, 2));
+        let mut pick = Selection::default();
+        pick.sync(&st);
+        assert!(super::super::ability::reroll(&st, me, &pick.dice).is_err());
+        pick.toggle(0);
+        pick.sync(&st);
+        pick.toggle(1);
+        assert_eq!(pick.dice, [0, 1]);
+        assert!(super::super::ability::reroll(&st, me, &pick.dice).is_err());
+        pick.toggle(0);
+        assert_eq!(pick.dice, [1]);
+        assert_eq!(
+            super::super::ability::reroll(&st, me, &pick.dice).unwrap(),
+            RollSpec::ModReroll {
+                source: ModSource::Card { card, ability: 0 },
+                dice: vec![1],
+            }
+        );
+        pick.toggle(1);
+        assert!(pick.dice.is_empty());
+        st.abilities.runs.last_mut().unwrap().wait = Some((me, wait(Some(3))));
+        assert!(!may_select(&st, me, 2));
+        assert!(super::super::ability::reroll(&st, me, &[1]).is_err());
+    }
+
+    #[test]
     fn individual_dice_can_be_selected_in_any_order_and_deselected() {
         let mut pick = Selection::default();
         for die in [3, 0, 2, 1, 2] {

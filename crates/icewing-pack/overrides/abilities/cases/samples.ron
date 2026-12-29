@@ -43,6 +43,17 @@
     // R2 Astromech: After you reveal your dial, you may spend 1 [Charge] and gain 1 disarm
     // token to recover 1 shield.
     "upgrades.r2astromech": [(
+        name: "R2 cannot spend a charge and disarm a ship with full shields",
+        ships: [
+            (owner: Host, at: (0, 0), shields: 2,
+             upgrades: [(key: "upgrades.r2astromech", slot: "Astromech", charges: 2)]),
+        ],
+        steps: [
+            Reveal(1, (bearing: Straight, speed: 2, direction: None, extra: None)),
+            Deny(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0), Condition),
+        ],
+        expect: [Tokens(1, Disarm, 0), Counter(1, Shields, 2), Counter(1, UpgradeCharges(0), 2), Waiting(None)],
+    ), (
         name: "r2: shield after reveal",
         ships: [
             (owner: Host, at: (0, 0), shields: 2,
@@ -253,6 +264,7 @@
                 (owner: Guest, at: (0, 300)),
             ],
             steps: [
+                Deny(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0), Condition),
                 Do(Host, SetCounter(ship: 1, counter: Charges, value: 0)),
                 Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
                 Fail(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
@@ -322,6 +334,38 @@
             Do(Guest, AbilityInput(input: Done)),
         ],
         expect: [Tokens(2, Focus, 1), Tokens(1, Calculate, 1), Tokens(3, Focus, 0), Waiting(None)],
+    ), (
+        name: "Hondo can select himself first and lend the second action to an enemy",
+        ships: [
+            (owner: Host, at: (0, 0), pilot: Some("pilots.hondoohnaka"),
+             bar: Some([(kind: Standard(Focus), color: White)])),
+            (owner: Host, at: (80, 0)),
+            (owner: Guest, at: (0, 180)),
+        ],
+        steps: [
+            Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            Do(Host, AbilityInput(input: Ships([1]))),
+            Deny(Host, AbilityInput(input: Ships([2])), BadTarget),
+            Do(Host, AbilityInput(input: Ships([3]))),
+            Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+            Do(Guest, PerformAction(ship: 3, action: Focus, difficulty: White)),
+        ],
+        expect: [Tokens(1, Focus, 1), Tokens(1, Calculate, 1), Tokens(3, Focus, 1), Waiting(None)],
+    ), (
+        name: "Hondo can act second after the enemy declines",
+        ships: [
+            (owner: Host, at: (0, 0), pilot: Some("pilots.hondoohnaka"),
+             bar: Some([(kind: Standard(Focus), color: White)])),
+            (owner: Guest, at: (0, 180)),
+        ],
+        steps: [
+            Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            Do(Host, AbilityInput(input: Ships([2]))),
+            Do(Host, AbilityInput(input: Ships([1]))),
+            Do(Guest, AbilityInput(input: Done)),
+            Do(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+        ],
+        expect: [Tokens(1, Focus, 1), Tokens(1, Calculate, 1), Tokens(2, Focus, 0), Waiting(None)],
     )],
 
     // Hondo Ohnaka (załoga): koordynacja jednego, zagłuszenie drugiego z dwóch przyjaznych sobie.
@@ -344,24 +388,42 @@
     // Feedback Array: Before you engage, you may gain 1 ion token and 1 disarm token. If you do,
     // each ship at range 0 suffers 1 [Hit] damage. (Obrażenia: rzut właściciela statku.)
     "upgrades.feedbackarray": [(
-        name: "feedback: damage at range 0 by owner's roll",
+        name: "Feedback Array hits its carrier and the touching ship, each rolled by its owner",
         ships: [
             (owner: Host, at: (0, 0), initiative: 4, upgrades: [(key: "upgrades.feedbackarray")]),
             (owner: Guest, at: (0, 40), initiative: 2),
+            (owner: Guest, at: (100, 0), initiative: 2),
         ],
         phase: Some(Engagement),
         steps: [
             Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Roll(Host, Damage(ship: 1, hits: 1, crits: 0)),
             Deny(Host, AbilityInput(input: Done), NotYourInput),
             Fail(Guest, RollCommit(spec: Ability(color: Red, count: 1), commit: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))),
             Roll(Guest, Damage(ship: 2, hits: 1, crits: 0)),
         ],
-        expect: [Tokens(1, Ion, 1), Tokens(1, Disarm, 1), Counter(2, Hull, 2), Waiting(None)],
+        expect: [Tokens(1, Ion, 1), Tokens(1, Disarm, 1), Counter(1, Hull, 2), Counter(2, Hull, 2), Counter(3, Hull, 3), Waiting(None)],
     )],
 
     // Darth Vader (załoga): statek w łuku strzelającym 0-2 traci zielony żeton albo cierpi 1
     // obrażenie (wybiera jego właściciel; bez zielonego bez okna).
     "upgrades.darthvader": [(
+        name: "Vader removes Garven's token without triggering a focus spend",
+        ships: [
+            (owner: Host, at: (0, 0), force: 1, upgrades: [(key: "upgrades.darthvader")]),
+            (owner: Guest, at: (0, 140), pilot: Some("pilots.garvendreis-t65xwing"), tokens: [Focus, Evade]),
+            (owner: Guest, at: (90, 140)),
+        ],
+        phase: Some(Engagement),
+        steps: [
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+            Do(Host, AbilityInput(input: Ships([2]))),
+            Do(Guest, AbilityInput(input: Option(0))),
+            Do(Guest, AbilityInput(input: Token(Focus))),
+            Deny(Guest, UseCardAbility(ship: 2, card: Pilot, ability: 0), NotNow),
+        ],
+        expect: [Counter(2, Hull, 3), Tokens(2, Focus, 0), Tokens(2, Evade, 1), Counter(1, Force, 0), Waiting(None)],
+    ), (
         name: "vader crew: force choke",
         ships: [
             (owner: Host, at: (0, 0), force: 1, upgrades: [(key: "upgrades.darthvader")]),

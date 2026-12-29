@@ -208,6 +208,21 @@ pub(crate) fn before_declare(
     Ok(())
 }
 
+/// The Child usuwa symbole odnowienia Mocy również na potrzeby innych kart.
+pub(crate) fn force_recovery(st: &GameState, id: ObjectId, ship: &Ship) -> i8 {
+    let n = ship.card.as_ref().map_or(0, |card| card.force_recover);
+    if n > 0
+        && last(st, id, ship, |h| {
+            (*h == Hook::NoRecurringForce).then_some(())
+        })
+        .is_some()
+    {
+        0
+    } else {
+        n
+    }
+}
+
 /// Faktyczna liczba punktów dostępna do wydania, także w akcji fioletowej.
 pub(crate) fn spendable_force(st: &GameState, id: ObjectId, ship: &Ship) -> u16 {
     if last(st, id, ship, |h| (*h == Hook::NoForce).then_some(())).is_some() {

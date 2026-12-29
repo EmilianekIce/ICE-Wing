@@ -775,6 +775,23 @@
             Fail(Host, UseCardAbility(ship: 1, card: Pilot, ability: 3)),
         ],
         expect: [Devices([(ProtonBomb, 1, 0)]), DevicePosition(0, -50500, -55000), Counter(1, UpgradeCharges(0), 1)],
+    ), (
+        name: "Sol Sixxa only replaces a one straight, including on the second Thermal Detonator",
+        ships: [(owner: Host, at: (0, 0), pilot: Some("pilots.solsixxa"), upgrades: [
+            (key: "upgrades.thermaldetonators", slot: "Device", charges: 4),
+        ])],
+        phase: Some(System),
+        steps: [
+            Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            Fail(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 1)),
+            Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
+            Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 4)),
+            Fail(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 2)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 3)),
+            Do(Host, ResolveDevice(target: 1)),
+        ],
+        expect: [Devices([(ThermalDetonator, 1, 0), (ThermalDetonator, 1, 0)]),
+            DevicePosition(0, 0, -115500), DevicePosition(1, 34392, -87529), Counter(1, UpgradeCharges(0), 2)],
     )],
     "pilots.emonazzameen": [(
         name: "emonazzameen applies only to its own ship and cannot add a second drop",
@@ -789,6 +806,20 @@
             Fail(Host, UseCardAbility(ship: 1, card: Pilot, ability: 0)),
         ],
         expect: [Devices([(ProtonBomb, 1, 0)]), DevicePosition(0, 105500, -110000), Counter(1, UpgradeCharges(0), 1)],
+    ), (
+        name: "Emon can replace the second Thermal Detonator template when the first is a two straight",
+        ships: [(owner: Host, at: (0, 0), pilot: Some("pilots.emonazzameen"), upgrades: [
+            (key: "upgrades.thermaldetonators", slot: "Device", charges: 4),
+        ])],
+        phase: Some(System),
+        steps: [
+            Do(Host, UseCardAbility(ship: 1, card: Pilot, ability: 3)),
+            Fail(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 2)),
+            Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 3)),
+            Do(Host, ResolveDevice(target: 1)),
+        ],
+        expect: [Devices([(ThermalDetonator, 1, 0), (ThermalDetonator, 1, 0)]),
+            DevicePosition(0, 0, -115500), DevicePosition(1, 105500, -110000), Counter(1, UpgradeCharges(0), 2)],
     )],
     "pilots.laetinashera": [
         (

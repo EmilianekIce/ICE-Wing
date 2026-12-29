@@ -1293,7 +1293,7 @@ fn overlay_upgrades(
             set_text(&mut side.ability, ability);
             set_text(&mut side.text, flavor);
             merge_charges(&mut side.charges, yu.charge, yu.recurring);
-            merge_force(&mut side.force, yu.force, None);
+            merge_force(&mut side.force, yu.force, yu.force_recurring);
             if let Some(a) = yu.attack {
                 if side.attack.is_none()
                     && let Some(arc) = &yu.attack_arc
