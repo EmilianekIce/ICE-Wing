@@ -434,3 +434,59 @@ fn xwa_salvage_scoring_counts_carriers_and_rewards_the_majority() {
         verify(&g);
     }
 }
+
+#[test]
+fn xwa_salvage_drop_precedes_a_wingmans_before_removal_window() {
+    use crate::action::AbilityInput;
+    let mut g = markers(Scenario::Salvage);
+    let mut wingman = card(2);
+    wingman.program = ron::from_str(
+        r#"(abilities: [(
+        label: "Wingman", when: Event(BeforeRemoval, Friendly((range: Some((0,3))))),
+        steps: [Gain(This, Focus, N(1))])])"#,
+    )
+    .unwrap();
+    g.squad_of(HOST, vec![card(1), wingman]);
+    g.squad(GUEST, &[3]);
+    g.place(1, Pose::new(0, -150_000, 0));
+    g.place(2, Pose::new(100_000, -150_000, 0));
+    g.place(3, Pose::new(60_000, 360_000, 180_000));
+    g.ok(
+        HOST,
+        Action::SetPhase {
+            phase: Phase::Activation,
+            round: 2,
+        },
+    );
+    for ship in 1..=3 {
+        g.dial(ship, Maneuver::straight(1));
+    }
+    g.activate(1);
+    g.ok(HOST, TOW);
+    g.fair_roll(
+        HOST,
+        RollSpec::Damage {
+            ship: 1,
+            hits: 3,
+            crits: 0,
+        },
+    );
+    let decline = Action::AbilityInput {
+        input: AbilityInput::Done,
+    };
+    let drop = drop_at(100_000, -70_000);
+    assert_eq!(g.s.mission.dropping().unwrap().0, GUEST);
+    assert_eq!(rules::tel::pending(&g.s), None);
+    assert_eq!(g.rule(HOST, decline.clone()), RuleError::PlaceCache);
+    let waiting = g.s.clone();
+    g.ok(GUEST, drop.clone());
+    assert_eq!(rules::tel::pending(&g.s), Some(1));
+    verify(&g);
+    assert!(g.undo(GUEST));
+    assert_eq!(norm(&g.s), norm(&waiting));
+    g.ok(GUEST, drop);
+    g.ok(HOST, decline);
+    assert!(g.s.ship(1).is_none());
+    assert!(g.s.mission.on_table(0));
+    verify(&g);
+}

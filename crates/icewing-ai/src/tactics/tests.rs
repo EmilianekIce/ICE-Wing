@@ -1,4 +1,5 @@
 use super::*;
+mod combos;
 use crate::flight::tests::squad;
 use icewing_core::{
     ability::{AbilitySpec, Ev, Num, Res, ShipRef, Step, Subject, When, Window},
@@ -25,6 +26,305 @@ fn battle(foes: &[Pose]) -> GameState {
     st.first_player = Some(ME);
     st.round = 2;
     st
+}
+
+fn shot(ship: ObjectId, target: ObjectId) -> Option<Decision> {
+    Some(Decision::Play(Action::Engage {
+        ship,
+        target,
+        weapon: Weapon::default(),
+    }))
+}
+
+#[test]
+fn master_fires_the_less_flexible_wingman_first_at_equal_initiative() {
+    let mut st = battle(&[
+        Pose::new(-90_000, 175_000, 0),
+        Pose::new(90_000, 175_000, 0),
+    ]);
+    let mut ally = st.ships[&1].clone();
+    ally.pose = Pose::new(200_000, 10_000, 0);
+    st.ships.insert(4, ally);
+    st.next_id = 5;
+    assert_eq!(engage_order(&st, ME, Level::Master), shot(4, 3));
+    assert_eq!(engage_order(&st, FOE, Level::Master), None);
+}
+
+#[test]
+fn master_leaves_an_already_covered_kill_for_the_next_shooter() {
+    let mut st = battle(&[
+        Pose::new(-90_000, 175_000, 0),
+        Pose::new(90_000, 175_000, 0),
+    ]);
+    for id in [2, 3] {
+        st.ships
+            .get_mut(&id)
+            .unwrap()
+            .counters
+            .insert(Counter::Hull, 1);
+    }
+    let mut ally = st.ships[&1].clone();
+    ally.pose = Pose::new(-200_000, 10_000, 0);
+    ally.card.as_mut().unwrap().initiative = 2;
+    st.ships.insert(4, ally);
+    st.next_id = 5;
+    assert_eq!(engage_order(&st, ME, Level::Master), shot(1, 3));
+    st.ships.get_mut(&4).unwrap().pose.x *= -1;
+    assert_eq!(engage_order(&st, ME, Level::Master), shot(1, 2));
+}
+
+#[test]
+fn master_values_a_real_return_shot_before_lower_initiative() {
+    let mut st = battle(&[
+        Pose::new(-90_000, 175_000, 0),
+        Pose::new(90_000, 175_000, 180_000),
+    ]);
+    for id in [2, 3] {
+        let s = st.ships.get_mut(&id).unwrap();
+        s.counters.insert(Counter::Hull, 1);
+        s.card.as_mut().unwrap().initiative = 2;
+    }
+    assert_eq!(engage(&st, ME, 1, Level::Master), shot(1, 3));
+    st.ships
+        .get_mut(&3)
+        .unwrap()
+        .card
+        .as_mut()
+        .unwrap()
+        .initiative = 3;
+    assert_eq!(engage(&st, ME, 1, Level::Master), shot(1, 2));
+}
+
+#[test]
+fn master_will_play_for_half_points_to_take_the_lead_on_the_last_round() {
+    let mut st = battle(&[
+        Pose::new(-40_000, 120_000, 0),
+        Pose::new(40_000, 170_000, 0),
+    ]);
+    st.round = mission::LAST_ROUND;
+    st.players[0].score = 40;
+    st.players[1].score = 46;
+    st.ships
+        .get_mut(&2)
+        .unwrap()
+        .counters
+        .insert(Counter::Hull, 1);
+    st.ships.get_mut(&3).unwrap().card.as_mut().unwrap().points = 16;
+    st.ships.get_mut(&1).unwrap().tokens.insert(Token::Focus, 1);
+    assert_eq!(engage(&st, ME, 1, Level::Master), shot(1, 3));
+}
+
+#[test]
+fn removing_the_only_opponent_in_chance_changes_both_awards() {
+    let mut setup = GameState::new(Default::default());
+    apply(
+        &mut setup,
+        ME,
+        &Action::SetScenario {
+            scenario: mission::Scenario::ChanceEngagement,
+        },
+    )
+    .unwrap();
+    let mut st = battle(&[Pose::new(0, 160_000, 0), Pose::new(0, 320_000, 0)]);
+    st.mission = setup.mission;
+    assert_eq!(actions::awards(&st, ME, None), [2, 2]);
+    assert_eq!(actions::awards(&st, ME, Some(2)), [4, 0]);
+    assert_eq!(actions::awards(&st, ME, Some(3)), [2, 2]);
+}
+
+#[test]
+fn master_takes_the_decisive_last_round_satellite_but_avoids_a_redundant_one() {
+    let mut setup = GameState::new(Default::default());
+    apply(
+        &mut setup,
+        ME,
+        &Action::SetScenario {
+            scenario: mission::Scenario::Scramble,
+        },
+    )
+    .unwrap();
+    setup.first_player = Some(ME);
+    for (player, y) in [(ME, 280_000), (FOE, -280_000)] {
+        apply(
+            &mut setup,
+            player,
+            &Action::PlaceSatellite {
+                center: rules::Point { x: 0, y },
+                heading: 0,
+            },
+        )
+        .unwrap();
+    }
+    let mut st = activate(Pose::new(0, 250_000, 0), &[ActionKind::Focus]);
+    st.round = mission::LAST_ROUND;
+    st.ships.get_mut(&2).unwrap().activated = true;
+    st.mission = setup.mission;
+    assert_eq!(
+        activate_action(&st, ME, 1, Level::Master),
+        Some(Decision::Play(Action::Scramble {
+            ship: 1,
+            satellite: 0
+        }))
+    );
+    let mut earlier = st.clone();
+    earlier.ships.get_mut(&1).unwrap().pose.y = 280_000;
+    apply(
+        &mut earlier,
+        ME,
+        &Action::Scramble {
+            ship: 1,
+            satellite: 1,
+        },
+    )
+    .unwrap();
+    st.mission = earlier.mission;
+    assert_eq!(actions::awards(&st, ME, None), [4, 0]);
+    assert_eq!(
+        activate_action(&st, ME, 1, Level::Master),
+        Some(Decision::Play(Action::PerformAction {
+            ship: 1,
+            action: ShipAction::Focus,
+            difficulty: Difficulty::White
+        }))
+    );
+}
+
+#[test]
+fn master_prefers_one_focus_to_spending_two_defensive_tokens() {
+    use DieFace::*;
+    let mut st = dice_window(
+        AttackStep::DefenderModifiesDefense,
+        vec![Hit, Hit, Blank],
+        vec![Blank, Focus, Focus],
+    );
+    let s = st.ships.get_mut(&2).unwrap();
+    s.tokens.insert(Token::Focus, 1);
+    s.tokens.insert(Token::Evade, 1);
+    let Some(Decision::Play(act)) = combat(&st, FOE, Level::Master) else {
+        panic!()
+    };
+    apply(&mut st, FOE, &act).unwrap();
+    assert!(!rules::outcome(&st).unwrap().hit);
+    assert_eq!(st.ships[&2].token_count(Token::Evade), 1);
+    assert_eq!(st.ships[&2].token_count(Token::Focus), 0);
+}
+
+#[test]
+fn master_keeps_a_lock_when_natural_defense_cannot_save_the_target() {
+    use DieFace::*;
+    let mut st = dice_window(
+        AttackStep::AttackerModifiesAttack,
+        vec![Hit, Crit, Blank],
+        vec![],
+    );
+    let s = st.ships.get_mut(&2).unwrap();
+    s.counters.insert(Counter::Hull, 1);
+    s.card.as_mut().unwrap().agility = 1;
+    let lock = Token::Lock { target: 2 };
+    st.ships.get_mut(&1).unwrap().tokens.insert(lock, 1);
+    assert_eq!(
+        combat(&st, ME, Level::Master),
+        Some(Decision::Play(Action::EndDiceStep))
+    );
+    st.ships.get_mut(&2).unwrap().card.as_mut().unwrap().agility = 2;
+    assert_eq!(
+        combat(&st, ME, Level::Master),
+        Some(Decision::Roll(RollSpec::ModReroll {
+            source: ModSource::Token(lock),
+            dice: vec![2]
+        }))
+    );
+}
+
+#[test]
+fn master_uses_a_free_multi_die_reroll_before_spending_the_lock() {
+    let mut st = dice_window(
+        AttackStep::AttackerModifiesAttack,
+        vec![DieFace::Blank; 3],
+        vec![],
+    );
+    let s = st.ships.get_mut(&1).unwrap();
+    s.tokens.insert(Token::Lock { target: 2 }, 1);
+    s.card
+        .as_mut()
+        .unwrap()
+        .program
+        .abilities
+        .push(pilot_ability(
+            When::Window(Window::ModifyAttackDice),
+            Step::DiceReroll {
+                max: Num::N(127),
+                faces: vec![],
+            },
+        ));
+    assert_eq!(
+        combat(&st, ME, Level::Master),
+        Some(Decision::Play(Action::UseCardAbility {
+            ship: 1,
+            card: CardSlot::Pilot,
+            ability: 0
+        }))
+    );
+}
+
+#[test]
+fn master_plans_a_linked_lock_and_rechecks_after_the_focus() {
+    let mut st = activate(
+        Pose::new(0, 250_000, 0),
+        &[ActionKind::Lock, ActionKind::Focus],
+    );
+    st.ships
+        .get_mut(&1)
+        .unwrap()
+        .card
+        .as_mut()
+        .unwrap()
+        .bar
+        .as_mut()
+        .unwrap()
+        .push(BarEntry {
+            kind: ActionKind::Lock.into(),
+            color: Difficulty::Red,
+            linked: true,
+        });
+    for (action, difficulty) in [
+        (ShipAction::Focus, Difficulty::White),
+        (ShipAction::Lock { target: 2 }, Difficulty::Red),
+    ] {
+        let intent = Action::PerformAction {
+            ship: 1,
+            action,
+            difficulty,
+        };
+        assert_eq!(
+            activate_action(&st, ME, 1, Level::Master),
+            Some(Decision::Play(intent.clone()))
+        );
+        apply(&mut st, ME, &intent).unwrap();
+    }
+    assert_eq!(st.ships[&1].token_count(Token::Stress), 1);
+}
+
+#[test]
+fn master_coordinates_a_wingman_that_can_actually_use_the_extra_action() {
+    let mut st = activate(
+        Pose::new(0, 250_000, 0),
+        &[ActionKind::Focus, ActionKind::Coordinate],
+    );
+    let mut ally = st.ships[&1].clone();
+    ally.pose.x = 70_000;
+    ally.tokens.insert(Token::Lock { target: 2 }, 1);
+    st.ships.get_mut(&1).unwrap().pose.heading = 180_000;
+    st.ships.insert(3, ally);
+    st.next_id = 4;
+    assert_eq!(
+        activate_action(&st, ME, 1, Level::Master),
+        Some(Decision::Play(Action::PerformAction {
+            ship: 1,
+            action: ShipAction::Coordinate { target: 3 },
+            difficulty: Difficulty::White
+        }))
+    );
 }
 
 fn dice_window(step: AttackStep, red: Vec<DieFace>, green: Vec<DieFace>) -> GameState {
@@ -633,4 +933,34 @@ fn protects_ally_and_absorbs_critical_hit_on_shield() {
             }))
         );
     }
+}
+
+#[test]
+fn master_intercepts_a_projected_target_until_it_has_actually_moved() {
+    let mut st = activate(
+        Pose::new(145_000, 75_000, 0),
+        &[ActionKind::Focus, ActionKind::BarrelRoll],
+    );
+    let outlook = crate::flight::Outlook {
+        lines: vec![vec![(2, icewing_core::geometry::Maneuver::straight(1))]],
+    };
+    let before = st.clone();
+    assert!(matches!(
+        planned_action(&st, ME, 1, &outlook),
+        Some(Decision::Play(Action::PerformAction {
+            action: ShipAction::Reposition(_),
+            ..
+        }))
+    ));
+    assert_eq!(before, st);
+    let enemy = st.ships.get_mut(&2).unwrap();
+    enemy.activated = true;
+    enemy.pose = Pose::new(0, 200_000, 0);
+    assert!(matches!(
+        planned_action(&st, ME, 1, &outlook),
+        Some(Decision::Play(Action::PerformAction {
+            action: ShipAction::Focus,
+            ..
+        }))
+    ));
 }

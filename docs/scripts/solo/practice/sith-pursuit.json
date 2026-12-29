@@ -1,0 +1,13 @@
+{
+  "name": "Sith Pursuit",
+  "faction": "separatistalliance",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["yt2400debris2", "gascloud5", "pomdebris3"],
+  "pilots": [
+    {"id": "jangofett", "ship": "firesprayclasspatrolcraft", "points": 19, "upgrades": {"title": ["slavei-swz82"], "modification": ["shieldupgrade"], "talent": ["outmaneuver"]}},
+    {"id": "darthmaul", "ship": "sithinfiltrator", "points": 17, "upgrades": {"torpedo": ["protontorpedoes"], "force-power": ["hate"]}},
+    {"id": "countdooku", "ship": "sithinfiltrator", "points": 14, "upgrades": {"modification": ["shieldupgrade"]}}
+  ]
+}

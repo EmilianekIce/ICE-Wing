@@ -1,0 +1,13 @@
+{
+  "name": "Firespray Pursuit",
+  "faction": "scumandvillainy",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["gascloud3", "yt2400debris0", "pomdebris1"],
+  "pilots": [
+    {"id": "bobafett", "ship": "firesprayclasspatrolcraft", "points": 20, "upgrades": {"modification": ["shieldupgrade"], "talent": ["outmaneuver"], "title": ["slavei-swz82"]}},
+    {"id": "bountyhunter", "ship": "firesprayclasspatrolcraft", "points": 15, "upgrades": {"missile": ["concussionmissiles"], "modification": ["munitionsfailsafe"]}},
+    {"id": "bountyhunter", "ship": "firesprayclasspatrolcraft", "points": 15, "upgrades": {"cannon": ["heavylasercannon"]}}
+  ]
+}

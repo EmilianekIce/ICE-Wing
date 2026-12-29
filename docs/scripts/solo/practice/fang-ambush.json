@@ -1,0 +1,14 @@
+{
+  "name": "Fang Ambush",
+  "faction": "scumandvillainy",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["coreasteroid0", "coreasteroid1", "coreasteroid2"],
+  "pilots": [
+    {"id": "fennrau", "ship": "fangfighter", "points": 16, "upgrades": {"talent": ["fearless", "outmaneuver"]}},
+    {"id": "oldteroch", "ship": "fangfighter", "points": 12, "upgrades": {"talent": ["outmaneuver"]}},
+    {"id": "kadsolus", "ship": "fangfighter", "points": 11, "upgrades": {"torpedo": ["advprotontorpedoes"], "talent": ["elusive"]}},
+    {"id": "joyrekkoff", "ship": "fangfighter", "points": 11, "upgrades": {"torpedo": ["advprotontorpedoes"], "talent": ["fearless"]}}
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "Special Forces",
+  "faction": "firstorder",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["gascloud5", "gascloud2", "pomasteroid3"],
+  "pilots": [
+    {"id": "quickdraw", "ship": "tiesffighter", "points": 14, "upgrades": {"modification": ["shieldupgrade"], "gunner": ["specialforcesgunner"], "tech": ["advancedoptics"]}},
+    {"id": "lieutenantlehuse", "ship": "tiesffighter", "points": 11, "upgrades": {"gunner": ["specialforcesgunner"], "missile": ["concussionmissiles"]}},
+    {"id": "backdraft", "ship": "tiesffighter", "points": 11, "upgrades": {"gunner": ["specialforcesgunner"], "tech": ["advancedoptics"], "sensor": ["firecontrolsystem"]}},
+    {"id": "longshot", "ship": "tiefofighter", "points": 7, "upgrades": {"tech": ["advancedoptics"]}},
+    {"id": "lieutenantrivas", "ship": "tiefofighter", "points": 7, "upgrades": {"tech": ["advancedoptics"]}}
+  ]
+}

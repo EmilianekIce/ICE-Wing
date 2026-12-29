@@ -1,0 +1,45 @@
+{
+  "name": "LF 11554 #6",
+  "faction": "galacticrepublic",
+  "pilots": [
+    {
+      "ship": "delta7baethersprite",
+      "id": "anakinskywalker-delta7baethersprite",
+      "upgrades": {
+        "astromech": [
+          "r4p17"
+        ],
+        "modification": [
+          "shieldupgrade"
+        ]
+      }
+    },
+    {
+      "ship": "nimbusclassvwing",
+      "id": "contrail-siegeofcoruscant",
+      "upgrades": {}
+    },
+    {
+      "ship": "arc170starfighter",
+      "id": "oddball-siegeofcoruscant",
+      "upgrades": {}
+    },
+    {
+      "ship": "arc170starfighter",
+      "id": "wolffe",
+      "upgrades": {
+        "crew": [
+          "kitfisto"
+        ],
+        "astromech": [
+          "r4pastromech"
+        ]
+      }
+    }
+  ],
+  "obstacles": [
+    "pomasteroid1",
+    "pomasteroid2",
+    "pomasteroid3"
+  ]
+}

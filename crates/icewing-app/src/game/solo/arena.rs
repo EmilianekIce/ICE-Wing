@@ -76,6 +76,16 @@ fn duel(
     pump(&mut guest);
     pump(&mut host);
     assert!(host.state().squads_ready());
+    if levels.contains(&Level::Master) {
+        let mut resume = SessionConfig::new(Role::Host, "Practice");
+        resume.load = Some(host.save_file());
+        let hash = host.confirmed_hash();
+        (host, guest) = Session::local_pair(resume, "AI", None).unwrap();
+        pump(&mut guest);
+        pump(&mut host);
+        assert_eq!(host.confirmed_hash(), hash);
+        assert_eq!(guest.confirmed_hash(), hash);
+    }
     host.propose(Action::SetScenario { scenario });
     let mut idle = 0;
     for _ in 0..8000 {
@@ -247,4 +257,71 @@ fn play_all_missions() {
         }
         println!("Wins [{challenger:?}, Expert] = {wins:?}");
     }
+}
+
+#[test]
+#[ignore = "requires ICEWING_EFFECTIVE_DIR pointing to XWA 50P-2.2"]
+fn master_vs_expert() {
+    let dir = PathBuf::from(std::env::var_os("ICEWING_EFFECTIVE_DIR").unwrap());
+    let data = PackData::load(&dir).unwrap();
+    // Optional full series: one process per mission, rotating matchups.
+    // The default smoke test still uses all squads and all five missions.
+    let round = std::env::var("ICEWING_AI_MISSION").ok().map(|n| {
+        let index = n.parse::<usize>().unwrap();
+        assert!(index < mission::XWA_MISSIONS.len());
+        index
+    });
+    let mut entries: Vec<_> = super::lists()
+        .iter()
+        .chain(super::tournaments())
+        .map(|e| e.1)
+        .collect();
+    if entries.len() % 2 == 1 {
+        entries.push(Squadron::Empire.xws());
+    }
+    let mirror = std::env::var("ICEWING_AI_MIRROR").is_ok_and(|s| s == "1");
+    if !mirror && let Some(i) = round {
+        entries[1..].rotate_left(i);
+    }
+    let mut wins = [0; 3];
+    let pairs = if mirror {
+        entries.len()
+    } else {
+        entries.len() / 2
+    };
+    for game in 0..pairs {
+        let lists = if mirror {
+            // Same loadout, both seats, ordinary independent session dice.
+            if round.is_some_and(|i| i != game % mission::XWA_MISSIONS.len()) {
+                continue;
+            }
+            [entries[game]; 2]
+        } else {
+            [entries[game], entries[entries.len() - 1 - game]]
+        };
+        let names = lists.map(|x| {
+            let (list, resolved) = import(x, &data, None).unwrap();
+            assert_eq!(resolved.squad.points, 50, "{}", list.name);
+            assert!(
+                resolved.warnings.is_empty(),
+                "{} {:?}",
+                list.name,
+                resolved.warnings
+            );
+            assert!(icewing_data::squad::matches_pack(&resolved.squad, &data));
+            list.name
+        });
+        let mission = mission::XWA_MISSIONS[round.unwrap_or(game % mission::XWA_MISSIONS.len())];
+        println!("Pair {game} {names:?}");
+        for levels in [
+            [Level::Master, Level::Expert],
+            [Level::Expert, Level::Master],
+        ] {
+            let index = duel(&data, mission, levels, lists).map_or(2, |p| {
+                usize::from(levels[usize::from(p.index())] == Level::Master)
+            });
+            wins[index] += 1;
+        }
+    }
+    println!("Wins [Expert, Master, draw] = {wins:?}");
 }

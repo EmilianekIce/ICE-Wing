@@ -1,0 +1,96 @@
+{
+  "name": "LF 11565 #10",
+  "faction": "separatistalliance",
+  "pilots": [
+    {
+      "ship": "hmpdroidgunship",
+      "id": "dgs047",
+      "upgrades": {
+        "configuration": [
+          "repulsorliftstabilizers"
+        ],
+        "tactical-relay": [
+          "kraken"
+        ]
+      }
+    },
+    {
+      "ship": "hmpdroidgunship",
+      "id": "baktoiddrone",
+      "upgrades": {
+        "configuration": [
+          "repulsorliftstabilizers"
+        ],
+        "device": [
+          "drk1probedroids"
+        ],
+        "missile": [
+          "diamondboronmissiles"
+        ]
+      }
+    },
+    {
+      "ship": "hmpdroidgunship",
+      "id": "baktoiddrone",
+      "upgrades": {
+        "configuration": [
+          "repulsorliftstabilizers"
+        ],
+        "missile": [
+          "clustermissiles",
+          "discordmissiles"
+        ]
+      }
+    },
+    {
+      "ship": "hmpdroidgunship",
+      "id": "baktoiddrone",
+      "upgrades": {
+        "configuration": [
+          "repulsorliftstabilizers"
+        ],
+        "modification": [
+          "munitionsfailsafe"
+        ],
+        "missile": [
+          "concussionmissiles"
+        ]
+      }
+    },
+    {
+      "ship": "hmpdroidgunship",
+      "id": "baktoiddrone",
+      "upgrades": {
+        "configuration": [
+          "repulsorliftstabilizers"
+        ],
+        "modification": [
+          "munitionsfailsafe"
+        ],
+        "missile": [
+          "concussionmissiles"
+        ]
+      }
+    },
+    {
+      "ship": "vultureclassdroidfighter",
+      "id": "tradefederationdrone",
+      "upgrades": {
+        "configuration": [
+          "grapplingstruts"
+        ],
+        "modification": [
+          "independentcalculations"
+        ],
+        "missile": [
+          "discordmissiles"
+        ]
+      }
+    }
+  ],
+  "obstacles": [
+    "pomdebris3",
+    "gascloud3",
+    "core2asteroid0"
+  ]
+}

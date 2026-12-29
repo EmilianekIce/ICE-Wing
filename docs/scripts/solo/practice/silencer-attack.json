@@ -1,0 +1,14 @@
+{
+  "name": "Silencer Attack",
+  "faction": "firstorder",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["yt2400debris2", "gascloud5", "pomdebris3"],
+  "pilots": [
+    {"id": "rush", "ship": "tievnsilencer", "points": 13, "upgrades": {"torpedo": ["advprotontorpedoes"], "tech": ["advancedoptics"]}},
+    {"id": "avenger", "ship": "tievnsilencer", "points": 13, "upgrades": {"modification": ["shieldupgrade"], "torpedo": ["advprotontorpedoes"]}},
+    {"id": "recoil", "ship": "tievnsilencer", "points": 13, "upgrades": {"missile": ["protonrockets"], "tech": ["advancedoptics"]}},
+    {"id": "sienarjaemusengineer", "ship": "tievnsilencer", "points": 11, "upgrades": {"torpedo": ["plasmatorpedoes"]}}
+  ]
+}

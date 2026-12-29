@@ -1,0 +1,38 @@
+{
+  "name": "LF 11717 #10",
+  "faction": "galacticempire",
+  "pilots": [
+    {
+      "ship": "alphaclassstarwing",
+      "id": "majorvynder-ssl",
+      "upgrades": {}
+    },
+    {
+      "ship": "tieddefender",
+      "id": "colonelvessery",
+      "upgrades": {
+        "talent": [
+          "juke"
+        ],
+        "cannon": [
+          "tractorbeam"
+        ]
+      }
+    },
+    {
+      "ship": "tieddefender",
+      "id": "captainyorr-battleoverendor",
+      "upgrades": {}
+    },
+    {
+      "ship": "tielnfighter",
+      "id": "academypilot",
+      "upgrades": {}
+    }
+  ],
+  "obstacles": [
+    "gascloud5",
+    "gascloud2",
+    "gascloud1"
+  ]
+}

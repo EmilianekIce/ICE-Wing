@@ -103,6 +103,7 @@
 //! (`1`-`8`, `Tab`, `Shift+Tab`, `Enter`, `Ctrl+Z`, `C`, `H`, `J` ...) tak jak gracz.
 //!
 //! Nakładki (krok UI.6): `UiOpen("settings")` (także `menu`, `controls`, `none`).
+//! Ekran startowy z botem i rozpiską turniejową otwiera `UiOpen("solo.tournament")`.
 //! Konsola: `UiOpen("console.collapse")`, `UiOpen("console.expand")`. Kroki
 //! `Setting` i `UiOpen` gracza działają także bez sesji (skrypt bez `host`: ekran startowy).
 
@@ -1561,7 +1562,7 @@ fn run_game_steps(
     mut measure: ResMut<Measure>,
     mut app_settings: ResMut<AppSettings>,
     mut keys: ResMut<UiCmds>,
-    mut overlays: ResMut<Overlays>,
+    (mut overlays, mut start): (ResMut<Overlays>, ResMut<crate::ui2::start::StartUi>),
     mut ability: ResMut<AbilityDice>,
     mut dice: ResMut<combat::Selection>,
 ) {
@@ -1713,6 +1714,10 @@ fn run_game_steps(
                     if matches!(name.as_str(), "console.collapse" | "console.expand") =>
                 {
                     console.collapsed = name == "console.collapse";
+                    Some(Ok(()))
+                }
+                Step::UiOpen(name) if name == "solo.tournament" => {
+                    start.open_tournament();
                     Some(Ok(()))
                 }
                 Step::UiOpen(name) => Some(

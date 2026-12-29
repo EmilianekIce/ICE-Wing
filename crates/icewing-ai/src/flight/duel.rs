@@ -1,10 +1,28 @@
 //! Pairwise shots are evaluated once, independently of beam width.
 use super::*;
 
+mod continuation;
+mod master;
+
+const DICE: usize = rules::MAX_ATTACK_DICE as usize;
+
+#[derive(Default, Copy, Clone)]
+struct Shot {
+    value: f64,
+    // Probability of 1..=DICE actual damage (excludes control effects).
+    hits: [f32; DICE],
+}
+
+struct Forecast {
+    us: Vec<Vec<Grade>>,
+    them: Vec<Vec<Grade>>,
+    pairs: Vec<Vec<Duel>>,
+}
+
 #[derive(Default, Copy, Clone)]
 struct Duel {
-    fire: f64,
-    threat: f64,
+    fire: Shot,
+    threat: Shot,
     overlap: bool,
 }
 
@@ -33,8 +51,8 @@ impl Grade {
     }
 
     fn add(&mut self, enemy: usize, duel: Duel, chance: f64, initiative: std::cmp::Ordering) {
-        self.fire[enemy] += duel.fire * chance;
-        self.threat[enemy] += duel.threat * chance;
+        self.fire[enemy] += duel.fire.value * chance;
+        self.threat[enemy] += duel.threat.value * chance;
         if duel.overlap {
             // Initiative ties can go either way. An early blocker can deny
             // the enemy an action, a later mover risks losing its own.
@@ -59,14 +77,27 @@ impl Grade {
 #[derive(Default, Clone)]
 struct Team {
     picks: Vec<usize>,
+    contributions: Vec<[u8; 5]>,
     score: f64,
     control: [u8; 5],
     fire: Vec<f64>,
 }
 
+impl Team {
+    fn cover(&mut self, board: &Board, me: PlayerId, path: &Path, pressure: &[f64; 5]) -> f64 {
+        let before = self.control;
+        let value = board.coverage(me, path, &mut self.control, pressure);
+        if board.level == Level::Master {
+            self.contributions
+                .push(std::array::from_fn(|i| self.control[i] - before[i]));
+        }
+        value
+    }
+}
+
 /// Conditional expectation for forecast per-die success rates. Positive
 /// buckets count the hits still uncancelled after each defense die.
-fn damage(red: i16, green: i16, attack: f64, defense: f64) -> f64 {
+fn distribution(red: i16, green: i16, attack: f64, defense: f64) -> [f64; DICE + 2] {
     const MAX: usize = rules::MAX_ATTACK_DICE as usize;
     let dice = |n: i16| n.clamp(0, MAX as i16) as usize;
     let red = dice(red);
@@ -83,11 +114,20 @@ fn damage(red: i16, green: i16, attack: f64, defense: f64) -> f64 {
             mass[hits] = mass[hits + 1] * defense + mass[hits] * (1. - defense);
         }
     }
-    (1..=red).map(|hits| hits as f64 * mass[hits]).sum()
+    mass
+}
+
+fn expectation(mass: &[f64]) -> f64 {
+    mass.iter()
+        .enumerate()
+        .skip(1)
+        .map(|(hits, p)| hits as f64 * p)
+        .sum()
 }
 
 #[test]
 fn forecast_counts_only_uncancelled_hits() {
+    let damage = |r, g, a, d| expectation(&distribution(r, g, a, d));
     assert_eq!(damage(1, 1, 0.5, 0.375), 0.3125);
     assert_eq!(damage(3, 0, 0.75, 0.375), 2.25);
     assert_eq!(damage(2, 3, 1., 1.), 0.);
@@ -97,20 +137,24 @@ fn forecast_counts_only_uncancelled_hits() {
 impl<'a> Board<'a> {
     /// Expected combat value, not a declaration. Use the same exact clipping,
     /// range and obstruction geometry as the game. Estimate token spending.
-    fn shot(&self, a: &Craft, p: &Path, b: &Craft, q: &Path) -> f64 {
+    fn shot(&self, a: &Craft, p: &Path, b: &Craft, q: &Path) -> Shot {
         if rules::disarmed(a.ship) {
-            return 0.;
+            return Shot::default();
         }
-        let locked = a.ship.token_count(Token::Lock { target: b.id }) > 0;
+        let broken = p.hazard.locks_broken || q.hazard.locks_broken;
+        let locked = !broken && a.ship.token_count(Token::Lock { target: b.id }) > 0;
         let can = |k| p.action && a.bar.contains(&k);
         let focus = can(ActionKind::Focus)
             || can(ActionKind::Calculate)
             || a.ship.counter(Counter::Force) > 0
             || a.ship.token_count(Token::Focus) > 0;
-        let mut best: f64 = 0.;
-        for (stats, sectors) in &a.weapons {
+        let mut best = Shot::default();
+        for (stats, sectors, special) in &a.weapons {
+            if p.hazard.blocks[usize::from(*special)] {
+                continue;
+            }
             let req = stats.requires;
-            if !(rules::requirement_met(a.ship, b.id, req)
+            if !(((!req.lock || !broken) && rules::requirement_met(a.ship, b.id, req))
                 || (req.lock && can(ActionKind::Lock))
                 || (req.focus && can(ActionKind::Focus))
                 || (req.calculate && can(ActionKind::Calculate)))
@@ -143,7 +187,7 @@ impl<'a> Board<'a> {
             if a.ship.token_count(Token::Deplete) > u16::from(p.blue) {
                 red -= 1;
             }
-            if b.ship.token_count(Token::Strain) > u16::from(q.blue) {
+            if q.hazard.strained || b.ship.token_count(Token::Strain) > u16::from(q.blue) {
                 green -= 1;
             }
             if rules::cloaked(b.ship) {
@@ -163,15 +207,30 @@ impl<'a> Board<'a> {
             } else {
                 0.375
             };
-            let uncancelled = damage(red, green, attack, defense);
+            let mass = distribution(red, green, attack, defense);
+            let uncancelled = expectation(&mass);
             let utility = match stats.on_hit {
                 OnHit::Damage => uncancelled,
                 OnHit::Ion => uncancelled.min(1.45),
                 _ => 0.4 * uncancelled,
             };
-            best = best.max(utility);
+            if utility > best.value {
+                best.value = utility;
+                if self.level == Level::Master {
+                    best.hits = match stats.on_hit {
+                        OnHit::Damage => std::array::from_fn(|i| mass[i + 1] as f32),
+                        OnHit::Ion => {
+                            let mut one = [0.; DICE];
+                            one[0] = mass[1..].iter().sum::<f64>() as f32;
+                            one
+                        }
+                        _ => [0.; DICE],
+                    };
+                }
+            }
         }
-        best * b.value
+        best.value *= b.value;
+        best
     }
 
     fn duel(&self, a: &Craft, p: &Path, b: &Craft, q: &Path) -> Duel {
@@ -190,7 +249,7 @@ impl<'a> Board<'a> {
         Duel {
             fire: self.shot(a, p, b, q),
             threat: if self.level == Level::Cadet {
-                0.
+                Shot::default()
             } else {
                 self.shot(b, q, a, p)
             },
@@ -201,7 +260,7 @@ impl<'a> Board<'a> {
     /// Alternate soft best responses over a fixed payoff table. Each side
     /// forecasts the other from the same public positions. Mixing each new
     /// estimate with the previous one dampens oscillation (e.g. left/right).
-    fn forecast(&self, ours: &mut [Craft<'a>], enemies: &mut [Craft<'a>]) -> Vec<Vec<Grade>> {
+    fn forecast(&self, ours: &mut [Craft<'a>], enemies: &mut [Craft<'a>]) -> Forecast {
         let mut pairs = Vec::new();
         for (i, a) in ours.iter().enumerate() {
             for (j, b) in enemies.iter().enumerate() {
@@ -214,6 +273,7 @@ impl<'a> Board<'a> {
             }
         }
         let mut responses = match self.level {
+            Level::Master => 6,
             Level::Expert => 4,
             Level::Ace => 1,
             _ => 0,
@@ -228,7 +288,7 @@ impl<'a> Board<'a> {
                     for (v, q) in b.paths.iter().enumerate() {
                         let d = table[u * b.paths.len() + v];
                         us[i][u].add(j, d, q.probability, init);
-                        if responses > 0 {
+                        if responses > 0 || self.level == Level::Master {
                             let reverse = Duel {
                                 fire: d.threat,
                                 threat: d.fire,
@@ -240,7 +300,11 @@ impl<'a> Board<'a> {
                 }
             }
             if responses == 0 {
-                return us;
+                return Forecast {
+                    us,
+                    them,
+                    pairs: pairs.into_iter().map(|(_, _, table)| table).collect(),
+                };
             }
             for (s, grades) in ours.iter_mut().zip(us).chain(enemies.iter_mut().zip(them)) {
                 probabilities(
@@ -261,21 +325,50 @@ impl<'a> Board<'a> {
         me: PlayerId,
         ours: &mut [Craft<'a>],
         enemies: &mut [Craft<'a>],
+        outlook: &mut Outlook,
     ) -> Vec<(ObjectId, Maneuver)> {
+        let forecasts = self.forecast(ours, enemies);
+        let team = self.beam(me, ours, enemies, &forecasts.us);
+        let mut pick = 0;
+        if self.level == Level::Master && !enemies.is_empty() {
+            let replies = self.beam(me.opponent(), enemies, ours, &forecasts.them);
+            let choice = master::select(self, me, ours, enemies, &team, &replies, &forecasts.pairs);
+            pick = choice.index;
+            outlook.lines = choice.replies;
+        }
+        let plan: Vec<_> = team[pick]
+            .picks
+            .iter()
+            .zip(ours)
+            .map(|(&i, s)| (s.id, s.paths[i].dial))
+            .collect();
+        for line in &mut outlook.lines {
+            line.extend_from_slice(&plan);
+        }
+        plan
+    }
+
+    fn beam(
+        &self,
+        me: PlayerId,
+        ours: &[Craft],
+        enemies: &[Craft],
+        forecasts: &[Vec<Grade>],
+    ) -> Vec<Team> {
         let (width, mut caution): (usize, f64) = match self.level {
             Level::Cadet => (1, 0.),
             Level::Pilot => (2, 0.28),
             Level::Ace => (10, 0.63),
             Level::Expert => (36, 0.78),
+            Level::Master => (72, 0.82),
         };
         let st = self.state;
         let own = mission::score(st, me).total();
         let other = mission::score(st, me.opponent()).total();
         let closing = st.round >= mission::LAST_ROUND || own.max(other) >= mission::TARGET - 4;
-        if closing && self.level == Level::Expert {
+        if closing && self.level >= Level::Expert {
             caution *= if own > other { 1.6 } else { 0.65 };
         }
-        let forecasts = self.forecast(ours, enemies);
         let mut pressure = [0.; 5];
         for e in enemies.iter() {
             for q in &e.paths {
@@ -287,10 +380,10 @@ impl<'a> Board<'a> {
         let mission_weight = match self.level {
             Level::Cadet => 0.25,
             Level::Pilot => 0.7,
-            Level::Ace | Level::Expert if closing => 1.65,
+            Level::Ace | Level::Expert | Level::Master if closing => 1.65,
             _ => 1.,
         };
-        let objectives = (self.level == Level::Expert && st.round >= 2)
+        let objectives = (self.level >= Level::Expert && st.round >= 2)
             .then(|| objectives::Scoring::new(self, me, pressure));
         let mut team = vec![Team {
             fire: vec![0.; enemies.len()],
@@ -303,7 +396,7 @@ impl<'a> Board<'a> {
             } else {
                 caution
             };
-            for (index, (p, grade)) in ship.paths.iter().zip(&grades).enumerate() {
+            for (index, (p, grade)) in ship.paths.iter().zip(grades).enumerate() {
                 let score = p.score + grade.value(risk);
                 for plan in &team {
                     let mut trial = plan.clone();
@@ -333,7 +426,7 @@ impl<'a> Board<'a> {
                         }
                         trial.score += 0.37 * synergy;
                     }
-                    let coverage = self.coverage(me, p, &mut trial.control, &pressure);
+                    let coverage = trial.cover(self, me, p, &pressure);
                     let reward = if let Some(m) = &objectives {
                         // Keep a small reserve for redundancy if a ship is lost.
                         0.16 * coverage + 0.58 * (m.margin(trial.control) - m.margin(plan.control))
@@ -348,12 +441,7 @@ impl<'a> Board<'a> {
             next.truncate(width);
             team = next;
         }
-        team[0]
-            .picks
-            .iter()
-            .zip(ours)
-            .map(|(&i, s)| (s.id, s.paths[i].dial))
-            .collect()
+        team
     }
 
     fn coverage(

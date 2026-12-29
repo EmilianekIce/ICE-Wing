@@ -1,0 +1,15 @@
+{
+  "name": "Rogue Cannon Flight",
+  "faction": "scumandvillainy",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["gascloud5", "gascloud2", "pomasteroid3"],
+  "pilots": [
+    {"id": "cadbane", "ship": "rogueclassstarfighter", "points": 12, "upgrades": {"cannon": ["syncedlasercannons"], "talent": ["elusive"]}},
+    {"id": "durge", "ship": "rogueclassstarfighter", "points": 11, "upgrades": {"cannon": ["syncedlasercannons"], "talent": ["elusive"]}},
+    {"id": "outerrimhunter", "ship": "rogueclassstarfighter", "points": 9, "upgrades": {"cannon": ["ioncannon"]}},
+    {"id": "serissu", "ship": "m3ainterceptor", "points": 10, "upgrades": {"torpedo": ["advprotontorpedoes"], "talent": ["elusive"]}},
+    {"id": "tansariipointveteran", "ship": "m3ainterceptor", "points": 8, "upgrades": {"cannon": ["heavylasercannon"], "talent": ["elusive"]}}
+  ]
+}

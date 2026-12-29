@@ -1,0 +1,56 @@
+{
+  "name": "LF 11566 #15",
+  "faction": "galacticempire",
+  "pilots": [
+    {
+      "ship": "tieddefender",
+      "id": "colonelvessery",
+      "upgrades": {
+        "cannon": [
+          "protoncannons"
+        ],
+        "tech": [
+          "advancedoptics"
+        ],
+        "talent": [
+          "composure"
+        ]
+      }
+    },
+    {
+      "ship": "tiephphantom",
+      "id": "echo-ssl",
+      "upgrades": {}
+    },
+    {
+      "ship": "tiereaper",
+      "id": "vizier",
+      "upgrades": {
+        "crew": [
+          "garsaxon",
+          "directorkrennic"
+        ]
+      }
+    },
+    {
+      "ship": "tiesabomber",
+      "id": "majorrhymer",
+      "upgrades": {
+        "missile": [
+          "clustermissiles"
+        ],
+        "torpedo": [
+          "advprotontorpedoes"
+        ],
+        "talent": [
+          "composure"
+        ]
+      }
+    }
+  ],
+  "obstacles": [
+    "pomdebris3",
+    "coreasteroid5",
+    "pomdebris1"
+  ]
+}

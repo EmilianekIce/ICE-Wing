@@ -1,0 +1,13 @@
+{
+  "name": "Defender Aces",
+  "faction": "galacticempire",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["yt2400debris2", "gascloud5", "pomdebris3"],
+  "pilots": [
+    {"id": "darthvader-tieddefender", "ship": "tieddefender", "points": 22, "upgrades": {"modification": ["shieldupgrade"], "force-power": ["malice", "shatteringshot"]}},
+    {"id": "countessryad", "ship": "tieddefender", "points": 15, "upgrades": {"talent": ["juke"]}},
+    {"id": "soontirfel", "ship": "tieininterceptor", "points": 13, "upgrades": {"modification": ["shieldupgrade"]}}
+  ]
+}

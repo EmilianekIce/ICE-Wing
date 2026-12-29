@@ -1,0 +1,7 @@
+(
+    steps: [
+        Setting("player_name", "Pilot"),
+        Setting("bot_manual", "true"),
+        UiOpen("solo.tournament"),
+    ],
+)

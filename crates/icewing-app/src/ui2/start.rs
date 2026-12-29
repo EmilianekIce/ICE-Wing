@@ -71,12 +71,19 @@ pub struct StartUi {
     /// Wybór relay z wiersza poleceń (wraca po wyłączeniu "tylko sieć lokalna").
     cli_relay: Option<RelayChoice>,
     matchmaking: matchmaking::Menu,
-    solo: crate::game::solo::Config,
+    solo: solo::Menu,
     history: History,
     section: Option<Section>,
     artwork: Option<home::Artwork>,
     /// Ostatnie polecenie startu (z ekranu albo z wiersza poleceń).
     pub last: Option<StartKind>,
+}
+
+impl StartUi {
+    pub(crate) fn open_tournament(&mut self) {
+        self.section = Some(Section::Bot);
+        self.solo.open_tournament();
+    }
 }
 
 /// Zapamiętuje, czy ostatni start to host czy gość (polecenia z ekranu, wiersza poleceń
@@ -530,17 +537,22 @@ pub fn start_screen(
                 None => {}
             }
         } else {
+            let mut pace = settings.bot_pace;
             cmd = panels::show(
                 &ctx,
                 section,
                 st,
                 &settings,
+                &mut pace,
                 &mut clipboard,
                 &mut observer,
                 &pack,
                 blocked,
                 search_blocked,
             );
+            if settings.bot_pace != pace {
+                settings.bot_pace = pace;
+            }
         }
     }
     if let Some(c) = cmd {

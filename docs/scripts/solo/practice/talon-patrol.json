@@ -1,0 +1,14 @@
+{
+  "name": "Talon Patrol",
+  "faction": "resistance",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["core2asteroid5", "coreasteroid3", "core2asteroid2"],
+  "pilots": [
+    {"id": "poedameron", "ship": "t70xwing", "points": 17, "upgrades": {"torpedo": ["protontorpedoes"], "talent": ["heroic", "predator"]}},
+    {"id": "elloasty", "ship": "t70xwing", "points": 13, "upgrades": {"talent": ["outmaneuver"], "astromech": ["r4astromech"]}},
+    {"id": "tallissanlintra", "ship": "rz2awing", "points": 10, "upgrades": {"missile": ["protonrockets"], "talent": ["heroic", "predator"]}},
+    {"id": "lieutenantbastian", "ship": "t70xwing", "points": 10, "upgrades": {"astromech": ["r4astromech"]}}
+  ]
+}

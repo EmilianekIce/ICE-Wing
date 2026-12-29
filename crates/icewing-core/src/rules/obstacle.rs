@@ -538,6 +538,53 @@ pub(super) fn prevents_attack(state: &GameState, id: ObjectId, ship: &Ship) -> b
     })
 }
 
+pub(super) fn attack_blocked(state: &GameState, id: ObjectId, ship: &Ship, special: bool) -> bool {
+    use crate::ability::Hook;
+    prevents_attack(state, id, ship)
+        && super::ability::hooks::last(state, id, ship, |h| {
+            (*h == Hook::AttackOnObstacle
+                || (*h == Hook::SpecialAttackOnAsteroid
+                    && special
+                    && !at_zero(state, ship, Some(ObstacleKind::Debris))
+                    && !at_zero(state, ship, Some(ObstacleKind::Gas))))
+            .then_some(())
+        })
+        .is_none()
+}
+
+/// Read-only consequences at the ship's current position, before resolving
+/// optional abilities or dice. Pass the obstacles touched by the movement.
+pub struct Passage {
+    pub effects: Vec<ObstacleKind>,
+    pub skips_action: bool,
+    pub blocks_primary: bool,
+    pub blocks_special: bool,
+}
+
+pub fn passage(state: &GameState, id: ObjectId, touched: &[ObjectId]) -> Option<Passage> {
+    let ship = state.ship(id)?;
+    let effects: Vec<_> = touched
+        .iter()
+        .filter_map(|&object| {
+            let k = state
+                .devices
+                .token(object)
+                .and_then(|d| d.kind.obstacle())
+                .or_else(|| Some(lookup(&state.obstacles.token(object)?.xws)?.kind))?;
+            (!super::obstacle_effects::ignored(state, id, object, true, false)).then_some(k)
+        })
+        .collect();
+    let skips_action = effects.contains(&ObstacleKind::Blaze)
+        || super::obstacle_effects::skips_action(state, id, &[]);
+    let blocks_primary = attack_blocked(state, id, ship, false);
+    Some(Passage {
+        effects,
+        skips_action,
+        blocks_primary,
+        blocks_special: blocks_primary && attack_blocked(state, id, ship, true),
+    })
+}
+
 /// W sesji graczy tryb Manual jest tylko stanem przed wyborem misji.
 /// Ćwiczenia skryptowe bez przeszkód nadal mają własny przebieg.
 pub(super) fn validate_live(

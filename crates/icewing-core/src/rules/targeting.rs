@@ -1545,25 +1545,12 @@ pub(crate) fn declare_line(
     if me.owner == owner && !friendly_attack(state, ship, target) {
         return Ok(None);
     }
-    if super::obstacle::prevents_attack(state, ship, me)
-        && hooks::last(state, ship, me, |h| {
-            (*h == Hook::AttackOnObstacle
-                || (*h == Hook::SpecialAttackOnAsteroid
-                    && matches!(weapon_choice, Weapon::Card { .. })
-                    && !super::obstacle::at_zero(
-                        state,
-                        me,
-                        Some(crate::geometry::obstacle::ObstacleKind::Debris),
-                    )
-                    && !super::obstacle::at_zero(
-                        state,
-                        me,
-                        Some(crate::geometry::obstacle::ObstacleKind::Gas),
-                    )))
-            .then_some(())
-        })
-        .is_none()
-    {
+    if super::obstacle::attack_blocked(
+        state,
+        ship,
+        me,
+        matches!(weapon_choice, Weapon::Card { .. }),
+    ) {
         return Err(RuleError::OnObstacle);
     }
     if me.card.is_none() {

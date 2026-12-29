@@ -10,10 +10,10 @@ use icewing_core::{
 };
 
 const BINS: usize = rules::MAX_ATTACK_DICE as usize + 1;
-type Distribution = [f64; BINS];
+pub(super) type Distribution = [f64; BINS];
 
 /// Wspólny rozkład naturalnych sukcesów oraz symboli skupienia.
-fn rolls(n: usize, p: f64, mut visit: impl FnMut(usize, usize, f64)) {
+pub(super) fn rolls(n: usize, p: f64, mut visit: impl FnMut(usize, usize, f64)) {
     let mut ways = [[0.0; BINS]; BINS];
     ways[0][0] = 1.0;
     for die in 0..n {
@@ -61,7 +61,44 @@ pub(super) fn conversions(s: &Ship) -> usize {
     }
 }
 
-fn reinforce(defender: &Ship, attacker: &Ship) -> usize {
+/// Ponowny rzut całej puli. Wynik jawny porównujemy ze średnią,
+/// zachowując możliwość wydania pozostałych zasobów w obu gałęziach.
+pub(super) fn repeat_worthwhile(s: &Ship, a: &Attack, dice: &[DieFace], attack: bool) -> bool {
+    let n = dice.len();
+    if n == 0 || n >= BINS {
+        return false;
+    }
+    let eyes = conversions(s);
+    let evade = if attack {
+        0
+    } else {
+        usize::from(s.token_count(Token::Evade))
+    };
+    let lock = attack && s.token_count(Token::Lock { target: a.defender }) > 0;
+    let p = if attack { 0.5 } else { 0.375 };
+    let mean = |dist: Distribution| {
+        dist.iter()
+            .enumerate()
+            .map(|(i, m)| i as f64 * m)
+            .sum::<f64>()
+    };
+    let expected = mean(successes(n as u8, p, eyes, evade, lock));
+    let naturals = dice
+        .iter()
+        .filter(|d| matches!(d, DieFace::Hit | DieFace::Crit | DieFace::Evade))
+        .count();
+    let kept = eyes.min(dice.iter().filter(|&&d| d == DieFace::Focus).count());
+    let current = naturals + kept;
+    let improved = if lock {
+        current as f64 + mean(successes((n - current) as u8, p, eyes - kept, 0, false))
+    } else {
+        n.min(current + evade) as f64
+    };
+    let crits = dice.iter().filter(|&&d| d == DieFace::Crit).count();
+    expected > improved + 0.12 * crits as f64 + 0.05
+}
+
+pub(super) fn reinforce(defender: &Ship, attacker: &Ship) -> usize {
     let front = defender.token_count(Token::ReinforceFore);
     let rear = defender.token_count(Token::ReinforceAft);
     if front == 0 && rear == 0 {
@@ -181,6 +218,22 @@ pub(super) fn health(s: &Ship) -> usize {
     usize::from(s.counter(Counter::Hull)) + usize::from(s.counter(Counter::Shields))
 }
 
+pub(super) fn attack_roll(
+    shooter: Option<&Ship>,
+    target: ObjectId,
+    dice: &AttackDice,
+) -> Distribution {
+    let (eyes, lock) = match shooter {
+        Some(_) if dice.range == 0 && matches!(dice.weapon, Weapon::Primary { .. }) => (0, false),
+        Some(s) if rules::crit_active(s, DamageKind::BlindedPilot) => {
+            (s.counter(Counter::Force).into(), false)
+        }
+        Some(s) => (conversions(s), s.token_count(Token::Lock { target }) > 0),
+        None => (1, false), // Oddział komandosów.
+    };
+    successes(dice.attack, 0.5, eyes, 0, lock)
+}
+
 pub(super) fn forecast(
     state: &GameState,
     attacker: ObjectId,
@@ -190,15 +243,7 @@ pub(super) fn forecast(
 ) -> Odds {
     let shooter = state.ship(attacker);
     let guard = state.ship(target);
-    let (eyes, lock) = match shooter {
-        Some(_) if dice.range == 0 && matches!(dice.weapon, Weapon::Primary { .. }) => (0, false),
-        Some(s) if rules::crit_active(s, DamageKind::BlindedPilot) => {
-            (s.counter(Counter::Force).into(), false)
-        }
-        Some(s) => (conversions(s), s.token_count(Token::Lock { target }) > 0),
-        None => (1, false), // Oddział komandosów.
-    };
-    let red = successes(dice.attack, 0.5, eyes, 0, lock);
+    let red = attack_roll(shooter, target, dice);
     let green = successes(
         dice.defense,
         0.375,

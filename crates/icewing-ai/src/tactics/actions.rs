@@ -8,7 +8,7 @@ use icewing_core::{
         mission::{self, Scenario},
     },
     signal::CardSlot,
-    squad::Difficulty,
+    squad::{BarEntry, Difficulty},
     state::{ActionKind, Counter, DamageKind, Phase, Ship, Token},
 };
 
@@ -105,7 +105,12 @@ fn variants(kind: ActionKind, state: &GameState, id: ObjectId) -> Vec<ShipAction
     list
 }
 
-fn mission_actions(state: &GameState, id: ObjectId, options: &mut Vec<(f64, Action)>) {
+fn mission_actions(
+    state: &GameState,
+    id: ObjectId,
+    level: Level,
+    options: &mut Vec<(f64, Action)>,
+) {
     let m = &state.mission;
     let s = &state.ships[&id];
     if state.round < 2 {
@@ -119,56 +124,138 @@ fn mission_actions(state: &GameState, id: ObjectId, options: &mut Vec<(f64, Acti
             continue;
         }
         let cache = i as u8;
-        match m.scenario {
+        let (mut value, action) = match m.scenario {
             Scenario::Scramble if m.control(i) != Some(s.owner) => {
                 let score = if m.control(i).is_some() { 3.2 } else { 2.2 };
-                options.push((
+                (
                     score,
                     Action::Scramble {
                         ship: id,
                         satellite: cache,
                     },
-                ));
+                )
             }
-            Scenario::Salvage if m.on_table(i) => {
-                options.push((2.3, Action::Tow { ship: id, cache }))
-            }
+            Scenario::Salvage if m.on_table(i) => (2.3, Action::Tow { ship: id, cache }),
             Scenario::AncientKnowledge if m.charged(i) => {
-                options.push((2.3, Action::Transmit { ship: id, cache }))
+                (2.3, Action::Transmit { ship: id, cache })
             }
-            _ => {}
+            _ => continue,
+        };
+        if level == Level::Master && state.round == mission::LAST_ROUND {
+            // W ostatniej rundzie wartość przejęcia zależy od faktycznej
+            // zmiany punktów obu stron. Zapas pomaga, jeśli wróg może
+            // odbić cel lub zniszczyć nosiciela przed naliczeniem punktów.
+            let [ours, theirs] = held(state, s.owner, None);
+            let stolen = m.scenario == Scenario::Scramble && m.control(i).is_some();
+            let [a, b] = awarded([ours, theirs]);
+            let [c, d] = awarded([ours + 1, theirs.saturating_sub(u16::from(stolen))]);
+            let swing = (c - a) + (b - d);
+            let contested = m.scenario != Scenario::Scramble
+                || state
+                    .ships
+                    .values()
+                    .any(|e| e.owner != s.owner && !e.activated && !rules::destroyed(e));
+            value = 1.1 * f64::from(swing) + 0.65 * f64::from(contested);
+        }
+        if value > 0. {
+            options.push((value, action));
         }
     }
 }
 
-/// Wartość pozycji wynika ze zmiany kontroli, nie z liczby własnych
-/// statków zgromadzonych wokół już bezpiecznego celu.
-fn control(state: &GameState, me: PlayerId) -> f64 {
+/// Aktualne znaczniki kontrolowane przez obie strony. Przy ocenie
+/// strzału możemy wyłączyć z liczenia pojedynczy zniszczony statek.
+fn held(state: &GameState, me: PlayerId, exclude: Option<ObjectId>) -> [u16; 2] {
     let m = &state.mission;
-    if !matches!(m.scenario, Scenario::Assault | Scenario::ChanceEngagement) {
-        return 0.0;
+    let ships = || {
+        state
+            .ships
+            .iter()
+            .filter(|(id, s)| Some(**id) != exclude && !rules::destroyed(s))
+    };
+    let mut count = [0; 2];
+    match m.scenario {
+        Scenario::Manual => return count,
+        Scenario::Scramble => {
+            for i in 0..m.satellites().len() {
+                if let Some(owner) = m.control(i) {
+                    count[usize::from(owner != me)] += 1;
+                }
+            }
+            return count;
+        }
+        Scenario::AncientKnowledge | Scenario::Salvage => {
+            for (&id, s) in ships() {
+                if m.knows(id) || m.towing(id).is_some() {
+                    count[usize::from(s.owner != me)] += 1;
+                }
+            }
+            return count;
+        }
+        Scenario::Assault | Scenario::ChanceEngagement => {}
     }
     let assault = m.scenario == Scenario::Assault;
     let range = if assault { 1 } else { 2 } * rules::RANGE_BAND_UM;
-    let mut advantage = 0.0;
     for i in 0..m.satellites().len() {
         let Some(marker) = m.objective_pose(i) else {
             continue;
         };
         let mut weights = [0i32; 2];
-        for s in state.ships.values().filter(|s| !rules::destroyed(s)) {
+        for (_, s) in ships() {
             if mission::satellite_distance(s, marker) <= range {
                 weights[usize::from(s.owner != me)] +=
                     if s.size == BaseSize::Small { 1 } else { 2 };
             }
         }
-        advantage += if assault {
-            f64::from((weights[0] - weights[1]).signum())
+        if assault {
+            if weights[0] != weights[1] {
+                count[usize::from(weights[0] < weights[1])] += 1;
+            }
         } else {
-            f64::from(weights[0] > 0)
-        };
+            count = weights.map(|w| u16::from(w > 0));
+        }
     }
-    advantage
+    count
+}
+
+pub(super) fn awards(state: &GameState, me: PlayerId, exclude: Option<ObjectId>) -> [u16; 2] {
+    if state.round < 2 {
+        return [0; 2];
+    }
+    awarded(held(state, me, exclude))
+}
+
+fn awarded([a, b]: [u16; 2]) -> [u16; 2] {
+    let award = |us, them| {
+        if us == 0 {
+            0
+        } else if us > them {
+            4
+        } else {
+            2
+        }
+    };
+    [award(a, b), award(b, a)]
+}
+
+fn control(state: &GameState, me: PlayerId, level: Level) -> f64 {
+    if !matches!(
+        state.mission.scenario,
+        Scenario::Assault | Scenario::ChanceEngagement
+    ) {
+        return 0.;
+    }
+    let [a, b] = held(state, me, None);
+    let margin = f64::from(a) - f64::from(b);
+    if level == Level::Master && state.round >= 2 {
+        // Po osiągnięciu przewagi zostaw mniejszą premię za zapas.
+        let [ours, theirs] = awarded([a, b]);
+        0.16 * margin + 0.44 * (f64::from(ours) - f64::from(theirs))
+    } else if state.mission.scenario == Scenario::ChanceEngagement {
+        f64::from(a)
+    } else {
+        margin
+    }
 }
 
 #[derive(Default)]
@@ -179,12 +266,42 @@ struct Position {
 }
 
 impl Position {
+    // Ocena tej samej decyzji przy kilku możliwych ustawieniach eskadr.
+    // Po ruchu rywala jego rzeczywista pozycja zastępuje prognozę.
+    fn under(state: &GameState, id: ObjectId, level: Level, estimates: &mut [GameState]) -> Self {
+        let mut value = Self::evaluate(state, id, level);
+        if estimates.is_empty() {
+            return value;
+        }
+        let ship = &state.ships[&id];
+        let share = 0.76 / estimates.len() as f64;
+        value.offense *= 0.24;
+        value.danger *= 0.24;
+        value.control *= 0.24;
+        for table in estimates {
+            table.ships.get_mut(&id).unwrap().clone_from(ship);
+            let guess = Self::evaluate(table, id, level);
+            value.offense += share * guess.offense;
+            value.danger += share * guess.danger;
+            value.control += share * guess.control;
+            if table.ships.iter().any(|(&other, ally)| {
+                other != id
+                    && ally.owner == ship.owner
+                    && !state.ships[&other].activated
+                    && distance(ship.pose, ally.pose) < 0.53 * (ship.size.mm() + ally.size.mm())
+            }) {
+                value.danger += share * 2.8;
+            }
+        }
+        value
+    }
+
     fn evaluate(state: &GameState, id: ObjectId, level: Level) -> Self {
         let s = &state.ships[&id];
         let offense = if s.engaged {
             0.0
         } else {
-            shots(state, s.owner, id, level.max(Level::Pilot))
+            shots(state, s.owner, id, level.clamp(Level::Pilot, Level::Expert))
                 .into_iter()
                 .map(|(score, _)| score)
                 .fold(0.0, f64::max)
@@ -198,7 +315,14 @@ impl Position {
             for (weapon, stats) in rules::weapons(foe) {
                 if let Ok(Some(dice)) = rules::declare(state, enemy, id, weapon) {
                     let odds = odds::forecast(state, enemy, id, &dice, stats.on_hit);
-                    worst = worst.max(odds.damage + 1.4 * odds.kill);
+                    let mut loss = odds.damage + 1.4 * odds.kill;
+                    if level == Level::Master {
+                        let points = s.card.as_ref().map_or(0., |c| f64::from(c.points));
+                        let carrier = state.mission.towing(id).is_some() || state.mission.knows(id);
+                        loss += 0.07 * points * (odds.kill + odds.half)
+                            + 1.2 * odds.kill * f64::from(carrier);
+                    }
+                    worst = worst.max(loss);
                 }
             }
             // Jeżeli wróg dopiero ruszy, obecny łuk jest mniej wiarygodny.
@@ -207,7 +331,7 @@ impl Position {
         Self {
             offense,
             danger,
-            control: control(state, s.owner),
+            control: control(state, s.owner, level),
         }
     }
 
@@ -260,6 +384,7 @@ fn evaluate_action(
     action: ShipAction,
     baseline: &Position,
     level: Level,
+    estimates: &mut [GameState],
 ) -> f64 {
     let s = &state.ships[&id];
     let projected = board.ships.get_mut(&id).unwrap();
@@ -302,9 +427,11 @@ fn evaluate_action(
                     .retain(|t, _| !matches!(t, Token::Lock { .. }));
             }
             // Trwały żeton także na późniejszą rundę, zwłaszcza gdy mamy Moc.
-            gain = if existing { -0.07 } else { 0.21 };
-            gain += 0.12 * f64::from(s.counter(Counter::Force) > 0);
-            gain -= 0.00025 * distance(s.pose, state.ships[&target].pose);
+            if level != Level::Master || state.round < mission::LAST_ROUND {
+                gain = if existing { -0.07 } else { 0.21 };
+                gain += 0.12 * f64::from(s.counter(Counter::Force) > 0);
+                gain -= 0.00025 * distance(s.pose, state.ships[&target].pose);
+            }
             Some(Token::Lock { target })
         }
         ShipAction::Jam { target } => {
@@ -317,6 +444,13 @@ fn evaluate_action(
         }
         ShipAction::Coordinate { target } => {
             let ally = &state.ships[&target];
+            if level == Level::Master {
+                let bar = rules::action_bar(state, target);
+                let direct = bar.iter().copied().filter(|e| !e.linked);
+                // Przed aktywacją sam cel może jeszcze obrócić łuk.
+                let certainty = if ally.activated { 0.94 } else { 0.64 };
+                return certainty * extension(state, target, direct);
+            }
             return if ally.activated
                 && ally.token_count(Token::Focus) == 0
                 && ally.token_count(Token::Calculate) == 0
@@ -353,7 +487,7 @@ fn evaluate_action(
             .tokens
             .insert(t, s.token_count(t).saturating_add(1));
     }
-    let future = Position::evaluate(board, id, level);
+    let future = Position::under(board, id, level, estimates);
     // Jeden żeton można wydać tylko na jeden rzut. Koszt podwójnego
     // liczenia przy wielu zagrożeniach ograniczamy do korzyści jednej obrony.
     let mut delta = future.value(state.round) - baseline.value(state.round);
@@ -363,6 +497,70 @@ fn evaluate_action(
         delta = offensive.max(defensive) + 0.18 * offensive.min(defensive);
     }
     gain + delta
+}
+
+fn cost(difficulty: Difficulty, round: u16) -> f64 {
+    match difficulty {
+        Difficulty::Red if round < mission::LAST_ROUND => 0.32,
+        Difficulty::Purple => 0.25,
+        _ => 0.0,
+    }
+}
+
+/// Wartość jednej dodatkowej akcji. Łączenie oceniamy na przybliżonym
+/// położeniu po pierwszej akcji. Nie rozstrzygamy kolizji ani nie
+/// wykonujemy żadnej akcji w sesji. Po rzeczywistym ruchu liczymy od nowa.
+fn extension(state: &GameState, ship: ObjectId, entries: impl Iterator<Item = BarEntry>) -> f64 {
+    let s = &state.ships[&ship];
+    let baseline = Position::evaluate(state, ship, Level::Master);
+    let mut board = state.clone();
+    let mut best = 0.0_f64;
+    for entry in entries {
+        let Some(kind) = entry.kind.action_kind() else {
+            continue;
+        };
+        // Jedna warstwa, bez rekurencyjnego koordynowania skrzydłowych.
+        if matches!(
+            kind,
+            ActionKind::Coordinate | ActionKind::Slam | ActionKind::Reload
+        ) {
+            continue;
+        }
+        let difficulty = entry.color;
+        for action in variants(kind, state, ship) {
+            let intent = Action::PerformAction {
+                ship,
+                action,
+                difficulty,
+            };
+            if rules::validate(state, s.owner, &intent).is_err() {
+                continue;
+            }
+            let mut score = evaluate_action(
+                state,
+                &mut board,
+                ship,
+                action,
+                &baseline,
+                Level::Master,
+                &mut [],
+            ) - cost(difficulty, state.round);
+            if state.round < mission::LAST_ROUND
+                && (difficulty == Difficulty::Red || matches!(action, ShipAction::Reposition(_)))
+            {
+                let stress = s.token_count(Token::Stress) > 0;
+                let after = board.ships[&ship].pose;
+                score += crate::flight::exit_penalty(s, s.pose, stress)
+                    - crate::flight::exit_penalty(
+                        s,
+                        after,
+                        stress || difficulty == Difficulty::Red,
+                    );
+            }
+            best = best.max(score);
+        }
+    }
+    best
 }
 
 fn repairs(s: &Ship, id: ObjectId, options: &mut Vec<(f64, Action)>) {
@@ -464,7 +662,7 @@ pub(super) fn before_engage(
     rules::validate_live(state, me, &act).ok()?;
     let mut offer = state.clone();
     icewing_core::apply(&mut offer, me, &act).ok()?;
-    let (benefit, _) = best_action(&offer, me, ship, level)?;
+    let (benefit, _) = best_action(&offer, me, ship, level, &mut [])?;
     (benefit > 0.28 || state.round == mission::LAST_ROUND).then_some(act)
 }
 
@@ -474,7 +672,67 @@ pub(crate) fn activate_action(
     ship: ObjectId,
     level: Level,
 ) -> Option<Decision> {
-    best_action(state, me, ship, level).map(|(_, action)| Decision::Play(action))
+    best_action(state, me, ship, level, &mut []).map(|(_, action)| Decision::Play(action))
+}
+
+pub(crate) fn planned_action(
+    state: &GameState,
+    me: PlayerId,
+    ship: ObjectId,
+    outlook: &crate::flight::Outlook,
+) -> Option<Decision> {
+    granted_action(state, me, ship, outlook).map(|(_, a)| Decision::Play(a))
+}
+
+fn estimates(
+    state: &GameState,
+    ship: ObjectId,
+    outlook: &crate::flight::Outlook,
+) -> Vec<GameState> {
+    let mut estimates = vec![];
+    if matches!(state.phase, Phase::System | Phase::Activation)
+        && state
+            .ships
+            .iter()
+            .any(|(&id, s)| id != ship && !s.activated)
+    {
+        for line in &outlook.lines {
+            let mut table = state.clone();
+            crate::flight::Outlook::project(&mut table, ship, line);
+            estimates.push(table);
+        }
+    }
+    estimates
+}
+
+/// Use the same forecasts for the cost of a card and the opportunity it buys.
+pub(crate) fn power_value(
+    state: &GameState,
+    ship: ObjectId,
+    outlook: &crate::flight::Outlook,
+) -> f64 {
+    Position::under(
+        state,
+        ship,
+        Level::Master,
+        &mut estimates(state, ship, outlook),
+    )
+    .value(state.round)
+}
+
+pub(crate) fn granted_action(
+    state: &GameState,
+    me: PlayerId,
+    ship: ObjectId,
+    outlook: &crate::flight::Outlook,
+) -> Option<(f64, Action)> {
+    best_action(
+        state,
+        me,
+        ship,
+        Level::Master,
+        &mut estimates(state, ship, outlook),
+    )
 }
 
 fn best_action(
@@ -482,6 +740,7 @@ fn best_action(
     me: PlayerId,
     ship: ObjectId,
     level: Level,
+    estimates: &mut [GameState],
 ) -> Option<(f64, Action)> {
     let s = state.ship(ship)?;
     if s.owner != me || !rules::action_window(state, ship) {
@@ -490,7 +749,7 @@ fn best_action(
     let mut options = vec![];
     let required = rules::action_required(state) == Some(ship);
     if required {
-        mission_actions(state, ship, &mut options);
+        mission_actions(state, ship, level, &mut options);
         if level >= Level::Pilot {
             repairs(s, ship, &mut options);
         }
@@ -502,11 +761,16 @@ fn best_action(
     }
     let available = rules::available_actions(state, ship);
     if !available.is_empty() {
-        let baseline = Position::evaluate(state, ship, level);
-        let next_round = level == Level::Expert && state.round < mission::LAST_ROUND;
+        let baseline = Position::under(state, ship, level, estimates);
+        let next_round = level >= Level::Expert && state.round < mission::LAST_ROUND;
         let exits = next_round
             .then(|| crate::flight::exit_penalty(s, s.pose, s.token_count(Token::Stress) > 0));
         let mut board = state.clone();
+        let bar = if level == Level::Master && required {
+            rules::action_bar(state, ship)
+        } else {
+            Vec::new()
+        };
         for entry in available {
             let Some(kind) = entry.kind.action_kind() else {
                 continue;
@@ -515,11 +779,11 @@ fn best_action(
                 continue;
             }
             let difficulty = entry.color;
-            let cost = match difficulty {
-                Difficulty::Red if state.round < mission::LAST_ROUND => 0.32,
-                Difficulty::Purple => 0.25,
-                _ => 0.0,
-            };
+            let links: Vec<_> = bar
+                .windows(2)
+                .filter(|pair| pair[0] == entry && pair[1].linked)
+                .map(|pair| pair[1])
+                .collect();
             for action in variants(kind, state, ship) {
                 let act = Action::PerformAction {
                     ship,
@@ -530,7 +794,8 @@ fn best_action(
                     continue;
                 }
                 let mut score =
-                    evaluate_action(state, &mut board, ship, action, &baseline, level) - cost;
+                    evaluate_action(state, &mut board, ship, action, &baseline, level, estimates)
+                        - cost(difficulty, state.round);
                 // Porównuj z pozostaniem w miejscu. Beczka lub dopalacz
                 // mogą zarówno zamknąć ostatnie wyjście, jak i je otworzyć.
                 if let Some(before) = exits
@@ -549,6 +814,10 @@ fn best_action(
                     let pose = board.ships[&ship].pose;
                     let after = crate::flight::exit_penalty(s, pose, stressed);
                     score += before - after;
+                }
+                if !links.is_empty() && difficulty == Difficulty::White && score > -1.0 {
+                    board.ships.get_mut(&ship).unwrap().actions.insert(kind);
+                    score += 0.88 * extension(&board, ship, links.iter().copied());
                 }
                 if score > 0.0 {
                     options.push((score, act));

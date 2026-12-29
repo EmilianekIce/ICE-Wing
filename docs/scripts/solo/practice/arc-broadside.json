@@ -1,0 +1,15 @@
+{
+  "name": "ARC Broadside",
+  "faction": "galacticrepublic",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["coreasteroid4", "core2asteroid0", "pomasteroid1"],
+  "pilots": [
+    {"id": "oddball-arc170starfighter", "ship": "arc170starfighter", "points": 11, "upgrades": {"gunner": ["veterantailgunner"], "talent": ["predator"]}},
+    {"id": "sinker", "ship": "arc170starfighter", "points": 11, "upgrades": {"gunner": ["veterantailgunner"], "talent": ["deadeyeshot"]}},
+    {"id": "jag", "ship": "arc170starfighter", "points": 11, "upgrades": {"torpedo": ["advprotontorpedoes"]}},
+    {"id": "104thbattalionpilot", "ship": "arc170starfighter", "points": 10, "upgrades": {"astromech": ["r3astromech"]}},
+    {"id": "kickback", "ship": "v19torrentstarfighter", "points": 7, "upgrades": {"missile": ["protonrockets"], "talent": ["marksmanship"]}}
+  ]
+}

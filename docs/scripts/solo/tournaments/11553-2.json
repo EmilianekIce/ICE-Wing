@@ -1,0 +1,64 @@
+{
+  "name": "LF 11553 #2",
+  "faction": "resistance",
+  "pilots": [
+    {
+      "ship": "scavengedyt1300",
+      "id": "poedameron-scavengedyt1300",
+      "upgrades": {
+        "crew": [
+          "leiaorgana-resistance",
+          "chewbacca-crew-swz19"
+        ],
+        "modification": [
+          "engineupgrade"
+        ],
+        "illicit": [
+          "hotshottailblaster"
+        ],
+        "talent": [
+          "notorious"
+        ]
+      }
+    },
+    {
+      "ship": "scavengedyt1300",
+      "id": "rey",
+      "upgrades": {
+        "title": [
+          "reysmillenniumfalcon"
+        ],
+        "gunner": [
+          "finn"
+        ],
+        "crew": [
+          "rosetico",
+          "novicetechnician"
+        ],
+        "modification": [
+          "engineupgrade"
+        ]
+      }
+    },
+    {
+      "ship": "t70xwing",
+      "id": "nimichireen",
+      "upgrades": {
+        "configuration": [
+          "integratedsfoils"
+        ],
+        "astromech": [
+          "m9g8"
+        ],
+        "modification": [
+          "sparepartscanisters"
+        ]
+      }
+    }
+  ],
+  "obstacles": [
+    "coreasteroid4",
+    "coreasteroid2",
+    "coreasteroid1"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "Bombers in Formation",
+  "faction": "galacticempire",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["pomasteroid2", "gascloud1", "vt49decimatordebris0"],
+  "pilots": [
+    {"id": "tomaxbren", "ship": "tiesabomber", "points": 10, "upgrades": {"torpedo": ["advprotontorpedoes"], "talent": ["crackshot"], "modification": ["munitionsfailsafe"]}},
+    {"id": "captainjonus", "ship": "tiesabomber", "points": 10, "upgrades": {"torpedo": ["plasmatorpedoes"], "talent": ["predator"]}},
+    {"id": "majorrhymer", "ship": "tiesabomber", "points": 10, "upgrades": {"torpedo": ["advprotontorpedoes"], "missile": ["concussionmissiles"]}},
+    {"id": "gammasquadronace", "ship": "tiesabomber", "points": 10, "upgrades": {"torpedo": ["protontorpedoes"], "modification": ["munitionsfailsafe"]}},
+    {"id": "gammasquadronace", "ship": "tiesabomber", "points": 10, "upgrades": {"torpedo": ["protontorpedoes"], "modification": ["munitionsfailsafe"]}}
+  ]
+}

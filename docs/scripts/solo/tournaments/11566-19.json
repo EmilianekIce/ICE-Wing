@@ -1,0 +1,77 @@
+{
+  "name": "LF 11566 #19",
+  "faction": "firstorder",
+  "pilots": [
+    {
+      "ship": "tiewiwhispermodifiedinterceptor",
+      "id": "kyloren-tiewiwhispermodifiedinterceptor",
+      "upgrades": {
+        "configuration": [
+          "enhancedjammingsuite"
+        ],
+        "tech": [
+          "sensorscramblers"
+        ],
+        "force-power": [
+          "malice",
+          "foresight"
+        ]
+      }
+    },
+    {
+      "ship": "tiewiwhispermodifiedinterceptor",
+      "id": "wrath",
+      "upgrades": {
+        "configuration": [
+          "enhancedjammingsuite"
+        ],
+        "tech": [
+          "patternanalyzer"
+        ],
+        "gunner": [
+          "dt798"
+        ],
+        "cannon": [
+          "ioncannon"
+        ]
+      }
+    },
+    {
+      "ship": "tiesebomber",
+      "id": "breach",
+      "upgrades": {
+        "missile": [
+          "clustermissiles"
+        ],
+        "torpedo": [
+          "plasmatorpedoes"
+        ],
+        "tech": [
+          "patternanalyzer"
+        ],
+        "talent": [
+          "proudtradition"
+        ]
+      }
+    },
+    {
+      "ship": "tiefofighter",
+      "id": "lieutenantrivas",
+      "upgrades": {
+        "tech": [
+          "advancedoptics"
+        ]
+      }
+    },
+    {
+      "ship": "tiefofighter",
+      "id": "epsilonsquadroncadet",
+      "upgrades": {}
+    }
+  ],
+  "obstacles": [
+    "gascloud6",
+    "core2asteroid2",
+    "vt49decimatordebris0"
+  ]
+}

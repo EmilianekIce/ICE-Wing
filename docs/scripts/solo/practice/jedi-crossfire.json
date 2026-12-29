@@ -1,0 +1,15 @@
+{
+  "name": "Jedi Crossfire",
+  "faction": "galacticrepublic",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["gascloud3", "yt2400debris0", "pomdebris1"],
+  "pilots": [
+    {"id": "macewindu", "ship": "delta7aethersprite", "points": 11, "upgrades": {"configuration": ["calibratedlasertargeting"], "astromech": ["r4astromech"], "force-power": ["brilliantevasion", "shatteringshot"]}},
+    {"id": "barrissoffee", "ship": "delta7aethersprite", "points": 10, "upgrades": {"configuration": ["calibratedlasertargeting"], "modification": ["shieldupgrade"], "force-power": ["brilliantevasion"]}},
+    {"id": "luminaraunduli", "ship": "delta7aethersprite", "points": 10, "upgrades": {"configuration": ["calibratedlasertargeting"], "astromech": ["r4astromech"], "force-power": ["brilliantevasion", "shatteringshot"]}},
+    {"id": "ahsokatano", "ship": "delta7aethersprite", "points": 10, "upgrades": {"configuration": ["calibratedlasertargeting"], "modification": ["shieldupgrade"]}},
+    {"id": "jediknight", "ship": "delta7aethersprite", "points": 9, "upgrades": {"configuration": ["calibratedlasertargeting"], "astromech": ["r4astromech"], "force-power": ["brilliantevasion"]}}
+  ]
+}

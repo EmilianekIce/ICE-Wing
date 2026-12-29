@@ -48,14 +48,20 @@ impl Scoring {
     }
 
     pub(super) fn margin(&self, ours: [u8; 5]) -> f64 {
+        let [a, b] = self.points([ours, self.enemy], [0, 0]);
+        a - b
+    }
+
+    pub(super) fn points(&self, control: [[u8; 5]; 2], lost: [u8; 2]) -> [f64; 2] {
         // For action objectives a contested token may go either way. Never
         // count a single cache twice. Ancient Knowledge scores all holders
         // *before* the 4-point side forgets one at the end of the round.
         let score = |tie: usize| {
-            let mut n = self.carriers;
-            for (i, (us, them)) in ours.into_iter().zip(self.enemy).enumerate() {
+            let mut n =
+                std::array::from_fn::<_, 2, _>(|i| self.carriers[i].saturating_sub(lost[i]));
+            for (i, (us, them)) in control[0].into_iter().zip(control[1]).enumerate() {
                 match self.scenario {
-                    Scenario::Manual => return 0,
+                    Scenario::Manual => return [0; 2],
                     Scenario::ChanceEngagement => {
                         n = [u8::from(us > 0), u8::from(them > 0)];
                         break;
@@ -78,9 +84,10 @@ impl Scoring {
                     }
                 }
             }
-            award(n[0], n[1]) - award(n[1], n[0])
+            [award(n[0], n[1]), award(n[1], n[0])]
         };
-        0.5 * f64::from(score(0) + score(1))
+        let (a, b) = (score(0), score(1));
+        std::array::from_fn(|i| 0.5 * f64::from(a[i] + b[i]))
     }
 }
 

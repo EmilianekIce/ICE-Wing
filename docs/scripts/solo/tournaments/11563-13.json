@@ -1,0 +1,76 @@
+{
+  "name": "LF 11563 #13",
+  "faction": "separatistalliance",
+  "pilots": [
+    {
+      "ship": "belbullab22starfighter",
+      "id": "skakoanace",
+      "upgrades": {
+        "talent": [
+          "composure"
+        ],
+        "modification": [
+          "imperviumplating",
+          "hullupgrade"
+        ]
+      }
+    },
+    {
+      "ship": "belbullab22starfighter",
+      "id": "skakoanace",
+      "upgrades": {
+        "talent": [
+          "composure"
+        ],
+        "modification": [
+          "imperviumplating",
+          "hullupgrade"
+        ]
+      }
+    },
+    {
+      "ship": "belbullab22starfighter",
+      "id": "skakoanace",
+      "upgrades": {
+        "talent": [
+          "composure"
+        ],
+        "modification": [
+          "imperviumplating",
+          "hullupgrade"
+        ]
+      }
+    },
+    {
+      "ship": "belbullab22starfighter",
+      "id": "skakoanace",
+      "upgrades": {
+        "talent": [
+          "composure"
+        ],
+        "modification": [
+          "imperviumplating",
+          "hullupgrade"
+        ]
+      }
+    },
+    {
+      "ship": "belbullab22starfighter",
+      "id": "skakoanace",
+      "upgrades": {
+        "talent": [
+          "composure"
+        ],
+        "modification": [
+          "imperviumplating",
+          "hullupgrade"
+        ]
+      }
+    }
+  ],
+  "obstacles": [
+    "core2asteroid3",
+    "core2asteroid0",
+    "coreasteroid1"
+  ]
+}

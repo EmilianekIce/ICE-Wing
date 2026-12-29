@@ -1,0 +1,14 @@
+{
+  "name": "Contract Killers",
+  "faction": "scumandvillainy",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["yt2400debris2", "gascloud5", "pomdebris3"],
+  "pilots": [
+    {"id": "bossk", "ship": "yv666lightfreighter", "points": 17, "upgrades": {"modification": ["shieldupgrade"], "talent": ["trickshot"], "missile": ["concussionmissiles"]}},
+    {"id": "dengar", "ship": "jumpmaster5000", "points": 16, "upgrades": {"title": ["punishingone"], "torpedo": ["protontorpedoes"], "talent": ["fearless"]}},
+    {"id": "kavil", "ship": "btla4ywing", "points": 11, "upgrades": {"turret": ["dorsalturret"], "missile": ["concussionmissiles"], "talent": ["trickshot"], "astromech": ["r4astromech"]}},
+    {"id": "cartelspacer", "ship": "m3ainterceptor", "points": 6}
+  ]
+}

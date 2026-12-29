@@ -1,0 +1,55 @@
+{
+  "name": "LF 11566 #2",
+  "faction": "galacticempire",
+  "pilots": [
+    {
+      "ship": "alphaclassstarwing",
+      "id": "majorvynder-ssl",
+      "upgrades": {}
+    },
+    {
+      "ship": "tieskstriker",
+      "id": "puresabacc",
+      "upgrades": {
+        "modification": [
+          "shieldupgrade"
+        ],
+        "talent": [
+          "predator"
+        ]
+      }
+    },
+    {
+      "ship": "tiereaper",
+      "id": "captainferoph",
+      "upgrades": {
+        "crew": [
+          "emperorpalpatine"
+        ]
+      }
+    },
+    {
+      "ship": "tieininterceptor",
+      "id": "alphasquadronpilot",
+      "upgrades": {
+        "configuration": [
+          "sensitivecontrols"
+        ]
+      }
+    },
+    {
+      "ship": "tieininterceptor",
+      "id": "alphasquadronpilot",
+      "upgrades": {
+        "configuration": [
+          "sensitivecontrols"
+        ]
+      }
+    }
+  ],
+  "obstacles": [
+    "pomdebris3",
+    "pomdebris1",
+    "core2asteroid5"
+  ]
+}

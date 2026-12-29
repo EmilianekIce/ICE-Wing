@@ -1,0 +1,76 @@
+{
+  "name": "LF 11651 #16",
+  "faction": "scumandvillainy",
+  "pilots": [
+    {
+      "ship": "customizedyt1300lightfreighter",
+      "id": "hansolo",
+      "upgrades": {
+        "title": [
+          "landosmillenniumfalcon"
+        ],
+        "gunner": [
+          "bt1"
+        ],
+        "crew": [
+          "qira",
+          "perceptivecopilot"
+        ],
+        "talent": [
+          "trickshot"
+        ]
+      }
+    },
+    {
+      "ship": "escapecraft",
+      "id": "landocalrissian-escapecraft",
+      "upgrades": {
+        "modification": [
+          "targetingmatrix-legendsandrelics"
+        ],
+        "crew": [
+          "tacticalofficer"
+        ]
+      }
+    },
+    {
+      "ship": "yv666lightfreighter",
+      "id": "bossk",
+      "upgrades": {
+        "modification": [
+          "electronicbaffle"
+        ],
+        "illicit": [
+          "contrabandcybernetics"
+        ],
+        "gunner": [
+          "greedo"
+        ],
+        "crew": [
+          "4lom",
+          "zuckuss"
+        ],
+        "talent": [
+          "enduring"
+        ]
+      }
+    },
+    {
+      "ship": "starviperclassattackplatform",
+      "id": "thweek-legendsandrelics",
+      "upgrades": {
+        "modification": [
+          "electronicbaffle"
+        ],
+        "talent": [
+          "outmaneuver"
+        ]
+      }
+    }
+  ],
+  "obstacles": [
+    "pomdebris3",
+    "pomdebris1",
+    "yt2400debris0"
+  ]
+}

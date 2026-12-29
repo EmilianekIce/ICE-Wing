@@ -125,10 +125,46 @@ fn place_obstacle(st: &GameState, me: PlayerId, sign: i32) -> Option<Action> {
 
 fn deploy(st: &GameState, me: PlayerId, id: ObjectId, sign: i32, level: Level) -> Option<Action> {
     let heading = if sign < 0 { 0 } else { 180_000 };
+    if deployment::reserve(st.ship(id)?) {
+        // A reserve crew deploys on a token outside range three of every
+        // opponent. The normal edge is only a fallback if the rules allow it.
+        let mut rocks: Vec<_> = st.obstacles.tokens.iter().filter_map(|o| o.pose).collect();
+        rocks.sort_by_key(|p| (p.y * -sign, p.x.abs()));
+        for r in [0, 20, 40, 60, 80] {
+            for rock in &rocks {
+                for (dx, dy) in [
+                    (0, -1),
+                    (1, 0),
+                    (-1, 0),
+                    (0, 1),
+                    (1, 1),
+                    (-1, 1),
+                    (1, -1),
+                    (-1, -1),
+                ] {
+                    let pose = Pose::new(rock.x + dx * r * 1000, rock.y + dy * r * 1000, heading);
+                    if deployment::check(st, me, id, pose).is_ok() {
+                        return Some(Action::SetPose { object: id, pose });
+                    }
+                    if r == 0 {
+                        break;
+                    }
+                }
+            }
+        }
+    }
     let own: Vec<_> = st
         .ships
         .iter()
         .filter(|&(&i, s)| s.owner == me && deployment::placed(st, i))
+        .map(|(_, s)| s.pose.x / 1000)
+        .collect();
+    // Only ships the other player has actually placed inform our opening.
+    // Converge on an exposed wing instead of taking the whole enemy front.
+    let opposition: Vec<_> = st
+        .ships
+        .iter()
+        .filter(|&(&i, s)| s.owner != me && deployment::placed(st, i))
         .map(|(_, s)| s.pose.x / 1000)
         .collect();
     let lane = |x: i32| {
@@ -151,6 +187,23 @@ fn deploy(st: &GameState, me: PlayerId, id: ObjectId, sign: i32, level: Level) -
                 .map(|p| (p.x / 1000 - x).abs())
                 .min();
             cost += objective.unwrap_or(0);
+        }
+        if level == Level::Master {
+            let flank = opposition
+                .iter()
+                .map(|&a| {
+                    let support =
+                        opposition.iter().filter(|&&b| (b - a).abs() < 135).count() as i32;
+                    (x - a).abs() / 2 + 32 * support
+                })
+                .min()
+                .unwrap_or(0);
+            cost += flank;
+            // A compact opening gives several ships the same target. Keep a
+            // little space for banks and larger bases on either wing.
+            if !own.is_empty() {
+                cost += own.iter().map(|a| (x - a).abs()).sum::<i32>() / own.len() as i32;
+            }
         }
         cost
     };

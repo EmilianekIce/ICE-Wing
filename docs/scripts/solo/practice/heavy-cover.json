@@ -1,0 +1,15 @@
+{
+  "name": "Heavy Cover",
+  "faction": "resistance",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["coreasteroid4", "core2asteroid0", "pomasteroid1"],
+  "pilots": [
+    {"id": "temminwexley", "ship": "t70xwing", "points": 12, "upgrades": {"torpedo": ["advprotontorpedoes"], "talent": ["heroic"], "astromech": ["r3astromech"]}},
+    {"id": "jophseastriker", "ship": "t70xwing", "points": 11, "upgrades": {"modification": ["shieldupgrade"]}},
+    {"id": "nimichireen", "ship": "t70xwing", "points": 11, "upgrades": {"modification": ["shieldupgrade"]}},
+    {"id": "wilsateshlo", "ship": "btanr2ywing", "points": 8, "upgrades": {"turret": ["dorsalturret"], "tech": ["advancedoptics"]}},
+    {"id": "legafossang", "ship": "btanr2ywing", "points": 8, "upgrades": {"turret": ["ioncannonturret"], "astromech": ["r4astromech"]}}
+  ]
+}

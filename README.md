@@ -126,6 +126,13 @@ The **FIRST** marker identifies the first player. At equal initiative, that play
 
 **Attack targets** lists legal ships and remote objects for your weapon, along with range and obstruction. Select a row or click the target on the table.
 
+### Changes in 0.8.0
+
+- **Master** is the fifth [solo difficulty](docs/solo.md). It anticipates enemy formations, plans follow-up moves and weighs card costs and risky plays against the score.
+- Assign a YASB or XWS squad to the bot or draw by faction from 28 practice squads and 28 tournament squads. Use **Copy XWS** to practice with the same squad.
+- In **Settings → Solo play**, choose a response time or use **Next** to let the bot take one step at a time.
+- In Salvage, resolve a destroyed carrier’s cache drop before the decision to use an ability that triggers before removal.
+
 ### Changes in 0.7.1
 
 - **Tutorial** opens a practice table with a bot. A short prompt and a blue outline guide you through the controls as you play. Try a different maneuver, inspect your tokens or restart the exercise from the table menu.
@@ -217,13 +224,14 @@ Add `-Capture` to verify the starting state and both replays without opening int
 
 [All releases](https://github.com/EmilianekIce/ICE-Wing/releases) · [Latest release notes](https://github.com/EmilianekIce/ICE-Wing/releases/latest)
 
-Both players need the same protocol and card data. Versions 0.7.1, 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. The tutorial runs locally, so you can still play with someone on 0.7.0. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.7.1 writes save format 27 and also reads formats 25 and 26. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
+Both players need the same protocol and card data. Versions 0.8.0, 0.7.1, 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Update both clients to 0.8.0 to use the Salvage fix. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.8.0 writes save format 27 and also reads formats 25 and 26. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
 <details>
 <summary>Check compatibility by version</summary>
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Browser and portable release 0.8.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.0) | `icewing/33` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.7.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.7.1) | `icewing/33` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.7.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.7.0) | `icewing/33` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.6.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.6.1) | `icewing/33` | 27, reads 25 and 26 | Yes |

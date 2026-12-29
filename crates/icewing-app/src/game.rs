@@ -66,6 +66,11 @@ pub struct NetSettings {
 pub enum GameCmd {
     Practice,
     Solo(solo::Config),
+    /// Permission for one prepared reply to this exact public position.
+    SoloNext {
+        game_id: GameId,
+        seq: u64,
+    },
     Search(Kind),
     ChooseTable(String),
     AnswerMatch(bool),
@@ -772,7 +777,7 @@ fn host_config(
     settings: &NetSettings,
     load: Option<&Path>,
     pack: &Pack,
-    solo: Option<solo::Config>,
+    solo: Option<&solo::Config>,
 ) -> Result<(SessionConfig, PathBuf), String> {
     let (save, path) = match load {
         Some(p) => (read_save(p, true)?, p.to_path_buf()),
@@ -999,6 +1004,16 @@ pub fn handle_inbox(
                     GameCmd::Solo(config) => (None, Some(config)),
                     GameCmd::Host { load } => {
                         let config = load.as_deref().and_then(solo::Config::from_path);
+                        if config.is_none()
+                            && load
+                                .as_deref()
+                                .and_then(Path::file_name)
+                                .and_then(|f| f.to_str())
+                                .is_some_and(|s| s.starts_with("host-ai-"))
+                        {
+                            game.error = Some("Unrecognized solo save. Check the original filename and game version.".into());
+                            continue;
+                        }
                         (load, config)
                     }
                     _ => unreachable!(),
@@ -1007,6 +1022,9 @@ pub fn handle_inbox(
                 card.end_session(&mut pack);
                 // Wersja danych z zapisu (jeśli jest w magazynie) na czas tej sesji.
                 let note = card.begin_host(&mut pack, load.as_deref());
+                let role = solo
+                    .as_ref()
+                    .map_or_else(|| "Hosting".to_string(), solo::Config::name);
                 let start = match solo {
                     Some(config) => {
                         solo::start(&mut game, &settings, load.as_deref(), &pack, config)
@@ -1022,11 +1040,7 @@ pub fn handle_inbox(
                         game.line(
                             None,
                             LineKind::Local,
-                            format!(
-                                "{} · Autosave: {}",
-                                solo.map_or_else(|| "Hosting".to_string(), |c| c.name()),
-                                file_name(&path)
-                            ),
+                            format!("{role} · Autosave: {}", file_name(&path)),
                         );
                         game.rebuild_journal(&save);
                         if let Some((kind, text)) = note {
@@ -1073,6 +1087,16 @@ pub fn handle_inbox(
                     continue;
                 };
                 match other {
+                    GameCmd::SoloNext { game_id, seq } => {
+                        if let Some(ai) = &mut game.solo
+                            && !game.practice
+                            && !s.clock_paused()
+                            && game_id == s.state().game_id
+                            && seq == s.state().seq
+                        {
+                            ai.allow_once(seq);
+                        }
+                    }
                     GameCmd::Propose(Action::Undo) if game.practice && practice::at_start(s) => {
                         game.toasts.push(Toast {
                             text: "The tutorial starts at Planning. There is nothing to undo."
@@ -1636,6 +1660,9 @@ pub fn poll_sessions(
                 }
             }
             SessionEvent::Rejected { action, error } => {
+                if let Some(ai) = &mut g.solo {
+                    ai.interrupted();
+                }
                 g.sounds.push(crate::sound::Cue::denied());
                 if is_rule_reject(&error) {
                     push_rule_reject(&mut g.rule_rejects, format!("{error}: {action:?}"));
@@ -1751,7 +1778,8 @@ pub fn poll_sessions(
                 }
                 SessionEvent::Rejected { error, action } => {
                     warn!("bot: rejected {error}");
-                    if g.solo.is_some() {
+                    if let Some(ai) = &mut g.solo {
+                        ai.rejected();
                         g.toasts.push(Toast {
                             text: format!("AI · {error}"),
                             left: TOAST_SECONDS,

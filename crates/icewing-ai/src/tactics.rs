@@ -2,10 +2,13 @@
 //! Kandydaci pochodzą ze stanu stołu. O powodzeniu decyduje zwykły silnik.
 
 mod actions;
+mod cards;
 mod dice;
 mod odds;
+mod volley;
 
-pub(crate) use actions::activate_action;
+pub(crate) use actions::{activate_action, granted_action, planned_action, power_value};
+pub(crate) use cards::{after_attack, combat_choice};
 pub(crate) use dice::combat;
 
 use icewing_core::{
@@ -37,6 +40,9 @@ fn priority(
         return 10.0 - f64::from(dice.range)
             + f64::from(matches!(dice.weapon, Weapon::Primary { .. })) * 4.0;
     }
+    if level == Level::Master && state.phase == Phase::Engagement {
+        return volley::priority(state, ship, target, dice, weapon);
+    }
     let odds = odds::forecast(state, ship, target, dice, weapon.on_hit);
     let mut score = odds.damage
         + odds.effects
@@ -53,7 +59,7 @@ fn priority(
         score += 0.1 * odds.damage / odds::health(s).max(1) as f64;
         score -= 0.04 * f64::from(weapon.charge_cost);
     }
-    if level == Level::Expert {
+    if level >= Level::Expert {
         let deny_attack =
             !s.engaged && rules::initiative(state, ship) > rules::initiative(state, target);
         let carrier = state.mission.towing(target).is_some() || state.mission.knows(target);
@@ -166,6 +172,39 @@ pub(crate) fn engage(
         .chain([Action::Pass { ship }])
         .find(|act| legal(state, me, act))
         .map(Decision::Play)
+}
+
+/// Przy remisie inicjatywy strzela najpierw statek z najmniejszą
+/// elastycznością wyboru celu. Skrzydłowy z kilkoma celami może zmienić
+/// zamiar po poznaniu wyniku. Nie pomijamy opcji BeforeEngage ani Pass.
+pub(crate) fn engage_order(state: &GameState, me: PlayerId, level: Level) -> Option<Decision> {
+    let order = rules::live_queue(state);
+    let mut current = order
+        .iter()
+        .filter(|q| q.current && q.owner == me)
+        .peekable();
+    let first = current.next()?.ship;
+    if current.peek().is_none() {
+        return engage(state, me, first, level);
+    }
+    let mut choices = Vec::new();
+    for id in std::iter::once(first).chain(current.map(|q| q.ship)) {
+        let mut targets = std::collections::BTreeMap::new();
+        for (value, shot) in shots(state, me, id, Level::Ace) {
+            if let Action::Engage { target, .. } = shot {
+                let best = targets.entry(target).or_insert(0.0_f64);
+                *best = best.max(value);
+            }
+        }
+        let mut scores: Vec<_> = targets.into_values().collect();
+        scores.sort_by(|a, b| b.total_cmp(a));
+        let urgency = scores.first().copied().unwrap_or(-1.) - scores.get(1).copied().unwrap_or(0.);
+        choices.push((urgency, id));
+    }
+    choices.sort_by(|a, b| b.0.total_cmp(&a.0));
+    choices
+        .into_iter()
+        .find_map(|(_, id)| engage(state, me, id, level))
 }
 
 #[cfg(test)]

@@ -1,0 +1,14 @@
+{
+  "name": "Jedi and Clones",
+  "faction": "galacticrepublic",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["pomasteroid2", "gascloud1", "vt49decimatordebris0"],
+  "pilots": [
+    {"id": "anakinskywalker-delta7baethersprite", "ship": "delta7baethersprite", "points": 17, "upgrades": {"modification": ["shieldupgrade"], "astromech": ["r4astromech"], "force-power": ["brilliantevasion"]}},
+    {"id": "obiwankenobi-delta7baethersprite", "ship": "delta7baethersprite", "points": 14, "upgrades": {"astromech": ["r4astromech"], "force-power": ["brilliantevasion", "shatteringshot"]}},
+    {"id": "wolffe", "ship": "arc170starfighter", "points": 12, "upgrades": {"modification": ["shieldupgrade"], "talent": ["marksmanship"]}},
+    {"id": "kickback", "ship": "v19torrentstarfighter", "points": 7, "upgrades": {"missile": ["concussionmissiles"], "talent": ["predator"]}}
+  ]
+}

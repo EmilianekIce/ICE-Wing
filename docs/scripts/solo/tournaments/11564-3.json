@@ -1,0 +1,56 @@
+{
+  "name": "LF 11564 #3",
+  "faction": "galacticempire",
+  "pilots": [
+    {
+      "ship": "tieddefender",
+      "id": "darthvader-tieddefender",
+      "upgrades": {
+        "modification": [
+          "afterburners"
+        ],
+        "cannon": [
+          "heavylasercannon"
+        ],
+        "force-power": [
+          "malice"
+        ]
+      }
+    },
+    {
+      "ship": "tiecapunisher",
+      "id": "redline",
+      "upgrades": {
+        "missile": [
+          "diamondboronmissiles"
+        ],
+        "torpedo": [
+          "advprotontorpedoes"
+        ],
+        "sensor": [
+          "advancedsensors"
+        ]
+      }
+    },
+    {
+      "ship": "tiephphantom",
+      "id": "whisper",
+      "upgrades": {
+        "modification": [
+          "targetingcomputer"
+        ],
+        "gunner": [
+          "fifthbrother"
+        ],
+        "talent": [
+          "deadeyeshot"
+        ]
+      }
+    }
+  ],
+  "obstacles": [
+    "core2asteroid0",
+    "coreasteroid0",
+    "pomdebris3"
+  ]
+}

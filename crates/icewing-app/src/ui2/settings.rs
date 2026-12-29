@@ -32,7 +32,7 @@ use super::widgets::{self as w, Glyph, Kind, button};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::data_update::WindowSettings;
 use crate::data_update::{
-    AppSettings, CameraControls, CardData, CardView, CheckState, DiceSkin, FILL_PCT,
+    AppSettings, BotPace, CameraControls, CardData, CardView, CheckState, DiceSkin, FILL_PCT,
     GraphicsPreset, GraphicsSettings, LIGHT_PCT, MAT_STARS, SUN_ELEVATION, auto_scale_pct,
 };
 use crate::game::Game;
@@ -304,6 +304,8 @@ pub fn set(s: &mut AppSettings, name: &str, value: &str) -> Result<(), String> {
     match name.trim() {
         "check_updates" => s.check_updates = parse_bool(value)?,
         "auto_update_app" => s.auto_update_app = parse_bool(value)?,
+        "bot_manual" => s.bot_pace.manual = parse_bool(value)?,
+        "bot_delay_ms" => s.bot_pace.delay_ms = parse_u16(name, value, (500, 2500, 30000))?,
         "player_name" => s.player_name = value.trim().to_string(),
         "show_journal" => s.show_journal = parse_bool(value)?,
         "advanced" => s.advanced = parse_bool(value)?,
@@ -463,6 +465,42 @@ fn setting_row(ui: &mut Ui, title: &str, hint: Option<&str>, control: impl FnOnc
                 th.control_radius(),
                 anim::fade(th.col.hover, 0.62 * h),
             ),
+        );
+    }
+}
+
+pub(super) fn bot_pace(ui: &mut Ui, pace: &mut BotPace) {
+    setting_row(ui, "Bot pace", None, |ui| {
+        segmented(
+            ui,
+            &mut pace.manual,
+            &[(false, "Timed"), (true, "Next button")],
+        );
+    });
+    if pace.manual {
+        w::muted(
+            ui,
+            "Use Next in the top bar to allow one bot action. You can play cards before you continue.",
+        );
+    } else {
+        setting_row(ui, "Time to respond", None, |ui| {
+            ui.spacing_mut().slider_width = (ui.available_width() - 70.).clamp(72., 172.);
+            let mut seconds = pace.seconds();
+            if ui
+                .add(
+                    egui::Slider::new(&mut seconds, 0.5..=30.)
+                        .step_by(0.5)
+                        .fixed_decimals(1)
+                        .suffix(" s"),
+                )
+                .changed()
+            {
+                pace.delay_ms = (seconds * 1000.).round() as u16;
+            }
+        });
+        w::muted(
+            ui,
+            "The bot waits before each action. Click its countdown to continue early.",
         );
     }
 }
@@ -726,6 +764,8 @@ pub fn settings_window(
                             segmented(ui, &mut s.ui_scale_pct, &refs);
                         },
                     );
+                    section_caption(ui, "Solo play");
+                    bot_pace(ui, &mut s.bot_pace);
                     sound_section(ui, &mut s, &mut mixer);
                     section_caption(ui, t::SETTINGS_DICE);
                     let red_popup = dice_row(ui, t::SET_DICE_ATTACK, &mut s.dice.attack, true);
@@ -1184,6 +1224,19 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn solo_pacing_remembers_the_timed_duration_and_rejects_bad_values() {
+        let mut s = AppSettings::default();
+        set(&mut s, "bot_manual", "true").unwrap();
+        set(&mut s, "bot_delay_ms", "4500").unwrap();
+        assert!(s.bot_pace.manual);
+        assert_eq!(s.bot_pace.seconds(), 4.5);
+        assert!(set(&mut s, "bot_delay_ms", "30001").is_err());
+        assert!(set(&mut s, "bot_delay_ms", "0").is_err());
+        set(&mut s, "bot_manual", "false").unwrap();
+        assert_eq!(s.bot_pace.seconds(), 4.5);
     }
 
     #[test]

@@ -1,0 +1,70 @@
+{
+  "name": "LF 11563 #12",
+  "faction": "galacticempire",
+  "pilots": [
+    {
+      "ship": "tiephphantom",
+      "id": "whisper",
+      "upgrades": {
+        "talent": [
+          "deadeyeshot"
+        ],
+        "gunner": [
+          "fifthbrother"
+        ],
+        "modification": [
+          "targetingcomputer"
+        ]
+      }
+    },
+    {
+      "ship": "tieininterceptor",
+      "id": "secondsister",
+      "upgrades": {
+        "force-power": [
+          "heightenedperception"
+        ],
+        "sensor": [
+          "passivesensors"
+        ],
+        "modification": [
+          "targetingcomputer"
+        ]
+      }
+    },
+    {
+      "ship": "lambdaclasst4ashuttle",
+      "id": "coloneljendon",
+      "upgrades": {
+        "sensor": [
+          "firecontrolsystem"
+        ],
+        "crew": [
+          "directorkrennic",
+          "seventhsister"
+        ],
+        "title": [
+          "st321"
+        ]
+      }
+    },
+    {
+      "ship": "tiereaper",
+      "id": "captainferoph",
+      "upgrades": {
+        "crew": [
+          "isbslicer",
+          "grandinquisitor"
+        ],
+        "modification": [
+          "targetingcomputer"
+        ]
+      }
+    }
+  ],
+  "obstacles": [
+    "pomasteroid1",
+    "pomasteroid2",
+    "pomasteroid3"
+  ]
+}

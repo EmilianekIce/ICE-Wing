@@ -15,14 +15,116 @@ use icewing_core::{
 };
 
 mod duel;
+mod hazard;
 mod objectives;
 mod style;
 pub(crate) use style::Style;
 #[cfg(test)]
 pub(crate) mod tests;
 
+/// Plausible table positions after movement, built at Planning time. Keep
+/// the same guesses while comparing actions. Replace a prediction with the
+/// real position as soon as the ship has moved.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Outlook {
+    pub(crate) lines: Vec<Vec<(ObjectId, Maneuver)>>,
+}
+
+/// Evaluate an ability that changes a revealed maneuver or lets a pilot
+/// ignore an obstacle. Retain the same costs as in the original dial search.
+pub(crate) fn passage_cost(st: &GameState, id: ObjectId, end: &geometry::MoveResult) -> f64 {
+    let mut board = Board {
+        state: st,
+        projection: None,
+        obstacles: rules::obstacles(st),
+        goals: vec![],
+        level: Level::Master,
+    };
+    let h = board.hazard(id, end.pose, &end.touched);
+    h.cost + 0.4 * f64::from(h.skip) + 0.42 * f64::from(h.stress) + 0.2 * f64::from(h.strained)
+}
+
+impl Outlook {
+    /// Rebuild the remaining flights in public activation order. A barrel
+    /// roll, moved blocker or an ion token can change a whole line.
+    pub(crate) fn project(
+        table: &mut GameState,
+        acting: ObjectId,
+        guesses: &[(ObjectId, Maneuver)],
+    ) {
+        let mut moves: Vec<_> = guesses
+            .iter()
+            .copied()
+            .filter(|&(id, _)| id != acting && table.ship(id).is_some_and(|s| !s.activated))
+            .collect();
+        moves.sort_by_cached_key(|&(id, _)| {
+            (
+                rules::initiative(table, id),
+                Some(table.ships[&id].owner) != table.first_player,
+                id,
+            )
+        });
+        for (id, guess) in moves {
+            let ship = &table.ships[&id];
+            let dial = table
+                .dials
+                .get(&id)
+                .and_then(|d| d.revealed)
+                .unwrap_or(guess);
+            let maneuver = if rules::ionized(ship) {
+                rules::ion_maneuver(dial)
+            } else {
+                let d = rules::maneuver_difficulty(table, id, dial);
+                rules::maneuver_run(table, id, ship, dial, d, false).maneuver
+            };
+            if let Ok(end) = rules::resolve_ship_move(table, id, maneuver) {
+                let s = table.ships.get_mut(&id).unwrap();
+                s.pose = end.pose;
+                s.activated = true;
+            }
+        }
+    }
+}
+
+/// Re-check equal-initiative traffic after earlier moves and repositioning.
+/// A friendly at the intended endpoint can clear it first. Fall back to the
+/// planned order for cycles, blocked lanes or a partially remembered plan.
+pub(crate) fn clear_lane(
+    st: &GameState,
+    plan: &[(ObjectId, Maneuver)],
+    first: ObjectId,
+    others: impl Iterator<Item = ObjectId>,
+) -> ObjectId {
+    let remaining: Vec<_> = others.collect();
+    let mut next = first;
+    for _ in 0..=remaining.len() {
+        let Some(&(_, dial)) = plan.iter().find(|p| p.0 == next) else {
+            break;
+        };
+        let s = &st.ships[&next];
+        let m = if rules::ionized(s) {
+            rules::ion_maneuver(dial)
+        } else {
+            let d = rules::maneuver_difficulty(st, next, dial);
+            rules::maneuver_run(st, next, s, dial, d, false).maneuver
+        };
+        let Ok(run) = rules::resolve_ship_move(st, next, m) else {
+            break;
+        };
+        if run.bumped.is_empty() && !rules::off_mat(run.pose, s.size) {
+            return next;
+        }
+        let Some(&blocking) = run.bumped.iter().find(|id| remaining.contains(id)) else {
+            break;
+        };
+        next = blocking;
+    }
+    first
+}
+
 struct Board<'a> {
     state: &'a GameState,
+    projection: Option<GameState>,
     obstacles: Vec<Blocker>,
     goals: Vec<(usize, Shape)>,
     level: Level,
@@ -32,7 +134,7 @@ struct Craft<'a> {
     id: ObjectId,
     ship: &'a Ship,
     initiative: u8,
-    weapons: Vec<(WeaponStats, Vec<Sector>)>,
+    weapons: Vec<(WeaponStats, Vec<Sector>, bool)>,
     bar: Vec<ActionKind>,
     reach: f64,
     value: f64,
@@ -49,6 +151,16 @@ struct Path {
     control: [u8; 5],
     score: f64,
     probability: f64,
+    hazard: hazard::Hazard,
+    exits: Vec<Exit>,
+}
+
+struct Exit {
+    dial: Maneuver,
+    pose: Pose,
+    action: bool,
+    blue: bool,
+    hazard: hazard::Hazard,
 }
 
 impl Path {
@@ -62,6 +174,8 @@ impl Path {
             control: [0; 5],
             score: 0.,
             probability: 1.,
+            hazard: hazard::Hazard::default(),
+            exits: Vec::new(),
         }
     }
 }
@@ -72,9 +186,12 @@ impl Style {
         state: &GameState,
         me: PlayerId,
         level: Level,
+        outlook: &mut Outlook,
     ) -> Vec<(ObjectId, Maneuver)> {
-        let board = Board {
+        outlook.lines.clear();
+        let mut board = Board {
             state,
+            projection: None,
             obstacles: rules::obstacles(state),
             goals: (0..state.mission.satellites().len())
                 .filter_map(|i| {
@@ -103,7 +220,12 @@ impl Style {
             Level::Pilot => 3,
             Level::Ace => 7,
             Level::Expert => 18,
+            Level::Master => 26,
         };
+        if level == Level::Master {
+            enemies.sort_by_key(|c| (c.initiative, c.id));
+        }
+        let budget = if level == Level::Master { 26000 } else { 16000 };
         for enemy in &mut enemies {
             if level == Level::Cadet || enemy.paths.is_empty() {
                 enemy.paths = vec![Path::new(
@@ -112,16 +234,16 @@ impl Style {
                     enemy.ship.size,
                 )];
             } else {
-                if level == Level::Expert && !rules::ionized(enemy.ship) {
+                if level >= Level::Expert && !rules::ionized(enemy.ship) {
                     self.adjust(state.round, enemy);
                 }
                 enemy
                     .paths
-                    .truncate(replies.min((16_000 / pairs.max(1)).max(2)));
+                    .truncate(replies.min((budget / pairs.max(1)).max(2)));
                 probabilities(&mut enemy.paths, |_, p| p.score, 1.);
             }
         }
-        board.coordinate(me, &mut ours, &mut enemies)
+        board.coordinate(me, &mut ours, &mut enemies, outlook)
     }
 }
 
@@ -168,7 +290,7 @@ pub(crate) fn exit_penalty(ship: &Ship, pose: Pose, stressed: bool) -> f64 {
 }
 
 impl<'a> Board<'a> {
-    fn craft(&self, id: ObjectId, ship: &'a Ship) -> Craft<'a> {
+    fn craft(&mut self, id: ObjectId, ship: &'a Ship) -> Craft<'a> {
         let st = self.state;
         let initiative = rules::initiative(st, id);
         let mut blockers = self.obstacles.clone();
@@ -202,7 +324,13 @@ impl<'a> Board<'a> {
                     ship.counter(Counter::UpgradeCharges(card)) >= u16::from(s.charge_cost)
                 }
             })
-            .map(|(_, s)| (s, s.arc.sectors(ship.turret)))
+            .map(|(w, s)| {
+                (
+                    s,
+                    s.arc.sectors(ship.turret),
+                    matches!(w, Weapon::Card { .. }),
+                )
+            })
             .collect();
         let bar = rules::action_bar(st, id)
             .into_iter()
@@ -211,7 +339,7 @@ impl<'a> Board<'a> {
             .collect();
         let reach = weapons
             .iter()
-            .map(|(stats, _)| stats.max_range)
+            .map(|(stats, _, _)| stats.max_range)
             .max()
             .unwrap_or_default();
         let hp = f64::from(ship.counter(Counter::Hull)) + f64::from(ship.counter(Counter::Shields));
@@ -239,7 +367,7 @@ impl<'a> Board<'a> {
     }
 
     fn path(
-        &self,
+        &mut self,
         id: ObjectId,
         ship: &Ship,
         dial: Maneuver,
@@ -268,15 +396,20 @@ impl<'a> Board<'a> {
                 .any(|b| st.ships[b].owner == ship.owner);
             p.score -= if friendly { 7. } else { 1.65 };
         }
-        for &t in &result.touched {
-            let landed = self
-                .obstacles
-                .iter()
-                .any(|b| b.id == t && b.shape.overlaps(&p.base));
-            p.score -= if landed { 5. } else { 2.8 };
+        if self.level == Level::Master {
+            p.hazard = self.hazard(id, p.pose, &result.touched);
+            p.score -= p.hazard.cost;
+        } else {
+            for &t in &result.touched {
+                let landed = self
+                    .obstacles
+                    .iter()
+                    .any(|b| b.id == t && b.shape.overlaps(&p.base));
+                p.score -= if landed { 5. } else { 2.8 };
+            }
         }
         for d in &st.devices.tokens {
-            if d.fuses > 0 {
+            if d.fuses > 0 || (self.level == Level::Master && d.kind.obstacle().is_some()) {
                 continue;
             }
             if device::hit_in_move(d.kind, d.pose, ship.pose, ship.size, m.into(), &result) {
@@ -291,9 +424,19 @@ impl<'a> Board<'a> {
         p.blue = difficulty == Difficulty::Blue;
         let stress = ship
             .token_count(Token::Stress)
-            .saturating_sub(u16::from(p.blue));
+            .saturating_sub(u16::from(p.blue))
+            .saturating_add(p.hazard.stress);
         let red = difficulty == Difficulty::Red;
-        p.action = !red && stress == 0 && result.bumped.is_empty() && result.touched.is_empty();
+        let skip = if self.level == Level::Master {
+            p.hazard.skip
+        } else {
+            !result.touched.is_empty()
+        };
+        p.action = !red && stress == 0 && result.bumped.is_empty() && !skip;
+        if p.hazard.survival(ship) == 0. {
+            p.action = false;
+            return Some(p);
+        }
         if red || stress > 0 {
             p.score -= 0.42;
         }
@@ -308,7 +451,7 @@ impl<'a> Board<'a> {
             }
         }
         // A prior for first contact, still useful long before range 3.
-        let carrier = self.level == Level::Expert
+        let carrier = self.level >= Level::Expert
             && (st.mission.towing(id).is_some() || st.mission.knows(id));
         if !carrier {
             p.score += self.approach(
@@ -319,7 +462,7 @@ impl<'a> Board<'a> {
         }
         self.mission(id, ship, &mut p);
         if self.level >= Level::Ace && st.round < mission::LAST_ROUND {
-            p.score += self.next_turn(ship, p.pose, red || stress > 0, carrier);
+            p.score += self.next_turn(id, ship, &mut p, stress + u16::from(red), carrier);
         }
         Some(p)
     }
@@ -344,14 +487,23 @@ impl<'a> Board<'a> {
 
     /// Estimate how many safe exits remain on the following dial. Flying
     /// straight at the edge for a single good shot is rarely worth a ship.
-    fn next_turn(&self, ship: &Ship, pose: Pose, stressed: bool, carrier: bool) -> f64 {
+    fn next_turn(
+        &mut self,
+        id: ObjectId,
+        ship: &Ship,
+        path: &mut Path,
+        stress: u16,
+        carrier: bool,
+    ) -> f64 {
+        let pose = path.pose;
+        let stressed = stress > 0;
         let Some(card) = &ship.card else {
             return 0.;
         };
         let mut exits = 0;
         let mut follow_up = f64::NEG_INFINITY;
         for d in &card.dial {
-            let difficulty = if self.level == Level::Expert {
+            let difficulty = if self.level >= Level::Expert {
                 rules::dial_difficulty(ship, d.maneuver)
             } else {
                 d.difficulty
@@ -365,32 +517,55 @@ impl<'a> Board<'a> {
             if rules::off_mat(end, ship.size) {
                 continue;
             }
-            if self.level == Level::Expert
+            let mut hazard = hazard::Hazard::default();
+            if self.level >= Level::Expert
                 && !self.obstacles.is_empty()
-                && geometry::resolve_move(pose, d.maneuver, ship.size, &self.obstacles)
-                    .is_ok_and(|r| !r.touched.is_empty())
+                && let Ok(next) =
+                    geometry::resolve_move(pose, d.maneuver, ship.size, &self.obstacles)
             {
-                continue;
+                if self.level == Level::Master {
+                    hazard = self.hazard(id, end, &next.touched);
+                    if hazard.survival(ship) == 0. {
+                        continue;
+                    }
+                } else if !next.touched.is_empty() {
+                    continue;
+                }
             }
-            exits += 1;
-            if self.level == Level::Expert {
+            if hazard.cost < 0.5 {
+                exits += 1;
+            }
+            if self.level == Level::Master {
+                let blue = difficulty == Difficulty::Blue;
+                path.exits.push(Exit {
+                    dial: d.maneuver,
+                    pose: end,
+                    action: difficulty != Difficulty::Red
+                        && stress <= u16::from(blue)
+                        && !hazard.skip
+                        && hazard.stress == 0,
+                    blue,
+                    hazard,
+                });
+            }
+            if self.level >= Level::Expert {
                 let stress = if difficulty == Difficulty::Red {
                     0.15
                 } else {
                     0.
                 };
-                follow_up = follow_up.max(self.approach(ship, end, 160.) - stress);
+                follow_up = follow_up.max(self.approach(ship, end, 160.) - stress - hazard.cost);
             } else if exits == 5 {
                 return 0.;
             }
         }
-        if exits == 0 && self.level == Level::Expert {
+        if exits == 0 && self.level >= Level::Expert {
             let risk = exit_penalty(ship, pose, stressed);
             if risk >= 20. { -risk } else { -1.5 - risk }
         } else if exits == 0 {
             -4.
         } else {
-            let aim = if self.level == Level::Expert && !carrier {
+            let aim = if self.level >= Level::Expert && !carrier {
                 0.52 * follow_up
             } else {
                 0.
@@ -408,7 +583,7 @@ impl<'a> Board<'a> {
         for (i, (index, shape)) in self.goals.iter().enumerate() {
             let passive = matches!(m.scenario, Scenario::ChanceEngagement | Scenario::Assault);
             if m.control(*index) == Some(ship.owner)
-                || (self.level == Level::Expert
+                || (self.level >= Level::Expert
                     && m.scenario == Scenario::AncientKnowledge
                     && !m.charged(*index))
             {

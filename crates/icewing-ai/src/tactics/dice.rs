@@ -1,14 +1,20 @@
 use icewing_core::{
     Action, GameState, PlayerId,
-    ability::{AbilitySpec, AttackFlag, Cost, Ev, Limit, Mode, Num, Res, ShipRef, Step, When},
+    ability::{
+        AbilitySpec, AttackFlag, CardSel, Cost, Ev, Limit, Mode, Num, Res, ShipRef, Step, TokenSel,
+        TokenType, When,
+    },
     rules,
+    squad::OnHit,
     state::{Attack, AttackStep, Counter, DieFace, ModSource, RollOutcome, RollSpec, Ship, Token},
 };
 
 use super::{legal, odds};
 use crate::{Decision, Level};
 
-fn faces(state: &GameState) -> &[DieFace] {
+pub(super) mod master;
+
+pub(super) fn faces(state: &GameState) -> &[DieFace] {
     let Some((id, _)) = rules::dice_target(state) else {
         return &[];
     };
@@ -65,6 +71,9 @@ fn modify(state: &GameState, me: PlayerId, a: &Attack, level: Level) -> Option<D
     let eye = dice.iter().position(|&f| f == DieFace::Focus);
     let blank = dice.iter().position(|&f| f == DieFace::Blank);
     let ship = state.ship(if attack { a.attacker } else { a.defender });
+    if attack && level == Level::Master && enough_hits(state, a, dice) {
+        return None;
+    }
     if attack
         && level >= Level::Pilot
         && let Some(s) = ship
@@ -78,6 +87,27 @@ fn modify(state: &GameState, me: PlayerId, a: &Attack, level: Level) -> Option<D
         Some(Decision::Play(Action::ModifyDice { source, dice }))
     };
     let evade = ModSource::Token(Token::Evade);
+    if !attack && level == Level::Master {
+        let result = rules::outcome(state)?;
+        let threats = usize::from(result.hits)
+            + usize::from(result.crits)
+            + usize::from(result.reinforced)
+            + result.tokens.map_or(0, |(_, n)| usize::from(n));
+        if a.flags.contains(&AttackFlag::CritsProtected)
+            && result.hits == 0
+            && result.crits > 0
+            && result.tokens.is_none()
+        {
+            return None;
+        }
+        // Jedno skupienie zamiast uniku i dopiero potem skupienia.
+        if threats >= 2
+            && dice.iter().filter(|&&d| d == DieFace::Focus).count() >= 2
+            && let Some(d) = change(ModSource::Token(Token::Focus), eye?)
+        {
+            return Some(d);
+        }
+    }
     if !attack
         && let Some(i) = blank
         && let Some(decision) = change(evade, i)
@@ -85,7 +115,7 @@ fn modify(state: &GameState, me: PlayerId, a: &Attack, level: Level) -> Option<D
         return Some(decision);
     }
     if let Some(i) = eye {
-        if attack && level == Level::Expert && odds::save_for_defense(state, a, dice) {
+        if attack && level >= Level::Expert && odds::save_for_defense(state, a, dice) {
             return None;
         }
         let mut sources = [
@@ -109,6 +139,16 @@ fn modify(state: &GameState, me: PlayerId, a: &Attack, level: Level) -> Option<D
     // Warunek Ancient Knowledge daje punkty co rundę. Oddaj go tylko
     // przy ryzyku utraty nosiciela, kiedy i tak utracilibyśmy warunek.
     let outcome = rules::outcome(state)?;
+    if attack
+        && level == Level::Master
+        && state.round == rules::mission::LAST_ROUND
+        && state.mission.knows(a.attacker)
+        && super::actions::awards(state, me, None)
+            == super::actions::awards(state, me, Some(a.attacker))
+    {
+        // W ostatniej rundzie nadmiarowa wiedza nie obniży punktacji.
+        return change(ModSource::AncientKnowledge, blank.or(eye)?);
+    }
     if !attack
         && level >= Level::Ace
         && usize::from(outcome.hits) + usize::from(outcome.crits) >= odds::health(ship?)
@@ -118,7 +158,28 @@ fn modify(state: &GameState, me: PlayerId, a: &Attack, level: Level) -> Option<D
     None
 }
 
-fn face_rank(face: DieFace) -> u8 {
+/// Czy nawet wszystkie naturalne uniki i wzmocnienia pozostawiają dość
+/// trafień? Nie zużywaj wtedy namierzenia ani skupienia na zwykłej broni.
+fn enough_hits(state: &GameState, a: &Attack, dice: &[DieFace]) -> bool {
+    let Some((attacker, defender)) = state.ship(a.attacker).zip(state.ship(a.defender)) else {
+        return false;
+    };
+    if !rules::weapon(attacker, a.weapon).is_some_and(|w| w.on_hit == OnHit::Damage)
+        || a.flags.contains(&AttackFlag::IonizeCriticalHits)
+        || a.flags.contains(&AttackFlag::CancelAllResults)
+    {
+        return false;
+    }
+    let hits = dice
+        .iter()
+        .filter(|f| matches!(f, DieFace::Hit | DieFace::Crit))
+        .count();
+    hits >= odds::health(defender)
+        + usize::from(rules::defense_dice(state))
+        + odds::reinforce(defender, attacker)
+}
+
+pub(super) fn face_rank(face: DieFace) -> u8 {
     match face {
         DieFace::Blank => 0,
         DieFace::Focus => 1,
@@ -152,21 +213,44 @@ fn protect(state: &GameState, a: &Attack, ally: &Ship) -> bool {
 
 /// Tylko proste, korzystne efekty bez dodatkowych wyborów celu. Złożone
 /// programy i efekty z kosztami w postaci uszkodzeń nie są domyślnie dobre.
-fn useful(state: &GameState, a: &Attack, s: &Ship, attack: bool, ability: &AbilitySpec) -> bool {
+fn useful(
+    state: &GameState,
+    a: &Attack,
+    s: &Ship,
+    attack: bool,
+    ability: &AbilitySpec,
+    level: Level,
+) -> bool {
     if ability.mode != Mode::May
         || ability.limit == Limit::Unlimited
         || !ability.targets.is_empty()
         || !matches!(ability.when, When::Window(_))
-        || ability
-            .cost
-            .iter()
-            .any(|c| !matches!(c, Cost::Charge(_) | Cost::Force(_)))
     {
         return false;
     }
     let [step] = ability.steps.as_slice() else {
         return false;
     };
+    let master = level == Level::Master;
+    let useful_cost = |c: &Cost| match c {
+        Cost::Charge(_) | Cost::Force(_) => true,
+        Cost::ChargeOf(CardSel::Weapon, 1) => master && matches!(step, Step::RerollRequired { .. }),
+        Cost::Token(TokenSel::Kind(TokenType::Calculate), 1) => {
+            master
+                && matches!(
+                    step,
+                    Step::DiceChange {
+                        from: DieFace::Focus,
+                        to: DieFace::Crit,
+                        ..
+                    }
+                )
+        }
+        _ => false,
+    };
+    if !ability.cost.iter().all(useful_cost) {
+        return false;
+    }
     // Przed rzutem może działać także przeciwnik rzucającego.
     // W oknie modyfikacji czekamy wyłącznie na własną kolej.
     if a.step.defender_acts() == attack
@@ -179,16 +263,43 @@ fn useful(state: &GameState, a: &Attack, s: &Ship, attack: bool, ability: &Abili
         AttackStep::AttackerModifiesAttack | AttackStep::DefenderModifiesDefense
     );
     let dice = faces(state);
+    if master && attack && own && !ability.cost.is_empty() && enough_hits(state, a, dice) {
+        return false;
+    }
     match *step {
-        Step::DiceReroll { ref faces, .. } if own => {
+        Step::DiceReroll { ref faces, ref max } if own => {
             let picks = failures(dice, a.rerolled[usize::from(!attack)], odds::conversions(s));
-            if attack && picks.len() > 1 && s.token_count(Token::Lock { target: a.defender }) > 0 {
+            let free = master
+                && ability.cost.is_empty()
+                && matches!(max, Num::N(n) if *n > 0 && *n as usize >= picks.len());
+            if attack
+                && picks.len() > 1
+                && !free
+                && s.token_count(Token::Lock { target: a.defender }) > 0
+            {
                 return false;
             }
             picks
                 .iter()
                 .any(|&i| faces.is_empty() || faces.contains(&dice[usize::from(i)]))
         }
+        Step::DiceReroll { ref faces, .. } if master && !own && a.step.is_modify() => {
+            dice.iter().enumerate().any(|(i, face)| {
+                a.rerolled[usize::from(attack)] & (1 << i) == 0
+                    && face_rank(*face) >= 2
+                    && (faces.is_empty() || faces.contains(face))
+            })
+        }
+        Step::RerollRequired { min, .. }
+            if master && attack && a.step == AttackStep::AttackerModifiesDefense =>
+        {
+            dice.iter()
+                .enumerate()
+                .filter(|(i, face)| **face == DieFace::Evade && a.rerolled[1] & (1 << i) == 0)
+                .count()
+                >= usize::from(min)
+        }
+        Step::AddAttackDieUpTo(limit) if master && attack => rules::attack_dice(state) < limit,
         Step::DiceChange { from, to, .. } | Step::DiceChangeFirst { from, to } => {
             dice.contains(&from)
                 && if own {
@@ -203,6 +314,18 @@ fn useful(state: &GameState, a: &Attack, s: &Ship, attack: bool, ability: &Abili
         } if attack => a
             .result
             .is_some_and(|r| r.evades > 0 && r.evades <= r.hits + r.crits),
+        Step::DiceAdd(DieFace::Focus) if master && own => {
+            let force_cost: usize = ability
+                .cost
+                .iter()
+                .map(|c| match c {
+                    Cost::Force(n) => usize::from(*n),
+                    _ => 0,
+                })
+                .sum();
+            let eyes = dice.iter().filter(|&&f| f == DieFace::Focus).count();
+            odds::conversions(s) > force_cost + eyes
+        }
         Step::DiceAdd(face) => own && face_rank(face) >= 2,
         Step::AttackDiceMod(Num::N(delta)) => {
             if attack {
@@ -224,13 +347,14 @@ fn useful(state: &GameState, a: &Attack, s: &Ship, attack: bool, ability: &Abili
     }
 }
 
-fn card(state: &GameState, me: PlayerId, a: &Attack) -> Option<Decision> {
+fn card(state: &GameState, me: PlayerId, a: &Attack, level: Level) -> Option<Decision> {
     if a.step == AttackStep::DefenderModifiesDefense && !rules::outcome(state)?.hit {
         return None;
     }
     let attack = state.unit_owner(a.attacker) == Some(me);
     let active = if attack { a.attacker } else { a.defender };
     let actor = state.ship(active).filter(|s| s.owner == me);
+    let mut ranked = vec![];
     for (&ship, s) in state.ships.iter().filter(|(_, s)| s.owner == me) {
         let Some(data) = &s.card else {
             continue;
@@ -240,6 +364,20 @@ fn card(state: &GameState, me: PlayerId, a: &Attack) -> Option<Decision> {
                 continue;
             };
             for (i, spec) in program.abilities.iter().enumerate() {
+                let action = Action::UseCardAbility {
+                    ship,
+                    card,
+                    ability: i as u8,
+                };
+                if level == Level::Master
+                    && let Some(actor) = actor
+                    && let Some(value) = master::priority(state, a, actor, attack, spec, &action)
+                {
+                    if value > 0 {
+                        ranked.push((value, action));
+                    }
+                    continue;
+                }
                 // Po deklaracji (np. Luke) zasób może odzyskać również
                 // obrońca, zanim nadejdzie jego pierwsze okno modyfikacji.
                 let recover = spec.mode == Mode::May
@@ -263,21 +401,23 @@ fn card(state: &GameState, me: PlayerId, a: &Attack) -> Option<Decision> {
                     && protect(state, a, s);
                 if recover
                     || cover
-                    || actor.is_some_and(|owner| useful(state, a, owner, attack, spec))
+                    || actor.is_some_and(|owner| useful(state, a, owner, attack, spec, level))
                 {
-                    let action = Action::UseCardAbility {
-                        ship,
-                        card,
-                        ability: i as u8,
-                    };
-                    if legal(state, me, &action) {
+                    if level == Level::Master {
+                        ranked.push((if spec.cost.is_empty() { 50 } else { 35 }, action));
+                    } else if legal(state, me, &action) {
                         return Some(Decision::Play(action));
                     }
                 }
             }
         }
     }
-    None
+    ranked.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+    ranked
+        .into_iter()
+        .map(|(_, action)| action)
+        .find(|act| legal(state, me, act))
+        .map(Decision::Play)
 }
 
 pub(crate) fn combat(state: &GameState, me: PlayerId, level: Level) -> Option<Decision> {
@@ -286,7 +426,7 @@ pub(crate) fn combat(state: &GameState, me: PlayerId, level: Level) -> Option<De
         return None;
     }
     if level >= Level::Ace
-        && let Some(d) = card(state, me, a)
+        && let Some(d) = card(state, me, a, level)
     {
         return Some(d);
     }
@@ -295,6 +435,11 @@ pub(crate) fn combat(state: &GameState, me: PlayerId, level: Level) -> Option<De
     }
     if a.step.is_modify()
         && let Some(d) = modify(state, me, a, level)
+    {
+        return Some(d);
+    }
+    if level == Level::Master
+        && let Some(d) = master::failsafe(state, me, a)
     {
         return Some(d);
     }

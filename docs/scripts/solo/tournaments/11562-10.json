@@ -1,0 +1,80 @@
+{
+  "name": "LF 11562 #10",
+  "faction": "galacticempire",
+  "pilots": [
+    {
+      "ship": "tieagaggressor",
+      "id": "lieutenantkestal",
+      "upgrades": {
+        "talent": [
+          "ruthless"
+        ],
+        "turret": [
+          "burstlaserturret-legendsandrelics"
+        ],
+        "missile": [
+          "xx23sthreadtracers"
+        ],
+        "gunner": [
+          "migsmayfeld"
+        ],
+        "modification": [
+          "munitionsfailsafe"
+        ]
+      }
+    },
+    {
+      "ship": "tieininterceptor",
+      "id": "nashwindrider",
+      "upgrades": {
+        "talent": [
+          "crackshot"
+        ],
+        "configuration": [
+          "sensitivecontrols"
+        ]
+      }
+    },
+    {
+      "ship": "tieininterceptor",
+      "id": "alphasquadronpilot",
+      "upgrades": {
+        "configuration": [
+          "sensitivecontrols"
+        ]
+      }
+    },
+    {
+      "ship": "tieininterceptor",
+      "id": "alphasquadronpilot",
+      "upgrades": {
+        "configuration": [
+          "sensitivecontrols"
+        ]
+      }
+    },
+    {
+      "ship": "tieininterceptor",
+      "id": "alphasquadronpilot",
+      "upgrades": {
+        "configuration": [
+          "sensitivecontrols"
+        ]
+      }
+    },
+    {
+      "ship": "tieininterceptor",
+      "id": "alphasquadronpilot",
+      "upgrades": {
+        "configuration": [
+          "sensitivecontrols"
+        ]
+      }
+    }
+  ],
+  "obstacles": [
+    "coreasteroid5",
+    "core2asteroid5",
+    "core2asteroid4"
+  ]
+}

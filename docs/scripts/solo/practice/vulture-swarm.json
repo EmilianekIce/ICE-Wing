@@ -1,0 +1,17 @@
+{
+  "name": "Vulture Swarm",
+  "faction": "separatistalliance",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["gascloud5", "gascloud2", "pomasteroid3"],
+  "pilots": [
+    {"id": "generalgrievous", "ship": "belbullab22starfighter", "points": 14, "upgrades": {"title": ["soullessone"], "modification": ["imperviumplating"], "talent": ["outmaneuver"]}},
+    {"id": "dfs081", "ship": "vultureclassdroidfighter", "points": 6, "upgrades": {"missile": ["concussionmissiles"]}},
+    {"id": "dfs311", "ship": "vultureclassdroidfighter", "points": 6, "upgrades": {"missile": ["concussionmissiles"]}},
+    {"id": "separatistdrone", "ship": "vultureclassdroidfighter", "points": 6, "upgrades": {"missile": ["energyshellcharges"]}},
+    {"id": "separatistdrone", "ship": "vultureclassdroidfighter", "points": 6, "upgrades": {"missile": ["energyshellcharges"]}},
+    {"id": "separatistdrone", "ship": "vultureclassdroidfighter", "points": 6, "upgrades": {"missile": ["energyshellcharges"]}},
+    {"id": "separatistdrone", "ship": "vultureclassdroidfighter", "points": 6, "upgrades": {"missile": ["energyshellcharges"]}}
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "name": "LF 11554 #12",
+  "faction": "galacticempire",
+  "pilots": [
+    {
+      "ship": "tieddefender",
+      "id": "darthvader-tieddefender",
+      "upgrades": {
+        "force-power": [
+          "malice",
+          "hate"
+        ],
+        "missile": [
+          "protonrockets"
+        ]
+      }
+    },
+    {
+      "ship": "tieddefender",
+      "id": "colonelvessery",
+      "upgrades": {
+        "talent": [
+          "marksmanship"
+        ],
+        "sensor": [
+          "firecontrolsystem"
+        ],
+        "tech": [
+          "patternanalyzer"
+        ],
+        "modification": [
+          "precisionionengines"
+        ]
+      }
+    },
+    {
+      "ship": "tiereaper",
+      "id": "majorvermeil",
+      "upgrades": {
+        "talent": [
+          "enduring"
+        ],
+        "crew": [
+          "emperorpalpatine"
+        ]
+      }
+    }
+  ],
+  "obstacles": [
+    "coreasteroid0",
+    "coreasteroid2",
+    "coreasteroid1"
+  ]
+}

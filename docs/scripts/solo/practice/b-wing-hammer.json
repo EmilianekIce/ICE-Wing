@@ -1,0 +1,14 @@
+{
+  "name": "B-Wing Hammer",
+  "faction": "rebelalliance",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["coreasteroid4", "core2asteroid0", "pomasteroid1"],
+  "pilots": [
+    {"id": "herasyndulla-asf01bwing", "ship": "asf01bwing", "points": 14, "upgrades": {"torpedo": ["protontorpedoes"], "modification": ["munitionsfailsafe"]}},
+    {"id": "braylenstramm", "ship": "asf01bwing", "points": 12, "upgrades": {"modification": ["shieldupgrade"], "cannon": ["heavylasercannon"]}},
+    {"id": "tennumb", "ship": "asf01bwing", "points": 11, "upgrades": {"torpedo": ["advprotontorpedoes"], "modification": ["munitionsfailsafe"]}},
+    {"id": "sawgerrera", "ship": "ut60duwing", "points": 13, "upgrades": {"modification": ["shieldupgrade"], "talent": ["predator"], "sensor": ["firecontrolsystem"]}}
+  ]
+}

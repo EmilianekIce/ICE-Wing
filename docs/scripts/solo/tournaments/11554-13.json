@@ -1,0 +1,71 @@
+{
+  "name": "LF 11554 #13",
+  "faction": "galacticempire",
+  "pilots": [
+    {
+      "ship": "tieddefender",
+      "id": "colonelvessery",
+      "upgrades": {
+        "talent": [
+          "trickshot"
+        ],
+        "cannon": [
+          "protoncannons"
+        ],
+        "modification": [
+          "precisionionengines"
+        ]
+      }
+    },
+    {
+      "ship": "tieadvancedx1",
+      "id": "darthvader",
+      "upgrades": {
+        "sensor": [
+          "firecontrolsystem"
+        ],
+        "missile": [
+          "protonrockets"
+        ],
+        "modification": [
+          "munitionsfailsafe"
+        ]
+      }
+    },
+    {
+      "ship": "tierbheavy",
+      "id": "rampage",
+      "upgrades": {
+        "talent": [
+          "trickshot"
+        ],
+        "cannon": [
+          "syncedlasercannons"
+        ],
+        "gunner": [
+          "bt1"
+        ],
+        "configuration": [
+          "targetassistmgk300"
+        ]
+      }
+    },
+    {
+      "ship": "tieagaggressor",
+      "id": "onyxsquadronscout",
+      "upgrades": {
+        "turret": [
+          "dorsalturret"
+        ],
+        "gunner": [
+          "veteranturretgunner"
+        ]
+      }
+    }
+  ],
+  "obstacles": [
+    "core2asteroid1",
+    "core2asteroid5",
+    "coreasteroid5"
+  ]
+}

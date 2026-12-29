@@ -1,0 +1,14 @@
+{
+  "name": "Scavenger Escort",
+  "faction": "resistance",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["pomasteroid2", "gascloud1", "vt49decimatordebris0"],
+  "pilots": [
+    {"id": "rey", "ship": "scavengedyt1300", "points": 19, "upgrades": {"title": ["reysmillenniumfalcon"], "gunner": ["finn"], "modification": ["shieldupgrade"], "force-power": ["brilliantevasion"]}},
+    {"id": "zoriibliss", "ship": "btanr2ywing", "points": 11, "upgrades": {"turret": ["dorsalturret"], "modification": ["shieldupgrade"], "tech": ["advancedoptics"], "talent": ["heroic"]}},
+    {"id": "zizitlo", "ship": "rz2awing", "points": 11, "upgrades": {"missile": ["protonrockets"], "talent": ["heroic"], "tech": ["advancedoptics"]}},
+    {"id": "lulolampar", "ship": "rz2awing", "points": 9, "upgrades": {"talent": ["heroic", "predator"]}}
+  ]
+}

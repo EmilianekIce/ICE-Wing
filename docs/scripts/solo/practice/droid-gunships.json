@@ -1,0 +1,15 @@
+{
+  "name": "Droid Gunships",
+  "faction": "separatistalliance",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["pomasteroid2", "gascloud1", "vt49decimatordebris0"],
+  "pilots": [
+    {"id": "dgs286", "ship": "hmpdroidgunship", "points": 10, "upgrades": {"torpedo": ["advprotontorpedoes"], "missile": ["concussionmissiles"]}},
+    {"id": "onderonoppressor", "ship": "hmpdroidgunship", "points": 10, "upgrades": {"modification": ["shieldupgrade"]}},
+    {"id": "separatistpredator", "ship": "hmpdroidgunship", "points": 10, "upgrades": {"modification": ["shieldupgrade"]}},
+    {"id": "dist81", "ship": "droidtrifighter", "points": 10, "upgrades": {"modification": ["shieldupgrade"], "talent": ["elusive"]}},
+    {"id": "volandas", "ship": "droidtrifighter", "points": 10, "upgrades": {"talent": ["outmaneuver"]}}
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "Y-Wing Salvo",
+  "faction": "rebelalliance",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["gascloud3", "yt2400debris0", "pomdebris1"],
+  "pilots": [
+    {"id": "wedgeantilles", "ship": "t65xwing", "points": 14, "upgrades": {"talent": ["outmaneuver"]}},
+    {"id": "dutchvander", "ship": "btla4ywing", "points": 11, "upgrades": {"torpedo": ["protontorpedoes"], "turret": ["dorsalturret"], "astromech": ["r4astromech"]}},
+    {"id": "hortonsalm", "ship": "btla4ywing", "points": 9, "upgrades": {"torpedo": ["plasmatorpedoes"], "turret": ["dorsalturret"], "talent": ["elusive"]}},
+    {"id": "lieutenantblount", "ship": "z95af4headhunter", "points": 8, "upgrades": {"missile": ["concussionmissiles"], "talent": ["elusive"]}},
+    {"id": "evaanverlaine", "ship": "btla4ywing", "points": 8, "upgrades": {"torpedo": ["advprotontorpedoes"]}}
+  ]
+}

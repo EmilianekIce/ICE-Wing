@@ -1,0 +1,18 @@
+{
+  "name": "Eight TIE Swarm",
+  "faction": "galacticempire",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["coreasteroid4", "core2asteroid0", "pomasteroid1"],
+  "pilots": [
+    {"id": "howlrunner", "ship": "tielnfighter", "points": 8, "upgrades": {"talent": ["elusive"], "modification": ["targetingcomputer"]}},
+    {"id": "maulermithel", "ship": "tielnfighter", "points": 8, "upgrades": {"talent": ["outmaneuver"]}},
+    {"id": "scourgeskutu", "ship": "tielnfighter", "points": 8, "upgrades": {"talent": ["outmaneuver"]}},
+    {"id": "wampa", "ship": "tielnfighter", "points": 6},
+    {"id": "academypilot", "ship": "tielnfighter", "points": 5},
+    {"id": "academypilot", "ship": "tielnfighter", "points": 5},
+    {"id": "academypilot", "ship": "tielnfighter", "points": 5},
+    {"id": "academypilot", "ship": "tielnfighter", "points": 5}
+  ]
+}

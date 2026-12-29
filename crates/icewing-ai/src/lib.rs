@@ -9,7 +9,9 @@ use icewing_core::{
 };
 
 mod choices;
+mod devices;
 mod flight;
+mod powers;
 mod setup;
 mod tactics;
 
@@ -20,6 +22,7 @@ pub enum Level {
     Pilot,
     Ace,
     Expert,
+    Master,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,6 +45,8 @@ pub struct Pilot {
     plan: Vec<(ObjectId, Maneuver)>,
     round: Option<u16>,
     style: flight::Style,
+    outlook: flight::Outlook,
+    replies: powers::Replies,
 }
 
 impl Pilot {
@@ -59,6 +64,19 @@ impl Pilot {
             plan: Vec::new(),
             round: None,
             style: flight::Style::default(),
+            outlook: flight::Outlook::default(),
+            replies: powers::Replies::default(),
+        }
+    }
+
+    fn act(&self, st: &GameState, me: PlayerId, ship: ObjectId) -> Option<Decision> {
+        if self.level == Level::Master
+            && self.round == Some(st.round)
+            && st.phase == Phase::Activation
+        {
+            tactics::planned_action(st, me, ship, &self.outlook)
+        } else {
+            tactics::activate_action(st, me, ship, self.level)
         }
     }
 
@@ -69,8 +87,23 @@ impl Pilot {
             return None;
         }
         let level = self.level;
-        if level == Level::Expert {
+        if level >= Level::Expert {
             self.style.observe(st, me);
+        }
+        if level == Level::Master {
+            if let Some(d) = tactics::combat_choice(st, me) {
+                return Some(d);
+            }
+            if let Some(d) = self.replies.answer(st, me) {
+                return Some(d);
+            }
+            if st.attack.is_none()
+                && matches!(st.abilities.runs.last().and_then(|f| f.wait.as_ref()),
+                    Some((owner, ability::Wait::MoveReview { .. })) if *owner == me)
+                && let Some(d) = self.power(st, me)
+            {
+                return Some(d);
+            }
         }
         if let Some(d) = choices::required(st, me, level) {
             return Some(d);
@@ -99,14 +132,32 @@ impl Pilot {
         if st.phase == Phase::Setup {
             return setup::setup(st, me, level, &self.obstacles);
         }
-        if level != Level::Cadet
+        if level == Level::Master {
+            if let Some(d) = tactics::after_attack(st, me) {
+                return Some(d);
+            }
+            if let Some(d) = self.power(st, me) {
+                return Some(d);
+            }
+        }
+        if level == Level::Master && st.phase == Phase::System {
+            let plan = if self.round == Some(st.round) {
+                &self.plan[..]
+            } else {
+                &[]
+            };
+            if let Some(decision) = devices::deploy(st, me, plan) {
+                return Some(decision);
+            }
+        }
+        if matches!(level, Level::Pilot | Level::Ace | Level::Expert)
             && let Some(a) = opportunity(st, me)
         {
             return Some(Decision::Play(a));
         }
         if let Some(ship) = rules::action_required(st) {
             return (st.unit_owner(ship) == Some(me)).then(|| {
-                tactics::activate_action(st, me, ship, level)
+                self.act(st, me, ship)
                     .unwrap_or(Decision::Play(Action::SkipAction { ship }))
             });
         }
@@ -116,20 +167,31 @@ impl Pilot {
             for (&ship, s) in &st.ships {
                 if s.owner == me
                     && rules::action_window(st, ship)
-                    && let Some(d) = tactics::activate_action(st, me, ship, level)
+                    && let Some(d) = self.act(st, me, ship)
                 {
                     return Some(d);
                 }
             }
         }
-        let ship = rules::live_queue(st)
-            .into_iter()
-            .find(|q| q.current && q.owner == me)?
-            .ship;
+        let queue = rules::live_queue(st);
+        let mut current = queue
+            .iter()
+            .filter(|q| q.current && q.owner == me)
+            .map(|q| q.ship);
+        let first = current.next()?;
+        let ship = if level == Level::Master
+            && st.phase == Phase::Activation
+            && self.round == Some(st.round)
+            && current.clone().next().is_some()
+        {
+            flight::clear_lane(st, &self.plan, first, current)
+        } else {
+            first
+        };
         match st.phase {
             Phase::Planning => {
                 if self.round != Some(st.round) || !self.plan.iter().any(|&(id, _)| id == ship) {
-                    self.plan = self.style.plan(st, me, level);
+                    self.plan = self.style.plan(st, me, level, &mut self.outlook);
                     self.round = Some(st.round);
                 }
                 let maneuver = self
@@ -145,10 +207,25 @@ impl Pilot {
                 Some(maneuver) => Some(Decision::Play(Action::ExecuteManeuver { ship, maneuver })),
             },
             Phase::Engagement => {
+                if level == Level::Master
+                    && let Some(d) = tactics::engage_order(st, me, level)
+                {
+                    return Some(d);
+                }
                 tactics::engage(st, me, ship, level).or(Some(Decision::Play(Action::Pass { ship })))
             }
             _ => None,
         }
+    }
+
+    fn power(&mut self, st: &GameState, me: PlayerId) -> Option<Decision> {
+        let empty = flight::Outlook::default();
+        let outlook = if self.round == Some(st.round) {
+            &self.outlook
+        } else {
+            &empty
+        };
+        self.replies.consider(st, me, outlook)
     }
 }
 

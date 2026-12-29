@@ -1,0 +1,17 @@
+{
+  "name": "Cadet Screen",
+  "faction": "firstorder",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["core2asteroid5", "coreasteroid3", "core2asteroid2"],
+  "pilots": [
+    {"id": "dt798", "ship": "tiefofighter", "points": 9, "upgrades": {"modification": ["shieldupgrade"]}},
+    {"id": "muse", "ship": "tiefofighter", "points": 8, "upgrades": {"modification": ["shieldupgrade"], "sensor": ["firecontrolsystem"]}},
+    {"id": "longshot", "ship": "tiefofighter", "points": 7, "upgrades": {"tech": ["advancedoptics"]}},
+    {"id": "lieutenantrivas", "ship": "tiefofighter", "points": 7, "upgrades": {"tech": ["advancedoptics"]}},
+    {"id": "zetasquadronpilot", "ship": "tiefofighter", "points": 7, "upgrades": {"tech": ["advancedoptics"]}},
+    {"id": "epsilonsquadroncadet", "ship": "tiefofighter", "points": 6},
+    {"id": "epsilonsquadroncadet", "ship": "tiefofighter", "points": 6}
+  ]
+}

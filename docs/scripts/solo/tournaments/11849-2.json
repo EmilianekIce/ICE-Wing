@@ -1,0 +1,43 @@
+{
+  "name": "LF 11849 #2",
+  "faction": "galacticempire",
+  "pilots": [
+    {
+      "ship": "tieininterceptor",
+      "id": "soontirfel-battleoverendor",
+      "upgrades": {}
+    },
+    {
+      "ship": "vt49decimator",
+      "id": "rearadmiralchiraneau",
+      "upgrades": {
+        "title": [
+          "dauntless"
+        ],
+        "crew": [
+          "captive-legendsandrelics",
+          "darthvader"
+        ]
+      }
+    },
+    {
+      "ship": "tiereaper",
+      "id": "captainferoph",
+      "upgrades": {
+        "crew": [
+          "emperorpalpatine"
+        ]
+      }
+    },
+    {
+      "ship": "tielnfighter",
+      "id": "academypilot",
+      "upgrades": {}
+    }
+  ],
+  "obstacles": [
+    "gascloud3",
+    "gascloud4",
+    "gascloud5"
+  ]
+}

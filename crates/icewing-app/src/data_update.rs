@@ -92,6 +92,30 @@ pub struct AppSettings {
     pub dice_volume: Option<u8>,
     pub token_volume: Option<u8>,
     pub camera_controls: CameraControls,
+    /// Local pacing only. Both players still use the same match clock.
+    pub bot_pace: BotPace,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(default)]
+pub struct BotPace {
+    pub manual: bool,
+    pub delay_ms: u16,
+}
+
+impl Default for BotPace {
+    fn default() -> Self {
+        Self {
+            manual: false,
+            delay_ms: 2500,
+        }
+    }
+}
+
+impl BotPace {
+    pub fn seconds(self) -> f32 {
+        f32::from(self.delay_ms.clamp(500, 30000)) / 1000.
+    }
 }
 
 /// Lokalny układ sterowania kamerą i kolidujących skrótów gry.
@@ -249,6 +273,7 @@ impl Default for AppSettings {
             dice_volume: None,
             token_volume: None,
             camera_controls: CameraControls::default(),
+            bot_pace: BotPace::default(),
         }
     }
 }
@@ -1055,6 +1080,10 @@ mod tests {
             dice_volume: Some(54),
             token_volume: Some(0),
             camera_controls: CameraControls::Orbit,
+            bot_pace: BotPace {
+                manual: true,
+                delay_ms: 8500,
+            },
             dice: DiceSettings {
                 attack: DiceSkin::Crystal,
                 defense: DiceSkin::Marbled,
@@ -1086,6 +1115,7 @@ mod tests {
         let old: AppSettings = ron::from_str("(check_updates: false)").unwrap();
         assert!(old.auto_update_app);
         assert_eq!(old.camera_controls, CameraControls::Tts);
+        assert_eq!(old.bot_pace, BotPace::default());
         assert_eq!(
             old,
             AppSettings {

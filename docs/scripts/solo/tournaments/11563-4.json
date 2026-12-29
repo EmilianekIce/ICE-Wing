@@ -1,0 +1,66 @@
+{
+  "name": "LF 11563 #4",
+  "faction": "scumandvillainy",
+  "pilots": [
+    {
+      "ship": "fangfighter",
+      "id": "oldteroch",
+      "upgrades": {
+        "talent": [
+          "fearless"
+        ],
+        "modification": [
+          "electronicbaffle",
+          "mandalorianoptics"
+        ]
+      }
+    },
+    {
+      "ship": "kihraxzfighter",
+      "id": "talonbanecobra",
+      "upgrades": {
+        "talent": [
+          "fearless"
+        ],
+        "modification": [
+          "afterburners"
+        ]
+      }
+    },
+    {
+      "ship": "lancerclasspursuitcraft",
+      "id": "ketsuonyo",
+      "upgrades": {
+        "talent": [
+          "fearless"
+        ],
+        "crew": [
+          "perceptivecopilot"
+        ],
+        "illicit": [
+          "hotshottailblaster"
+        ],
+        "title": [
+          "shadowcaster"
+        ]
+      }
+    },
+    {
+      "ship": "m3ainterceptor",
+      "id": "serissu",
+      "upgrades": {
+        "modification": [
+          "targetingmatrix-legendsandrelics"
+        ],
+        "missile": [
+          "clustermissiles"
+        ]
+      }
+    }
+  ],
+  "obstacles": [
+    "vt49decimatordebris0",
+    "yt2400debris1",
+    "yt2400debris0"
+  ]
+}

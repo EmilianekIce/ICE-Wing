@@ -1,0 +1,46 @@
+{
+  "name": "LF 11554 #5",
+  "faction": "resistance",
+  "pilots": [
+    {
+      "ship": "scavengedyt1300",
+      "id": "poedameron-scavengedyt1300",
+      "upgrades": {
+        "gunner": [
+          "wedgeantilles-legendsandrelics"
+        ],
+        "crew": [
+          "pz4co",
+          "leiaorgana-resistance"
+        ]
+      }
+    },
+    {
+      "ship": "scavengedyt1300",
+      "id": "landocalrissian-scavengedyt1300",
+      "upgrades": {
+        "title": [
+          "reysmillenniumfalcon"
+        ],
+        "crew": [
+          "korrsella",
+          "c3po-crew",
+          "larmadacy"
+        ],
+        "talent": [
+          "heroic"
+        ]
+      }
+    },
+    {
+      "ship": "t70xwing",
+      "id": "stomeronistarck-evacuationofdqar",
+      "upgrades": {}
+    }
+  ],
+  "obstacles": [
+    "yt2400debris1",
+    "vt49decimatordebris2",
+    "vt49decimatordebris1"
+  ]
+}

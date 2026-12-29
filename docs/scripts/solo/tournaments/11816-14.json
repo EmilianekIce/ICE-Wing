@@ -1,0 +1,49 @@
+{
+  "name": "LF 11816 #14",
+  "faction": "galacticempire",
+  "pilots": [
+    {
+      "ship": "tieddefender",
+      "id": "darthvader-tieddefender",
+      "upgrades": {
+        "force-power": [
+          "shatteringshot",
+          "malice"
+        ],
+        "cannon": [
+          "autoblasters"
+        ],
+        "modification": [
+          "electronicbaffle"
+        ]
+      }
+    },
+    {
+      "ship": "tiephphantom",
+      "id": "echo",
+      "upgrades": {
+        "talent": [
+          "predator"
+        ],
+        "gunner": [
+          "fifthbrother"
+        ]
+      }
+    },
+    {
+      "ship": "tielnfighter",
+      "id": "darkcurse-battleofyavin",
+      "upgrades": {}
+    },
+    {
+      "ship": "tielnfighter",
+      "id": "obsidiansquadronpilot",
+      "upgrades": {}
+    }
+  ],
+  "obstacles": [
+    "coreasteroid0",
+    "coreasteroid1",
+    "coreasteroid2"
+  ]
+}

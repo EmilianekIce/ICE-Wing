@@ -1,0 +1,81 @@
+{
+  "name": "LF 11567 #5",
+  "faction": "scumandvillainy",
+  "pilots": [
+    {
+      "ship": "modifiedtielnfighter",
+      "id": "miningguildsurveyor",
+      "upgrades": {
+        "modification": [
+          "precisionionengines",
+          "burnoutthrusters"
+        ]
+      }
+    },
+    {
+      "ship": "starviperclassattackplatform",
+      "id": "blacksunassassin",
+      "upgrades": {
+        "talent": [
+          "fearless"
+        ],
+        "illicit": [
+          "deadmansswitch"
+        ],
+        "modification": [
+          "targetingmatrix-legendsandrelics"
+        ]
+      }
+    },
+    {
+      "ship": "starviperclassattackplatform",
+      "id": "blacksunassassin",
+      "upgrades": {
+        "talent": [
+          "fearless"
+        ],
+        "illicit": [
+          "deadmansswitch"
+        ],
+        "modification": [
+          "targetingmatrix-legendsandrelics"
+        ]
+      }
+    },
+    {
+      "ship": "starviperclassattackplatform",
+      "id": "blacksunassassin",
+      "upgrades": {
+        "talent": [
+          "fearless"
+        ],
+        "illicit": [
+          "deadmansswitch"
+        ],
+        "modification": [
+          "targetingmatrix-legendsandrelics"
+        ]
+      }
+    },
+    {
+      "ship": "fangfighter",
+      "id": "joyrekkoff",
+      "upgrades": {
+        "talent": [
+          "fearless"
+        ],
+        "torpedo": [
+          "homingtorpedoes"
+        ],
+        "modification": [
+          "mandalorianoptics"
+        ]
+      }
+    }
+  ],
+  "obstacles": [
+    "coreasteroid4",
+    "coreasteroid0",
+    "pomdebris3"
+  ]
+}

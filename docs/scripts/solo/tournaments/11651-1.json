@@ -1,0 +1,53 @@
+{
+  "name": "LF 11651 #1",
+  "faction": "rebelalliance",
+  "pilots": [
+    {
+      "ship": "modifiedyt1300lightfreighter",
+      "id": "hansolo-modifiedyt1300lightfreighter",
+      "upgrades": {
+        "talent": [
+          "hopeful",
+          "trickshot"
+        ],
+        "crew": [
+          "r2d2-crew",
+          "ahsokatano-legendsandrelics"
+        ],
+        "gunner": [
+          "agilegunner"
+        ],
+        "title": [
+          "millenniumfalcon"
+        ]
+      }
+    },
+    {
+      "ship": "rz1awing",
+      "id": "herasyndulla-rz1awing",
+      "upgrades": {
+        "talent": [
+          "predator"
+        ],
+        "missile": [
+          "protonrockets"
+        ]
+      }
+    },
+    {
+      "ship": "rz1awing",
+      "id": "arvelcrynyd-battleoverendor",
+      "upgrades": {}
+    },
+    {
+      "ship": "rz1awing",
+      "id": "gemmersojan-battleoverendor",
+      "upgrades": {}
+    }
+  ],
+  "obstacles": [
+    "gascloud4",
+    "core2asteroid5",
+    "coreasteroid5"
+  ]
+}

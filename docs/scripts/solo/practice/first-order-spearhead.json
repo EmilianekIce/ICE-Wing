@@ -1,0 +1,14 @@
+{
+  "name": "First Order Spearhead",
+  "faction": "firstorder",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["gascloud3", "yt2400debris0", "pomdebris1"],
+  "pilots": [
+    {"id": "kyloren", "ship": "tievnsilencer", "points": 16, "upgrades": {"modification": ["shieldupgrade"], "force-power": ["brilliantevasion"]}},
+    {"id": "majorvonreg", "ship": "tiebainterceptor", "points": 14, "upgrades": {"modification": ["shieldupgrade"], "talent": ["predator"], "tech": ["advancedoptics"]}},
+    {"id": "midnight", "ship": "tiefofighter", "points": 10, "upgrades": {"sensor": ["firecontrolsystem"], "tech": ["advancedoptics"], "talent": ["fanatical"]}},
+    {"id": "scorch", "ship": "tiefofighter", "points": 10, "upgrades": {"modification": ["shieldupgrade"], "talent": ["elusive"]}}
+  ]
+}

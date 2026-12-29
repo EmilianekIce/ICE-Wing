@@ -1,0 +1,14 @@
+{
+  "name": "Advanced Wing",
+  "faction": "galacticempire",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["core2asteroid5", "coreasteroid3", "core2asteroid2"],
+  "pilots": [
+    {"id": "darthvader", "ship": "tieadvancedx1", "points": 16, "upgrades": {"sensor": ["firecontrolsystem"], "force-power": ["malice", "brilliantevasion"]}},
+    {"id": "maarekstele", "ship": "tieadvancedx1", "points": 11, "upgrades": {"sensor": ["firecontrolsystem"], "talent": ["elusive", "predator"]}},
+    {"id": "junoeclipse", "ship": "tieadvancedx1", "points": 11, "upgrades": {"sensor": ["firecontrolsystem"], "modification": ["shieldupgrade"]}},
+    {"id": "grandinquisitor", "ship": "tieadvancedv1", "points": 12, "upgrades": {"sensor": ["firecontrolsystem"], "missile": ["protonrockets"], "force-power": ["hate"]}}
+  ]
+}

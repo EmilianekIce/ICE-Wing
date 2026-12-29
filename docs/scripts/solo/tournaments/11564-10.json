@@ -1,0 +1,40 @@
+{
+  "name": "LF 11564 #10",
+  "faction": "galacticempire",
+  "pilots": [
+    {
+      "ship": "tieddefender",
+      "id": "captainyorr-battleoverendor",
+      "upgrades": {}
+    },
+    {
+      "ship": "tieadvancedv1",
+      "id": "fifthbrother",
+      "upgrades": {
+        "missile": [
+          "seekermissiles-legendsandrelics"
+        ]
+      }
+    },
+    {
+      "ship": "tieininterceptor",
+      "id": "soontirfel",
+      "upgrades": {
+        "talent": [
+          "juke",
+          "predator"
+        ]
+      }
+    },
+    {
+      "ship": "tieininterceptor",
+      "id": "sigma5-battleofyavin",
+      "upgrades": {}
+    }
+  ],
+  "obstacles": [
+    "core2asteroid5",
+    "pomdebris3",
+    "coreasteroid1"
+  ]
+}

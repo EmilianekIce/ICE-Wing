@@ -1,0 +1,59 @@
+{
+  "name": "LF 11783 #14",
+  "faction": "galacticempire",
+  "pilots": [
+    {
+      "ship": "tielnfighter",
+      "id": "scourgeskutu",
+      "upgrades": {
+        "talent": [
+          "predator"
+        ],
+        "modification": [
+          "retrofittedautothrusters-legendsandrelics"
+        ]
+      }
+    },
+    {
+      "ship": "tieininterceptor",
+      "id": "idenversio-battleofyavin",
+      "upgrades": {}
+    },
+    {
+      "ship": "tiesabomber",
+      "id": "captainjonus-swz98",
+      "upgrades": {}
+    },
+    {
+      "ship": "tiereaper",
+      "id": "majorvermeil",
+      "upgrades": {
+        "crew": [
+          "thrawn-legendsandrelics",
+          "seventhsister"
+        ]
+      }
+    },
+    {
+      "ship": "tieagaggressor",
+      "id": "doubleedge",
+      "upgrades": {
+        "missile": [
+          "concussionmissiles",
+          "xx23sthreadtracers"
+        ],
+        "gunner": [
+          "weaponssystemsofficer"
+        ],
+        "modification": [
+          "munitionsfailsafe"
+        ]
+      }
+    }
+  ],
+  "obstacles": [
+    "gascloud3",
+    "gascloud1",
+    "gascloud2"
+  ]
+}

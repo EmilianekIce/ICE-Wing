@@ -1,0 +1,78 @@
+{
+  "name": "LF 11849 #4",
+  "faction": "separatistalliance",
+  "pilots": [
+    {
+      "ship": "nantexclassstarfighter",
+      "id": "sunfac",
+      "upgrades": {
+        "configuration": [
+          "graviticwell-legendsandrelics"
+        ],
+        "talent": [
+          "graviticdeflection",
+          "trickshot",
+          "elusive"
+        ]
+      }
+    },
+    {
+      "ship": "droidtrifighter",
+      "id": "disl9b2-legendsandrelics",
+      "upgrades": {
+        "configuration": [
+          "interceptbooster"
+        ],
+        "cannon": [
+          "jammingbeam"
+        ],
+        "modification": [
+          "retrofittedautothrusters-legendsandrelics"
+        ],
+        "talent": [
+          "debrisgambit"
+        ]
+      }
+    },
+    {
+      "ship": "droidtrifighter",
+      "id": "phlacarphoccprototype-siegeofcoruscant",
+      "upgrades": {}
+    },
+    {
+      "ship": "belbullab22starfighter",
+      "id": "wattambor",
+      "upgrades": {
+        "modification": [
+          "imperviumplating"
+        ],
+        "tactical-relay": [
+          "kraken"
+        ],
+        "talent": [
+          "debrisgambit"
+        ]
+      }
+    },
+    {
+      "ship": "vultureclassdroidfighter",
+      "id": "dfs311",
+      "upgrades": {
+        "configuration": [
+          "grapplingstruts"
+        ],
+        "modification": [
+          "independentcalculations"
+        ],
+        "missile": [
+          "discordmissiles"
+        ]
+      }
+    }
+  ],
+  "obstacles": [
+    "coreasteroid5",
+    "pomdebris1",
+    "pomdebris3"
+  ]
+}

@@ -341,6 +341,9 @@ fn top_bar(
                     if clock::show(ui, s) {
                         out.push(GameCmd::PauseClock(!s.clock_paused()));
                     }
+                    if !s.clock_paused() && let Some(prompt) = game.solo.as_ref().and_then(|ai| ai.prompt(st.seq)) {
+                        ui.push_id(("bot_step", st.game_id, st.seq), |ui| bot_step(ui, prompt, st, &mut out));
+                    }
                     reserve_menu(ui,st,s.me(),&mut measure,&mut out);
                     let mut carriers = crate::measure::buoy_carriers(st, s.me()).peekable();
                     if carriers.peek().is_some() || st.devices.tokens.iter().any(|d| d.kind.is_remote()) {
@@ -1131,6 +1134,29 @@ fn mission_panel(
     ui.label(scoring);
 }
 
+fn bot_step(
+    ui: &mut Ui,
+    prompt: crate::game::solo::Prompt,
+    st: &GameState,
+    out: &mut Vec<GameCmd>,
+) {
+    use crate::game::solo::Prompt;
+    let (kind, label) = match prompt {
+        Prompt::Manual => (Kind::Primary, "Next".to_owned()),
+        Prompt::Timed(left) => (Kind::Secondary, format!("Bot · {:.1} s", left.max(0.1))),
+    };
+    if ui
+        .add(button(kind, &label).min_width(94.))
+        .on_hover_text("Allow one bot action now. You can change the pace in Settings → Solo play.")
+        .clicked()
+    {
+        out.push(GameCmd::SoloNext {
+            game_id: st.game_id,
+            seq: st.seq,
+        });
+    }
+}
+
 /// Plakietka połączenia: kropka stanu sieci i nazwa przeciwnika; RTT po najechaniu.
 fn link_chip(ui: &mut Ui, th: &Theme, s: &Session, game: &Game) {
     let link = s.link_state();
@@ -1447,6 +1473,55 @@ mod tests {
     use icewing_core::state::GameId;
 
     use super::*;
+
+    #[test]
+    fn solo_next_click_only_authorizes_the_displayed_position() {
+        let mut st = GameState::new(GameId([7; 16]));
+        st.seq = 38;
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, true, None);
+        let frame = |events| {
+            let mut out = vec![];
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.horizontal(|ui| {
+                        bot_step(ui, crate::game::solo::Prompt::Manual, &st, &mut out)
+                    });
+                },
+            );
+            output.textures_delta.clear();
+            let pos = output
+                .shapes
+                .iter()
+                .find_map(|s| {
+                    let egui::Shape::Text(txt) = &s.shape else {
+                        return None;
+                    };
+                    (txt.galley.text() == "Next").then(|| txt.pos + txt.galley.size() * 0.5)
+                })
+                .unwrap();
+            (pos, out)
+        };
+        let (pos, empty) = frame(vec![]);
+        assert!(empty.is_empty());
+        let click = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        assert!(
+            frame(vec![egui::Event::PointerMoved(pos), click(true)])
+                .1
+                .is_empty()
+        );
+        assert!(matches!(frame(vec![click(false)]).1.as_slice(),
+            [GameCmd::SoloNext { game_id, seq: 38 }] if *game_id == st.game_id));
+    }
 
     #[test]
     fn host_wait_does_not_flash_or_outlive_pending_actions() {

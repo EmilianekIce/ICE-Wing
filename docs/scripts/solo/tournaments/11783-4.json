@@ -1,0 +1,50 @@
+{
+  "name": "LF 11783 #4",
+  "faction": "galacticempire",
+  "pilots": [
+    {
+      "ship": "tieininterceptor",
+      "id": "soontirfel-battleoverendor",
+      "upgrades": {}
+    },
+    {
+      "ship": "tieddefender",
+      "id": "darthvader-tieddefender",
+      "upgrades": {
+        "force-power": [
+          "malice"
+        ],
+        "modification": [
+          "afterburners"
+        ],
+        "cannon": [
+          "heavylasercannon"
+        ]
+      }
+    },
+    {
+      "ship": "tiecapunisher",
+      "id": "deathrain",
+      "upgrades": {
+        "device": [
+          "ionbombs",
+          "thermaldetonators"
+        ],
+        "sensor": [
+          "trajectorysimulator"
+        ],
+        "talent": [
+          "experthandling"
+        ],
+        "modification": [
+          "delayedfuses"
+        ]
+      }
+    }
+  ],
+  "obstacles": [
+    "core2asteroid5",
+    "core2asteroid4",
+    "core2asteroid1"
+  ]
+}

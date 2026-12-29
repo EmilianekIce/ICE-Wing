@@ -1,7 +1,7 @@
 //! Opcje wybranego trybu, lokalna historia i wznawianie.
 use super::{
     AppSettings, EguiClipboard, GameCmd, Glyph, History, Kind, Pack, Section, StartUi, Ticket,
-    big_button, button, field, no_pack_note, solo, t, theme, w,
+    big_button, button, field, no_pack_note, t, theme, w,
 };
 use crate::{
     observer::WindowFeed,
@@ -32,6 +32,7 @@ pub(super) fn show(
     section: Section,
     st: &mut StartUi,
     settings: &AppSettings,
+    pace: &mut crate::data_update::BotPace,
     clipboard: &mut EguiClipboard,
     observer: &mut WindowFeed,
     pack: &Pack,
@@ -40,10 +41,10 @@ pub(super) fn show(
 ) -> Option<GameCmd> {
     let th = theme::get();
     let mut cmd = None;
-    let width = if section == Section::History {
-        680.
-    } else {
-        440.
+    let width = match section {
+        Section::History => 680.,
+        Section::Bot => 510.,
+        _ => 440.,
     };
     let response = game_menu::modal(Id::new(("start_mode", section as u8)), None).show(ctx, |ui| {
         ui.set_width((ctx.content_rect().width() - 64.).clamp(210., width));
@@ -82,7 +83,7 @@ pub(super) fn show(
                         }
                         result
                     }
-                    Section::Bot if !no_pack => solo::menu(ui, &mut st.solo, blocked),
+                    Section::Bot if !no_pack => st.solo.show(ui, pack, clipboard, pace, blocked),
                     Section::History => history(ui, &st.history, observer, pack, blocked),
                     _ => None,
                 };

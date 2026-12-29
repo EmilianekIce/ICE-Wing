@@ -58,7 +58,15 @@ pub(crate) fn confirm(st: &mut GameState, id: ObjectId, fx: &mut Effects) {
 /// Decyzja bez zdradzania graczowi dostępnych zdolności. Jeśli trwa jeszcze
 /// rozliczanie bomby albo ataku, zaczekaj na zakończenie tego rozliczenia.
 pub fn pending(st: &GameState) -> Option<ObjectId> {
-    if st.abilities.busy() || st.attack.is_some() || !st.rolls.is_empty() {
+    // Po utracie przewoźnika misja dopuszcza tylko położenie paczki.
+    // Zachowaj moment BeforeRemoval, ale nie blokuj drugiemu graczowi
+    // DropCache oczekiwaniem na decyzję właściciela zniszczonego statku.
+    if st.abilities.busy()
+        || st.attack.is_some()
+        || !st.rolls.is_empty()
+        || st.mission.dropping().is_some()
+        || st.mission.must_forget().is_some()
+    {
         return None;
     }
     st.abilities

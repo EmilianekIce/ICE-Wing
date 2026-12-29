@@ -1,0 +1,15 @@
+{
+  "name": "MagnaGuard",
+  "faction": "separatistalliance",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["core2asteroid5", "coreasteroid3", "core2asteroid2"],
+  "pilots": [
+    {"id": "cadbane-separatistalliance", "ship": "rogueclassstarfighter", "points": 11, "upgrades": {"cannon": ["protoncannons"], "talent": ["crackshot"]}},
+    {"id": "ig101", "ship": "rogueclassstarfighter", "points": 10, "upgrades": {"cannon": ["syncedlasercannons"], "talent": ["predator"]}},
+    {"id": "ig102", "ship": "rogueclassstarfighter", "points": 10, "upgrades": {"cannon": ["syncedlasercannons"], "talent": ["marksmanship"]}},
+    {"id": "dist81", "ship": "droidtrifighter", "points": 10, "upgrades": {"modification": ["shieldupgrade"], "talent": ["elusive"]}},
+    {"id": "magnaguardexecutioner", "ship": "rogueclassstarfighter", "points": 9, "upgrades": {"cannon": ["syncedlasercannons"]}}
+  ]
+}

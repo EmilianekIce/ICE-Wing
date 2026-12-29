@@ -1,0 +1,49 @@
+{
+  "name": "LF 11566 #32",
+  "faction": "scumandvillainy",
+  "pilots": [
+    {
+      "ship": "customizedyt1300lightfreighter",
+      "id": "hansolo",
+      "upgrades": {
+        "title": [
+          "landosmillenniumfalcon"
+        ],
+        "gunner": [
+          "hotshotgunner"
+        ],
+        "modification": [
+          "targetingmatrix-legendsandrelics",
+          "engineupgrade"
+        ]
+      }
+    },
+    {
+      "ship": "starviperclassattackplatform",
+      "id": "princexizor-armedanddangerous",
+      "upgrades": {}
+    },
+    {
+      "ship": "starviperclassattackplatform",
+      "id": "thweek-legendsandrelics",
+      "upgrades": {
+        "illicit": [
+          "contrabandcybernetics"
+        ],
+        "talent": [
+          "notorious"
+        ]
+      }
+    },
+    {
+      "ship": "rogueclassstarfighter",
+      "id": "cadbane-armedanddangerous",
+      "upgrades": {}
+    }
+  ],
+  "obstacles": [
+    "gascloud3",
+    "gascloud4",
+    "gascloud5"
+  ]
+}

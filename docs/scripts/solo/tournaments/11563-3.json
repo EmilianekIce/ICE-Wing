@@ -1,0 +1,67 @@
+{
+  "name": "LF 11563 #3",
+  "faction": "resistance",
+  "pilots": [
+    {
+      "ship": "scavengedyt1300",
+      "id": "rey",
+      "upgrades": {
+        "crew": [
+          "rosetico"
+        ],
+        "gunner": [
+          "finn"
+        ],
+        "title": [
+          "reysmillenniumfalcon"
+        ],
+        "modification": [
+          "engineupgrade"
+        ],
+        "force-power": [
+          "patience"
+        ]
+      }
+    },
+    {
+      "ship": "t70xwing",
+      "id": "stomeronistarck-evacuationofdqar",
+      "upgrades": {}
+    },
+    {
+      "ship": "resistancetransport",
+      "id": "covanell",
+      "upgrades": {
+        "astromech": [
+          "r4astromech"
+        ],
+        "crew": [
+          "leiaorgana-resistance"
+        ],
+        "talent": [
+          "composure"
+        ]
+      }
+    },
+    {
+      "ship": "fireball",
+      "id": "r1j5",
+      "upgrades": {
+        "title": [
+          "kazsfireball"
+        ],
+        "crew": [
+          "hondoohnaka"
+        ],
+        "illicit": [
+          "deadmansswitch"
+        ]
+      }
+    }
+  ],
+  "obstacles": [
+    "coreasteroid0",
+    "coreasteroid1",
+    "coreasteroid3"
+  ]
+}

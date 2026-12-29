@@ -1,0 +1,14 @@
+{
+  "name": "High Command",
+  "faction": "rebelalliance",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["gascloud5", "gascloud2", "pomasteroid3"],
+  "pilots": [
+    {"id": "fennrau-fangfighter", "ship": "fangfighter", "points": 13, "upgrades": {"torpedo": ["advprotontorpedoes"], "talent": ["predator"]}},
+    {"id": "corranhorn-t65xwing", "ship": "t65xwing", "points": 13, "upgrades": {"torpedo": ["protontorpedoes"], "talent": ["predator"]}},
+    {"id": "wesjanson", "ship": "t65xwing", "points": 12, "upgrades": {"torpedo": ["advprotontorpedoes"], "talent": ["elusive"], "astromech": ["r4astromech"]}},
+    {"id": "ahsokatano-rz1awing", "ship": "rz1awing", "points": 12, "upgrades": {"missile": ["protonrockets"], "force-power": ["brilliantevasion", "shatteringshot"]}}
+  ]
+}

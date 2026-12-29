@@ -1,0 +1,15 @@
+{
+  "name": "Naboo Guard",
+  "faction": "galacticrepublic",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["coreasteroid0", "coreasteroid1", "coreasteroid2"],
+  "pilots": [
+    {"id": "ricolie", "ship": "nabooroyaln1starfighter", "points": 11, "upgrades": {"torpedo": ["protontorpedoes"], "modification": ["munitionsfailsafe"]}},
+    {"id": "padmeamidala", "ship": "nabooroyaln1starfighter", "points": 10, "upgrades": {"talent": ["juke"], "sensor": ["firecontrolsystem"], "astromech": ["r3astromech"]}},
+    {"id": "anakinskywalker-nabooroyaln1starfighter", "ship": "nabooroyaln1starfighter", "points": 9, "upgrades": {"talent": ["juke"], "sensor": ["firecontrolsystem"]}},
+    {"id": "dineeellberger", "ship": "nabooroyaln1starfighter", "points": 9, "upgrades": {"torpedo": ["advprotontorpedoes"], "talent": ["predator"], "sensor": ["firecontrolsystem"]}},
+    {"id": "macewindu", "ship": "delta7aethersprite", "points": 11, "upgrades": {"configuration": ["calibratedlasertargeting"], "astromech": ["r4astromech"], "force-power": ["shatteringshot", "brilliantevasion"]}}
+  ]
+}

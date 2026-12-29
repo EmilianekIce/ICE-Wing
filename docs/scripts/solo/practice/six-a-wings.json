@@ -1,0 +1,16 @@
+{
+  "name": "Six A-Wings",
+  "faction": "resistance",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["coreasteroid0", "coreasteroid1", "coreasteroid2"],
+  "pilots": [
+    {"id": "greersonnel", "ship": "rz2awing", "points": 9, "upgrades": {"missile": ["protonrockets"], "tech": ["advancedoptics"]}},
+    {"id": "seftinvanik", "ship": "rz2awing", "points": 9, "upgrades": {"talent": ["predator"], "tech": ["advancedoptics"]}},
+    {"id": "wrobietyce", "ship": "rz2awing", "points": 8, "upgrades": {"talent": ["heroic"], "tech": ["advancedoptics"]}},
+    {"id": "suralindajavos", "ship": "rz2awing", "points": 8, "upgrades": {"missile": ["protonrockets"]}},
+    {"id": "merlcobben", "ship": "rz2awing", "points": 8, "upgrades": {"talent": ["heroic"], "tech": ["advancedoptics"]}},
+    {"id": "bluesquadronrecruit", "ship": "rz2awing", "points": 8, "upgrades": {"tech": ["advancedoptics"]}}
+  ]
+}
