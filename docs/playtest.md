@@ -1,12 +1,14 @@
 # Play a match and check synchronization
 
-Use **0.6.1** on both sides for these checks. The browser, Windows and Linux builds use **protocol 33** and **save format 27**. Releases 0.5.0 and 0.5.1 use protocol 32 and cannot join a 0.6.1 game. Both players need the same base pack. See the [network protocol](protocol.md) for version history.
+Use the same build on both sides. The new menu, matchmaking, bot and observer links are available in **0.7.0**. This release shares **protocol 33** and **save format 27** with **0.6.1** across browsers, Windows and Linux. Releases 0.5.0 and 0.5.1 use protocol 32 and cannot join a 0.6.1 game. Both players need the same base pack. See the [network protocol](protocol.md) for version history.
 
 [Connect](#connect-two-players) · [Set up the table](#set-up-a-mission-with-obstacles) · [Play a round](#play-a-round) · [Check combat](#resolve-an-attack) · [Reconnect](#reconnect-and-resume) · [Run the scripts](#automated-interface-and-save-checks)
 
+For a local game against the computer, see [Play against the computer](solo.md).
+
 ## Connect two players
 
-1. Enter a recognizable name on each start screen. The host chooses **Host a game**, then **Copy invite code**. Send the code privately to the other player.
+1. Both players choose **Play Private** and enter recognizable names when prompted. The host chooses **Host a game**, then **Copy invite code**. Send the code privately to the other player.
 2. The guest pastes the code under **Join a game** and clicks **Join a game**. Keep the default connection settings for an internet test. Check that the names shown on both sides match the players.
 3. Use [Rebels](scripts/training-rebels.json) and [Empire](scripts/training-empire.json). Click **Place squad** on just one computer. Confirm that only the owner sees the list and the other player cannot see ships, cards or obstacles. Reconnect and verify that the list is still private. Confirm the second squad and check that both appear together. Try the reverse order in another game. An unrevealed squad stays in memory, so import it again if you close the game before the reveal.
 4. To compare the two clients, turn on **Diagnostics and network** in **Settings**. Open the game menu and expand **Diagnostics**. Once both clients have processed the same actions, compare the sequence number (`seq`), state hash and card data hash. Hover over the short hashes to see their full values. This setting leaves the rules unchanged.
@@ -150,6 +152,11 @@ A shared pointer should disappear after a few seconds without changing `seq` or 
 
 ## Check the action bar, tractor tokens and bombs
 
+- From round 2, try **Fly → Scenario action** in Scramble, Ancient Knowledge and Salvage. The button commits the action before checking range. [In range](scripts/ui-scenario-action.ron), only **Scramble #0** should appear. Choose it to finish. [Out of range](scripts/ui-scenario-miss.ron), the attempt uses the action. Trying **Skip action** afterwards should fail. Undo restores the step.
+- [Tow a supply cache](scripts/uip-salvage.ron) and check the crate beside the base and the gold symbol in the squad strip. **Jettison** is a separate choice at the end of activation. The opponent places the cache. Undo both steps to recover the crate. The teal diamond in [Ancient Knowledge](scripts/uip-knowledge.ron) follows the ship until it spends or discards Knowledge.
+- In the [card marker fixture](scripts/ui-card-tokens.ron), check two calculates on Automated Target Priority and stress beside Babu Frik's charges. Compare the card names, originals, descriptions and zoomed views. Clicking a marker should leave the card ability alone. Check [Torra Doza](scripts/ops-racer-card.ron) and [Power Diverted](scripts/ops-config-card.ron) with the Special Operatives artwork installed.
+- [Destroy a ship](scripts/effects-destroy-damage.ron). Its miniature should leave the board. The squad strip should retain a grey **Lost** entry with its name and points. Check both players, the observer and the replay. Undo the damage and check that the active entry returns only once.
+
 - Run [Stygium Array](scripts/uip-phantom.ron). In System, open **More → Decloak**. Try **Evade after decloaking** before moving, then after a successful decloak. Compare **Perform Evade** with **Skip Evade**. Try the same ability from the pilot card. Echo uses bank templates.
 
 - Run [Ancient Knowledge scoring](scripts/uip-knowledge.ron). After scoring four objective points, close the score window and click **Choose ship**. Click **Discard** on a ship with Knowledge. The opponent should only see who is choosing. Undo should restore the choice. At two points neither side discards.
@@ -213,19 +220,21 @@ Use separate computers and networks for this check. Keep each player's original 
 
 1. Disconnect the guest during a required choice, such as a device roll or dice modification. Record how long it takes the host to notice. Check that the host cannot answer a question assigned to the guest.
 2. Restore the guest's connection and wait for synchronization. Compare `seq` and both hashes. Confirm that the same player still owns the choice and that resolving it applies the effect exactly once.
-3. Repeat with a guest restart. Join from the same profile using the current invitation. If the host also restarted, select the save under **Continue** to resume hosting and send the new invite code privately.
+3. Repeat with a guest restart. Use **Play Private → Join a game** from the same profile with the current invitation. If the host also restarted, the host uses **Continue** at the bottom of the main menu or **History → Continue** for an older game and sends the new invite code privately.
 4. Repeat while a private choice is pending, such as a hidden Zam card. Keep the matching `.icesecret` file alongside the save. Confirm that the owner can reveal the original choice after reconnecting.
 5. With a matching CLI build, run `icewing-cli hash <save.icesave>` on each machine for saves taken at the same sequence number. Compare the results with each other and the in-game state hash.
+
+In the new menu, check that the single **Continue** shortcut shows only the latest unfinished game you hosted or played against a bot. The save must have both squads or diagnostic test ships. Empty tables, finished games and guest saves should never appear there.
 
 If card versions differ, the guest should switch to the host's data using the local store or an available YASB download. A different base pack, or a missing version while offline, can prevent joining. After leaving the game, check that the guest's own card data selection returns.
 
 ## Check the observer and replay
 
-Either player can open **Observer · OBS** from the game menu. Choose a resolution and click **Open observer window**. A separate local window should show the mat, deployed ships, objectives, obstacles and devices. Check that player chat, unrevealed dials, private choices and placement previews stay off the broadcast.
+With the default internet connection, use **☰ → Share observer link → Copy observer link** on the host. Open it in two fresh browser profiles. Repeat from the guest. The table should show the mat, deployed ships, objectives, obstacles and devices. Confirm that a later viewer starts at the current position. Player chat, unrevealed dials, private choices and placement previews must stay off the broadcast. The observer link must fail as a player invite. A third player cannot join the match.
 
-In the observer, click a ship to follow it, use `F` to reverse the table and `Esc` to restore the full view. Pause with `Space`, step through a move with the arrow keys and press `End` to return to live play. Check that seeking clears any previous movement or attack animation. Use `Tab` to hide the director controls before recording.
+In the observer, click a ship to follow it, use `F` to reverse the table and `Esc` to restore the full view. Check that `Tab` only shows camera controls. Press `Space`, `R`, `Home` and the arrow keys while the players continue. The viewer must stay live and have no game save. **Stop sharing** on the host should end both host viewers and invalidate that URL. The guest's link should still work. Leave the game on the guest and verify that the remaining feed ends too.
 
-After the game, find the host's save under **Continue** and click **Replay**. Compare the final score and public events with the live view. See [ICE-Wing Observer for OBS](watch.md) for capture settings and replay controls.
+After the game, open **History** on both profiles and click **Replay** for each local save. Check that the finished match has no **Continue** button. Compare the final score and public events with the live view. See [ICE-Wing Observer for OBS](watch.md) for capture settings and replay controls.
 
 Crop screenshots to remove invitation codes, chat and hidden information. Keep saves, private choice files, player name files and profile keys on the players' machines.
 
@@ -293,7 +302,7 @@ The script verifies the adapter and graphics preset in the log. It measures two 
 
 ## Historical test cases
 
-The following cases preserve the earlier test plans for comparison. Their old menu labels, manual editing controls and unrestricted undo behavior belong to previous builds. Use the current steps above when testing 0.6.1.
+The following cases preserve the earlier test plans for comparison. Their old menu labels, manual editing controls and unrestricted undo behavior belong to previous builds. Use the current steps above when testing 0.7.0.
 
 ### Stage 7 — connection and data versions
 

@@ -82,6 +82,9 @@ def stage_launcher(out, boot, sky):
     js = write_static(out, "entry.js", script.encode("utf-8"))
     # Resolve the mat relative to the stylesheet at the site root, including on Pages.
     styles = (HERE / "site.css").read_text("utf-8").replace("sky.jpg", f"{boot['root']}/media/mats/{sky}")
+    for mode in ("public", "private", "bot"):
+        image = ROOT / f"crates/icewing-app/assets/menu/{mode}.jpg"
+        styles = styles.replace(image.name, write_static(out, image.name, image.read_bytes()))
     css = write_static(out, "site.css", styles.encode("utf-8"))
     html = (HERE / "index.html").read_text("utf-8").replace("entry.js", js).replace("site.css", css)
     (out / "play").mkdir(exist_ok=True)

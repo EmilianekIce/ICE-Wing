@@ -8,7 +8,7 @@
 
 [Take the interactive tour](https://emilianekice.github.io/ICE-Wing/) · [Watch gameplay](https://emilianekice.github.io/ICE-Wing/about/assets/gameplay.mp4?v=4) · [What's new](https://emilianekice.github.io/ICE-Wing/#updates)
 
-Play in a desktop browser with WebGPU or WebGL 2, a keyboard and a mouse or trackpad. Press **Enter** to start. [Browser guide](docs/web.md)
+Play in a desktop browser with WebGPU or WebGL 2, a keyboard and a mouse or trackpad. Choose a mode on the new play page or press **Enter** to open the game menu. [Browser guide](docs/web.md)
 
 ![Wedge Antilles fires past the Millennium Falcon as violet lightning spreads across a TIE Defender’s shields.](docs/screenshots/dogfight.jpg)
 
@@ -49,9 +49,15 @@ ICE-Wing checks your actions, explains why a move is illegal and resolves mandat
 ## Start a match
 
 1. **Get the game.** [Open ICE-Wing in your browser](https://emilianekice.github.io/ICE-Wing/play/) or download one file above and save it in a writable folder. The download includes the cards, ship models and playmats. On Windows, double-click the downloaded `.exe`. On Linux, [run these two commands](#launch-on-linux). Allow about 600 MB of extra space for the first launch, plus room for updates. Players on Windows, Linux and [desktop browsers](docs/web.md) can play together. Use the same game version and card data.
-2. **Invite a friend.** Enter your names. One player selects **Host a game → Copy invite code** and sends the code privately. The other opens **Join a game** and pastes it. Keep the default settings so the peer-to-peer connection can fall back to a relay if needed.
+2. **Invite a friend.** Choose **Play Private** in the new menu. Enter your names when prompted. One player selects **Host a game → Copy invite code** and sends the code privately. The other pastes it under **Join a game** and clicks **Join a game**. Keep the default settings so the peer-to-peer connection can fall back to a relay if needed.
 3. **Bring your squad.** Copy the full squad URL from [YASB](https://yasb.app/) and paste it into **Import squad**. The game also accepts **Export → XWS** from YASB or Launch Bay Next in the same field. Check the preview and click **Place squad**. Both lists stay hidden until both players confirm. For a first game, try the [Rebel patrol](docs/scripts/training-rebels.json) and [Imperial patrol](docs/scripts/training-empire.json).
 4. **Pick the mission.** The host chooses one of five XWA 50-point missions or clicks **Random mission**. Roll for first player, place the objectives and obstacles, then deploy your ships. [See the setup walkthrough](docs/playtest.md#set-up-a-mission-with-obstacles).
+
+**Looking for an opponent?** Open **Play Public**. Select **Quick match**, pick a table in **Public games** or list your own with **Host public game**. Both players have 30 seconds to accept. You can play across Windows, Linux and desktop browsers without an account. Use the same card data and game protocol.
+
+Public search uses community relays. [Read what gets shared](docs/web.md#public-matchmaking) before joining. If search is unavailable, you can still exchange a private code.
+
+**Practicing solo?** Choose [**Play with a bot**](docs/solo.md), select the bot’s squad and difficulty, then click **Start game**. Import your own squad at the table.
 
 ICE-Wing reads YASB links offline using the card data selected for the match. If an ID is missing or the matching card sources are unavailable, paste the XWS export instead.
 
@@ -81,7 +87,8 @@ You can also drop bombs, lay mines, launch probe droids, attach buzz droid swarm
 - **Talk through a play.** **Chat** stays below the queue. Press **J** to add or hide **Journal**. A chime and an unread count on **Chat** let you know when your opponent writes while you're reading the log.
 - **Point something out.** Hold **Alt** and click a ship, card or spot on the mat. Drag from ship to ship with **Alt** held to draw an arrow.
 - **Pause or take back a move.** Click the shared 75-minute clock to pause or resume for both players. Use **Ctrl+Z** to request an undo. Press **F1** for the full controls.
-- **Finish another night.** The game saves automatically. A disconnect pauses the clock. If the host restarts, select the save under **Continue** and send a fresh invitation. The guest should rejoin from the same profile. [How to reconnect](docs/playtest.md#reconnect-and-resume).
+- **Finish another night.** The game saves automatically. A disconnect pauses the clock. In the new menu, **Continue** at the bottom resumes your latest unfinished game as host or against a bot. For an older game, choose **History → Continue**. The host sends a fresh invitation and the guest rejoins from the same profile. [How to reconnect](docs/playtest.md#reconnect-and-resume).
+- **Watch a replay.** Both players can open **History** in the menu header and click **Replay** on a local save.
 
 ICE-Wing is a fan-made, open-source project in testing. You can practice with squad warnings. A successful import does not certify tournament legality. Some card combinations, remotes and reserve interactions still need playtesting.
 
@@ -91,9 +98,9 @@ Give viewers their own table. **ICE-Wing Observer** shows both squads, the score
 
 ![The live observer window shows four Rebel ships facing six Imperial ships in Scramble the Transmissions, with both squad panels and the shared clock.](docs/screenshots/observer.jpg)
 
-Either player can open **Esc → Observer · OBS → Open observer window**. In OBS, add **Window Capture**, choose **ICE-Wing Observer**, require an exact window title match and disable cursor capture. Opening the observer alone does not start a broadcast.
+In a build with observer links, either player can choose **☰ → Share observer link → Copy observer link**. Send this link to anyone who wants to watch in a browser. Keep the player invite code private. A match still has two player seats. The game sets no spectator limit, but each viewer uses bandwidth on the sharing player's connection and the relay.
 
-Click a ship to follow it. Press **F** to swap sides or **Tab** for controls. Press **R** to replay recent plays and **End** to return live while the players keep flying. To watch a saved game offline, choose **Replay** next to the save.
+Click a ship to follow it. Press **F** to swap sides or **Tab** for camera controls. A link shows only the current match, live, with no replay or save. **Stop sharing** disconnects viewers of your link. The other player can share an independent link.
 
 [Observer and OBS guide](docs/watch.md) · [Two-player playtest guide](docs/playtest.md)
 
@@ -114,6 +121,13 @@ The **FIRST** marker identifies the first player. At equal initiative, that play
 - **End** — Both players see the points earned this round, including objectives and the points awarded for each damaged or lost ship. Click the score to review earlier rounds. Resolve any pending end-of-round effects. In the 50-point missions, the game checks for elimination, the score threshold and the 12-round limit.
 
 **Attack targets** lists legal ships and remote objects for your weapon, along with range and obstruction. Select a row or click the target on the table.
+
+### Changes in 0.7.0
+
+- Choose **Play Public** to find an opponent, **Play Private** to use an invite code or **Play with a bot** to practice at one of four difficulty levels. Open **History** to revisit past games. **Continue** resumes your latest unfinished game as host or against a bot.
+- Either player can [share a live observer link](docs/watch.md). Viewers control their own camera. Hidden dials, private choices and chat stay with the players.
+- In Scramble, Ancient Knowledge and Salvage, click **Scenario action** to see objectives in range. An attempt with no target uses the action. You can undo it. Ships show their mission tokens, cards show stored tokens and lost ships remain at the bottom of the list.
+- The pack includes 42 new Special Operatives card images, including both sides of Power Diverted.
 
 ### Changes in 0.6.1
 
@@ -194,13 +208,14 @@ Add `-Capture` to verify the starting state and both replays without opening int
 
 [All releases](https://github.com/EmilianekIce/ICE-Wing/releases) · [Latest release notes](https://github.com/EmilianekIce/ICE-Wing/releases/latest)
 
-Both players need the same protocol and card data. Versions 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Use **0.6.1** on both sides for all the fixes. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.6.1 writes save format 27 and also reads formats 25 and 26. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
+Both players need the same protocol and card data. Versions 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Use **0.7.0** on both sides for the new features and scenario actions. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.7.0 writes save format 27 and also reads formats 25 and 26. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
 <details>
 <summary>Check compatibility by version</summary>
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Browser and portable release 0.7.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.7.0) | `icewing/33` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.6.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.6.1) | `icewing/33` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.6.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.6.0) | `icewing/33` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.5.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.5.1) | `icewing/32` | 27, reads 25 and 26 | Yes |

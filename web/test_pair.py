@@ -22,7 +22,7 @@ from playwright.sync_api import sync_playwright
 from bench import PROBE, report, wait_ready
 from serve import Preview, StaticSite
 from smoke import launch_browser
-from test_join import click
+from test_join import INVITE_FIELD, JOIN_BUTTON, click, launch_section
 
 
 SQUADS = Path(__file__).resolve().parents[1] / "docs" / "scripts"
@@ -67,12 +67,7 @@ def player(browser, url, args, role, errors):
     page.on("response", lambda r: errors.append(f"{role}: HTTP {r.status} {r.url}")
             if r.status >= 400 and r.url.startswith(url) else None)
     page.goto(url + "play/" + ("?renderer=webgl2" if args.renderer == "webgl2" else ""))
-    page.locator("#key").wait_for()
-    if page.locator("#quality").count():
-        page.locator("#quality").select_option(args.preset.lower())
-        page.locator("#play").click()
-    else:
-        page.keyboard.press("Enter")  # Also benchmark versions before the preset selector.
+    launch_section(page, "private", args.preset)
     wait_ready(page, args.renderer)
     page.evaluate("""() => {
         const canvas = document.querySelector('#icewing');
@@ -102,7 +97,7 @@ def wide(page):
 
 def connect(host, guest):
     host.bring_to_front()
-    click(host, 490, 485)
+    click(host, 640, 326)
     # Creating the relay ticket can take several seconds on a cold startup.
     deadline = time.monotonic() + 30
     while True:
@@ -115,9 +110,9 @@ def connect(host, guest):
         if time.monotonic() > deadline:
             raise RuntimeError("The host did not copy an invitation")
     guest.bring_to_front()
-    click(guest, 743, 423)
+    click(guest, *INVITE_FIELD)
     paste(guest, ticket)
-    guest.mouse.move(784, 486)
+    guest.mouse.move(*JOIN_BUTTON)
     guest.mouse.down()
     guest.wait_for_timeout(120)
     start = time.monotonic()

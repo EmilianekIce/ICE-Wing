@@ -1,0 +1,409 @@
+//! Strona główna. Tekstura pozostaje prostokątna, tylko krawędzie paneli są ścięte.
+use super::{
+    Align2, Glyph, Id, Kind, Rect, Sense, StartUi, Stroke, Ui, anim, button, mix, t, theme,
+};
+use bevy::{
+    asset::RenderAssetUsages,
+    image::{CompressedImageFormats, Image, ImageSampler, ImageType},
+};
+use bevy_egui::egui::{
+    self, Color32 as Color, Painter, Pos2, TextureHandle, epaint::Vertex, pos2, vec2,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Section {
+    Public,
+    Private,
+    Bot,
+    History,
+    Settings,
+    Resume,
+}
+
+const MODES: [Section; 3] = [Section::Public, Section::Private, Section::Bot];
+
+impl Section {
+    pub(super) fn title(self) -> &'static str {
+        match self {
+            Self::Public => t::PLAY_PUBLIC,
+            Self::Private => t::PLAY_PRIVATE,
+            Self::Bot => t::PLAY_BOT,
+            Self::History => t::HISTORY,
+            Self::Settings => t::SETTINGS,
+            Self::Resume => t::CONTINUE,
+        }
+    }
+
+    pub(super) fn color(self) -> Color {
+        let c = &theme::get().col;
+        match self {
+            Self::Private => c.accent_hover,
+            Self::Bot => c.force,
+            _ => c.shield,
+        }
+    }
+}
+
+pub(super) struct Artwork([TextureHandle; 3]);
+
+impl Artwork {
+    fn load(ctx: &egui::Context) -> Self {
+        let images: [&[u8]; 3] = [
+            include_bytes!("../../../assets/menu/public.jpg"),
+            include_bytes!("../../../assets/menu/private.jpg"),
+            include_bytes!("../../../assets/menu/bot.jpg"),
+        ];
+        Self(std::array::from_fn(|i| {
+            let img = Image::from_buffer(
+                images[i],
+                ImageType::Extension("jpg"),
+                CompressedImageFormats::NONE,
+                true,
+                ImageSampler::default(),
+                RenderAssetUsages::MAIN_WORLD,
+            )
+            .expect("menu artwork");
+            let size = [img.width() as usize, img.height() as usize];
+            let pixels =
+                egui::ColorImage::from_rgba_premultiplied(size, img.data.as_deref().unwrap());
+            ctx.load_texture(MODES[i].title(), pixels, egui::TextureOptions::LINEAR)
+        }))
+    }
+}
+
+/// Prostokąt przed nachyleniem i przesunięcie górnej krawędzi względem dolnej.
+#[derive(Clone, Copy)]
+struct Card {
+    rect: Rect,
+    slant: f32,
+}
+
+impl Card {
+    fn point(self, x: f32, y: f32) -> Pos2 {
+        self.rect.lerp_inside(vec2(x, y)) + vec2(self.slant * (0.5 - y), 0.)
+    }
+
+    fn contains(self, pos: Pos2) -> bool {
+        let y = (pos.y - self.rect.top()) / self.rect.height();
+        self.rect.contains(pos - vec2(self.slant * (0.5 - y), 0.))
+    }
+}
+
+fn cards(area: Rect, hot: [f32; 3]) -> [Card; 3] {
+    let slant = (area.height() * 0.14).min(area.width() * 0.075);
+    let gap = (area.width() * 0.013).clamp(5., 22.);
+    let total = area.width() - slant - 2. * gap;
+    let base = total / (3. + hot.iter().sum::<f32>() * 0.40);
+    let mut x = area.left() + slant * 0.5;
+    hot.map(|value| {
+        let width = base * (1. + 0.40 * value);
+        let rise = area.height() * 0.028 * value;
+        let rect = Rect::from_min_max(
+            pos2(x, area.top() - rise),
+            pos2(x + width, area.bottom() + rise),
+        );
+        x += width + gap;
+        Card { rect, slant }
+    })
+}
+
+/// Pokrycie bez zmiany proporcji. Na szerszym kaflu zachowaj górną część zdjęcia.
+fn paint_card(p: &Painter, card: Card, index: usize, texture: &TextureHandle, hot: f32) {
+    let th = theme::get();
+    let mode = MODES[index];
+    let color = mode.color();
+    let r = card.rect;
+    let points = [
+        card.point(0., 0.),
+        card.point(1., 0.),
+        card.point(1., 1.),
+        card.point(0., 1.),
+    ];
+    let size = texture.size_vec2();
+    let scale = ((r.width() + card.slant) / size.x).max(r.height() / size.y);
+    let crop = Rect::from_min_size(
+        r.center_top() - vec2(0.5 * size.x * scale, (size.y * scale - r.height()) * 0.33),
+        size * scale,
+    );
+    let mut image = egui::Mesh::with_texture(texture.id());
+    for pos in points {
+        let uv = ((pos - crop.min) / crop.size()).to_pos2();
+        image.vertices.push(Vertex {
+            pos,
+            uv,
+            color: Color::from_gray((226. + 29. * hot) as u8),
+        });
+    }
+    image.add_triangle(0, 1, 2);
+    image.add_triangle(2, 3, 0);
+    p.add(image);
+    let mut shade = egui::Mesh::default();
+    for (y, a) in [(0.36, 0), (0.62, 150), (0.79, 245), (1., 255)] {
+        for x in [0., 1.] {
+            shade.colored_vertex(card.point(x, y), Color::from_rgba_unmultiplied(4, 9, 18, a));
+        }
+    }
+    for k in [0, 2, 4] {
+        shade.add_triangle(k, k + 1, k + 2);
+        shade.add_triangle(k + 1, k + 2, k + 3);
+    }
+    p.add(shade);
+    p.add(egui::Shape::closed_line(
+        points.to_vec(),
+        Stroke::new(1. + hot, mix(color.gamma_multiply(0.40), color, hot)),
+    ));
+    let s = (r.width() / 330.).min(r.height() / 440.).clamp(0.48, 1.8);
+    let x = card.point(0.10, 0.78).x;
+    let y = card.point(0., 0.815 - 0.022 * hot).y;
+    let bar = pos2(x, y - 34. * s);
+    let end = bar + vec2((40. + 30. * hot) * s, 0.);
+    p.line_segment([bar, end], (3. * s, color));
+    for offset in [7., 13.] {
+        let a = end + vec2(offset * s, 0.);
+        p.line_segment([a, a + vec2(2. * s, -3. * s)], (2. * s, color));
+    }
+    let label = mode.title().to_uppercase();
+    let font = th.font_strong(28. * s);
+    let mut job = egui::text::LayoutJob::simple_singleline(label, font, Color::WHITE);
+    job.sections[0].format.italics = true;
+    let text = p.layout_job(job);
+    p.galley(pos2(x, y - text.size().y * 0.5), text, Color::WHITE);
+    let hint = ["Find an opponent", "Invite a friend", "Choose a difficulty"][index];
+    p.text(
+        pos2(x, y + 33. * s),
+        Align2::LEFT_CENTER,
+        hint,
+        th.font(15. * s),
+        th.col.text_muted,
+    );
+    let tip = pos2(card.point(0.875 + 0.03 * hot, 0.89).x, y + 33. * s);
+    let stroke = Stroke::new(2. * s, color);
+    p.line_segment([tip - vec2((20. + 10. * hot) * s, 0.), tip], stroke);
+    p.add(egui::Shape::line(
+        vec![tip - vec2(7., 7.) * s, tip, tip - vec2(7., -7.) * s],
+        stroke,
+    ));
+    let stripe = card.point(0., 1.);
+    p.line_segment([stripe, stripe + vec2(r.width(), 0.)], (2. + hot, color));
+}
+
+// Znak z assets/icewing.svg bez tła ikony okna.
+fn logo(p: &Painter, center: Pos2, height: f32) {
+    let pt = |x: f32, y: f32| center + vec2(x - 128., y - 126.) * (height / 197.);
+    let fill = |points: Vec<Pos2>, rgb: [u8; 3]| {
+        p.add(egui::Shape::convex_polygon(
+            points,
+            Color::from_rgb(rgb[0], rgb[1], rgb[2]),
+            Stroke::NONE,
+        ));
+    };
+    for d in [-1.0_f32, 1.] {
+        let at = |x, y| pt(128. + d * x, y);
+        fill(
+            vec![at(114., 65.), at(40., 92.), at(31., 136.), at(87., 102.)],
+            [198, 244, 255],
+        );
+        fill(
+            vec![at(114., 65.), at(31., 136.), at(87., 102.)],
+            [104, 203, 255],
+        );
+        fill(
+            vec![at(83., 122.), at(27., 153.), at(16., 192.), at(61., 152.)],
+            [121, 222, 255],
+        );
+        fill(
+            vec![at(83., 122.), at(16., 192.), at(61., 152.)],
+            [52, 152, 235],
+        );
+    }
+    fill(
+        vec![
+            pt(128., 27.),
+            pt(156., 112.),
+            pt(128., 224.),
+            pt(100., 112.),
+        ],
+        [243, 253, 255],
+    );
+    fill(
+        vec![pt(128., 27.), pt(156., 112.), pt(128., 224.)],
+        [105, 214, 255],
+    );
+    fill(
+        vec![
+            pt(100., 112.),
+            pt(128., 134.),
+            pt(156., 112.),
+            pt(128., 224.),
+        ],
+        [43, 140, 229],
+    );
+}
+
+fn modes(ui: &mut Ui, area: Rect, art: &Artwork, active: bool) -> Option<Section> {
+    let id = ui.id().with("modes");
+    let response = ui.interact(
+        area.expand2(vec2(0., area.height() * 0.03)),
+        id,
+        Sense::CLICK,
+    );
+    // Testujemy geometrię widoczną w chwili zdarzenia. Wspólny prostokąt
+    // myszy zapobiega nakładaniu się stref kliknięć przy skośnych bokach.
+    let prev = ui.data(|d| d.get_temp::<[f32; 3]>(id)).unwrap_or_default();
+    let visible = cards(area, prev);
+    let pointer = response.hover_pos().filter(|_| active);
+    let hovered = pointer.and_then(|pos| visible.iter().position(|c| c.contains(pos)));
+    if hovered.is_some() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let mut selected = None;
+    let mut hot = [0.; 3];
+    for (i, card) in visible.iter().enumerate() {
+        let key = ui.interact(card.rect, id.with(i), Sense::focusable_noninteractive());
+        key.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, active, MODES[i].title())
+        });
+        let focus = active && key.has_focus();
+        let pressed = focus
+            && ui.input(|k| k.key_pressed(egui::Key::Enter) || k.key_pressed(egui::Key::Space));
+        if pressed || (hovered == Some(i) && response.clicked()) {
+            selected = Some(MODES[i]);
+        }
+        let target = hovered == Some(i) || (hovered.is_none() && focus);
+        hot[i] = anim::tween(
+            ui.ctx(),
+            id.with(("grow", i)),
+            if target { 1. } else { 0. },
+            0.32,
+        );
+    }
+    ui.data_mut(|d| d.insert_temp(id, hot));
+    for (i, mut card) in cards(area, hot).into_iter().enumerate() {
+        let appear = anim::reveal(ui.ctx(), id.with("enter"), i, 0.055);
+        card.rect = card
+            .rect
+            .translate(vec2(0., (1. - appear) * area.height() * 0.06));
+        let mut p = ui.painter().clone();
+        p.multiply_opacity(appear);
+        paint_card(&p, card, i, &art.0[i], hot[i]);
+    }
+    selected
+}
+
+pub(super) fn show(
+    ctx: &egui::Context,
+    st: &mut StartUi,
+    blocked: Option<&str>,
+    active: bool,
+) -> Option<Section> {
+    let th = theme::get();
+    let screen = ctx.content_rect();
+    let active = active && st.section.is_none();
+    let art = st.artwork.get_or_insert_with(|| Artwork::load(ctx));
+    let width = (screen.width() * 0.88).min(screen.height() * 1.64);
+    let height = (screen.height() * 0.665).min(width * 0.63);
+    let area = Rect::from_center_size(screen.center(), vec2(width, height));
+    let mut choice = None;
+    egui::Area::new(Id::new("ui2_start"))
+        .order(egui::Order::Background)
+        .fixed_pos(screen.min)
+        .movable(false)
+        .show(ctx, |ui| {
+            ui.set_min_size(screen.size());
+            if !active {
+                ui.disable();
+            }
+            let head_h = (area.top() - screen.top()).min(136.);
+            let mid = area.top() - head_h * 0.5;
+            let unit = (width / 1100.).clamp(0.65, 1.65).min(head_h / 75.);
+            logo(
+                ui.painter(),
+                pos2(area.left() + 22. * unit, mid),
+                38. * unit,
+            );
+            if width > 405. {
+                let mut job = egui::text::LayoutJob::simple_singleline(
+                    t::APP_TITLE.to_uppercase(),
+                    th.font_strong(27. * unit),
+                    th.col.text,
+                );
+                job.sections[0].format.extra_letter_spacing = 2.6 * unit;
+                job.sections[0].format.italics = true;
+                let title = ui.painter().layout_job(job);
+                ui.painter().galley(
+                    pos2(area.left() + 56. * unit, mid - title.size().y * 0.5),
+                    title,
+                    th.col.text,
+                );
+            }
+            let mut nav = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(Rect::from_center_size(
+                        pos2(area.center().x, mid),
+                        vec2(width, 38.),
+                    ))
+                    .layout(egui::Layout::right_to_left(egui::Align::Center)),
+            );
+            nav.spacing_mut().item_spacing.x = th.sp.md;
+            for (section, glyph) in [
+                (Section::Settings, Glyph::Sliders),
+                (Section::History, Glyph::Undo),
+            ] {
+                if nav
+                    .add(button(Kind::Ghost, section.title()).glyph(glyph))
+                    .clicked()
+                {
+                    choice = Some(section);
+                }
+            }
+            if let Some(mode) = modes(ui, area, art, active) {
+                choice = Some(mode);
+            }
+            if let Some(row) = st.history.latest() {
+                let w = width.min(620.);
+                let y = area.bottom() + head_h * 0.49;
+                let mut bar = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(Rect::from_center_size(
+                            pos2(area.center().x, y),
+                            vec2(w, 36.),
+                        ))
+                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                );
+                if bar
+                    .add(
+                        button(Kind::Primary, t::CONTINUE)
+                            .min_width(100.)
+                            .disabled(blocked),
+                    )
+                    .clicked()
+                    || (bar.available_width() > 145.
+                        && super::save_button(&mut bar, th, row, blocked).clicked())
+                {
+                    choice = Some(Section::Resume);
+                }
+            }
+        });
+    choice
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn slanted_edges_match_painted_cards_even_mid_transition() {
+        let area = Rect::from_min_size(Pos2::ZERO, vec2(1120., 476.));
+        for hot in [[0.; 3], [1., 0., 0.], [0.2, 0.8, 0.], [0., 0., 1.]] {
+            let cards = cards(area, hot);
+            for (i, card) in cards.iter().enumerate() {
+                for x in [0.002, 0.5, 0.998] {
+                    for y in [0.002, 0.5, 0.998] {
+                        for (j, other) in cards.iter().enumerate() {
+                            assert_eq!(other.contains(card.point(x, y)), i == j);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

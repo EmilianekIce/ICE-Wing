@@ -78,6 +78,14 @@ impl Projection {
             devices: vec![],
         }
     }
+    pub fn refresh_names(&mut self, names: &PlayerNames) -> Option<Packet> {
+        let names = icewing_core::PlayerId::ALL.map(|id| names.get(id).to_owned());
+        if names == self.last.names {
+            return None;
+        }
+        self.last.names = names;
+        Some(self.current())
+    }
     pub fn step(&mut self, entry: &LogEntry, names: &PlayerNames) -> io::Result<Option<Packet>> {
         let before = self.state.clone();
         let events = apply_saved_entry(&mut self.state, entry, self.legacy_until)
@@ -274,10 +282,8 @@ impl Projection {
                 send(LiveUpdate::Frames(vec![update]))?;
             }
         }
-        let names = icewing_core::PlayerId::ALL.map(|id| batch.names.get(id).to_owned());
-        if names != self.last.names {
-            self.last.names = names;
-            send(LiveUpdate::Frames(vec![self.current()]))?;
+        if let Some(packet) = self.refresh_names(&batch.names) {
+            send(LiveUpdate::Frames(vec![packet]))?;
         }
         Ok(())
     }

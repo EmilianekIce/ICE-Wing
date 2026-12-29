@@ -120,6 +120,7 @@ def check_choice(browser, url, release, mode, expected, warning=None):
             assert page.evaluate("icewingLaunchQuality()") == ""
             if mode == "adapter":
                 for choice in ("potato", "low", "medium", "auto", "high"):
+                    page.locator("#graphics").click()
                     page.locator("#quality").select_option(choice)
                     assert page.evaluate("icewingLaunchQuality()") == choice
                 assert page.evaluate("document.activeElement.id") == "play"

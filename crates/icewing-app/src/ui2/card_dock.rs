@@ -243,6 +243,15 @@ fn ship_header(
         });
     }
     for (&slot, state) in &ship.card_state {
+        // Pilot i ulepszenia mają swoje ikony także w podglądzie obu eskadr.
+        // Dla pozostałych źródeł zostaw opis, gdy nie mają własnej karty na ekranie.
+        if matches!(slot, CardSlot::Pilot | CardSlot::Upgrade(_))
+            || (closable
+                && matches!(slot, CardSlot::Condition(id)
+                if ship.conditions.iter().any(|c| c.id == id && c.secret.is_none())))
+        {
+            continue;
+        }
         for (token, n) in &state.tokens {
             ui.label(t::card_token(cx.state, id, slot, token, *n));
         }
@@ -275,8 +284,15 @@ pub(super) fn charges(ship: &StateShip, slot: CardSlotLocal) -> Option<(Counter,
     (max > 0 || n > 0).then_some((counter, n, max))
 }
 
-/// Ikony ładunków pod całą nazwą karty, również po zawinięciu tekstu.
-#[allow(clippy::too_many_arguments)]
+fn card_resources(ship: &StateShip, slot: CardSlotLocal) -> cv::CardResources<'_> {
+    cv::CardResources {
+        charges: charges(ship, slot),
+        markers: ship.card_state.get(&core_slot(slot)),
+        ..Default::default()
+    }
+}
+
+/// Ikony ładunków i żetonów pod całą nazwą karty, również po zawinięciu tekstu.
 fn dock_card(
     ui: &mut Ui,
     cx: &CardCx,
@@ -285,22 +301,10 @@ fn dock_card(
     ship: &StateShip,
     mine: bool,
 ) -> Drawn {
-    let Some((counter, n, max)) = charges(ship, key.slot) else {
-        let resp = card_view(ui, cx, key, width, CropMode::Cropped);
-        return Drawn {
-            key,
-            hovered: resp.hovered(),
-            resp,
-        };
-    };
-    let mut space = cv::ChargeSpace {
-        total: i32::from(max.max(n)),
-        available: i32::from(n),
-        rect: None,
-    };
-    let card = cv::draw_card(ui, cx, key, width, CropMode::Cropped, &mut space);
+    let mut resources = card_resources(ship, key.slot);
+    let card = cv::draw_card(ui, cx, key, width, CropMode::Cropped, &mut resources);
     let mut hovered = card.hovered();
-    if let Some(rect) = space.rect {
+    if let (Some((counter, n, max)), Some(rect)) = (resources.charges, resources.charge_rect) {
         let r = ui.interact(
             rect,
             Id::new(("dock_stat", key.ship, counter)),
@@ -309,6 +313,24 @@ fn dock_card(
         hovered |= r.hovered();
         // Przechwytujemy klik nad ładunkami, aby nie aktywował karty pod nimi.
         r.on_hover_text(format!("{} {n}/{max}", t::counter_name(counter)));
+    }
+    if let Some(markers) = resources.markers {
+        for (rect, token) in resources.marker_rects {
+            let r = ui.interact(rect, Id::new(("dock_marker", key, token)), Sense::click());
+            hovered |= r.hovered();
+            cv::note_pointed(ui, &r, key);
+            let tip = match token {
+                Some(t) => t::card_token(
+                    cx.state,
+                    key.ship,
+                    core_slot(key.slot),
+                    &t,
+                    markers.tokens[&t],
+                ),
+                None => t::card_name(cx.state, key.ship, core_slot(key.slot)),
+            };
+            r.on_hover_text(tip);
+        }
     }
     Drawn {
         key,
@@ -630,14 +652,20 @@ fn push_peek_card(cols: &mut Vec<PeekColumn>, max_h: f32, index: u8, size: egui:
 /// W podglądzie statku podpis i ikony zajmują oddzielne wiersze.
 fn peek_size(ctx: &egui::Context, cx: &CardCx, key: CardKey, width: f32) -> egui::Vec2 {
     let mut size = cv::card_size(cx, key, width, CropMode::Cropped);
-    if let Some(ship) = cx.state.ship(key.ship)
-        && let Some((_, n, max)) = charges(ship, key.slot)
-    {
+    if let Some(ship) = cx.state.ship(key.ship) {
+        let resources = card_resources(ship, key.slot);
+        if resources.charges.is_none() && resources.markers.is_none() {
+            return size;
+        }
         let th = theme::get();
         let name = cv::caption(cx.pack, ship, key.slot);
         let title = ctx.fonts_mut(|f| f.layout(name.to_owned(), th.small(), th.col.text, width));
-        let icons = [(w::Unit::Charge, i32::from(n), i32::from(max.max(n)))];
-        size.y += title.size().y + w::units_height(th, width, &icons, th.size.unit) + 2. * GAP;
+        let charges_h = resources.charges.map_or(0., |(_, n, max)| {
+            let icons = [(w::Unit::Charge, i32::from(n), i32::from(max.max(n)))];
+            w::units_height(th, width, &icons, th.size.unit)
+        });
+        let markers_h = resources.markers.map_or(0., |_| cv::MARKER_SIZE);
+        size.y += title.size().y + charges_h.max(markers_h) + 2. * GAP;
     }
     size
 }
@@ -828,11 +856,19 @@ fn zoom(
     } else {
         ZOOM_W
     };
+    let mut resources = cx
+        .state
+        .ship(key.ship)
+        .map(|ship| card_resources(ship, key.slot))
+        .filter(|r| r.markers.is_some());
+    let footer = resources
+        .as_ref()
+        .map_or(0., |_| cv::MARKER_SIZE + 2. * th.sp.xs);
     let screen = layout.screen;
     // Cała karta w granicach okna: wyższa (albo szersza) niż okno maleje do jego rozmiaru.
     let size = fit_size(
         cv::card_size(&zcx, key, full_w, CropMode::Full),
-        screen.shrink(m).size(),
+        screen.shrink(m).size() - vec2(0., footer),
     );
     let target = match src {
         Some((s, left_of)) => Rect::from_min_size(
@@ -841,7 +877,9 @@ fn zoom(
         ),
         None => Rect::from_center_size(screen.center(), size),
     };
-    let target = clamp_into(target, screen.shrink(m));
+    let mut bounds = screen.shrink(m);
+    bounds.max.y -= footer;
+    let target = clamp_into(target, bounds);
     let from = src.map_or(target, |(s, _)| s);
     let rect = Rect::from_min_max(from.min.lerp(target.min, t), from.max.lerp(target.max, t));
     egui::Area::new(Id::new("card_zoom"))
@@ -851,7 +889,17 @@ fn zoom(
         .constrain(false)
         .show(ctx, |ui| {
             ui.set_opacity(t.clamp(0.0, 1.0).max(0.3));
+            ui.spacing_mut().item_spacing.y = 0.;
             card_view(ui, &zcx, key, rect.width().max(8.0), CropMode::Full);
+            if let Some(resources) = &mut resources {
+                egui::Frame::new()
+                    .fill(th.col.raised)
+                    .inner_margin(egui::Margin::same(th.sp.xs as i8))
+                    .show(ui, |ui| {
+                        ui.set_width((rect.width() - 2. * th.sp.xs).max(cv::MARKER_SIZE));
+                        resources.icons(ui);
+                    });
+            }
         });
 }
 
@@ -1449,6 +1497,88 @@ mod tests {
         st.ships.get_mut(&1).unwrap().conditions.clear();
         assert!(!crate::pointer::signal_valid(&st, &signal));
         assert_eq!(card_click_for(&st, &pack, Host, key), CardClick::Nothing);
+    }
+
+    #[test]
+    fn card_markers_follow_their_slot_without_activating_abilities() {
+        use crate::script::{Script, Step};
+        use icewing_core::{GameId, apply, state::Token};
+
+        let mut st = GameState::new(GameId([7; 16]));
+        let script =
+            Script::parse(include_str!("../../../../docs/scripts/ui-card-tokens.ron")).unwrap();
+        for step in script.steps {
+            let (who, step) = match step {
+                Step::Guest(inner) => (PlayerId::Guest, *inner),
+                step => (PlayerId::Host, step),
+            };
+            if let Step::Act(action) = step {
+                apply(&mut st, who, &action).unwrap();
+            }
+        }
+        let ship = st.ship(1).unwrap();
+        assert!(ship.tokens.is_empty());
+        for (view, mine) in [
+            (CardView::Names, true),
+            (CardView::Descriptions, true),
+            (CardView::Original, false),
+        ] {
+            let ctx = egui::Context::default();
+            ctx.set_fonts(theme::fonts(None));
+            let cx = CardCx {
+                names: &t::PlayerNames::default(),
+                state: &st,
+                pack: &Pack::default(),
+                images: &UiImages::default(),
+                view,
+                pulse: &[],
+            };
+            let frame = |events| {
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        ui.set_width(UPGRADE_W);
+                        for i in 0..4 {
+                            let key = CardKey::upgrade(1, i);
+                            let drawn = dock_card(ui, &cx, key, UPGRADE_W, ship, mine);
+                            assert!(!drawn.resp.clicked());
+                        }
+                    },
+                );
+                output.textures_delta.clear();
+            };
+            frame(vec![]);
+            let marker = |i, token: Option<Token>| {
+                ctx.read_response(Id::new(("dock_marker", CardKey::upgrade(1, i), token)))
+                    .map(|r| r.rect)
+            };
+            // ATP bez ładunków. Dwie kalkulacje zajmują miejsce na ikonę i liczbę.
+            let calc = marker(0, Some(Token::Calculate)).unwrap();
+            assert!(calc.width() > cv::MARKER_SIZE);
+            assert!(marker(0, Some(Token::Stress)).is_none());
+            // Babu ma jednocześnie ładunki i odłożony stres.
+            let charges = ctx
+                .read_response(Id::new(("dock_stat", 1_u32, Counter::UpgradeCharges(1))))
+                .unwrap();
+            let stress = marker(1, Some(Token::Stress)).unwrap();
+            assert!(!charges.rect.intersects(stress));
+            for token in [Token::Stress, Token::Ion, Token::Jam, Token::Tractor] {
+                assert!(marker(2, Some(token)).is_some());
+            }
+            assert!(marker(3, None).is_some());
+            let pos = stress.center();
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            frame(vec![egui::Event::PointerMoved(pos), button(true)]);
+            frame(vec![button(false)]);
+        }
     }
 
     #[test]

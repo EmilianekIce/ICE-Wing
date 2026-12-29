@@ -1,26 +1,21 @@
 //! Ekran startowy i dołączanie (D10, krok UI.6).
 //!
-//! - Ekran startowy: pole `Your name` (zapamiętane w `settings.ron`), duże `Host a game`
-//!   i `Join a game` (pole na kod zaproszenia + `Paste`; `Join` aktywny, gdy pole niepuste),
-//!   pod spodem `Continue` z ostatnimi zapisami (tylko gdy są). Koło zębate w rogu = ustawienia.
-//!   Żadnych wersji danych ani diagnostyki; sieć lokalna tylko przy `Diagnostics and network`.
+//! - Wybór trybu w `home`, formularze w `panels`. Na WWW pierwszy wybór trafia tu z /play/.
+//! - Zgoda na wyszukiwanie i wystawienie stołu dopiero po wyborze trybu publicznego.
+//! - History zawiera też powtórki gościa i zakończonych partii. Continue wznawia tylko grę hosta lub solo.
 //! - Bez paczki: komunikat, a gra (statkami testowymi) tylko przy `Diagnostics and network`.
 //! - Błąd startu: jeden komunikat po ludzku (szczegóły po najechaniu) i `Back`.
 //! - W grze: karta "Joining the game" u gościa do pierwszego połączenia, karta "Invite your
 //!   opponent" u hosta do połączenia (kod dalej w menu gry) i "Import your squad" w rozstawieniu
 //!   bez własnej eskadry. To stany puste (czego brakuje, żeby zacząć), nie podpowiedzi zasad.
 
-use crate::profile::SystemTime;
-use std::path::PathBuf;
-
 use bevy::prelude::*;
 use bevy_egui::egui::{
-    self, Align, Align2, Id, Order, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui,
+    self, Align2, Id, Order, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui,
     epaint::RectShape, pos2, vec2,
 };
 use bevy_egui::{EguiClipboard, EguiContexts};
 use icewing_core::rules;
-use icewing_core::save::SaveFile;
 use icewing_core::state::{Phase, PlayerId};
 use icewing_net::{LinkState, RelayChoice, Ticket};
 
@@ -36,12 +31,17 @@ use crate::squad_ui::ImportState;
 use crate::testships;
 use crate::text as t;
 
-/// Szerokość kolumny ekranu startowego.
-const START_W: f32 = 620.0;
+mod history;
+mod home;
+mod matchmaking;
+mod panels;
+mod solo;
+
+use history::{History, SaveRow};
+use home::Section;
+
 /// Wysokość dużego przycisku.
 const BIG_H: f32 = 44.0;
-/// Ile ostatnich zapisów pokazuje `Continue`.
-const MAX_SAVES: usize = 4;
 /// Szerokość kart stanu pustego w grze.
 const CARD_W: f32 = 400.0;
 
@@ -49,18 +49,11 @@ const CARD_W: f32 = 400.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartKind {
     Host,
+    Matchmaking,
     /// `bad_code`: kod zaproszenia się nie czyta (np. z `--join`, bo ekran sprawdza go sam).
     Join {
         bad_code: bool,
     },
-}
-
-/// Zapis na liście `Continue`.
-#[derive(Debug, Clone)]
-struct SaveRow {
-    path: PathBuf,
-    line: String,
-    age: String,
 }
 
 /// Stan ekranu startowego (lokalny).
@@ -75,7 +68,11 @@ pub struct StartUi {
     lan_only: bool,
     /// Wybór relay z wiersza poleceń (wraca po wyłączeniu "tylko sieć lokalna").
     cli_relay: Option<RelayChoice>,
-    saves: Vec<SaveRow>,
+    matchmaking: matchmaking::Menu,
+    solo: crate::game::solo::Config,
+    history: History,
+    section: Option<Section>,
+    artwork: Option<home::Artwork>,
     /// Ostatnie polecenie startu (z ekranu albo z wiersza poleceń).
     pub last: Option<StartKind>,
 }
@@ -85,7 +82,8 @@ pub struct StartUi {
 pub fn note_start(inbox: Res<GameInbox>, mut st: ResMut<StartUi>) {
     for c in &inbox.0 {
         match c {
-            GameCmd::Host { .. } => st.last = Some(StartKind::Host),
+            GameCmd::Host { .. } | GameCmd::Solo(_) => st.last = Some(StartKind::Host),
+            GameCmd::Search(_) => st.last = Some(StartKind::Matchmaking),
             GameCmd::Join { ticket } => {
                 st.last = Some(StartKind::Join {
                     bad_code: ticket.trim().parse::<Ticket>().is_err(),
@@ -94,26 +92,6 @@ pub fn note_start(inbox: Res<GameInbox>, mut st: ResMut<StartUi>) {
             _ => {}
         }
     }
-}
-
-/// Opis zapisu: runda i frakcje z odtworzonego stanu, wiek z daty pliku.
-fn save_row(path: PathBuf, modified: Option<SystemTime>) -> SaveRow {
-    let line = crate::profile::read(&path)
-        .ok()
-        .and_then(|b| SaveFile::from_bytes(&b).ok())
-        .and_then(|s| s.checked_restore().ok())
-        .map_or_else(
-            || t::CONTINUE.to_string(),
-            |st| {
-                let f =
-                    PlayerId::ALL.map(|p| st.player(p).squad.as_ref().map(|q| q.faction.clone()));
-                t::save_line(st.round, st.phase, [f[0].as_deref(), f[1].as_deref()])
-            },
-        );
-    let age = modified
-        .and_then(|m| m.elapsed().ok())
-        .map_or_else(String::new, |d| t::ago(d.as_secs()));
-    SaveRow { path, line, age }
 }
 
 /// Mieszanie kolorów (jak w widżetach).
@@ -214,9 +192,6 @@ fn chart(p: &egui::Painter, r: Rect, th: &Theme) {
                 r.width() * (h as f32 / u32::MAX as f32),
                 r.height() * (v as f32 / u32::MAX as f32),
             );
-        if (c.x - r.center().x).abs() < 226. && c.y < r.center().y {
-            continue;
-        }
         if i % 23 == 0 {
             let pulse = if i % 2 == 0 { beat } else { 1. - beat };
             let col = if i % 3 == 0 {
@@ -240,44 +215,18 @@ fn chart(p: &egui::Painter, r: Rect, th: &Theme) {
             );
         }
     }
-    // Dwa nachylone tory i ich podziałka.
-    for (angle, color) in [(-0.31, blue), (0.18, th.col.accent_hover)] {
-        let orbit = |a: f32| {
-            let (s, c) = a.sin_cos();
-            let x = r.width() * 0.43 * c;
-            let y = r.height() * 0.30 * s;
-            r.center() + vec2(x - y * angle, x * angle + y)
-        };
-        let step = std::f32::consts::TAU / 144.;
-        let path = (0..144).map(|i| orbit(i as f32 * step)).collect();
-        p.add(egui::Shape::closed_line(
-            path,
-            Stroke::new(1., anim::fade(color, 0.17)),
-        ));
-        for i in (0..144).step_by(3) {
-            let a = i as f32 * step;
-            let c = orbit(a);
-            let normal = (orbit(a + 0.01) - c).normalized().rot90();
-            let d = normal * if i % 12 == 0 { 4.0 } else { 1.5 };
-            p.line_segment([c - d, c + d], Stroke::new(1., anim::fade(color, 0.26)));
-        }
-        let node = orbit(if angle < 0. { 0.1 } else { 3.4 });
-        p.circle_filled(node, 7., th.col.panel);
-        p.circle_stroke(node, 7., (1., anim::fade(color, 0.65)));
-        p.circle_filled(node, 3., color);
-    }
 }
 
 fn backdrop(ctx: &egui::Context, th: &Theme) {
     let r = ctx.content_rect();
     let top = th.col.app_bg;
-    let bottom = egui::Color32::from_rgb(15, 35, 55);
+    let bottom = egui::Color32::from_rgb(9, 17, 29);
     let mut mesh = egui::Mesh::default();
     mesh.colored_vertex(r.left_top(), top);
     mesh.colored_vertex(r.right_top(), top);
     mesh.colored_vertex(r.right_bottom(), th.col.app_bg);
     mesh.colored_vertex(r.left_bottom(), bottom);
-    mesh.colored_vertex(r.center(), egui::Color32::from_rgb(28, 57, 85));
+    mesh.colored_vertex(r.center(), egui::Color32::from_rgb(17, 34, 54));
     for i in 0..4 {
         mesh.add_triangle(i, (i + 1) % 4, 4);
     }
@@ -293,65 +242,6 @@ fn backdrop(ctx: &egui::Context, th: &Theme) {
         });
 }
 
-/// Tytuł: nazwa, kreska akcentu, podtytuł.
-fn title(ui: &mut Ui, th: &Theme) {
-    ui.vertical_centered(|ui| {
-        ui.label(
-            RichText::new(t::APP_TITLE.to_uppercase())
-                .font(th.font_strong(46.0))
-                .extra_letter_spacing(8.0)
-                .color(th.col.text),
-        );
-        let (r, _) = ui.allocate_exact_size(vec2(228.0, 14.0), Sense::hover());
-        let p = ui.painter();
-        let c = r.center();
-        let t = anim::reveal(ui.ctx(), ui.id().with("wings"), 1, 0.1);
-        for d in [-1., 1.] {
-            let at = |x, y| c + vec2(x * d, y);
-            p.line_segment(
-                [at(38., 0.), at(38. + 76. * t, 0.)],
-                Stroke::new(1., th.col.border_strong),
-            );
-            p.add(egui::Shape::convex_polygon(
-                vec![at(3., 1.), at(10., -3.), at(31., -3.), at(20., 1.)],
-                th.col.accent,
-                Stroke::NONE,
-            ));
-            p.add(egui::Shape::convex_polygon(
-                vec![at(0., -7.), at(6., -1.), at(0., 7.)],
-                th.col.accent_hover,
-                Stroke::NONE,
-            ));
-        }
-        ui.add_space(th.sp.sm);
-        ui.label(
-            RichText::new(t::START_SUBTITLE)
-                .font(th.font(14.0))
-                .color(th.col.text_muted),
-        );
-    });
-}
-
-/// Ramka kafelka (host, dołączenie) o stałej wysokości.
-fn tile<R>(ui: &mut Ui, th: &Theme, size: egui::Vec2, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let frame = egui::Frame::new()
-        .fill(th.col.sunken)
-        .stroke(th.border_stroke())
-        .corner_radius(th.panel_radius())
-        .inner_margin(egui::Margin::same(th.sp.md as i8));
-    let inner = size - frame.total_margin().sum();
-    ui.allocate_ui_with_layout(size, egui::Layout::top_down(Align::Min), |ui| {
-        frame
-            .show(ui, |ui| {
-                ui.set_min_size(inner);
-                ui.set_max_size(inner);
-                add(ui)
-            })
-            .inner
-    })
-    .inner
-}
-
 #[cfg(feature = "self-update")]
 fn update_notice(
     ctx: &egui::Context,
@@ -363,7 +253,7 @@ fn update_notice(
     let status = &update.status;
     let details = t::app_update_popup(status);
     egui::Area::new(Id::new("ui2_start_version"))
-        .anchor(Align2::LEFT_TOP, vec2(th.sp.lg, th.sp.lg))
+        .anchor(Align2::LEFT_BOTTOM, vec2(th.sp.lg, -th.sp.sm))
         .order(Order::Middle)
         .show(ctx, |ui| {
             let color = match status {
@@ -463,6 +353,8 @@ pub fn start_screen(
     pack: Res<Pack>,
     mut overlays: ResMut<Overlays>,
     mut clipboard: ResMut<EguiClipboard>,
+    #[cfg(target_arch = "wasm32")] mut launched: Local<bool>,
+    #[cfg(target_arch = "wasm32")] mut last_save: Local<Option<(icewing_core::GameId, bool)>>,
 ) -> Result {
     let in_game = game.session.is_some() || !inbox.0.is_empty();
     #[cfg(feature = "self-update")]
@@ -474,7 +366,23 @@ pub fn start_screen(
         in_game && !update.blocks_start()
     };
     if in_game {
+        // Na /play/ pokazujemy skrót także po awarii karty w trakcie partii.
+        #[cfg(target_arch = "wasm32")]
+        if let (Some(s), Some(path)) = (&game.session, &game.save_path)
+            && s.me() == PlayerId::Host
+        {
+            let state = s.state();
+            let resumable = !state.mission.finished() && history::started(state);
+            let current = (state.game_id, resumable);
+            if *last_save != Some(current) {
+                crate::web::mark_resume(path, resumable);
+                *last_save = Some(current);
+            }
+        }
         st.ready = false;
+        st.section = None;
+        st.artwork = None;
+        st.matchmaking.pending = None;
         return Ok(());
     }
     let ctx = contexts.ctx_mut()?.clone();
@@ -491,13 +399,10 @@ pub fn start_screen(
             "" if net.name != t::NAME_HINT => net.name.clone(),
             n => n.to_string(),
         };
-        st.saves = net
-            .profile
-            .host_saves()
-            .into_iter()
-            .take(MAX_SAVES)
-            .map(|e| save_row(e.path, e.modified))
-            .collect();
+        st.history.refresh(&net.profile);
+    }
+    if st.history.advance() {
+        ctx.request_repaint();
     }
     let th = theme::get();
     backdrop(&ctx, th);
@@ -507,17 +412,28 @@ pub fn start_screen(
             exit.write(AppExit::Success);
         }
         if update.blocks_start() && update.popup {
+            st.matchmaking.pending = None;
             return Ok(());
         }
     }
-    // Pierwsze uruchomienie (pusta nazwa w ustawieniach, bez `--name`): tylko okno nazwy.
-    if needs_name(&settings, &net) {
-        let confirmed = name_window(&ctx, th, &mut st.name);
-        if confirmed {
-            let name = st.name.clone();
-            remember_name(&mut net, &mut settings, &name);
+    if let Some(search) = &game.search {
+        if let Some(cmd) = matchmaking::dialog(&ctx, search.kind, &search.view) {
+            inbox.0.push(cmd);
         }
         return Ok(());
+    }
+    #[cfg(target_arch = "wasm32")]
+    if !*launched {
+        *launched = true;
+        match crate::web::launch_section().as_str() {
+            "public" => st.section = Some(Section::Public),
+            "private" => st.section = Some(Section::Private),
+            "bot" => st.section = Some(Section::Bot),
+            "resume" => st.section = Some(Section::Resume),
+            "history" => st.section = Some(Section::History),
+            "settings" => overlays.settings = true,
+            _ => {}
+        }
     }
     let no_pack = pack.data().is_none();
     let blocked = (no_pack && !settings.advanced).then_some(t::NO_PACK_ADVANCED);
@@ -526,239 +442,69 @@ pub fn start_screen(
         .blocks_start()
         .then_some(t::WAIT_FOR_UPDATE)
         .or(blocked);
+    let st = &mut *st;
     let mut cmd = None;
-
-    // Ustawienia w prawym górnym rogu.
-    egui::Area::new(Id::new("ui2_start_settings"))
-        .anchor(Align2::RIGHT_TOP, vec2(-th.sp.lg, th.sp.lg))
-        .order(Order::Middle)
-        .show(&ctx, |ui| {
-            if ui
-                .add(button(Kind::Ghost, t::SETTINGS).glyph(Glyph::Sliders))
-                .clicked()
-            {
-                overlays.settings = true;
-            }
-        });
-
-    let max_h = (ctx.content_rect().height() - 88.).max(200.);
-    egui::Area::new(Id::new("ui2_start"))
-        .anchor(Align2::CENTER_CENTER, vec2(6.0, 0.0))
-        .order(Order::Middle)
-        .show(&ctx, |ui| {
-            ui.set_width(START_W + 14.);
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, true])
-                .min_scrolled_height(max_h)
-                .max_height(max_h)
-                .show(ui, |ui| {
-                    ui.set_width(START_W);
-                    title(ui, th);
-                    ui.add_space(th.sp.lg * 2.0);
-                    if let Some(err) = game.error.clone() {
-                        if error_card(ui, th, st.last, &err) {
-                            game.error = None;
-                        }
-                        return;
-                    }
-                    w::panel_frame(th)
-                        .inner_margin(egui::Margin::same(th.sp.lg as i8 + 4))
-                        .show(ui, |ui| {
-                            ui.set_width(START_W - 2.0 * (th.sp.lg + 4.0));
-                            let inner_w = ui.available_width();
-                            if no_pack {
-                                no_pack_note(ui, th, settings.advanced);
-                                ui.add_space(th.sp.md);
-                            }
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new(t::NAME_PLAYING_AS)
-                                        .font(th.body())
-                                        .color(th.col.text_muted),
-                                );
-                                let nick = if settings.player_name.trim().is_empty() {
-                                    st.name.as_str()
-                                } else {
-                                    settings.player_name.as_str()
-                                };
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(t::clip_name(nick))
-                                            .font(th.heading())
-                                            .color(th.col.text),
-                                    )
-                                    .truncate(),
-                                )
-                                .on_hover_text(nick);
-                            });
-                            ui.add_space(th.sp.lg);
-                            let gap = th.sp.md;
-                            let tile_w = (inner_w - gap) * 0.5;
-                            let tile_size = vec2(tile_w, 148.0);
-                            let has_code = !st.code.trim().is_empty();
-                            ui.horizontal_top(|ui| {
-                                ui.spacing_mut().item_spacing.x = gap;
-                                tile(ui, th, tile_size, |ui| {
-                                    ui.label(w::caption_text(ui, t::HOST_GAME).color(th.col.info));
-                                    ui.label(
-                                        RichText::new(t::HOST_GAME_HINT)
-                                            .font(th.body())
-                                            .color(th.col.text_muted),
-                                    );
-                                    ui.with_layout(egui::Layout::bottom_up(Align::Min), |ui| {
-                                        let kind = if has_code {
-                                            Kind::Secondary
-                                        } else {
-                                            Kind::Primary
-                                        };
-                                        let w = ui.available_width();
-                                        if big_button(ui, kind, t::HOST_GAME, w, blocked).clicked()
-                                        {
-                                            cmd = Some(GameCmd::Host { load: None });
-                                        }
-                                    });
-                                });
-                                tile(ui, th, tile_size, |ui| {
-                                    ui.label(w::caption_text(ui, t::JOIN_GAME).color(th.col.info));
-                                    let w_all = ui.available_width();
-                                    let mut enter = false;
-                                    ui.horizontal(|ui| {
-                                        ui.spacing_mut().item_spacing.x = th.sp.xs + 2.0;
-                                        let paste_w = 58.0;
-                                        let r = ui.add(field(
-                                            &mut st.code,
-                                            t::INVITE_CODE_HINT,
-                                            th,
-                                            w_all - paste_w - th.sp.xs - 2.0,
-                                        ));
-                                        if r.changed() {
-                                            st.code_error = None;
-                                        }
-                                        enter = r.lost_focus()
-                                            && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                                        let paste = ui
-                                            .add(
-                                                button(Kind::Secondary, t::PASTE)
-                                                    .min_width(paste_w)
-                                                    .disabled(blocked),
-                                            )
-                                            .clicked();
-                                        if let Some(text) =
-                                            w::pasted_text(&mut clipboard, "invite", paste)
-                                        {
-                                            if text.trim().is_empty() {
-                                                st.code_error = Some(t::EMPTY_CLIPBOARD);
-                                            } else {
-                                                st.code = text.trim().to_owned();
-                                                st.code_error = None;
-                                            }
-                                        }
-                                    });
-                                    match st.code_error {
-                                        Some(e) => {
-                                            ui.label(
-                                                RichText::new(e)
-                                                    .font(th.small())
-                                                    .color(th.col.danger),
-                                            );
-                                        }
-                                        None => {
-                                            ui.label(
-                                                RichText::new(t::JOIN_GAME_HINT)
-                                                    .font(th.small())
-                                                    .color(th.col.text_faint),
-                                            );
-                                        }
-                                    }
-                                    ui.with_layout(egui::Layout::bottom_up(Align::Min), |ui| {
-                                        let kind = if has_code {
-                                            Kind::Primary
-                                        } else {
-                                            Kind::Secondary
-                                        };
-                                        let reason =
-                                            blocked.or((!has_code).then_some(t::JOIN_GAME_HINT));
-                                        let w = ui.available_width();
-                                        let clicked =
-                                            big_button(ui, kind, t::JOIN_GAME, w, reason).clicked();
-                                        if (clicked || (enter && reason.is_none())) && has_code {
-                                            match st.code.trim().parse::<Ticket>() {
-                                                Ok(_) => {
-                                                    cmd = Some(GameCmd::Join {
-                                                        ticket: st.code.trim().to_string(),
-                                                    })
-                                                }
-                                                Err(_) => st.code_error = Some(t::BAD_INVITE),
-                                            }
-                                        }
-                                    });
-                                });
-                            });
-                            if !st.saves.is_empty() {
-                                ui.add_space(th.sp.lg);
-                                w::caption(ui, t::CONTINUE);
-                                ui.add_space(2.0);
-                                for row in &st.saves {
-                                    ui.horizontal(|ui| {
-                                        let width = (ui.available_width() - 98.).max(56.);
-                                        ui.allocate_ui(vec2(width, 34.), |ui| {
-                                            if save_button(ui, th, row, blocked).clicked() {
-                                                cmd = Some(GameCmd::Host {
-                                                    load: Some(row.path.clone()),
-                                                });
-                                            }
-                                        });
-                                        if ui
-                                            .add_enabled(
-                                                blocked.is_none(),
-                                                button(Kind::Secondary, "Replay").small(),
-                                            )
-                                            .on_hover_text("Open in ICE-Wing Observer")
-                                            .clicked()
-                                        {
-                                            observer.open_save(&row.path, &pack);
-                                        }
-                                    });
-                                }
-                                if observer.playing_save()
-                                    && ui
-                                        .add(button(Kind::Ghost, "Close replay").small())
-                                        .clicked()
-                                {
-                                    observer.stop();
-                                }
-                                if let Some(error) = &observer.error {
-                                    ui.colored_label(th.col.danger, error);
-                                }
-                            }
-                            if settings.advanced && !cfg!(target_arch = "wasm32") {
-                                ui.add_space(th.sp.md);
-                                w::divider_h(ui);
-                                ui.add_space(th.sp.sm);
-                                let mut lan = st.lan_only;
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new(t::LAN_ONLY)
-                                            .font(th.body())
-                                            .color(th.col.text_muted),
-                                    );
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(Align::Center),
-                                        |ui| {
-                                            super::settings::switch(
-                                                ui,
-                                                Id::new("ui2_start_lan"),
-                                                &mut lan,
-                                            );
-                                        },
-                                    );
-                                });
-                                st.lan_only = lan;
-                            }
-                        });
-                    ui.add_space(20.);
+    let selected = home::show(
+        &ctx,
+        st,
+        blocked,
+        !overlays.settings && !overlays.help && game.error.is_none(),
+    );
+    match selected {
+        Some(Section::Settings) => overlays.settings = true,
+        Some(Section::Resume) => {
+            if let Some(row) = st.history.latest() {
+                cmd = Some(GameCmd::Host {
+                    load: Some(row.path.clone()),
                 });
+            }
+        }
+        Some(section) => st.section = Some(section),
+        None => {}
+    }
+    if let Some(err) = &game.error {
+        let response = super::game_menu::modal(Id::new("start_error"), None).show(&ctx, |ui| {
+            ui.set_width((ctx.content_rect().width() - 64.).clamp(190., 440.));
+            error_card(ui, th, st.last, err)
         });
+        if response.inner || response.should_close() {
+            game.error = None;
+        }
+    } else if let Some(section) = st.section {
+        let search_blocked = matchmaking::disabled(st, no_pack, net.bind.is_some()).or(blocked);
+        if section == Section::Resume {
+            if let Some(row) = st.history.latest()
+                && blocked.is_none()
+            {
+                cmd = Some(GameCmd::Host {
+                    load: Some(row.path.clone()),
+                });
+                st.section = None;
+            } else if !st.history.loading() {
+                st.section = Some(Section::History);
+            }
+        } else if st.matchmaking.pending.is_some() {
+            cmd = st.matchmaking.confirm(&ctx, search_blocked);
+        } else if section != Section::History && needs_name(&settings, &net) {
+            match name_window(&ctx, th, &mut st.name) {
+                Some(true) => remember_name(&mut net, &mut settings, &st.name),
+                Some(false) => st.section = None,
+                None => {}
+            }
+        } else {
+            cmd = panels::show(
+                &ctx,
+                section,
+                st,
+                &settings,
+                &mut clipboard,
+                &mut observer,
+                &pack,
+                blocked,
+                search_blocked,
+            );
+        }
+    }
     if let Some(c) = cmd {
         // Nazwa z ustawień (mogła się zmienić w oknie ustawień) idzie do `Hello`; `--name`
         // zostaje, gdy ustawienia są puste.
@@ -775,7 +521,9 @@ pub fn start_screen(
                 .filter(|r| !matches!(r, RelayChoice::Disabled))
                 .unwrap_or_default()
         };
-        st.ready = false;
+        // Wyszukiwanie może jeszcze wrócić do menu. Listę zapisów odświeżymy
+        // dopiero po rozpoczęciu partii, poza oknem decyzji o przyjęciu meczu.
+        st.ready = matches!(c, GameCmd::Search(_));
         inbox.0.push(c);
     }
     Ok(())
@@ -800,49 +548,43 @@ fn remember_name(net: &mut NetSettings, settings: &mut AppSettings, name: &str) 
 }
 
 /// Okno pierwszego uruchomienia: pole nazwy i `Continue` (pusta nazwa niedozwolona).
-fn name_window(ctx: &egui::Context, th: &Theme, name: &mut String) -> bool {
-    let mut confirmed = false;
-    egui::Area::new(Id::new("ui2_start_name"))
-        .anchor(Align2::CENTER_CENTER, vec2(0.0, -12.0))
-        .order(Order::Middle)
-        .show(ctx, |ui| {
-            ui.set_width(START_W);
-            title(ui, th);
-            ui.add_space(th.sp.lg * 2.0);
-            w::panel_frame(th)
-                .inner_margin(egui::Margin::same(th.sp.lg as i8 + 4))
-                .show(ui, |ui| {
-                    ui.set_width(START_W - 2.0 * (th.sp.lg + 4.0));
-                    let inner_w = ui.available_width();
-                    w::caption(ui, t::NAME_FIRST_TITLE);
-                    let r = ui.add(field(name, t::NAME_HINT, th, inner_w).char_limit(t::NAME_MAX));
-                    // Pole pod oknem aktualizacji nie może przejąć klawiatury.
-                    let active = ui.memory(|mem| mem.allows_interaction(r.layer_id));
-                    if active {
-                        r.request_focus();
-                    }
-                    ui.label(
-                        RichText::new(t::NAME_FIRST_HINT)
-                            .font(th.small())
-                            .color(th.col.text_faint),
-                    );
-                    ui.add_space(th.sp.md);
-                    let ok = !t::clip_name(name).is_empty();
-                    let enter =
-                        active && r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                    let w = ui.available_width();
-                    let clicked = big_button(
-                        ui,
-                        Kind::Primary,
-                        t::NAME_CONFIRM,
-                        w,
-                        (!ok).then_some(t::NAME_FIRST_HINT),
-                    )
-                    .clicked();
-                    confirmed = ok && (clicked || enter);
-                });
-        });
-    confirmed
+fn name_window(ctx: &egui::Context, th: &Theme, name: &mut String) -> Option<bool> {
+    let resp = super::game_menu::modal(Id::new("ui2_start_name"), None).show(ctx, |ui| {
+        ui.set_width((ctx.content_rect().width() - 64.).clamp(190., 392.));
+        let close = panels::heading(ui, t::NAME_FIRST_TITLE, th.col.info);
+        let width = ui.available_width();
+        let r = ui.add(field(name, t::NAME_HINT, th, width).char_limit(t::NAME_MAX));
+        let active = ui.memory(|mem| mem.allows_interaction(r.layer_id));
+        if active && ui.memory(|m| m.focused().is_none() && !m.had_focus_last_frame(r.id)) {
+            r.request_focus();
+        }
+        ui.label(
+            RichText::new(t::NAME_FIRST_HINT)
+                .font(th.small())
+                .color(th.col.text_muted),
+        );
+        ui.add_space(th.sp.md);
+        let ok = !t::clip_name(name).is_empty();
+        let enter = active && r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let clicked = big_button(
+            ui,
+            Kind::Primary,
+            t::NAME_CONFIRM,
+            width,
+            (!ok).then_some(t::NAME_FIRST_HINT),
+        )
+        .clicked();
+        if close {
+            Some(false)
+        } else {
+            (ok && (clicked || enter)).then_some(true)
+        }
+    });
+    if resp.should_close() {
+        Some(false)
+    } else {
+        resp.inner
+    }
 }
 
 /// Wiersz zapisu: opis z lewej, wiek i strzałka z prawej.
@@ -928,31 +670,29 @@ fn no_pack_note(ui: &mut Ui, th: &Theme, advanced: bool) {
 /// Komunikat o nieudanym starcie z `Back`; zwraca `true` po kliknięciu `Back`.
 fn error_card(ui: &mut Ui, th: &Theme, last: Option<StartKind>, raw: &str) -> bool {
     let (title, body) = match last {
+        Some(StartKind::Matchmaking) => ("Matchmaking stopped", raw),
         Some(StartKind::Join { bad_code: true }) => (t::JOIN_FAILED, t::BAD_INVITE),
         Some(StartKind::Join { .. }) => (t::JOIN_FAILED, t::START_FAILED_BODY),
         _ => (t::START_FAILED, t::START_FAILED_BODY),
     };
     let mut back = false;
-    w::panel_frame(th)
-        .inner_margin(egui::Margin::same(th.sp.lg as i8 + 4))
-        .show(ui, |ui| {
-            ui.set_width(START_W - 2.0 * (th.sp.lg + 4.0));
-            ui.horizontal(|ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(10.0, 20.0), Sense::hover());
-                ui.painter().circle_filled(r.center(), 4.0, th.col.danger);
-                ui.label(RichText::new(title).font(th.heading()).color(th.col.text));
-            });
-            ui.add_space(th.sp.xs);
-            ui.label(RichText::new(body).font(th.body()).color(th.col.text_muted));
-            ui.add_space(th.sp.md);
-            ui.horizontal(|ui| {
-                back = ui
-                    .add(button(Kind::Primary, t::BACK).min_width(96.0))
-                    .clicked();
-                ui.add_space(th.sp.sm);
-                w::muted(ui, t::ERROR_DETAILS).on_hover_text(raw);
-            });
-        });
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(10.0, 20.0), Sense::hover());
+        ui.painter().circle_filled(r.center(), 4.0, th.col.danger);
+        ui.label(RichText::new(title).font(th.heading()).color(th.col.text));
+    });
+    ui.add_space(th.sp.xs);
+    ui.label(RichText::new(body).font(th.body()).color(th.col.text_muted));
+    ui.add_space(th.sp.md);
+    ui.horizontal(|ui| {
+        back = ui
+            .add(button(Kind::Primary, t::BACK).min_width(96.0))
+            .clicked();
+        if last != Some(StartKind::Matchmaking) {
+            ui.add_space(th.sp.sm);
+            w::muted(ui, t::ERROR_DETAILS).on_hover_text(raw);
+        }
+    });
     back
 }
 
@@ -1129,6 +869,15 @@ pub fn empty_state_cards(
     );
     if invite {
         let r = center_card(&ctx, "ui2_invite_card", region, top + h_inv * 0.5, |ui| {
+            if game.matched {
+                card_title(ui, th, "Match found");
+                ui.add_space(th.sp.xs);
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    card_body(ui, th, "Waiting for your opponent to join…");
+                });
+                return;
+            }
             card_title(ui, th, t::INVITE_TITLE);
             ui.add_space(th.sp.xs);
             card_body(ui, th, t::INVITE_BODY);
@@ -1452,12 +1201,5 @@ mod tests {
         assert_eq!(t::ago(7200), "2 h ago");
         assert_eq!(t::ago(90_000), "yesterday");
         assert_eq!(t::ago(3 * 86_400), "3 days ago");
-    }
-
-    #[test]
-    fn unreadable_save_still_lists() {
-        let row = save_row(PathBuf::from("does-not-exist.icesave"), None);
-        assert_eq!(row.line, t::CONTINUE);
-        assert!(row.age.is_empty());
     }
 }

@@ -326,12 +326,15 @@ fn xwa_knowledge_spends_charge_and_requires_a_choice_only_for_four_points() {
     assert!(g.s.mission.knows(2));
     g.activate(3);
     // Znacznik centralny bez ładunku. Nieudana próba nie przyznaje wiedzy.
+    assert!(mission::can_attempt_action(&g.s, 3));
+    assert!(!(0..3).any(|i| g.s.mission.action_target(&g.s.ships[&3], i)));
     let ev = g.ok(GUEST, transmit(3, 0));
     assert!(matches!(
         ev.as_slice(),
         [Event::CacheAction { success: false, .. }]
     ));
     assert!(!g.s.mission.knows(3));
+    assert!(!mission::can_attempt_action(&g.s, 3));
     g.next();
     end(&mut g);
     assert_eq!(g.s.player(HOST).score, 4);
@@ -452,6 +455,32 @@ fn scramble_game(round: u16, x: i32) -> G {
     }
     g.activate(1);
     g
+}
+
+#[test]
+fn scenario_declaration_hides_range_until_the_ship_attempts_its_action() {
+    let first = scramble_game(1, 0);
+    assert!(!mission::can_attempt_action(&first.s, 1));
+    for (x, expected) in [(0, vec![0]), (350_000, vec![])] {
+        let mut g = scramble_game(2, x);
+        assert!(mission::can_attempt_action(&g.s, 1));
+        assert!(!mission::can_attempt_action(&g.s, 2));
+        let targets = (0..3)
+            .filter(|&i| g.s.mission.action_target(&g.s.ships[&1], i))
+            .collect::<Vec<_>>();
+        assert_eq!(targets, expected);
+        g.ok(
+            HOST,
+            Action::Scramble {
+                ship: 1,
+                satellite: 0,
+            },
+        );
+        assert!(!mission::can_attempt_action(&g.s, 1));
+        assert!(g.undo(HOST));
+        assert!(mission::can_attempt_action(&g.s, 1));
+        check_replay(&g);
+    }
 }
 
 #[test]

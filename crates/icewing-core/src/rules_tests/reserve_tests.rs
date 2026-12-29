@@ -183,8 +183,12 @@ fn xwa_reserve_cleanup_and_recovery_with_undo() {
 
 #[test]
 fn xwa_emergency_roll_owner_restart_damage_and_undo() {
+    use crate::rules::mission::lost_ships;
     let mut g = ghost();
+    let name = g.s.ships[&1].name.clone();
+    let points = g.s.ships[&1].card.as_ref().unwrap().points;
     g.ok(HOST, DOCK);
+    assert_eq!(lost_ships(&g.s, HOST).count(), 0);
     system(&mut g);
     g.set(1, Counter::Hull, 0);
     assert_eq!(g.s.reserve.emergency(), Some(2));
@@ -201,13 +205,20 @@ fn xwa_emergency_roll_owner_restart_damage_and_undo() {
     g.err(GUEST, wrong);
     g.fair_roll(HOST, damage);
     assert!(g.s.ship(1).is_none());
+    assert_eq!(
+        lost_ships(&g.s, HOST).collect::<Vec<_>>(),
+        [(1, name.as_str(), points)]
+    );
+    assert_eq!(lost_ships(&g.s, GUEST).count(), 0);
     assert_eq!(g.s.ships[&2].counter(Counter::Shields), 0);
     assert!(g.s.activation.is_none());
     assert!(g.undo(HOST));
     assert_eq!(g.s.reserve.needs_damage(), Some(2));
+    assert_eq!(lost_ships(&g.s, HOST).count(), 0);
     assert!(g.undo(HOST));
     g.ok(HOST, Action::Abandon { ship: 2 });
     assert!(g.s.ship(1).is_none() && g.s.squad_ship(2).is_none());
+    assert_eq!(lost_ships(&g.s, HOST).count(), 2);
     verify(&g);
 }
 

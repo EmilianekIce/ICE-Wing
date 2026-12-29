@@ -16,6 +16,7 @@ use bevy::prelude::*;
 use bevy_egui::EguiContexts;
 use bevy_egui::egui::{self, Id, Rect, pos2, vec2};
 use icewing_core::geometry::ObjectId;
+use icewing_core::rules::mission::lost_ships;
 use icewing_core::state::{GameState, Phase, PlayerId};
 
 use super::card_dock::CardsUi;
@@ -95,6 +96,50 @@ fn opponent_order(st: &GameState, me: PlayerId) -> Vec<ObjectId> {
         .collect();
     v.sort();
     v.into_iter().map(|(_, id)| id).collect()
+}
+
+/// Szare pozycje za aktywną częścią eskadry. Bez akcji, skrótu i podglądu
+/// nieistniejącej karty. Numer w opisie rozróżnia kopie tego samego pilota.
+fn lost_tab(ui: &mut egui::Ui, size: egui::Vec2, (id, name, points): (ObjectId, &str, u16)) {
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let th = theme::of(ui);
+    let c = &th.col;
+    let p = ui.painter();
+    p.rect(
+        rect,
+        th.panel_radius(),
+        c.panel,
+        egui::Stroke::new(1., c.border),
+        egui::StrokeKind::Inside,
+    );
+    let left = rect.left() + 8.;
+    let mid = rect.center().y;
+    let title = w::fit_name(p, name, th.small_strong(), c.text_muted, rect.width() - 16.);
+    p.galley(
+        pos2(left, mid - 11. - title.size().y * 0.5),
+        title,
+        c.text_muted,
+    );
+    let mark = pos2(left + 6., mid + 11.);
+    for sign in [-1., 1.] {
+        let d = vec2(4., 4. * sign);
+        p.line_segment([mark - d, mark + d], egui::Stroke::new(2., c.text_faint));
+    }
+    let label = if rect.width() >= 108. {
+        format!("Lost · {points} pts")
+    } else {
+        "Lost".to_string()
+    };
+    p.text(
+        mark + vec2(12., 0.),
+        egui::Align2::LEFT_CENTER,
+        label,
+        th.small(),
+        c.text_muted,
+    );
+    response.on_hover_text(format!(
+        "#{id} {name} · {points} pts\nDestroyed or fled the battlefield"
+    ));
 }
 
 #[allow(clippy::too_many_arguments)] // parametry systemu Bevy
@@ -177,16 +222,18 @@ pub fn squad_ui(
     };
     // Własne zakładki nad konsolą (przy schowanej: przy dolnej krawędzi).
     let own = selection::own_tab_order(st, me);
+    let own_lost = lost_ships(st, me).collect::<Vec<_>>();
+    let own_count = own.len() + own_lost.len();
     let mut rect = layout.squad_tabs;
     if current.is_some_and(|id| st.ship(id).is_some() && can_collapse(st, id)) {
         let (tabs, toggle) = split_tabs(rect);
         console_toggle(&ctx, toggle, &mut console.collapsed);
         rect = tabs;
     }
-    if cards.own_open && !own.is_empty() {
+    if cards.own_open && own_count != 0 {
         let gap = TAB_GAP;
-        let n = own.len() as f32;
-        let tab_w = tab_width(rect.width(), own.len());
+        let n = own_count as f32;
+        let tab_w = tab_width(rect.width(), own_count);
         let focus = *last_tab != (current, rect.width());
         *last_tab = (current, rect.width());
         area(&ctx, "ui2_squad_tabs", rect, |ui| {
@@ -237,17 +284,21 @@ pub fn squad_ui(
                         let row = w::tab_rows(r.rect).tokens;
                         interact(ui, r, id, ship.owner, row, &tokens, crits);
                     }
+                    for &row in &own_lost {
+                        lost_tab(ui, vec2(tab_w, w::SHIP_TAB_H), row);
+                    }
                 })
             });
         });
     }
     // Plakietki przeciwnika u góry.
     let opp = opponent_order(st, me);
-    if !opp.is_empty() {
+    let opp_lost = lost_ships(st, me.opponent()).collect::<Vec<_>>();
+    if !opp.is_empty() || !opp_lost.is_empty() {
         let th = theme::get();
         let rect = layout.opp_strip;
         let gap = th.sp.sm;
-        let n = opp.len() as f32;
+        let n = (opp.len() + opp_lost.len()) as f32;
         let btn = th.size.control_h + gap;
         let plate_w = ((rect.width() - btn - gap * (n - 1.0)) / n).clamp(PLATE_MIN_W, PLATE_MAX_W);
         let total = if cards.opp_open {
@@ -309,6 +360,9 @@ pub fn squad_ui(
                                     w::ship_status(ui, Id::new(("ui2_plate", id)), status, plate_w);
                                 let row = w::status_rows(r.rect).tokens;
                                 interact(ui, r, id, ship.owner, row, &tokens, crits);
+                            }
+                            for &row in &opp_lost {
+                                lost_tab(ui, vec2(plate_w, w::SHIP_STATUS_H), row);
                             }
                         })
                     });

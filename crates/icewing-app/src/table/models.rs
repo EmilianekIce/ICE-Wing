@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 
 mod deployment;
 mod miniatures;
+pub(crate) use miniatures::{knowledge_token, supply_token};
 
 const MODEL: &str = "media/tokens/objective_new.glb";
 const ATLAS: &str = "media/tokens/objectiveTokenAMG.jpg";

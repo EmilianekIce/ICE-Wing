@@ -179,8 +179,9 @@ pub(crate) async fn run(
     let (int_tx, mut int_rx) = tmpsc::unbounded_channel::<Internal>();
     let mut active: Option<Active> = None;
     let mut next_gen: u64 = 0;
-    // Host: gość tej gry (pierwszy, który przeszedł `Hello`); inni są odrzucani.
-    let mut locked: Option<EndpointId> = None;
+    // Po dopasowaniu miejsce jest zarezerwowane jeszcze przed pierwszym Hello.
+    // W zwykłej grze na kod nadal zajmuje je pierwszy gość, który przeszedł Hello.
+    let mut locked = config.reserved_guest;
     let mut last_refusal = None;
     let mut online = true;
     // Gość: kiedy następna próba połączenia i czy jakaś trwa.
@@ -667,6 +668,7 @@ mod tests {
     fn browser_requires_online_relay_and_accepts_desktop_and_browser_tickets() {
         let mut cfg = NetConfig {
             role: Role::Host,
+            reserved_guest: None,
             relay: RelayChoice::Default,
             bind: None,
             secret_key: None,
@@ -790,6 +792,7 @@ mod tests {
         let local = || -> std::net::SocketAddr { "127.0.0.1:0".parse().unwrap() };
         let host = crate::NetHandle::start(NetConfig {
             role: Role::Host,
+            reserved_guest: None,
             relay: RelayChoice::Disabled,
             bind: Some(local()),
             secret_key: None,
@@ -814,6 +817,7 @@ mod tests {
         let (code, host_proto) = rt.block_on(async {
             let cfg = NetConfig {
                 role: Role::Join(ticket.clone()),
+                reserved_guest: None,
                 relay: RelayChoice::Disabled,
                 bind: Some(local()),
                 secret_key: None,

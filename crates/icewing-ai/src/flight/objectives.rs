@@ -1,0 +1,125 @@
+//! Project the change in mission-point difference when adding a move to
+//! the squad. The forecast of enemy presence is approximate. Given two
+//! sets of occupiers, use the same award thresholds as mission::start_end.
+use super::*;
+
+pub(super) struct Scoring {
+    scenario: Scenario,
+    carriers: [u8; 2],
+    claimed: [Option<usize>; 5],
+    enemy: [u8; 5],
+}
+
+fn award(own: u8, other: u8) -> i8 {
+    if own == 0 {
+        0
+    } else if own > other {
+        4
+    } else {
+        2
+    }
+}
+
+impl Scoring {
+    pub(super) fn new(board: &Board, me: PlayerId, pressure: [f64; 5]) -> Self {
+        let st = board.state;
+        let m = &st.mission;
+        let mut carriers = [0; 2];
+        for (&id, s) in &st.ships {
+            if !rules::destroyed(s) && (m.towing(id).is_some() || m.knows(id)) {
+                carriers[usize::from(s.owner != me)] += 1;
+            }
+        }
+        let mut claimed = [None; 5];
+        for (i, (index, _)) in board.goals.iter().enumerate() {
+            claimed[i] = m.control(*index).map(|p| usize::from(p != me));
+        }
+        Self {
+            scenario: m.scenario,
+            carriers,
+            claimed,
+            enemy: pressure.map(|n| libm::round(n) as u8),
+        }
+    }
+
+    pub(super) fn protect(&self, st: &GameState, id: ObjectId) -> bool {
+        self.carriers[0] <= self.carriers[1] + 1
+            && (st.mission.towing(id).is_some() || st.mission.knows(id))
+    }
+
+    pub(super) fn margin(&self, ours: [u8; 5]) -> f64 {
+        // For action objectives a contested token may go either way. Never
+        // count a single cache twice. Ancient Knowledge scores all holders
+        // *before* the 4-point side forgets one at the end of the round.
+        let score = |tie: usize| {
+            let mut n = self.carriers;
+            for (i, (us, them)) in ours.into_iter().zip(self.enemy).enumerate() {
+                match self.scenario {
+                    Scenario::Manual => return 0,
+                    Scenario::ChanceEngagement => {
+                        n = [u8::from(us > 0), u8::from(them > 0)];
+                        break;
+                    }
+                    Scenario::Assault => {
+                        if us != them {
+                            n[usize::from(us < them)] += 1;
+                        }
+                    }
+                    Scenario::Scramble | Scenario::Salvage | Scenario::AncientKnowledge => {
+                        let owner = match (us > 0, them > 0) {
+                            (true, true) => Some(tie),
+                            (true, false) => Some(0),
+                            (false, true) => Some(1),
+                            (false, false) => self.claimed[i],
+                        };
+                        if let Some(side) = owner {
+                            n[side] += 1;
+                        }
+                    }
+                }
+            }
+            award(n[0], n[1]) - award(n[1], n[0])
+        };
+        0.5 * f64::from(score(0) + score(1))
+    }
+}
+
+#[test]
+fn majority_not_number_of_extra_markers_decides_the_award() {
+    let one = [1, 0, 0, 0, 0];
+    let mut m = Scoring {
+        scenario: Scenario::Scramble,
+        carriers: [0; 2],
+        claimed: [None, Some(0), Some(1), None, None],
+        enemy: [0; 5],
+    };
+    assert_eq!(m.margin([0; 5]), 0.);
+    assert_eq!(m.margin(one), 2.);
+    m.claimed[2] = Some(0);
+    assert_eq!(m.margin([0; 5]), 4.);
+    assert_eq!(m.margin(one), 4.);
+    m.scenario = Scenario::Assault;
+    m.enemy = one;
+    assert_eq!(m.margin(one), 0.);
+    assert_eq!(m.margin([2, 0, 0, 0, 0]), 4.);
+    m.scenario = Scenario::ChanceEngagement;
+    assert_eq!(m.margin([2, 0, 0, 0, 0]), 0.);
+}
+
+#[test]
+fn carrier_points_include_previous_holders_and_spend_each_cache_once() {
+    for scenario in [Scenario::AncientKnowledge, Scenario::Salvage] {
+        let mut m = Scoring {
+            scenario,
+            carriers: [1, 1],
+            claimed: [None; 5],
+            enemy: [0; 5],
+        };
+        assert_eq!(m.margin([0; 5]), 0.);
+        assert_eq!(m.margin([1, 0, 0, 0, 0]), 2.);
+        m.enemy[0] = 1;
+        assert_eq!(m.margin([1, 0, 0, 0, 0]), 0.);
+        m.carriers = [1, 0];
+        assert_eq!(m.margin([1, 0, 0, 0, 0]), 2.);
+    }
+}

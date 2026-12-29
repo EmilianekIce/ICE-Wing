@@ -274,6 +274,38 @@ impl Stat {
 /// Maluje symbol X-Wing wyśrodkowany w `rect` (wysokość = rozmiar glifu) czcionką symboli
 /// z paczki; bez niej krótki tekst zastępczy w tym samym kolorze.
 pub fn paint_sym(painter: &egui::Painter, rect: Rect, sym: Sym, color: Color32) {
+    if matches!(sym, Sym::Knowledge | Sym::Supply) {
+        let c = rect.center();
+        let r = rect.width().min(rect.height()) * 0.41;
+        let stroke = Stroke::new((r * 0.19).max(1.), color);
+        if sym == Sym::Knowledge {
+            painter.circle_stroke(c, r, stroke);
+            let d = r * 0.69;
+            painter.add(Shape::closed_line(
+                vec![
+                    c - vec2(d, 0.),
+                    c - vec2(0., d),
+                    c + vec2(d, 0.),
+                    c + vec2(0., d),
+                ],
+                stroke,
+            ));
+            painter.circle_filled(c, r * 0.18, color);
+        } else {
+            let h = r * 0.78;
+            painter.rect_stroke(
+                Rect::from_center_size(c, vec2(r, h) * 2.),
+                1.,
+                stroke,
+                StrokeKind::Middle,
+            );
+            for x in [-r * 0.56, r * 0.56] {
+                painter.line_segment([c + vec2(x, -h), c + vec2(x, h)], stroke);
+            }
+            painter.circle_filled(c, r * 0.24, color);
+        }
+        return;
+    }
     let th = theme::get();
     let (ch, fallback) = sym.glyph();
     if theme::symbols_ready(painter.ctx()) {
@@ -320,6 +352,8 @@ pub fn token_color(th: &Theme, sym: Sym) -> Color32 {
         | Sym::TokenCrit => th.col.danger,
         Sym::TokenIon | Sym::TokenJam | Sym::TokenTractor | Sym::TokenDisarm => th.col.orange_token,
         Sym::TokenCloak | Sym::TokenLock => th.col.info,
+        Sym::Knowledge => Color32::from_rgb(79, 227, 206),
+        Sym::Supply => th.col.warning,
         _ => th.col.text,
     }
 }

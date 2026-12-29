@@ -1,0 +1,10 @@
+// Special Operatives, page 13. Flip Power Diverted from Turrets to Ordnance.
+(host: true, bot: true, steps: [
+    Squad("ops-hodo.json"),
+    Guest(Squad("ops-nuvovindi.json")),
+    WaitShips(2),
+    Setting("card_view", "original"),
+    Act(FlipCard(ship: 1, card: 0)),
+    SelectShip(1),
+    HoverCard(ship: 1, upgrade: Some(0)),
+])

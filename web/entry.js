@@ -5,12 +5,53 @@ const key = $("key");
 const quality = $("quality");
 quality.value = "";
 globalThis.icewingLaunchQuality = () => observer ? "" : quality.value;
+const navigation = launch.querySelector("nav");
+const graphics = $("graphics");
+const preferences = $("preferences");
+let section = "";
+globalThis.icewingLaunchSection = () => observer ? "" : section;
+
+function settings(open) {
+  preferences.hidden = !open;
+  graphics.setAttribute("aria-expanded", String(open));
+}
+graphics.onclick = () => settings(preferences.hidden);
+document.addEventListener("pointerdown", e => {
+  if (!preferences.contains(e.target) && !graphics.contains(e.target)) settings(false);
+});
 quality.onchange = () => {
-  $("quality-info").textContent = quality.value
-    ? "Starting with this preset resets resolution and effect overrides. Change them in Settings → Graphics."
-    : "Starts on Auto for new players. Change quality at any time in Settings → Graphics.";
+  settings(false);
   $("play").focus();
 };
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !preferences.hidden) {
+    settings(false);
+    graphics.focus();
+  }
+});
+function hideMenu() {
+  key.hidden = navigation.hidden = true;
+  settings(false);
+}
+
+// A small hint for future visits. Only the game decodes saves and chooses which
+// file to resume. Never accept a path, invitation or game action from a URL.
+const marker = "icewing:resume:";
+globalThis.icewingMarkResume = (path, active) => {
+  if (observer || !/^profile\/saves\/host-[^/]+\.icesave$/.test(path)) return;
+  const id = marker + path.slice(0, -".icesave".length);
+  try {
+    if (active && localStorage.getItem("icewing:v1:" + path)) {
+      localStorage.setItem(id, "1");
+    } else {
+      localStorage.removeItem(id);
+    }
+  } catch { /* Optional, including when a full profile cannot store the hint. */ }
+};
+function hasResume() {
+  return Object.keys(localStorage).some(k => k.startsWith(marker + "profile/saves/host-") &&
+    localStorage.getItem("icewing:v1:" + k.slice(marker.length) + ".icesave"));
+}
 const progress = $("progress");
 const status = $("status");
 const retry = $("retry");
@@ -19,15 +60,29 @@ const origin = location.origin;
 const compat = new URLSearchParams(location.search).get("renderer") === "webgl2";
 const switchRenderer = $("renderer");
 if (compat) {
-  switchRenderer.href = "./";
-  switchRenderer.textContent = "Use automatic graphics selection";
+  $("compat").href = switchRenderer.href = "./";
+  $("compat").textContent = switchRenderer.textContent = "Use automatic graphics selection";
 }
 const pointer = matchMedia("(any-pointer: fine)");
 let ready = false;
 let starting = false;
 let fatal = false;
-const observer = location.hash === "#observer" && !!window.opener;
-let mode = "play";
+// Only an observer address can come from the URL. A local save always
+// requires the private MessagePort handshake with the game window below.
+const remote = location.hash.startsWith("#watch=");
+const popup = location.hash === "#observer" && !!window.opener;
+const observer = remote || popup;
+let mode = remote ? location.hash.slice(1) : "play";
+globalThis.icewingObserverLink = token => {
+  const url = new URL("./", location.href);
+  url.hash = "watch=" + token;
+  return url.href;
+};
+// Pasting a link into an already open launcher or another live view may
+// change only the fragment. Never reload an active player's game here.
+window.addEventListener("hashchange", () => {
+  if (remote || (!starting && !popup && location.hash.startsWith("#watch="))) location.reload();
+});
 let watcher;
 let observerPort;
 let parentPort;
@@ -71,15 +126,16 @@ function configureResolution(software) {
 
 function fail(message) {
   fatal = true;
-  key.hidden = progress.hidden = $("software").hidden = true;
+  hideMenu();
+  progress.hidden = $("software").hidden = true;
   launch.hidden = false;
   status.textContent = message;
-  if (observer) {
-    status.textContent += " Close this window and reopen the observer from the game menu.";
+  if (popup) {
+    status.textContent += " Close this window and reopen it from ICE-Wing.";
     return;
   }
   retry.hidden = false;
-  $("desktop").hidden = false;
+  $("desktop").hidden = remote;
   switchRenderer.hidden = !compat && client !== release;
 }
 globalThis.icewingObserverError = message => fail(message);
@@ -88,11 +144,12 @@ retry.onclick = () => location.reload();
 // Feature checks are a usability gate. No fingerprinting or stored device identity.
 function checkDevice() {
   if (!isSecureContext) return "Open the game over HTTPS or localhost.";
+  if (!globalThis.WebAssembly || !globalThis.DecompressionStream)
+    return "This browser cannot load ICE-Wing. Please update your browser.";
+  if (remote) return;
   if (/iPhone|iPod|Android.*Mobile|Windows Phone/i.test(navigator.userAgent))
     return "Play on a computer or Chromebook with a keyboard and mouse or trackpad.";
   if (!pointer.matches) return "Connect a mouse or trackpad and a keyboard to play.";
-  if (!globalThis.WebAssembly || !globalThis.DecompressionStream)
-    return "This browser cannot load ICE-Wing. Please update your browser.";
   try {
     localStorage.setItem("icewing:test", "1");
     localStorage.removeItem("icewing:test");
@@ -105,7 +162,10 @@ function prompt() {
   if (starting || fatal) return;
   const problem = checkDevice();
   status.textContent = problem || "";
-  key.hidden = switchRenderer.hidden = !!problem;
+  key.hidden = navigation.hidden = !!problem;
+  if (problem) settings(false);
+  $("resume").hidden = !!problem || !hasResume();
+  $("controls").textContent = problem ? "Keyboard & mouse or trackpad" : "Enter · Open game menu";
 }
 
 // Test a throwaway canvas. Bevy creates the context on the game canvas.
@@ -171,9 +231,9 @@ async function selectClient() {
 async function start(shared) {
   if (fatal || starting) return;
   const problem = checkDevice();
-  if (problem) return prompt();
+  if (problem) return remote ? fail(problem) : prompt();
   starting = true;
-  key.hidden = true;
+  hideMenu();
   progress.hidden = false;
   status.textContent = "Checking graphics support…";
   const selected = await selectClient();
@@ -245,7 +305,7 @@ async function start(shared) {
       canvas.focus({ preventScroll: true });
     }
   });
-  if (!observer && client === release) {
+  if (!popup && client === release) {
     // A driver may hang after adapter selection. Offer another path without
     // interrupting a slow startup or starting a second instance on this canvas.
     setTimeout(() => {
@@ -256,8 +316,8 @@ async function start(shared) {
 }
 
 function problem(error) {
-  if (/Using exceptions for control flow/.test(String(error))) return;
-  console.error(error);
+  if (fatal || /Using exceptions for control flow/.test(String(error))) return;
+  if (!remote) console.error(error);
   if (!ready || error instanceof WebAssembly.RuntimeError)
     fail("ICE-Wing could not " + (ready ? "continue" : "start") + ". Check the connection and graphics support, then retry.");
 }
@@ -362,8 +422,20 @@ Object.assign(globalThis, {
   icewingReadFrame: () => packets.shift(),
 });
 
-if (observer) {
-  document.title = "ICE-Wing Observer";
+if (observer) document.title = "ICE-Wing Observer";
+if (remote) {
+  document.querySelector(".subtitle").textContent = "Live observer";
+  $("controls").textContent = "Live only · No replay";
+  // Keep the address in the fragment, even when switching renderers.
+  switchRenderer.hash = location.hash;
+  // Skip the WASM download for malformed v1 links. Rust validates the
+  // endpoint and relay before connecting.
+  if (/^watch=v1[a-z2-7]{53}$/.test(mode)) {
+    start().catch(problem);
+  } else {
+    fail("This observer link is invalid. Ask a player for a new link.");
+  }
+} else if (popup) {
   status.textContent = "Opening the observer…";
   const timer = setTimeout(() => fail("The observer could not connect."), 15000);
   const connect = e => {
@@ -382,7 +454,13 @@ if (observer) {
   window.opener.postMessage("icewing:connect", origin);
 } else {
   prompt();
-  $("play").onclick = () => start().catch(problem);
+  for (const button of launch.querySelectorAll("button[data-section]")) {
+    button.onclick = () => {
+      if (starting || fatal) return;
+      section = button.dataset.section;
+      start().catch(problem);
+    };
+  }
   pointer.addEventListener("change", prompt);
   window.addEventListener("keydown", e => {
     if (!e.isTrusted || starting || fatal || e.repeat || e.isComposing || e.target.closest("a, button, select")) return;

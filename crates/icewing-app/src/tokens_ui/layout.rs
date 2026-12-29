@@ -1,7 +1,7 @@
 //! Układ krążków w płaszczyźnie maty (X, Z w mm). Obrys należy do
 //! widocznej pozy statku, również w trakcie przeciągania i animacji.
 
-use super::{Chip, DISC_STEP, MAX_COPIES, ROUND_D, SQUARE_SIDE, chips};
+use super::{DISC_STEP, Disc, MAX_COPIES, ROUND_D, SQUARE_SIDE, chips};
 use crate::coords::{MAT_SIZE_MM, pose_to_transform};
 use bevy::prelude::*;
 use icewing_core::{
@@ -106,9 +106,8 @@ impl Footprint {
             .all(|axis| d.dot(axis).abs() < self.support(axis) + other.support(axis) + GAP)
     }
 
-    /// Najpierw wszystkie cztery krawędzie, potem kolejne pierścienie.
-    /// W ramach tej samej odległości preferujemy prawy bok, jak dotychczas.
-    fn nearest(self, shape: TokenShape, occupied: &[Self]) -> Option<Self> {
+    /// Przy tej samej odległości zwykłe żetony preferują prawy bok.
+    fn nearest(self, shape: TokenShape, occupied: &[Self], carried: bool) -> Option<Self> {
         let round = shape == TokenShape::Circular;
         let half = Vec2::splat(0.5 * if round { ROUND_D } else { SQUARE_SIDE });
         let available = |offset: Vec2| {
@@ -121,6 +120,17 @@ impl Footprint {
             (candidate.on_mat() && !occupied.iter().any(|o| candidate.intersects(*o)))
                 .then_some(candidate)
         };
+        // W widoku z góry szerokie skrzydła (np. K-wing) zasłaniają środek
+        // boku. Skrzynię i wiedzę trzymamy przy tylnym narożniku podstawki.
+        if carried {
+            for side in [1., -1.] {
+                let offset =
+                    Vec2::new(side * (self.half.x - half.x), self.half.y + DISC_STEP * 0.5);
+                if let Some(place) = available(offset) {
+                    return Some(place);
+                }
+            }
+        }
         let last = (MAT_SIZE_MM * std::f32::consts::SQRT_2 / DISC_STEP).ceil() as i32;
         for ring in 0..=last {
             let edge = self.half + Vec2::splat(DISC_STEP * (0.5 + ring as f32));
@@ -162,7 +172,7 @@ impl Footprint {
 #[derive(Clone, Debug)]
 pub(super) struct Placement {
     pub at: ObjectId,
-    pub chip: Chip,
+    pub disc: Disc,
     pub footprint: Footprint,
 }
 
@@ -193,15 +203,25 @@ pub(super) fn arrange(
     }
     let mut result = Vec::new();
     for (at, body) in objects {
-        for chip in chips(st, at) {
-            for _ in 0..chip.count.min(MAX_COPIES) {
-                let Some(footprint) = body.nearest(chip.shape, &occupied) else {
+        // Znacznik misji leży najbliżej podstawki nawet przy wielu żetonach.
+        let carried = Disc::carried(st, at);
+        for disc in carried
+            .into_iter()
+            .chain(chips(st, at).into_iter().map(Disc::Token))
+        {
+            let (shape, count) = match disc {
+                Disc::Token(chip) => (chip.shape, chip.count.min(MAX_COPIES)),
+                Disc::Knowledge => (TokenShape::Circular, 1),
+                Disc::Supply(_) => (TokenShape::Square, 1),
+            };
+            for _ in 0..count {
+                let Some(footprint) = body.nearest(shape, &occupied, Some(disc) == carried) else {
                     break;
                 };
                 occupied.push(footprint);
                 result.push(Placement {
                     at,
-                    chip,
+                    disc,
                     footprint,
                 });
             }
@@ -224,16 +244,52 @@ mod tests {
     #[test]
     fn closest_free_side_follows_the_moving_neighbour() {
         let a = body(0., 0., 0.);
-        let right = a.nearest(TokenShape::Circular, &[a]).unwrap();
+        let right = a.nearest(TokenShape::Circular, &[a], false).unwrap();
         assert_eq!(right.center, Vec2::new(30., -10.));
-        let next = a.nearest(TokenShape::Square, &[a, right]).unwrap();
+        let next = a.nearest(TokenShape::Square, &[a, right], false).unwrap();
         assert_eq!(next.center, Vec2::new(30., 10.));
         let b = body(40., 0., 0.);
-        let left = a.nearest(TokenShape::Circular, &[a, b]).unwrap();
+        let left = a.nearest(TokenShape::Circular, &[a, b], false).unwrap();
         assert_eq!(left.center, Vec2::new(-30., -10.));
         // Jeśli sąsiad odsunął się o 20 mm, mieści się nawet żeton okrągły.
         let b = body(60., 0., 0.);
-        assert_eq!(a.nearest(TokenShape::Circular, &[a, b]), Some(right));
+        assert_eq!(a.nearest(TokenShape::Circular, &[a, b], false), Some(right));
+    }
+
+    #[test]
+    fn carried_markers_share_space_with_tokens_and_follow_only_their_ship() {
+        let mut st = GameState::new(GameId([7; 16]));
+        st.ships.insert(1, ship(PlayerId::Host));
+        let mut other = ship(PlayerId::Guest);
+        other.tokens.insert(Token::Stress, 2);
+        st.ships.insert(2, other);
+        let a = (1, body(-90., 40., 0.));
+        let b = (2, body(0., 0., 1.));
+        let run = |st: &GameState, b| arrange(st, &[a, b], std::iter::empty());
+        let empty = st.mission.clone();
+        for disc in [Disc::Knowledge, Disc::Supply(3)] {
+            let mut mission = serde_json::to_value(&empty).unwrap();
+            if disc == Disc::Knowledge {
+                mission["caches"]["knowledge"] = serde_json::json!([2]);
+            } else {
+                mission["caches"]["carriers"][3] = serde_json::json!(2);
+            }
+            st.mission = serde_json::from_value(mission).unwrap();
+            let pieces = run(&st, b);
+            assert_eq!(pieces.len(), 3);
+            assert_eq!(pieces[0].disc, disc);
+            assert_eq!(pieces[0].at, 2);
+            assert!((b.1.delta(pieces[0].footprint.center).y - 30.).abs() < 0.01);
+            assert_eq!(pieces[0].footprint.round, disc == Disc::Knowledge);
+            for other in &pieces[1..] {
+                assert!(!pieces[0].footprint.intersects(other.footprint));
+            }
+            let moved = run(&st, (2, body(160., 80., 2.)));
+            assert!(moved[0].footprint.center.distance(vec2(160., 80.)) < 35.);
+            assert_eq!(arrange(&st, &[a], std::iter::empty()).len(), 0);
+            st.mission = empty.clone();
+            assert_eq!(run(&st, b).len(), 2);
+        }
     }
 
     #[test]
@@ -275,7 +331,7 @@ mod tests {
             .cycle()
             .take(24)
         {
-            let f = base.nearest(shape, &occupied).unwrap();
+            let f = base.nearest(shape, &occupied, false).unwrap();
             assert!(f.on_mat());
             assert!(!occupied.iter().any(|o| o.intersects(f)));
             assert!(f.contains(f.center));

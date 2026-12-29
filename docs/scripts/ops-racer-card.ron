@@ -1,0 +1,9 @@
+// Special Operatives, page 11. Check the original card in the dock and on hover.
+(host: true, bot: true, steps: [
+    Squad("ops-torradoza.json"),
+    Guest(Squad("ops-nuvovindi.json")),
+    WaitShips(2),
+    Setting("card_view", "original"),
+    SelectShip(1),
+    HoverCard(ship: 1),
+])

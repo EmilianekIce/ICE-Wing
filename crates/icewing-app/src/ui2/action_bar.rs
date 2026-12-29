@@ -3,6 +3,7 @@
 //! W Actions widać tylko akcje, które można obecnie zadeklarować. Wpisy
 //! łączone pojawiają się po pierwszej akcji. Różne szablony i koszty
 //! tej samej akcji wybiera się spod wspólnego symbolu.
+//! Cele akcji scenariusza poznajemy dopiero po zadeklarowaniu próby.
 //!
 //! Kierunek i wyrównanie ruchu wybiera gracz. Po wybraniu SLAM klika manewr na całej
 //! tarczy, bez podglądu pozycji i bez podpowiedzi prędkości.
@@ -11,7 +12,7 @@ use bevy::prelude::*;
 use bevy_egui::egui::{self, Id, RichText, Ui, vec2};
 use icewing_core::action::{Action, ActionError, ShipAction};
 use icewing_core::geometry::{ActionMove, MoveKind, ObjectId, RollOffset};
-use icewing_core::rules::mission::Scenario;
+use icewing_core::rules::mission::{self, Scenario};
 use icewing_core::rules::{self, RuleError};
 use icewing_core::squad::BarKind;
 use icewing_core::squad::Difficulty;
@@ -98,7 +99,8 @@ pub(super) struct ActionMenu {
     items: Vec<BarItem>,
     groups: Vec<MoveGroup>,
     cards: Vec<(String, Action)>,
-    mission: Vec<Action>,
+    scenario: bool,
+    jettison: Option<u8>,
 }
 
 fn legal(state: &GameState, id: ObjectId, action: &Action) -> bool {
@@ -178,20 +180,17 @@ fn menu(cx: &mut Ctx, id: ObjectId) -> std::sync::Arc<ActionMenu> {
             }
         }
     }
-    let mission = if action_step(state) == Some(id) {
-        mission_options(id, state.mission.scenario, state.mission.towing(id))
-            .into_iter()
-            .filter(|a| legal(state, id, a))
-            .collect()
-    } else {
-        Vec::new()
-    };
+    // Dobrowolny zrzut na koniec aktywacji nie jest próbą akcji Tow.
+    let jettison = state.mission.towing(id).filter(|_| {
+        action_step(state) == Some(id) && legal(state, id, &Action::Jettison { ship: id })
+    });
     let result = std::sync::Arc::new(ActionMenu {
         key,
         items,
         groups,
         cards,
-        mission,
+        scenario: mission::can_attempt_action(state, id),
+        jettison,
     });
     cx.cs.action_menu = Some(result.clone());
     result
@@ -487,7 +486,12 @@ fn bar_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
         return;
     }
     let skip = sc.own && rules::action_required(s.state()) == Some(id);
-    if menu.items.is_empty() && menu.cards.is_empty() && menu.mission.is_empty() && !skip {
+    if menu.items.is_empty()
+        && menu.cards.is_empty()
+        && !menu.scenario
+        && menu.jettison.is_none()
+        && !skip
+    {
         return;
     }
     ui.horizontal(|ui| {
@@ -540,59 +544,134 @@ fn bar_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
                 cx.propose(action.clone());
             }
         }
+        if menu.scenario && scenario_button(ui) && s.pending_proposals() == 0 {
+            match arm_scenario(s, cx.cs, id) {
+                Ok(Some(failed)) => {
+                    cx.propose(failed);
+                }
+                Ok(None) => {}
+                Err(reason) => cx.toast(reason),
+            }
+        }
+        if let Some(cache) = menu.jettison
+            && ui
+                .add(w::button(Kind::Secondary, &t::jettison(cache)).small())
+                .clicked()
+        {
+            cx.propose(Action::Jettison { ship: id });
+        }
     });
     if let Some(it) = clicked {
         click(cx, id, it, &menu.groups);
     }
-    if let Some(a) = mission_buttons(ui, &menu.mission, s.state().mission.towing(id)) {
-        cx.propose(a);
-    }
 }
 
-fn mission_options(ship: ObjectId, scenario: Scenario, towing: Option<u8>) -> Vec<Action> {
+fn scenario_button(ui: &mut Ui) -> bool {
+    ui.add(w::button(Kind::Secondary, "Scenario action").small())
+        .on_hover_text("Commit to this action and check range 0–1. If there is no valid target, the action is spent.")
+        .clicked()
+}
+
+/// Ten sam przebieg dla kliknięcia i skryptu. Bez celu wysyłamy od razu
+/// próbę z numerem 0, gdyż rdzeń rozliczy ją jako nieudaną przy dowolnym
+/// poprawnym numerze znacznika. Gdy cel istnieje, gracz musi go wskazać.
+pub fn arm_scenario(
+    s: &icewing_net::Session,
+    cs: &mut ConsoleState,
+    ship: ObjectId,
+) -> Result<Option<Action>, String> {
+    let st = s.state();
+    if !mission::can_attempt_action(st, ship) || st.ships[&ship].owner != s.me() {
+        return Err("No scenario action in this step".into());
+    }
+    if !(0..st.mission.satellites().len()).any(|i| st.mission.action_target(&st.ships[&ship], i)) {
+        return Ok(Some(mission_action(st.mission.scenario, ship, 0).1));
+    }
+    cs.scenario = Some((st.game_id, st.round, ship));
+    Ok(None)
+}
+
+fn mission_action(scenario: Scenario, ship: ObjectId, index: u8) -> (ActionKind, Action) {
     match scenario {
-        Scenario::Scramble => (0..3)
-            .map(|satellite| Action::Scramble { ship, satellite })
-            .collect(),
-        Scenario::AncientKnowledge => (0..3)
-            .map(|cache| Action::Transmit { ship, cache })
-            .collect(),
-        Scenario::Salvage => (0..5)
-            .map(|cache| Action::Tow { ship, cache })
-            .chain(towing.map(|_| Action::Jettison { ship }))
-            .collect(),
-        _ => Vec::new(),
+        Scenario::Scramble => (
+            ActionKind::Scramble,
+            Action::Scramble {
+                ship,
+                satellite: index,
+            },
+        ),
+        Scenario::AncientKnowledge => (
+            ActionKind::Transmit,
+            Action::Transmit { ship, cache: index },
+        ),
+        Scenario::Salvage => (ActionKind::Tow, Action::Tow { ship, cache: index }),
+        _ => unreachable!("checked by mission::can_attempt_action"),
     }
 }
 
-fn mission_buttons(ui: &mut Ui, actions: &[Action], towing: Option<u8>) -> Option<Action> {
-    if actions.is_empty() {
-        return None;
-    }
+fn mission_buttons(
+    ui: &mut Ui,
+    scenario: Scenario,
+    ship: ObjectId,
+    targets: &[u8],
+) -> Option<Action> {
     let mut clicked = None;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = theme::of(ui).sp.xs;
-        for (idx, a) in actions.iter().enumerate() {
-            let (kind, label) = match a {
-                Action::Scramble { satellite, .. } => {
-                    (ActionKind::Scramble, format!("#{satellite}"))
-                }
-                Action::Transmit { cache, .. } => (ActionKind::Transmit, format!("#{cache}")),
-                Action::Tow { cache, .. } => (ActionKind::Tow, format!("#{cache}")),
-                Action::Jettison { .. } => {
-                    (ActionKind::Tow, t::jettison(towing.expect("towed cache")))
-                }
-                _ => continue,
-            };
-            if idx == 0 && !matches!(a, Action::Jettison { .. }) {
-                ui.label(w::caption_text(ui, t::action_kind(kind)));
-            }
-            if ui.add(w::button(Kind::Secondary, &label).small()).clicked() {
-                clicked = Some(a.clone());
+        for &index in targets {
+            let (kind, a) = mission_action(scenario, ship, index);
+            let label = format!("{} #{index}", t::action_kind(kind));
+            if ui.add(w::button(Kind::Primary, &label)).clicked() {
+                clicked = Some(a);
             }
         }
     });
     clicked
+}
+
+/// Wybór obowiązuje także po zmianie zaznaczenia i przy zwiniętej konsoli.
+/// Zmiana kolejki, wznowienie innej partii lub cofnięcie manewru go unieważnia.
+pub(super) fn scenario_choice(ctx: &egui::Context, cx: &mut Ctx) {
+    let Some((game, round, ship)) = cx.cs.scenario else {
+        return;
+    };
+    let st = cx.s.state();
+    if st.game_id != game
+        || st.round != round
+        || !mission::can_attempt_action(st, ship)
+        || st.ships[&ship].owner != cx.s.me()
+    {
+        cx.cs.scenario = None;
+        return;
+    }
+    let m = &st.mission;
+    let targets: Vec<_> = (0..m.satellites().len())
+        .filter(|&i| m.action_target(&st.ships[&ship], i))
+        .map(|i| i as u8)
+        .collect();
+    if targets.is_empty() {
+        // Gdy żaden cel nie jest osiągalny, rdzeń rozlicza próbę jako
+        // nieudaną przy dowolnym poprawnym numerze znacznika.
+        let (_, failed) = mission_action(m.scenario, ship, 0);
+        cx.propose(failed);
+        cx.cs.scenario = None;
+        return;
+    }
+    // Nie obsługujemy zamknięcia przez kliknięcie poza oknem ani Escape.
+    let id = Id::new(("scenario_choice", ship));
+    let response = super::game_menu::modal(id, Some(72.)).show(ctx, |ui| {
+        let th = theme::of(ui);
+        ui.set_width(320.);
+        ui.label(RichText::new(t::ship_label(st, ship)).font(th.heading()));
+        ui.label("Choose a scenario target at range 0–1");
+        ui.add_space(th.sp.sm);
+        mission_buttons(ui, m.scenario, ship, &targets)
+    });
+    if let Some(action) = response.inner
+        && cx.propose(action)
+    {
+        cx.cs.scenario = None;
+    }
 }
 
 /// Wiersz szczegółów pod paskiem (albo napis wyboru celu).
@@ -1166,7 +1245,27 @@ mod tests {
     }
 
     #[test]
-    fn mission_clicks_use_the_selected_marker_or_jettison() {
+    fn scenario_button_hides_targets_until_the_declaration() {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(theme::fonts(None));
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            ui.set_width(160.);
+            assert!(!scenario_button(ui));
+        });
+        output.textures_delta.clear();
+        let labels = output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some(t.galley.text()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(labels, ["Scenario action"]);
+    }
+
+    #[test]
+    fn mission_clicks_use_only_the_selected_marker() {
         let ctx = egui::Context::default();
         ctx.set_fonts(theme::fonts(None));
         let click = |scenario, text: String| {
@@ -1179,8 +1278,12 @@ mod tests {
                     },
                     |ui| {
                         ui.set_width(160.);
-                        let towing = (scenario == Scenario::Salvage).then_some(4);
-                        action = mission_buttons(ui, &mission_options(5, scenario, towing), towing);
+                        let targets = if scenario == Scenario::Salvage {
+                            &[0, 1, 2, 3, 4][..]
+                        } else {
+                            &[0, 1, 2][..]
+                        };
+                        action = mission_buttons(ui, scenario, 5, targets);
                     },
                 );
                 output.textures_delta.clear();
@@ -1207,27 +1310,23 @@ mod tests {
         };
         for cache in 0..5 {
             assert_eq!(
-                click(Scenario::Salvage, format!("#{cache}")),
+                click(Scenario::Salvage, format!("Tow #{cache}")),
                 Some(Action::Tow { ship: 5, cache })
             );
             if cache < 3 {
                 assert_eq!(
-                    click(Scenario::Scramble, format!("#{cache}")),
+                    click(Scenario::Scramble, format!("Scramble #{cache}")),
                     Some(Action::Scramble {
                         ship: 5,
                         satellite: cache
                     })
                 );
                 assert_eq!(
-                    click(Scenario::AncientKnowledge, format!("#{cache}")),
+                    click(Scenario::AncientKnowledge, format!("Transmit #{cache}")),
                     Some(Action::Transmit { ship: 5, cache })
                 );
             }
         }
-        assert_eq!(
-            click(Scenario::Salvage, t::jettison(4)),
-            Some(Action::Jettison { ship: 5 })
-        );
     }
 
     #[test]

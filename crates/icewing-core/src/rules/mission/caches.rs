@@ -2,7 +2,7 @@
 //! FlyCasual, Sandrem, MIT, c5ed93ae, NOTICE) o mechanikę obu misji XWA.
 
 use super::*;
-use crate::rules::{RANGE_BAND_UM, activation, tokens};
+use crate::rules::{RANGE_BAND_UM, tokens};
 use crate::state::Token;
 use std::collections::BTreeSet;
 
@@ -168,11 +168,6 @@ impl Mission {
     }
 }
 
-fn reachable(st: &GameState, s: &Ship, index: usize) -> bool {
-    (st.mission.scenario == Scenario::Salvage || st.mission.charged(index))
-        && st.mission.within_one(s, index)
-}
-
 pub(super) fn validate(st: &GameState, actor: PlayerId, a: &Action) -> Result<(), RuleError> {
     if matches!(
         a,
@@ -232,16 +227,13 @@ pub(super) fn validate(st: &GameState, actor: PlayerId, a: &Action) -> Result<()
             };
             let s = st.ship(*ship).ok_or(RuleError::CacheDenied)?;
             if m.scenario != scenario
-                || st.round < 2
                 || s.owner != actor
-                || !activation::open(st, *ship)
-                || st.abilities.busy()
-                || !st.pending.is_empty()
+                || !action_step(st, *ship)
                 || m.knows(*ship)
                 || m.towing(*ship).is_some()
                 || usize::from(*cache) >= m.satellites().len()
-                || (!reachable(st, s, usize::from(*cache))
-                    && (0..m.satellites().len()).any(|i| reachable(st, s, i)))
+                || (!m.action_target(s, usize::from(*cache))
+                    && (0..m.satellites().len()).any(|i| m.action_target(s, i)))
             {
                 return Err(RuleError::CacheDenied);
             }
@@ -310,7 +302,7 @@ pub(crate) fn cache_action(
     } else {
         ActionKind::Tow
     };
-    let success = reachable(st, &st.ships[&ship], i);
+    let success = st.mission.action_target(&st.ships[&ship], i);
     let s = st.ships.get_mut(&ship).expect("zweryfikowany statek");
     s.actions.insert(kind);
     let mut fx = Effects {

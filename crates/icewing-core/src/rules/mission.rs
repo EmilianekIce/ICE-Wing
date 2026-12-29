@@ -294,9 +294,27 @@ impl Mission {
 
     /// Stan znaczników do renderowania. Bez wpisów logu przypisanych do
     /// punktów, roszczeń, ustawień i końca gry. Nie jest migawką do wznowienia.
-    pub fn public_board(&self) -> Self {
+    pub fn public_board(&self, present: impl Fn(ObjectId) -> bool) -> Self {
         Self {
             scenario: self.scenario,
+            // Widz może dołączyć po zniszczeniu statku. Przekazujemy tylko
+            // nazwy i wartości utraconych statków, bez historii punktowania.
+            roster: self
+                .roster
+                .iter()
+                .filter(|(id, _)| !present(**id))
+                .map(|(&id, p)| {
+                    (
+                        id,
+                        Participant {
+                            owner: p.owner,
+                            name: p.name.clone(),
+                            value: p.value,
+                            half: false,
+                        },
+                    )
+                })
+                .collect(),
             markers: Markers {
                 positions: self
                     .satellites()
@@ -335,9 +353,13 @@ impl Mission {
         })
     }
 
-    fn within_one(&self, ship: &Ship, index: usize) -> bool {
-        self.objective_pose(index)
-            .is_some_and(|pose| satellite_distance(ship, pose) <= super::RANGE_BAND_UM)
+    /// Dopiero po zadeklarowaniu akcji. Obejmuje także dostępność ładunku
+    /// oraz zdjęcie żetonu z maty na czas holowania lub zrzutu.
+    pub fn action_target(&self, ship: &Ship, index: usize) -> bool {
+        (matches!(self.scenario, Scenario::Scramble | Scenario::Salvage) || self.charged(index))
+            && self
+                .objective_pose(index)
+                .is_some_and(|pose| satellite_distance(ship, pose) <= super::RANGE_BAND_UM)
     }
 
     pub fn control(&self, index: usize) -> Option<PlayerId> {
@@ -437,6 +459,21 @@ impl Mission {
                 .ended
                 .is_none_or(|seq| seq > 0 && seq <= state.seq && result(state).is_some())
     }
+}
+
+/// Wystawione statki zdjęte z gry (zniszczone lub poza matą). Zadokowany
+/// statek i pilot czekający na rozliczenie zniszczenia nadal są w eskadrze.
+pub fn lost_ships(
+    state: &GameState,
+    owner: PlayerId,
+) -> impl Iterator<Item = (ObjectId, &str, u16)> {
+    state.mission.roster.iter().filter_map(move |(&id, p)| {
+        (p.owner == owner && state.squad_ship(id).is_none()).then_some((
+            id,
+            p.name.as_str(),
+            p.value,
+        ))
+    })
 }
 
 fn alive_for_score(state: &GameState, id: ObjectId) -> bool {
@@ -640,18 +677,15 @@ pub(super) fn validate(
                 return Err(err);
             };
             if state.mission.scenario != Scenario::Scramble
-                || state.round < 2
                 || s.owner != actor
-                || !super::activation::open(state, *ship)
-                || state.abilities.busy()
-                || !state.pending.is_empty()
+                || !action_step(state, *ship)
                 || usize::from(*satellite) >= state.mission.satellites().len()
             {
                 return Err(err);
             }
             // Jeżeli w zasięgu jest inny cel, wybór nielegalnego celu wymaga poprawy.
             // Brak jakiegokolwiek celu oznacza nieudaną próbę, która zużyje akcję.
-            let in_range = |index| state.mission.within_one(s, index);
+            let in_range = |index| state.mission.action_target(s, index);
             if !in_range(usize::from(*satellite))
                 && (0..state.mission.satellites().len()).any(in_range)
             {
@@ -673,6 +707,35 @@ pub(super) fn validate(
         }
         _ => Ok(()),
     }
+}
+
+fn action_step(state: &GameState, ship: ObjectId) -> bool {
+    state.round >= 2
+        && super::activation::open(state, ship)
+        && !state.abilities.busy()
+        && state.pending.is_empty()
+}
+
+/// Uprawnienie do zadeklarowania próby. Nie badamy zasięgu ani tego, czy
+/// pozostał na stole dostępny cel. Niepowodzenie także zużywa akcję.
+pub fn can_attempt_action(state: &GameState, ship: ObjectId) -> bool {
+    let m = &state.mission;
+    let kind = match m.scenario {
+        Scenario::Scramble => ActionKind::Scramble,
+        Scenario::AncientKnowledge if !m.knows(ship) => ActionKind::Transmit,
+        Scenario::Salvage if m.towing(ship).is_none() => ActionKind::Tow,
+        _ => return false,
+    };
+    action_step(state, ship)
+        && m.ready()
+        && !m.finished()
+        && m.dropping().is_none()
+        && m.must_forget().is_none()
+        && state.attack.is_none()
+        && state.rolls.is_empty()
+        && state
+            .ship(ship)
+            .is_some_and(|s| !destroyed(s) && validate_white(state, ship, s, kind).is_ok())
 }
 
 fn validate_white(
@@ -725,7 +788,7 @@ pub(crate) fn scramble(
     let kind = ActionKind::Scramble;
     let failed = !state
         .mission
-        .within_one(&state.ships[&ship], usize::from(satellite));
+        .action_target(&state.ships[&ship], usize::from(satellite));
     state
         .ships
         .get_mut(&ship)

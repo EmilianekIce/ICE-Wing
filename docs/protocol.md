@@ -2,6 +2,14 @@
 
 Obie strony używają protokołu 33 i formatu zapisu 27. Program otwiera też zapis 26 z protokołów 29 i 30 oraz zapis 25 z protokołu 28. Wersja 27 wymaga zapisu 24. Wersja 26 wymaga zapisu 23. Wersja 25 wymaga zapisu 22. Wersja 24 wymaga zapisu 21. Wersja 23 wymaga zapisu 20. Wersja 22 wymaga zapisu 19. Wersja 21 wymaga zapisu 18. Wersja 20 z przeszkodami używała zapisu 17, a wersja 19 z misjami zapisu 16. Do odtworzenia starszej partii zachowaj odpowiadający jej program.
 
+## Obserwacja na żywo (`icewing-observer/1`)
+
+Każdy z dwóch graczy może na żądanie utworzyć osobny, tymczasowy endpoint iroh. Obsługuje wyłącznie ALPN obserwatora i domyślne przekaźniki. We fragmencie URL `#watch=v1…` jest 33-bajtowy adres zakodowany małymi literami Base32 bez dopełnienia. Zawiera publiczny identyfikator tego endpointu oraz indeks przekaźnika. Nie zawiera adresów IP ani ticketu gry. Każdy posiadacz linku może go przekazać dalej. Zatrzymanie udostępniania, tryb offline, zmiana partii lub wyjście zamyka endpoint i połączenia. Ponowne uruchomienie tworzy nowy adres.
+
+Do każdego odbiorcy nadawca otwiera jednokierunkowy strumień QUIC. Długość ramki w bajtach to `u32` big-endian, od 1 do 8 MiB. Za nią idzie wiadomość postcard z [modułu linku](../crates/icewing-app/src/observer/link.rs). Pierwsza zawiera aktualną [projekcję publiczną](../crates/icewing-app/src/observer/public.rs) bez wcześniejszych zdarzeń i animacji. Następne przesyłają publiczne zmiany wraz z efektami albo sam zegar i matę. W razie przepełnienia kolejki odbiorca wraca do bieżącego obrazu. Liczba widzów nie ma limitu w aplikacji, a przepustowość nadawcy i przekaźnika ogranicza faktyczną liczbę połączeń.
+
+Widz nie ma sesji gracza, wejścia do sekwencera, zapisu ani osi czasu. Link nie obsługuje zapytań o historię. Obserwacja nie zmienia protokołu 33, logu ani formatu zapisu 27. [Instrukcja udostępniania](watch.md).
+
 ## Podgląd łuku i koordynacja w protokole 33
 
 W trakcie wyboru celu gracz udostępnia łuk i zasięg broni. Służy do tego `Signal::AttackArc { seq, preview }`. Dla `ArcPreview::Attack { ship, weapon }` brak broni oznacza domyślną broń główną. Przy rozstawianiu `ArcPreview::Setup { ship, arc }` udostępnia ręcznie wybrany łuk z Measure. Pełny okrąg pozostaje lokalny. Miarkę nadal można pokazać przyciskiem **Show opponent**.
@@ -388,7 +396,7 @@ Zwykła sesja stosuje `rules::validate_live` przed reducerem, także dla intencj
 
 Wydanie 0.2.0 rozdziela nazwy autozapisów gościa według formatu. To samo dotyczy powiązanych plików sekretów i nicków. Starsze wpisy z formatu 23 pozostają pod poprzednimi nazwami.
 
-Nicki z Hello pozostają poza stanem deterministycznym. Aplikacja zapisuje je lokalnie obok zapisu partii w pliku .iceplayers. [ICE-Wing Observer](watch.md) otrzymuje jawne klatki przez lokalny jednokierunkowy potok. Nie jest uczestnikiem sesji iroh, nie otrzymuje biletu ani surowego dziennika. Powtórka z pliku odtwarza dziennik lokalnie i wyświetla ten sam publiczny widok.
+Nicki z Hello pozostają poza stanem deterministycznym. Aplikacja zapisuje je lokalnie obok zapisu partii w pliku .iceplayers. W wersji 0.2.0 [ICE-Wing Observer](watch.md) otrzymywał jawne klatki przez lokalny jednokierunkowy potok. Tryb lokalny pozostał dostępny przez `--observer`. [Obserwacja przez link](#obserwacja-na-żywo-icewing-observer1) korzysta z osobnego połączenia iroh. Żaden widz nie otrzymuje biletu gracza ani surowego dziennika. Powtórka z pliku odtwarza dziennik lokalnie i wyświetla ten sam publiczny widok.
 
 ### Wspólny stan w wersji 20
 
@@ -476,6 +484,12 @@ handle.try_recv() / handle.recv_timeout(d) -> Option<NetEvent>
 `SendOn{conn}` wysyła tylko, jeśli `conn` (z `Connected`) jest nadal bieżącym połączeniem;
 sesja używa wyłącznie tej formy, więc ramka nigdy nie trafi do nowego połączenia przed
 odpowiedzią na resync. `drop` zamyka połączenie, endpoint (najwyżej 3 s) i czeka na wątek.
+
+## Dobieranie przeciwnika
+
+Osobny protokół `icewing-match/1` działa przed utworzeniem sesji. Zwykłe zaproszenia kodem omijają go całkowicie. Wyszukiwanie używa jednorazowego endpointu iroh z transportem wyłącznie przez przekaźnik. [Warstwa ogłoszeń](../crates/icewing-net/src/matchmaking/nostr.rs) wystawia i nasłuchuje zdarzeń Nostr rodzaju 24571 w dwóch publicznych przekaźnikach. Każdy dostaje odrębny tymczasowy klucz. Treść zawiera identyfikator endpointu wyszukiwania. Znacznik `m` określa tryb, a `t` obejmuje wersję kolejki, protokół gry i skrót efektywnych danych. Ogłoszenia odnawiane są co 50 s. Odbiorca sprawdza podpis, temat i wiek do 60 s. Zamknięcie wyszukiwania wyłącza połączenia, a nieaktualny wpis sam nie tworzy stołu.
+
+[Uzgodnienie pary](../crates/icewing-net/src/matchmaking/pairing.rs) odbywa się strumieniem iroh. Po obu stronach `Hello` sprawdza protokół, dane i tryb. Przy jednoczesnych próbach połączenia strumień wybiera strona z mniejszym identyfikatorem. W Quick jest też hostem. W Browse gracz wybiera stół przez `Request`. Obaj muszą zarezerwować miejsce i wyrazić zgodę w ciągu 30 s. Gość przekazuje swój identyfikator sesji. Host rezerwuje dla niego połączenie przed pierwszym `Hello` gry i przekazuje wyłącznie identyfikator hosta i adres standardowego przekaźnika. Dopiero po potwierdzeniu odbioru obie strony przechodzą do zwykłej partii. Brak zmian ramek `icewing/33`, logu i zapisu. Powrót po zamknięciu programu odbywa się przez Continue i kod.
 
 ## Ticket
 

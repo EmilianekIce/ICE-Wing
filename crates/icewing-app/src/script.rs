@@ -447,6 +447,8 @@ pub enum Step {
         ship: ObjectId,
         action: ActionKind,
     },
+    /// Zadeklaruj akcję scenariusza tak jak z paska. Brak celu zużywa akcję.
+    ScenarioAction(ObjectId),
     /// Czekaj, aż nakładka zasięgu z silnika będzie tego rodzaju: `none`, `bands`, `limit`
     /// (P.7, sprawdzanie bez oczu); tylko gracz.
     ExpectOverlay(String),
@@ -864,6 +866,22 @@ fn exec(
                 }
             }
             return Ok(Outcome::Done);
+        }
+        Step::ScenarioAction(ship) => {
+            if !cx.echo {
+                return Err("ScenarioAction requires a local player".into());
+            }
+            if !idle(s) {
+                return Ok(Outcome::Wait);
+            }
+            cx.select.0 = Some(*ship);
+            cx.console.tab_request = Some(Tab::Fly);
+            return Ok(
+                match crate::ui2::action_bar::arm_scenario(s, cx.console, *ship)? {
+                    Some(a) => Outcome::Then(Step::Act(a)),
+                    None => Outcome::Done,
+                },
+            );
         }
         Step::ArmAction { ship, action } => {
             if !cx.echo {
@@ -1662,6 +1680,7 @@ fn run_game_steps(
                 | Step::DiceWindowRoll
                 | Step::CloseDiceWindow
                 | Step::ArmAction { .. }
+                | Step::ScenarioAction(_)
                 | Step::ClickTarget(_)
                 | Step::ShiftClickTarget(_)
                 | Step::ExpectObstructed(_)

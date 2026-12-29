@@ -200,13 +200,14 @@ pub fn read_keys(
     }
 }
 
-/// `Tab` nie przesuwa fokusu egui, gdy egui nie chce klawiatury (inaczej pierwszy `Tab` dałby
+/// W grze `Tab` nie przesuwa fokusu egui, gdy egui nie chce klawiatury (inaczej pierwszy `Tab` dałby
 /// fokus pierwszemu przyciskowi i kolejne klawisze przestałyby działać).
 pub fn eat_tab(
+    game: Res<Game>,
     egui_input: Res<EguiWantsInput>,
     mut inputs: Query<&mut EguiInput, With<PrimaryEguiContext>>,
 ) {
-    if egui_input.wants_keyboard_input() {
+    if game.session.is_none() || egui_input.wants_keyboard_input() {
         return;
     }
     for mut input in &mut inputs {
@@ -236,6 +237,11 @@ pub fn apply_cmds(
     mut focus: ResMut<FocusRequest>,
 ) {
     if cmds.0.is_empty() {
+        return;
+    }
+    if game.session.is_some() && console.scenario.is_some() {
+        // Po pomiarze celu scenariusza trzeba dokończyć zadeklarowaną akcję.
+        cmds.0.clear();
         return;
     }
     for cmd in std::mem::take(&mut cmds.0) {

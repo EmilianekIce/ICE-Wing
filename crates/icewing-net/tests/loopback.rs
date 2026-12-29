@@ -14,6 +14,7 @@ const FRAMES: usize = 100;
 fn start(role: Role, name: &str) -> NetHandle {
     NetHandle::start(NetConfig {
         role,
+        reserved_guest: None,
         relay: RelayChoice::Disabled,
         bind: Some("127.0.0.1:0".parse().unwrap()),
         secret_key: None,
@@ -83,6 +84,42 @@ fn exchange(host: &NetHandle, guest: &NetHandle, tag: &str, n: usize, log: &mut 
     let want_host: Vec<String> = (0..n).map(|i| format!("{tag}-g{i}")).collect();
     assert_eq!(at_guest, want_guest, "gość: zła treść lub kolejność");
     assert_eq!(at_host, want_host, "host: zła treść lub kolejność");
+}
+
+#[test]
+fn reserved_host_rejects_an_earlier_connection_from_another_guest() {
+    let key = [47; 32];
+    let guest_id = iroh::SecretKey::from_bytes(&key).public();
+    let start_role = |role, secret_key, reserved_guest, name| {
+        NetHandle::start(NetConfig {
+            role,
+            reserved_guest,
+            relay: RelayChoice::Disabled,
+            bind: Some("127.0.0.1:0".parse().unwrap()),
+            secret_key,
+            hello: Hello::bare(name),
+        })
+        .unwrap()
+    };
+    let host = start_role(Role::Host, None, Some(guest_id), "host");
+    let mut log = vec![];
+    let ticket = wait_for(&host, "host", &mut log, |ev| match ev {
+        NetEvent::Listening { ticket } => Some(ticket.clone()),
+        _ => None,
+    });
+    let other = start(Role::Join(ticket.clone()), "other");
+    let deadline = Instant::now() + STEP_TIMEOUT;
+    loop {
+        assert!(Instant::now() < deadline, "guest did not receive a refusal");
+        match other.recv_timeout(Duration::from_millis(100)) {
+            Some(NetEvent::Connected { .. }) => panic!("seat taken by a different guest"),
+            Some(NetEvent::Fatal(_)) => break,
+            _ => {}
+        }
+    }
+    let guest = start_role(Role::Join(ticket), Some(key), None, "matched");
+    assert_eq!(wait_for(&guest, "matched", &mut log, connected), "host");
+    assert_eq!(wait_for(&host, "host", &mut log, connected), "matched");
 }
 
 #[test]

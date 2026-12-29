@@ -74,6 +74,22 @@ pub fn import_window(
                 .color(th.col.text_muted),
         );
         ui.add_space(th.sp.sm);
+        if game.solo.is_some() && !placed {
+            use crate::game::solo::Squadron;
+            ui.horizontal(|ui| {
+                w::caption(ui, "Practice squads");
+                for squad in [Squadron::Rebels, Squadron::Empire] {
+                    if ui
+                        .add(button(Kind::Secondary, squad.label()).small())
+                        .clicked()
+                    {
+                        st.text = squad.xws().into();
+                        st.set = None;
+                    }
+                }
+            });
+            ui.add_space(th.sp.sm);
+        }
         egui::ScrollArea::vertical()
             .id_salt("ui2_import_text")
             .max_height(110.0)

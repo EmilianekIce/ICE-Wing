@@ -1,10 +1,12 @@
-//! Independent, read-only director window. This process has no GamePlugin,
-//! network session, player inputs or private overlays.
+//! Independent, read-only director window. A viewer has no GamePlugin,
+//! player session, gameplay inputs or private overlays.
 mod bridge;
+mod link;
 mod overlay;
 mod public;
 mod roster;
 pub use bridge::{WindowFeed, publish};
+pub(crate) use link::{Sharing, broadcast};
 
 use std::collections::VecDeque;
 use std::io;
@@ -112,6 +114,9 @@ struct InputPipe;
 #[derive(Resource, Default)]
 struct Director {
     clock: Option<MatchClock>,
+    /// A shared link has no timeline. Keep only the next public frame and
+    /// the one currently on screen, needed to animate their transition.
+    live_only: bool,
     history: VecDeque<Arc<Packet>>,
     cursor: usize,
     // Set on any discontinuity. Never fly through an unseen position on seek.
@@ -130,9 +135,45 @@ struct Director {
     speed: f32,
     focus_frame: bool,
 }
+const MAX_RECENT: usize = 24;
+
+fn roster_cue(frame: &Frame) -> Option<public::Cue> {
+    let mut cue = frame
+        .cue
+        .as_ref()
+        .filter(|c| {
+            c.actor.is_some()
+                && matches!(
+                    c.kind,
+                    public::Kind::Move
+                        | public::Kind::Action
+                        | public::Kind::Attack
+                        | public::Kind::Ability
+                        | public::Kind::Damage
+                )
+        })?
+        .clone();
+    if frame.state.round > 0 {
+        cue.title = format!("R{}  ·  {}", frame.state.round, cue.title);
+    }
+    Some(cue)
+}
+
 impl Director {
     fn push(&mut self, p: Packet) {
-        if !self.replay && self.history.len() >= MAX_HISTORY {
+        if self.live_only {
+            // Replacing an unshown frame skips a transition. Cut to the new
+            // table instead of animating a move from the wrong position.
+            if let Some(last) = self.history.pop_back()
+                && !self.shown.as_ref().is_some_and(|s| Arc::ptr_eq(s, &last))
+            {
+                self.focus_frame = true;
+            }
+            if let Some(cue) = roster_cue(&p.frame) {
+                self.recent.insert(0, cue);
+                self.recent.truncate(MAX_RECENT);
+            }
+        } else if !self.replay && self.history.len() >= MAX_HISTORY {
             self.history.pop_front();
             self.cursor = self.cursor.saturating_sub(1);
         }
@@ -145,6 +186,9 @@ impl Director {
         self.history.len().saturating_sub(1)
     }
     fn seek(&mut self, index: usize) {
+        if self.live_only {
+            return;
+        }
         self.cursor = index.min(self.last());
         self.paused = true;
         self.catching_up = false;
@@ -205,23 +249,24 @@ impl Director {
             return;
         }
         let f = &packet.frame;
-        let forward = !self.focus_frame
-            && self.cursor > 0
-            && self.shown.as_ref().is_some_and(|prev| {
-                self.history
-                    .get(self.cursor - 1)
-                    .is_some_and(|p| Arc::ptr_eq(prev, p))
-            });
-        if forward {
+        let previous = self.shown.as_ref().filter(|prev| {
+            !self.focus_frame
+                && (self.live_only
+                    || (self.cursor > 0 && Arc::ptr_eq(prev, &self.history[self.cursor - 1])))
+        });
+        if let Some(previous) = previous {
             game.anims.extend(packet.anims.iter().cloned());
             game.shots.extend(packet.shots.iter().cloned());
             game.destroyed.extend_from_slice(&packet.destroyed);
             if f.cue.as_ref().is_some_and(|c| c.kind == public::Kind::Undo) {
                 game.device_fx.push(DeviceFx::Clear);
             }
-            let previous = &self.history[self.cursor - 1].frame;
-            game.device_fx
-                .extend(packet.devices.iter().filter_map(|fx| fx.event(previous, f)));
+            game.device_fx.extend(
+                packet
+                    .devices
+                    .iter()
+                    .filter_map(|fx| fx.event(&previous.frame, f)),
+            );
         } else {
             cut.0 = true;
             game.anims.clear();
@@ -229,7 +274,7 @@ impl Director {
             game.destroyed.clear();
             game.device_fx.clear();
         }
-        if !forward || f.cue.is_some() {
+        if previous.is_none() || f.cue.is_some() {
             self.previous = self
                 .history
                 .range(..=self.cursor)
@@ -261,31 +306,15 @@ impl Director {
                 lens.reset();
             }
         }
-        self.recent = self
-            .history
-            .range(..=self.cursor)
-            .rev()
-            .filter_map(|p| p.frame.cue.as_ref().map(|c| (p.frame.state.round, c)))
-            .filter(|(_, c)| {
-                c.actor.is_some()
-                    && matches!(
-                        c.kind,
-                        public::Kind::Move
-                            | public::Kind::Action
-                            | public::Kind::Attack
-                            | public::Kind::Ability
-                            | public::Kind::Damage
-                    )
-            })
-            .take(24)
-            .map(|(round, c)| {
-                let mut c = c.clone();
-                if round > 0 {
-                    c.title = format!("R{round}  ·  {}", c.title);
-                }
-                c
-            })
-            .collect();
+        if !self.live_only {
+            self.recent = self
+                .history
+                .range(..=self.cursor)
+                .rev()
+                .filter_map(|p| roster_cue(&p.frame))
+                .take(MAX_RECENT)
+                .collect();
+        }
         self.focus_frame = false;
         game.observer = Some(packet.clone());
         self.shown = Some(packet);
@@ -379,29 +408,6 @@ fn archive(path: &std::path::Path, viewer: &mut Director, args: &Args) -> io::Re
 
 fn controls(keys: Res<ButtonInput<KeyCode>>, mut d: ResMut<Director>, mut lens: ResMut<Lens>) {
     let press = |key| keys.just_pressed(key);
-    let pos = d.cursor;
-    if press(KeyCode::Space) {
-        if d.paused {
-            d.play();
-        } else {
-            d.seek(pos);
-        }
-    }
-    if press(KeyCode::ArrowLeft) {
-        d.seek(pos.saturating_sub(1));
-    }
-    if press(KeyCode::ArrowRight) {
-        d.seek(pos + 1);
-    }
-    if press(KeyCode::Home) {
-        d.seek(0);
-    }
-    if press(KeyCode::End) {
-        d.live();
-    }
-    if press(KeyCode::KeyR) {
-        d.recent();
-    }
     if press(KeyCode::KeyF) {
         lens.flipped = !lens.flipped;
     }
@@ -432,6 +438,32 @@ fn controls(keys: Res<ButtonInput<KeyCode>>, mut d: ResMut<Director>, mut lens: 
     if press(KeyCode::Minus) || press(KeyCode::NumpadSubtract) {
         lens.zoom = (lens.zoom - 0.35).max(1.);
     }
+    if d.live_only {
+        return;
+    }
+    let pos = d.cursor;
+    if press(KeyCode::Space) {
+        if d.paused {
+            d.play();
+        } else {
+            d.seek(pos);
+        }
+    }
+    if press(KeyCode::ArrowLeft) {
+        d.seek(pos.saturating_sub(1));
+    }
+    if press(KeyCode::ArrowRight) {
+        d.seek(pos + 1);
+    }
+    if press(KeyCode::Home) {
+        d.seek(0);
+    }
+    if press(KeyCode::End) {
+        d.live();
+    }
+    if press(KeyCode::KeyR) {
+        d.recent();
+    }
     if press(KeyCode::Digit1) {
         d.speed = 0.5;
     }
@@ -445,13 +477,14 @@ fn controls(keys: Res<ButtonInput<KeyCode>>, mut d: ResMut<Director>, mut lens: 
 
 fn ingest(
     pipe: Option<Res<InputPipe>>,
+    stream: Option<ResMut<link::Stream>>,
     mut viewer: ResMut<Director>,
     mut settings: ResMut<crate::data_update::AppSettings>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let Some(_pipe) = pipe else {
+    if pipe.is_none() && stream.is_none() {
         return;
-    };
+    }
     // Keep confirmed maneuvers and their immediate follow-up actions legible
     // without delaying a pause, step or manual jump to the live feed.
     if !viewer.paused
@@ -470,6 +503,28 @@ fn ingest(
     {
         return;
     }
+    if let Some(mut stream) = stream {
+        if let Err(error) = stream.receive(&mut viewer, &mut settings) {
+            let message = if error.kind() == io::ErrorKind::InvalidInput {
+                "Invalid observer link. Ask a player to copy a new one from the game menu."
+            } else if viewer.shown.is_some() {
+                "The live feed has ended. If the players are still sharing, try again."
+            } else {
+                "This live feed is unavailable. Try again or ask a player for a new observer link."
+            };
+            #[cfg(target_arch = "wasm32")]
+            bridge::observer_error(message);
+            #[cfg(not(target_arch = "wasm32"))]
+            eprintln!("{message}");
+            exit.write(if viewer.shown.is_some() {
+                AppExit::Success
+            } else {
+                AppExit::error()
+            });
+        }
+        return;
+    }
+    let Some(_pipe) = pipe else { return };
     #[cfg(not(target_arch = "wasm32"))]
     let rx = _pipe.0.lock().unwrap();
     #[cfg(not(target_arch = "wasm32"))]
@@ -536,7 +591,10 @@ pub fn run(mut app: App, args: &Args, pack_dir: Option<PathBuf>, profile: Profil
         speed: 1.,
         ..default()
     };
-    if let Some(file) = args.observe_save.as_ref() {
+    if let Some(token) = &args.watch_token {
+        viewer.live_only = true;
+        app.insert_resource(link::Stream::Pending(token.clone()));
+    } else if let Some(file) = args.observe_save.as_ref() {
         if let Err(e) = archive(file, &mut viewer, args) {
             #[cfg(not(target_arch = "wasm32"))]
             eprintln!("Observer: {e}");
@@ -614,6 +672,7 @@ pub fn run(mut app: App, args: &Args, pack_dir: Option<PathBuf>, profile: Profil
         bevy::diagnostic::FrameTimeDiagnosticsPlugin::default(),
         crate::media::MediaPlugin,
         crate::table::ObserverTablePlugin,
+        crate::tokens_ui::TokenDiscsPlugin,
     ))
     .init_resource::<Game>()
     .insert_resource(SymbolFont::from_pack(&pack))
@@ -714,6 +773,91 @@ mod tests {
         assert!(d.catching_up);
         d.next(2.);
         assert_eq!(d.cursor, 1);
+    }
+
+    fn test_lens() -> Lens {
+        Lens {
+            rect: overlay::bounds(1280., 720., false),
+            focus: None,
+            flipped: false,
+            zoom: 1.,
+        }
+    }
+
+    #[test]
+    fn shared_link_keeps_cue_text_and_releases_old_frames_after_animation() {
+        let mut d = Director {
+            live_only: true,
+            ..default()
+        };
+        let mut lens = test_lens();
+        let mut game = Game::default();
+        let mut cut = crate::table::ObserverCut(false);
+        d.push(packet(1));
+        d.present(&mut game, &mut lens, &mut cut);
+        let first = Arc::downgrade(d.shown.as_ref().unwrap());
+        assert!(cut.0);
+        cut.0 = false;
+        for round in 2..=30 {
+            let mut p = packet(round);
+            p.frame.cue = Some(public::Cue {
+                kind: public::Kind::Action,
+                actor: Some(1),
+                target: None,
+                title: "Focus".into(),
+                detail: String::new(),
+                maneuver: None,
+                difficulty: None,
+                action: None,
+            });
+            d.push(p);
+            d.present(&mut game, &mut lens, &mut cut);
+            assert!(!cut.0);
+        }
+        assert!(first.upgrade().is_none());
+        assert_eq!(d.history.len(), 1);
+        assert_eq!(d.recent.len(), MAX_RECENT);
+        assert_eq!(d.recent[0].title, "R30  ·  Focus");
+        d.seek(0);
+        assert!(!d.paused);
+        d.push(packet(31));
+        d.push(packet(32));
+        d.present(&mut game, &mut lens, &mut cut);
+        assert!(cut.0);
+        assert_eq!(d.shown.unwrap().frame.state.round, 32);
+    }
+
+    #[test]
+    fn shared_link_ignores_playback_keys_but_accepts_camera_controls() {
+        let mut app = App::new();
+        let mut keys = ButtonInput::default();
+        for key in [
+            KeyCode::Space,
+            KeyCode::ArrowLeft,
+            KeyCode::ArrowRight,
+            KeyCode::Home,
+            KeyCode::End,
+            KeyCode::KeyR,
+            KeyCode::Digit3,
+            KeyCode::KeyF,
+            KeyCode::Tab,
+        ] {
+            keys.press(key);
+        }
+        app.insert_resource(keys)
+            .insert_resource(test_lens())
+            .insert_resource(Director {
+                live_only: true,
+                speed: 1.,
+                ..default()
+            })
+            .add_systems(Update, controls);
+        app.update();
+        let d = app.world().resource::<Director>();
+        assert!(d.controls);
+        assert!(app.world().resource::<Lens>().flipped);
+        assert!(!d.paused && !d.catching_up && !d.focus_frame);
+        assert_eq!(d.speed, 1.);
     }
 
     #[test]

@@ -19,6 +19,7 @@ self-update = []
 bevy = { workspace = true, features = ["jpeg"] }
 zip = { workspace = true, optional = true }
 icewing-core = { path = "../icewing-core" }
+icewing-ai = { path = "../icewing-ai" }
 icewing-data = { path = "../icewing-data" }
 icewing-net = { path = "../icewing-net" }
 icewing-update = { path = "../icewing-update" }

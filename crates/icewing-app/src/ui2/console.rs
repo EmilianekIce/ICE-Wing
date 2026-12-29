@@ -270,6 +270,8 @@ pub struct ConsoleState {
     pub picked: Option<(ObjectId, Maneuver)>,
     pub detail: Option<(ObjectId, Detail)>,
     pub(super) action_menu: Option<std::sync::Arc<super::action_bar::ActionMenu>>,
+    /// Zadeklarowana akcja scenariusza czeka na wybór celu, niezależnie od zakładki.
+    pub(super) scenario: Option<(icewing_core::state::GameId, u16, ObjectId)>,
     /// Polecenia konsoli z tej klatki (tarcza, atak, anulowanie).
     pub keys: Vec<UiCmd>,
     pub(crate) ability: super::ability::Picking,
@@ -525,6 +527,24 @@ pub fn with_ctx<R>(world: &mut World, f: impl FnOnce(&mut Ctx) -> R) -> Option<R
 
 pub struct ConsolePlugin;
 
+// Egui uwzględnia warstwę modalną od następnej klatki. W klatce deklaracji
+// i pierwszego pomiaru odrzucamy też ewentualne kliknięcie w panel pod spodem.
+// Po wskazaniu celu scenario_choice od razu zdejmuje tę blokadę.
+fn guard_scenario(cs: Res<ConsoleState>, mut inbox: ResMut<GameInbox>) {
+    if cs.scenario.is_some() {
+        inbox.0.retain(|cmd| match cmd {
+            GameCmd::Propose(a) => matches!(a, Action::Chat { .. }),
+            GameCmd::Roll(_)
+            | GameCmd::RollTo(..)
+            | GameCmd::Reveal(_)
+            | GameCmd::CommitDial(..)
+            | GameCmd::CommitCondition(_)
+            | GameCmd::PlaceTestShip(_) => false,
+            _ => true,
+        });
+    }
+}
+
 impl Plugin for ConsolePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<super::combat::Selection>()
@@ -534,7 +554,7 @@ impl Plugin for ConsolePlugin {
             .init_resource::<ConsoleTakeovers>()
             .add_systems(
                 bevy_egui::EguiPrimaryContextPass,
-                console_ui.in_set(UiPanels),
+                (console_ui.in_set(UiPanels), guard_scenario.after(UiPanels)),
             );
         // Sekcje wbudowane: tarcza i przycisk główny, pasek akcji z ruchami, atak, `More`.
         app.add_console_section(Section {
@@ -627,6 +647,7 @@ pub fn console_ui(world: &mut World) {
         selection.dice.clone()
     });
     let Some(sc) = with_ctx(world, |cx| {
+        super::action_bar::scenario_choice(&ctx, cx);
         super::ability::show(&ctx, cx, &dice, layout.center);
         target_overlap(&ctx, cx);
         let selection = prepare(cx, selected, pending_select);
@@ -993,12 +1014,14 @@ pub fn stats(ship: &StateShip) -> Stats {
 
 /// Żetony statku do pokazania symbolami: symbol, liczba, nazwa.
 pub fn token_syms(id: ObjectId, st: &GameState, names: &t::PlayerNames) -> Vec<(Sym, u16, String)> {
-    crate::tokens_ui::chips(st, id)
+    let tokens = crate::tokens_ui::chips(st, id).into_iter().map(|chip| {
+        let sym = chip.token.as_ref().map_or(Sym::TokenLocked, Sym::token);
+        (sym, chip.count, chip.tip(names, st, id))
+    });
+    crate::tokens_ui::mission_marker(st, id)
         .into_iter()
-        .map(|chip| {
-            let sym = chip.token.as_ref().map_or(Sym::TokenLocked, Sym::token);
-            (sym, chip.count, chip.tip(names, st, id))
-        })
+        .map(|(sym, label)| (sym, 1, label))
+        .chain(tokens)
         .collect()
 }
 
@@ -1169,7 +1192,7 @@ pub fn token_glyph(ui: &mut Ui, sym: Sym, n: u16, name: &str, side: f32) -> egui
     token_icon(ui, sym, n, side).on_hover_text(name)
 }
 
-fn token_icon(ui: &mut Ui, sym: Sym, n: u16, side: f32) -> egui::Response {
+pub(super) fn token_icon(ui: &mut Ui, sym: Sym, n: u16, side: f32) -> egui::Response {
     let th = theme::of(ui);
     let count = (n > 1).then(|| {
         ui.painter()
@@ -1188,6 +1211,36 @@ fn token_icon(ui: &mut Ui, sym: Sym, n: u16, side: f32) -> egui::Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scenario_choice_blocks_commands_from_the_panels_behind_it() {
+        let mut app = App::new();
+        app.insert_resource(ConsoleState {
+            scenario: Some((icewing_core::GameId([2; 16]), 2, 1)),
+            ..Default::default()
+        })
+        .insert_resource(GameInbox(vec![
+            GameCmd::Propose(Action::SkipAction { ship: 1 }),
+            GameCmd::Propose(Action::Undo),
+            GameCmd::Propose(Action::Chat { text: "ok".into() }),
+        ]))
+        .add_systems(Update, guard_scenario);
+        app.update();
+        assert!(matches!(
+            app.world().resource::<GameInbox>().0.as_slice(),
+            [GameCmd::Propose(Action::Chat { .. })]
+        ));
+        app.world_mut().resource_mut::<ConsoleState>().scenario = None;
+        app.world_mut()
+            .resource_mut::<GameInbox>()
+            .0
+            .push(GameCmd::Propose(Action::Scramble {
+                ship: 1,
+                satellite: 0,
+            }));
+        app.update();
+        assert_eq!(app.world().resource::<GameInbox>().0.len(), 2);
+    }
 
     #[test]
     fn bombs_are_picked_only_for_locks_and_clicks_reach_covered_tokens() {

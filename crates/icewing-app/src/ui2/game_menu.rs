@@ -22,8 +22,9 @@ use super::widgets::{self as w, Kind, button};
 use crate::camera::OrbitCamera;
 use crate::coords::bevy_to_core_mm;
 use crate::data_update::AppSettings;
-use crate::game::{Game, GameCmd, GameInbox, GameSet};
+use crate::game::{Game, GameCmd, GameInbox, GameSet, NetSettings};
 use crate::measure::{Measure, Tool};
+use crate::observer::Sharing;
 use crate::pack::Pack;
 use crate::profile::hex;
 use crate::squad_ui::ImportState;
@@ -45,6 +46,8 @@ impl Plugin for GameMenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Overlays>()
             .init_resource::<crate::observer::WindowFeed>()
+            .init_resource::<Sharing>()
+            .add_systems(Update, crate::observer::broadcast.after(GameSet))
             .add_systems(Update, crate::observer::publish.after(GameSet))
             .init_resource::<super::start::StartUi>()
             .add_systems(
@@ -341,6 +344,8 @@ fn link_color(th: &Theme, l: LinkState) -> egui::Color32 {
 pub fn game_menu(
     mut contexts: EguiContexts,
     game: Res<Game>,
+    net: Res<NetSettings>,
+    mut sharing: ResMut<Sharing>,
     layout: Res<Layout>,
     mut overlays: ResMut<Overlays>,
     mut inbox: ResMut<GameInbox>,
@@ -431,7 +436,16 @@ pub fn game_menu(
                                     overlays.copied_until = now + COPIED_SECS;
                                 }
                             }
-                            if item(ui, "Observer  ·  OBS", None, false).clicked() {
+                            if game.solo.is_none()
+                                && item(
+                                    ui,
+                                    "Share observer link",
+                                    sharing.link().map(|_| "Live"),
+                                    false,
+                                )
+                                .clicked()
+                            {
+                                sharing.start(&game, &net.relay);
                                 overlays.watch = true;
                                 overlays.menu = false;
                             }
@@ -462,7 +476,7 @@ pub fn game_menu(
                             ui.add_space(th.sp.xs);
                             let online = !game.user_offline;
                             let label = if online { t::GO_OFFLINE } else { t::GO_ONLINE };
-                            if item(ui, label, None, false).clicked() {
+                            if game.solo.is_none() && item(ui, label, None, false).clicked() {
                                 out.push(GameCmd::SetOnline(!online));
                             }
                             if overlays.leave_confirm {
@@ -672,15 +686,14 @@ pub fn snapshot_modal(
 fn watch_window(
     mut contexts: EguiContexts,
     game: Res<Game>,
-    pack: Res<Pack>,
+    net: Res<NetSettings>,
     mut overlays: ResMut<Overlays>,
-    mut feed: ResMut<crate::observer::WindowFeed>,
+    mut sharing: ResMut<Sharing>,
+    mut copied_until: Local<f64>,
 ) -> Result {
-    let Some(s) = game.session.as_ref() else {
+    if game.session.is_none() || game.solo.is_some() || !overlays.watch {
+        *copied_until = 0.;
         overlays.watch = false;
-        return Ok(());
-    };
-    if !overlays.watch {
         return Ok(());
     }
     let ctx = contexts.ctx_mut()?.clone();
@@ -688,40 +701,71 @@ fn watch_window(
         return Ok(());
     }
     let th = theme::get();
-    let bounds = ctx.content_rect().size();
-    let height = (bounds.y - 94.).max(90.);
-    let width = (bounds.x - 56.).clamp(190., 416.);
-    egui::Window::new("Observer  ·  OBS")
-        .id(Id::new("obs_window"))
-        .collapsible(false).resizable(false)
-        .default_pos(ctx.content_rect().center()-vec2(width/2.,height.min(350.)/2.))
-        .order(egui::Order::Foreground)
-        .open(&mut overlays.watch)
-        .show(&ctx, |ui| {
-            ui.set_width(width);
-            egui::ScrollArea::vertical().max_height(height).min_scrolled_height(height).auto_shrink([false,true]).show(ui,|ui|{
-                ui.spacing_mut().item_spacing.y = th.sp.sm;
-                ui.label("A separate, read-only view of the public table.");
-                w::muted(ui, "Hidden dials, private cards, chat and player controls stay out of the broadcast.");
-                w::divider_h(ui);
-                if feed.active() {
-                    ui.colored_label(th.col.success,"Observer window open");
-                    if ui.add(button(Kind::Secondary,"Close observer")).clicked(){feed.stop();}
-                } else {
-                    ui.horizontal_wrapped(|ui|{
-                        ui.selectable_value(&mut feed.full_hd,true,"1920 × 1080");
-                        ui.selectable_value(&mut feed.full_hd,false,"1280 × 720");
-                    });
-                    if ui.add(button(Kind::Primary,"Open observer window")).clicked(){
-                        feed.open(s,&game.names,&pack);
-                    }
-                }
-                if let Some(error)=&feed.error {ui.colored_label(th.col.danger,error);}
-                w::caption(ui,"OBS Studio");
-                ui.label("Add Window Capture and choose ICE-Wing Observer. Match the exact window title. Turn off cursor capture.");
-                w::muted(ui,"In the observer, press Tab for controls. Click a pilot to follow the ship. Space pauses playback and End returns to live.");
+    let id = Id::new("obs_window");
+    let mut close = false;
+    let response = modal(id, None).show(&ctx, |ui| {
+        ui.set_width((ctx.content_rect().width() - 64.).clamp(210., 446.));
+        ui.spacing_mut().item_spacing.y = th.sp.sm;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Share observer link").font(th.heading()).color(th.col.text));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                close = w::icon_button(ui, w::Glyph::Close, t::CLOSE).clicked();
             });
         });
+        let height = (ctx.content_rect().height() - 135.).max(90.);
+        egui::ScrollArea::vertical()
+            .max_height(height)
+            .min_scrolled_height(height)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.label("Anyone with the link can watch live in a browser without taking a player seat.");
+                w::muted(ui, "Viewers can’t see hidden dials, private choices or chat. They can’t rewind or save the match.");
+                w::divider_h(ui);
+                if let Some(mut link) = sharing.link() {
+                    ui.add(egui::TextEdit::singleline(&mut link)
+                        .font(th.small()).desired_width(f32::INFINITY).margin(vec2(8., 6.)));
+                    let now = ui.input(|i| i.time);
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.add(button(Kind::Primary, "Copy observer link")).clicked() {
+                            ui.ctx().copy_text(link.to_owned());
+                            *copied_until = now + COPIED_SECS;
+                        }
+                        if now < *copied_until {
+                            ui.colored_label(th.col.success, "Copied");
+                        }
+                    });
+                    w::muted(ui, "Closing this panel keeps your link active. Going offline or leaving the game ends it.");
+                } else if sharing.active() {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Creating a live link…");
+                    });
+                } else if let Some(error) = sharing.error {
+                    ui.colored_label(th.col.warning, error);
+                }
+                ui.horizontal_wrapped(|ui| {
+                    if sharing.active() {
+                        let label = if sharing.link().is_some() { "Stop sharing" } else { "Cancel" };
+                        if ui.add(button(Kind::Danger, label)).clicked() {
+                            sharing.stop();
+                            close = true;
+                        }
+                    } else if matches!(net.relay, icewing_net::RelayChoice::Default)
+                        && !game.user_offline
+                        && ui.add(button(Kind::Primary, "Create link")).clicked()
+                    {
+                        sharing.start(&game, &net.relay);
+                    }
+                    if ui.add(button(Kind::Secondary, t::CLOSE)).clicked() {
+                        close = true;
+                    }
+                });
+            });
+    });
+    raise(&ctx, id);
+    if close || response.backdrop_response.clicked() {
+        overlays.watch = false;
+    }
     Ok(())
 }
 

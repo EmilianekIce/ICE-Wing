@@ -20,6 +20,7 @@ use bevy_egui::egui::{
 use icewing_core::{
     geometry::ObjectId,
     rules,
+    signal::CardSlot,
     state::{Counter, PlayerId, Ship},
 };
 use std::sync::Arc;
@@ -457,6 +458,9 @@ fn token_counts(row: &Row<'_>) -> Vec<(Sym, u16)> {
     if crits > 0 {
         groups.insert(Sym::TokenCrit, crits);
     }
+    if let Some((sym, _)) = crate::tokens_ui::mission_marker(&row.frame.state, row.id) {
+        groups.insert(sym, 1);
+    }
     groups.into_iter().collect()
 }
 
@@ -656,7 +660,42 @@ impl Wing {
             let now = row.ship.counter(Counter::UpgradeCharges(at as u8));
             let charged = max > 0 || now > 0;
             let charge_w = if charged { 39. } else { 0. };
-            let show_slot = columns == 1 && line_h >= 23.;
+            let markers = row.ship.card_state.get(&CardSlot::Upgrade(at as u8));
+            // Od zewnętrznej krawędzi do nazwy: żetony, licznik, rząd ładunków.
+            let mut end = x + col_w;
+            if let Some(markers) = markers {
+                let size = line_h.min(20.);
+                if markers.fuses > 0 {
+                    end -= 70.;
+                    self.center(
+                        self.area(end, top, 70., line_h),
+                        &text::fuses(markers.fuses),
+                        text_h,
+                        anim::fade(GOLD, alpha),
+                    );
+                }
+                for (token, &count) in markers.tokens.iter().rev() {
+                    if count > 1 {
+                        end -= 19.;
+                        self.center(
+                            self.area(end, top, 19., line_h),
+                            &count.to_string(),
+                            text_h,
+                            anim::fade(TEXT, alpha),
+                        );
+                    }
+                    end -= size + 2.;
+                    let sym = Sym::token(token);
+                    let icon = self.area(end, top + (line_h - size) * 0.5, size, size);
+                    w::paint_sym(
+                        &self.p,
+                        icon,
+                        sym,
+                        anim::fade(w::token_color(theme::get(), sym), alpha),
+                    );
+                }
+            }
+            let show_slot = columns == 1 && line_h >= 23. && end - x - charge_w >= 300.;
             if show_slot {
                 self.text(
                     self.area(x, top, 136., line_h),
@@ -677,7 +716,7 @@ impl Wing {
             } else {
                 u.card.name.clone()
             };
-            let mut available = col_w - inset - charge_w - 7.;
+            let mut available = end - x - inset - charge_w - 7.;
             let size = line_h.min(20.);
             let total = max.max(now);
             let extra = f32::from(total.saturating_sub(1)) * size;
@@ -711,7 +750,7 @@ impl Wing {
                 let icons = if detailed { total } else { 1 };
                 for j in 0..icons {
                     let pos = self.area(
-                        x + col_w - charge_w - f32::from(icons - 1 - j) * size,
+                        end - charge_w - f32::from(icons - 1 - j) * size,
                         top + (line_h - size) * 0.5,
                         size,
                         size,
@@ -724,7 +763,7 @@ impl Wing {
                     w::paint_unit(&self.p, pos, Unit::Charge, ink);
                 }
                 self.center(
-                    self.area(x + col_w - 20., top, 17., line_h),
+                    self.area(end - 20., top, 17., line_h),
                     &now.to_string(),
                     text_h,
                     c,
@@ -1111,7 +1150,13 @@ pub fn paint(
                     .map(|c| c.upgrades.len())
                     .max()
                     .unwrap_or(0);
-                let layout = Layout::new(wing.height(), group.len(), upgrades);
+                let losses = rules::mission::lost_ships(&frame.state, player).collect::<Vec<_>>();
+                let line = 33.;
+                let layout = Layout::new(
+                    wing.height() - line * losses.len() as f32,
+                    group.len(),
+                    upgrades,
+                );
                 for (i, row) in group.iter().enumerate() {
                     let card = wing.area(0., layout.y(i), wing.width(), layout.height);
                     let sub = Wing {
@@ -1123,7 +1168,7 @@ pub fn paint(
                         clicked = Some(row.id);
                     }
                 }
-                if group.is_empty() {
+                if group.is_empty() && losses.is_empty() {
                     wing.center(
                         wing.area(20., layout.top + 44., wing.width() - 40., 40.),
                         "Waiting for squad",
@@ -1131,8 +1176,26 @@ pub fn paint(
                         MUTED,
                     );
                 }
-                wing.footer(&group, layout.y(group.len()));
-                wing.history(&group, recent, layout.y(group.len()) + 5.);
+                let mut floor = layout.y(group.len());
+                for (_, name, points) in losses {
+                    wing.text(
+                        wing.area(20., floor, wing.width() - 150., line),
+                        name,
+                        18.,
+                        true,
+                        MUTED,
+                    );
+                    wing.text(
+                        wing.area(wing.width() - 120., floor, 104., line),
+                        &format!("Lost · {points} pts"),
+                        16.,
+                        false,
+                        MUTED,
+                    );
+                    floor += line;
+                }
+                wing.footer(&group, floor);
+                wing.history(&group, recent, floor + 5.);
             });
     }
     clicked

@@ -18,7 +18,8 @@ Sprawdzone przez curl, ls-remote i raw.githubusercontent. API GitHuba miało rat
 - Koszty i ograniczenia zweryfikowano z [tabelą punktów XWA](https://www.xwing.life/points)
   [50P 2.2](https://oab7cmlczg0okrdz.public.blob.vercel-storage.com/points/XWA-50P22.pdf).
   Uzupełnienia kart pochodzą z [arkuszy Special Operatives](https://www.xwing.life/content/pnp-special-ops-low-ink.pdf).
-  Pliki do druku służą do kontroli danych poza paczką.
+  Arkusze low ink służą do kontroli danych poza paczką. [Osobna procedura](#grafiki-special-operatives)
+  importuje obrazy z lokalnych arkuszy kolorowych do indeksu mediów.
 - [Karty BTA-NR2-W Resistance Y-Wing](https://www.xwing.life/content/resistance-ywing-loadout.pdf)
   z 26.10.2025, strony 2–3, potwierdzają przedni atak 2, zwrotność 1, kadłub 4 i osłony 5
   u wszystkich dziesięciu pilotów. Konfiguracja jest już wliczona w statek, który ma zdolność
@@ -28,6 +29,28 @@ Sprawdzone przez curl, ls-remote i raw.githubusercontent. API GitHuba miało rat
 - Pliki: po jednym na frakcję (rebelalliance, galacticempire, ...), w X2PO dodatkowo upgrades.
 - Rekord: `{ "<nazwa statku>": { "<xws pilota>": {name, subtitle, limited, cost, slots, keywords, standard/wildspace/epic: "Yes"/"No", loadout (AMG)} } }`. Kluczami statków są nazwy, a nie xws.
 - XWA ma xws z xwing-data2, X2PO z SogeMoge/xwing-data2-legacy (inne id).
+
+## Grafiki Special Operatives
+
+Po zbudowaniu mediów można uzupełnić lokalną paczkę z [arkuszy XWA Special Ops Cards, Standard](https://www.xwing.life/content) z 20 grudnia 2026.
+[Importer](scripts/special_ops/import_cards.py) wymaga Pythona i PyMuPDF 1.24 lub nowszego. Czyta wyłącznie lokalny PDF.
+Wersja kolorowa ma 13 stron i SHA-256 `14d1b6d3ee13c57c6fd1c775cf75dbef69db90bd87a54c6ffe7f374bf3febcca`.
+Inny układ arkuszy wymaga ponownego sprawdzenia kluczy i współrzędnych.
+
+```powershell
+python docs/scripts/special_ops/import_cards.py --pack scratch/tractor/pack --pdf scratch/ops/shuttles/standard.pdf
+```
+
+Wynik to 23 karty pilotów i 19 stron 18 ulepszeń w `media/cards` oraz wpisy w `media/index.json`.
+Obie strony Power Diverted mają klucze z nakładki YASB, `powerdiverted-specialoperatives` i `powerdiverted-specialoperatives-sideb`.
+Maneuver-Assist i Target-Assist ze strony 10 są przedrukami już obecnych kart. Zachowujemy dotychczasowe obrazy.
+Skrypt nie zmienia reguł ani wersji danych. Do wyboru tych pilotów potrzebna jest też nakładka z Special Operatives.
+Pełne `build-media` przebudowuje indeks kart, więc import wykonujemy po nim. Przy `--skip cards`
+[lista wyjątków](../crates/icewing-pack/overrides/card-crops.json) zachowuje pełne kadry ulepszeń.
+
+Do sprawdzenia w trybie Original cards służą [Torra Doza](scripts/ops-racer-card.ron) i [druga strona Power Diverted](scripts/ops-config-card.ron).
+Przy uruchamianiu skryptów wskaż osobny `--data-dir` i tę samą paczkę co przy imporcie.
+Pliki graficzne i arkusze pozostają poza repozytorium. [Pochodzenie materiałów](third-party-assets.md#special-operatives-card-images).
 
 ## eirikmun/x-wing2.0-project-goldenrod (brak LICENSE; package.json: MIT; "open for the whole community")
 - Gałęzie: main (2025-04-07), 2.5 (2026-04-27), 2.0 (2026-05-01). Zip 2.5 ok. 981 MB, main ok. 511 MB, więc pobieramy pliki pojedynczo z raw.

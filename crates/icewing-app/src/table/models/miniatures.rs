@@ -151,6 +151,31 @@ fn freight(k: &mut Kit) {
     k.drum(Vec3::Y * 5.1, 1.4, 0.55, IVORY);
 }
 
+/// Żetony noszone przez statek. Początek w środku krążka, tak jak przy
+/// zwykłych żetonach. Wszystkie detale mieszczą się w jego obrysie.
+pub(crate) fn supply_token() -> Mesh {
+    let mut k = Kit::new();
+    freight(&mut k);
+    k.0.transformed_by(Transform::from_xyz(0., 2.55, 0.).with_scale(vec3(0.85, 0.65, 1.28)))
+}
+
+/// Turkusowy holokron na ciemnym krążku z jasno zaznaczoną krawędzią.
+pub(crate) fn knowledge_token() -> Mesh {
+    let mut k = Kit::new();
+    let glow = vec3(0.035, 0.95, 0.85);
+    k.drum(Vec3::ZERO, 9.5, 1.6, DARK * 0.4);
+    k.ring(Vec3::Y * 0.82, 8.5, 0.76, Quat::IDENTITY, glow);
+    let diamond = Quat::from_rotation_y(std::f32::consts::FRAC_PI_4);
+    for (side, y, color) in [
+        (9.5, 1.1, glow),
+        (6.6, 1.9, DARK),
+        (4., 2.7, vec3(0.82, 1., 1.)),
+    ] {
+        k.block(Vec3::Y * y, vec3(side, 0.85, side), diamond, color);
+    }
+    k.0
+}
+
 fn explosive(k: &mut Kit, kind: DeviceKind) {
     use DeviceKind::*;
     let accent = match kind {

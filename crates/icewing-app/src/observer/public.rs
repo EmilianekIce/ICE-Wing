@@ -144,7 +144,21 @@ fn display_ship(st: &GameState, id: ObjectId, s: &Ship) -> Ship {
         actions: Default::default(),
         ion_maneuver: false,
         damage: vec![],
-        card_state: Default::default(),
+        // Jawne żetony i bezpieczniki. Pomijamy m.in. stany i karty uszkodzeń.
+        card_state: s
+            .card_state
+            .iter()
+            .filter(|(slot, _)| matches!(slot, CardSlot::Pilot | CardSlot::Upgrade(_)))
+            .map(|(&slot, markers)| {
+                (
+                    slot,
+                    icewing_core::state::CardState {
+                        tokens: markers.tokens.clone(),
+                        fuses: markers.fuses,
+                    },
+                )
+            })
+            .collect(),
         conditions: vec![],
         attacks_round: vec![],
     }
@@ -172,7 +186,7 @@ pub fn project(st: &GameState, names: &PlayerNames) -> Frame {
     state.phase = st.phase;
     state.round = st.round;
     state.first_player = st.first_player;
-    state.mission = st.mission.public_board();
+    state.mission = st.mission.public_board(|id| st.squad_ship(id).is_some());
     for (out, player) in state.players.iter_mut().zip(&st.players) {
         out.score = player.score;
     }
@@ -742,6 +756,11 @@ mod tests {
         s.flipped.insert(0);
         s.counters.insert(Counter::Hull, 3);
         s.tokens.insert(Token::Focus, 1);
+        s.card_state
+            .entry(CardSlot::Upgrade(0))
+            .or_default()
+            .tokens
+            .insert(Token::Calculate, 2);
         let original = project(&st, &names);
         assert!(original.state.ships.is_empty());
         assert_eq!(original.roster[&1].pose, Pose::default());
@@ -777,6 +796,10 @@ mod tests {
             },
         );
         let s = different.ships.get_mut(&1).unwrap();
+        s.card_state
+            .entry(CardSlot::Condition(2))
+            .or_default()
+            .fuses = 1;
         s.pose = Pose::new(124_000, 222_000, 77_000);
         s.turret = TurretFacing::Left;
         s.conditions.push(ShipCondition {
@@ -815,6 +838,11 @@ mod tests {
         assert!(rules::has_turret(shown) && shown.flipped.contains(&0));
         assert_eq!(shown.counter(Counter::Hull), 3);
         assert_eq!(shown.token_count(Token::Focus), 1);
+        assert_eq!(shown.card_state.len(), 1);
+        assert_eq!(
+            shown.card_state[&CardSlot::Upgrade(0)].tokens[&Token::Calculate],
+            2
+        );
         assert!(shown.conditions.is_empty() && shown.damage.is_empty());
         assert_eq!(shown, &table.roster[&1]);
         assert!(!format!("{table:?}").contains(PRIVATE));

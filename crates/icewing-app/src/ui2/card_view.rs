@@ -12,10 +12,10 @@ use bevy_egui::egui::{
     self, Color32, Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2, vec2,
 };
 use icewing_core::squad::{ShipCard, UpgradeCard};
-use icewing_core::state::GameState;
+use icewing_core::state::{CardState, Counter, GameState, Token};
 use icewing_data::CardCrop;
 
-use super::icons::UiImages;
+use super::icons::{Sym, UiImages};
 use super::theme::{self, Theme};
 use super::widgets::{self as w, Crop};
 use crate::abilities_ui::AbilityButton;
@@ -77,8 +77,8 @@ pub enum CropMode {
 
 /// Karty pilotów w innym układzie niż klasyczny (ilustracja w górnej połowie, statystyki
 /// z boku): całe także w doku (P-D6, wyjątki z arkusza kontrolnego P.4: 10 kart `-wartime`
-/// i 8 kart `-legendsandrelics`). Po końcówce klucza obrazu.
-const PILOT_FULL_SUFFIXES: [&str; 2] = ["-wartime", "-legendsandrelics"];
+/// i 8 kart `-legendsandrelics`). Special Operatives mają nazwę nad ilustracją.
+const PILOT_FULL_SUFFIXES: [&str; 3] = ["-wartime", "-legendsandrelics", "-specialoperatives"];
 
 /// Przycięcie karty pilota: pionowa bez ilustracji, wyjątki z [`PILOT_FULL_SUFFIXES`] całe.
 pub fn pilot_crop(xws: &str) -> Crop {
@@ -240,17 +240,53 @@ pub fn is_wide(cx: &CardCx, key: CardKey, mode: CropMode) -> bool {
 /// Jedna karta o szerokości `width`. Odpowiedź reaguje na klik i najechanie; `Alt` + klik
 /// zapisuje wskazanie (wtedy `clicked()` wołający ma pominąć, patrz [`pointed`]).
 pub fn card_view(ui: &mut Ui, cx: &CardCx, key: CardKey, width: f32, mode: CropMode) -> Response {
-    draw_card(ui, cx, key, width, mode, &mut ChargeSpace::default())
+    draw_card(ui, cx, key, width, mode, &mut CardResources::default())
 }
 
-/// Miejsce na niezależny przycisk ładunków. Rejestrowany po obszarze karty, tak jak obrót.
+pub(super) const MARKER_SIZE: f32 = 22.;
+
+/// Stan konkretnej karty i obszary ikon. Dok rejestruje je nad klikalną kartą
+/// dopiero po narysowaniu jej tła, tekstu i grafiki.
 #[derive(Default)]
-pub(super) struct ChargeSpace {
-    pub total: i32,
-    pub available: i32,
-    pub rect: Option<egui::Rect>,
+pub(super) struct CardResources<'a> {
+    pub charges: Option<(Counter, u16, u16)>,
+    pub markers: Option<&'a CardState>,
+    pub charge_rect: Option<egui::Rect>,
+    /// Brak rodzaju żetonu oznacza bezpieczniki IG-11.
+    pub marker_rects: Vec<(egui::Rect, Option<Token>)>,
 }
-impl ChargeSpace {
+impl CardResources<'_> {
+    fn pips(&mut self, ui: &mut Ui) {
+        if let Some((_, n, max)) = self.charges {
+            self.charge_rect =
+                Some(w::unit_pips(ui, w::Unit::Charge, i32::from(max.max(n)), i32::from(n)).rect);
+        }
+    }
+
+    pub(super) fn icons(&mut self, ui: &mut Ui) {
+        let Some(state) = self.markers else {
+            self.pips(ui);
+            return;
+        };
+        let th = theme::of(ui);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = MARKER_SIZE;
+            ui.spacing_mut().item_spacing = vec2(th.size.unit_group_gap, th.sp.xs);
+            self.pips(ui);
+            for (&token, &count) in &state.tokens {
+                let sym = Sym::token(&token);
+                let icon = super::console::token_icon(ui, sym, count, MARKER_SIZE);
+                self.marker_rects.push((icon.rect, Some(token)));
+            }
+            if state.fuses > 0 {
+                let label = RichText::new(t::fuses(state.fuses))
+                    .font(th.body_strong())
+                    .color(th.col.orange_token);
+                self.marker_rects.push((ui.label(label).rect, None));
+            }
+        });
+    }
+
     fn title(&mut self, ui: &mut Ui, title: RichText, dual: bool) {
         if dual {
             ui.scope(|ui| {
@@ -260,9 +296,7 @@ impl ChargeSpace {
         } else {
             ui.add(egui::Label::new(title).wrap());
         }
-        if self.total > 0 {
-            self.rect = Some(w::unit_pips(ui, w::Unit::Charge, self.total, self.available).rect);
-        }
+        self.icons(ui);
     }
 }
 
@@ -296,7 +330,7 @@ pub(super) fn draw_card(
     key: CardKey,
     width: f32,
     mode: CropMode,
-    charge: &mut ChargeSpace,
+    resources: &mut CardResources<'_>,
 ) -> Response {
     let mut resp = match tex_of(cx, key, mode) {
         Tex::Ready(tex, crop) => w::card_image(ui, tex, width, crop),
@@ -307,16 +341,17 @@ pub(super) fn draw_card(
             });
             ui.interact(r.rect, ui.id().with(("card_wait", key)), Sense::click())
         }
-        Tex::None => text_card(ui, cx, key, width, charge),
+        Tex::None => text_card(ui, cx, key, width, resources),
     };
-    if charge.total > 0
-        && charge.rect.is_none()
+    if (resources.charges.is_some() || resources.markers.is_some())
+        && resources.charge_rect.is_none()
+        && resources.marker_rects.is_empty()
         && let Some(ship) = cx.state.ship(key.ship)
     {
         let th = theme::of(ui);
         let name = caption(cx.pack, ship, key.slot);
         let caption = ui.scope(|ui| {
-            charge.title(
+            resources.title(
                 ui,
                 RichText::new(name).font(th.small()).color(th.col.text),
                 false,
@@ -375,7 +410,7 @@ fn text_card(
     cx: &CardCx,
     key: CardKey,
     width: f32,
-    charge: &mut ChargeSpace,
+    resources: &mut CardResources<'_>,
 ) -> Response {
     let th = theme::of(ui);
     let Some(ship) = cx.state.ship(key.ship) else {
@@ -411,10 +446,12 @@ fn text_card(
                     },
                     |card| &card.name,
                 );
-                ui.label(
+                resources.title(
+                    ui,
                     RichText::new(name)
                         .font(th.body_strong())
                         .color(th.col.text),
+                    false,
                 );
                 if !names && let Some(text) = card.and_then(|c| c.ability.as_deref()) {
                     ui.label(RichText::new(text).font(th.body()).color(th.col.text));
@@ -422,7 +459,7 @@ fn text_card(
             }
             (CardSlotLocal::Pilot, Some(card)) => {
                 if names {
-                    charge.title(
+                    resources.title(
                         ui,
                         RichText::new(&card.pilot.name)
                             .font(th.body_strong())
@@ -430,7 +467,7 @@ fn text_card(
                         false,
                     );
                 } else {
-                    pilot_text(ui, th, cx.pack, card, charge);
+                    pilot_text(ui, th, cx.pack, card, resources);
                 }
             }
             (CardSlotLocal::Pilot, None) => {
@@ -450,7 +487,7 @@ fn text_card(
                     if !names {
                         ui.label(w::caption_text(ui, &u.slot));
                     }
-                    charge.title(
+                    resources.title(
                         ui,
                         RichText::new(title)
                             .font(th.body_strong())
@@ -472,14 +509,20 @@ fn text_card(
     )
 }
 
-fn pilot_text(ui: &mut Ui, th: &Theme, pack: &Pack, card: &ShipCard, charge: &mut ChargeSpace) {
+fn pilot_text(
+    ui: &mut Ui,
+    th: &Theme,
+    pack: &Pack,
+    card: &ShipCard,
+    resources: &mut CardResources<'_>,
+) {
     let p = pack.pilot(&card.pilot.xws);
     let title = format!(
         "{}{}",
         "\u{2022}".repeat(usize::from(card.limited)),
         card.pilot.name
     );
-    charge.title(
+    resources.title(
         ui,
         RichText::new(title).font(th.heading()).color(th.col.text),
         false,
@@ -848,6 +891,7 @@ mod tests {
         assert_eq!(crop_of(None), Crop::Full);
         assert_eq!(pilot_crop("lukeskywalker"), Crop::Pilot);
         assert_eq!(pilot_crop("tezanasz-wartime"), Crop::Full);
+        assert_eq!(pilot_crop("torradoza-specialoperatives"), Crop::Full);
         assert_eq!(pilot_crop("quinlanvos-legendsandrelics"), Crop::Full);
     }
 

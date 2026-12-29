@@ -7,6 +7,8 @@
 //! Opis protokołu: `docs/protocol.md`.
 
 mod frame;
+pub mod matchmaking;
+pub mod observer;
 mod session;
 mod ticket;
 mod transport;
@@ -19,7 +21,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 pub use frame::{Frame, Hello, MAX_FRAME_LEN, PROTO_VERSION, read_frame, write_frame};
-pub use iroh::RelayUrl;
+pub use iroh::{EndpointId, RelayUrl};
 pub use session::{
     DataVersion, LinkState, SIGNAL_RECV_PER_SEC, SIGNAL_SEND_PER_SEC, Session, SessionConfig,
     SessionError, SessionEvent, SquadVerifier, SyncKind, random_bytes,
@@ -56,6 +58,8 @@ pub enum RelayChoice {
 #[derive(Debug, Clone)]
 pub struct NetConfig {
     pub role: Role,
+    /// Host po dobraniu pary przyjmuje wyłącznie uzgodnionego gościa.
+    pub reserved_guest: Option<EndpointId>,
     pub relay: RelayChoice,
     /// Lokalny adres gniazda UDP. `None`: wszystkie interfejsy, losowy port.
     pub bind: Option<SocketAddr>,

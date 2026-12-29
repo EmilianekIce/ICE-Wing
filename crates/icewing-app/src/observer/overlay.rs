@@ -83,7 +83,17 @@ fn header(p: &Painter, r: R, f: &Frame, view: &Director) {
         "LIVE"
     };
     let accent = if live == "LIVE" { MINT } else { GOLD };
-    let status = band(r, 0.015, 0.151);
+    let mut status = band(r, 0.015, 0.151);
+    if view.live_only {
+        fit(
+            p,
+            status.translate(vec2(0., 12. * u)),
+            "Tab · Camera",
+            13. * u,
+            SOFT,
+        );
+        status = status.translate(vec2(0., -10. * u));
+    }
     let dot = pos2(status.left() + 10. * u, status.center().y);
     let pulse = (p.ctx().input(|i| i.time) as f32 * 3.4).sin();
     p.circle_filled(dot, (8.5 + pulse) * u, accent.gamma_multiply(0.13));
@@ -567,32 +577,38 @@ fn control_overlay(ctx: &egui::Context, v: &mut Director, lens: &mut Lens) {
         .anchor(Align2::CENTER_CENTER, vec2(0., 0.))
         .show(ctx, |ui| {
             ui.set_width((r.width() - 64.).clamp(180., 420.));
-            ui.label("Tab hides this panel before capture.");
-            ui.separator();
-            ui.horizontal_wrapped(|ui| {
-                if ui.button(if v.paused { "Play" } else { "Pause" }).clicked() {
-                    if v.paused {
-                        v.play();
-                    } else {
-                        v.seek(v.cursor);
-                    }
-                }
-                if ui.button("Replay last plays").clicked() {
-                    v.recent();
-                }
-                if ui
-                    .button(if v.replay { "Final frame" } else { "Go live" })
-                    .clicked()
-                {
-                    v.live();
-                }
+            ui.label(if v.live_only {
+                "Tab shows or hides camera controls."
+            } else {
+                "Tab hides this panel before capture."
             });
-            let mut cursor = v.cursor;
-            if ui
-                .add(egui::Slider::new(&mut cursor, 0..=v.last()).text("Event"))
-                .changed()
-            {
-                v.seek(cursor);
+            ui.separator();
+            if !v.live_only {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button(if v.paused { "Play" } else { "Pause" }).clicked() {
+                        if v.paused {
+                            v.play();
+                        } else {
+                            v.seek(v.cursor);
+                        }
+                    }
+                    if ui.button("Replay last plays").clicked() {
+                        v.recent();
+                    }
+                    if ui
+                        .button(if v.replay { "Final frame" } else { "Go live" })
+                        .clicked()
+                    {
+                        v.live();
+                    }
+                });
+                let mut cursor = v.cursor;
+                if ui
+                    .add(egui::Slider::new(&mut cursor, 0..=v.last()).text("Event"))
+                    .changed()
+                {
+                    v.seek(cursor);
+                }
             }
             if ui
                 .checkbox(&mut v.auto, "A   Follow active ships")
@@ -607,8 +623,12 @@ fn control_overlay(ctx: &egui::Context, v: &mut Director, lens: &mut Lens) {
             ui.checkbox(&mut v.labels_off, "H   Hide pilot labels");
             ui.checkbox(&mut v.clean, "O   Table only");
             ui.label("Click a ship to follow   ·   Esc resets the camera");
-            ui.label("←  →  Step     R  Replay     End  Live     Space  Pause");
-            ui.label("1 / 2 / 3   Playback speed      − / +   Zoom");
+            if v.live_only {
+                ui.label("− / +   Zoom");
+            } else {
+                ui.label("←  →  Step     R  Replay     End  Live     Space  Pause");
+                ui.label("1 / 2 / 3   Playback speed      − / +   Zoom");
+            }
             if ui.button("Hide controls").clicked() {
                 v.controls = false;
             }

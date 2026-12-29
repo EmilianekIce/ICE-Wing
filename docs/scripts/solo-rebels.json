@@ -1,0 +1,14 @@
+{
+  "name": "Rebel patrol",
+  "faction": "rebelalliance",
+  "ruleset": "xwa",
+  "version": "50P-2.2",
+  "points": 50,
+  "obstacles": ["coreasteroid0", "coreasteroid1", "coreasteroid2"],
+  "pilots": [
+    {"id": "wedgeantilles", "ship": "t65xwing", "points": 14, "upgrades": {"talent": ["outmaneuver"]}},
+    {"id": "lukeskywalker", "ship": "t65xwing", "points": 14, "upgrades": {"torpedo": ["advprotontorpedoes"], "astromech": ["r4astromech"]}},
+    {"id": "biggsdarklighter", "ship": "t65xwing", "points": 10, "upgrades": {"torpedo": ["advprotontorpedoes"]}},
+    {"id": "norrawexley-btla4ywing", "ship": "btla4ywing", "points": 12, "upgrades": {"turret": ["dorsalturret"], "torpedo": ["protontorpedoes"], "astromech": ["r4astromech"]}}
+  ]
+}

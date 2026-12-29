@@ -257,6 +257,8 @@ pub enum Sym {
     TokenDisarm,
     TokenCloak,
     TokenCrit,
+    Knowledge,
+    Supply,
 }
 
 impl Sym {
@@ -323,6 +325,9 @@ impl Sym {
             TokenDisarm => ('\u{d6}', "Dis"),
             TokenCloak => ('\u{e5}', "Clk"),
             TokenCrit => ('\u{c7}', "Crit"),
+            // Własne znaki misji rysowane geometrycznie przez paint_sym.
+            Knowledge => ('◇', "AK"),
+            Supply => ('▣', "Tow"),
         }
     }
 

@@ -1,0 +1,48 @@
+// Test interfejsu. Sztuczna eskadra i krótkie programy Setup tworzą stan po odłożeniu żetonów.
+// Dwie kalkulacje, stres obok 2/3 ładunków, cztery różne żetony Sabine i bezpiecznik IG-11.
+(
+    host: true, bot: true,
+    steps: [
+    Act(SpawnSquad(player: Host, squad: (name: "", faction: "rebelalliance", points_set: "XWA", points: 4, ships: [
+        (pilot: (xws: "bluesquadronescort", name: "Blue Squadron Escort"), ship: (xws: "t65xwing", name: "T-65 X-wing"),
+         faction: "rebelalliance", size: Small, initiative: 3, points: 4, loadout: 0, limited: 0,
+         attacks: [(arc: "Front Arc", value: 3)],
+         agility: 2, hull: 4, shields: 2, charges: 0, force: 0,
+         dial: [
+            (maneuver: (bearing: Straight, speed: 2, direction: None, extra: None), difficulty: White),
+         ],
+         upgrades: [
+            (card: (xws: "automatedtargetpriority", name: "Automated Target Priority"), slot: "Tech", points: 0, charges: 0, dual: false,
+             program: (abilities: [(label: "Store calculate", when: Setup, steps: [CardToken(Place, Kind(Calculate), N(2))])])),
+            (card: (xws: "babufrik", name: "Babu Frik"), slot: "Illicit", points: 0, charges: 3, dual: false,
+             program: (abilities: [(label: "Store stress", when: Setup, cost: [Charge(1)], steps: [CardToken(Place, Kind(Stress), N(1))])])),
+            (card: (xws: "sabinewren", name: "Sabine Wren"), slot: "Crew", points: 0, charges: 0, dual: false,
+             program: (abilities: [(label: "Stock", when: Setup, steps: [CardToken(Place, Kind(Stress), N(1)),
+                 CardToken(Place, Kind(Jam), N(1)), CardToken(Place, Kind(Ion), N(1)), CardToken(Place, Kind(Tractor), N(1))])])),
+            (card: (xws: "ig11", name: "IG-11"), slot: "Crew", points: 0, charges: 0, dual: true,
+             program: (abilities: [(label: "Fuse", when: Setup, steps: [AdjustFuses(1)])])),
+         ],
+         charge_recover: 0, force_recover: 0),
+    ]))),
+    Guest(Act(SpawnSquad(player: Guest, squad: (name: "", faction: "rebelalliance", points_set: "XWA", points: 4, ships: [
+        (pilot: (xws: "lukeskywalker", name: "Luke Skywalker"), ship: (xws: "t65xwing", name: "T-65 X-wing"),
+         faction: "rebelalliance", size: Small, initiative: 2, points: 4, loadout: 0, limited: 0,
+         attacks: [(arc: "Front Arc", value: 3)],
+         agility: 2, hull: 2, shields: 0, charges: 0, force: 0,
+         dial: [
+            (maneuver: (bearing: Straight, speed: 2, direction: None, extra: None), difficulty: White),
+         ],
+         upgrades: [], charge_recover: 0, force_recover: 0),
+    ])))),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: -100000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 0, y: 100000, heading: 180000)))),
+    Act(UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
+    Act(UseCardAbility(ship: 1, card: Upgrade(1), ability: 0)),
+    Act(UseCardAbility(ship: 1, card: Upgrade(2), ability: 0)),
+    Act(UseCardAbility(ship: 1, card: Upgrade(3), ability: 0)),
+    Setting("card_view", "names"),
+    SelectShip(1),
+    PrintHash,
+    ],
+)

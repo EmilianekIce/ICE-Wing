@@ -81,19 +81,40 @@ def click(page, x, y):
     page.wait_for_timeout(200)
 
 
+def launch_section(page, section, preset=None):
+    """Choose a mode in the launcher before the WebAssembly download."""
+    if page.locator("button[data-section]").count():
+        if preset:
+            page.locator("#graphics").click()
+            page.locator("#quality").select_option(preset.lower())
+        page.locator(f'button[data-section="{section}"]').click()
+        return
+    # Keep the timing probes usable against builds with the old launcher.
+    page.locator("#key").wait_for()
+    if preset and page.locator("#quality").count():
+        page.locator("#quality").select_option(preset.lower())
+        page.locator("#play").click()
+    else:
+        page.keyboard.press("Enter")
+
+
+# Both private-game probes use the same 1280 × 720 canvas.
+INVITE_FIELD = (552, 436)
+JOIN_BUTTON = (640, 484)
+
+
 def join(page, url, ticket, args, run):
     page.goto(url + "play/" + ("?renderer=webgl2" if args.renderer == "webgl2" else ""))
-    page.locator("#key").wait_for()
-    page.keyboard.press("Enter")
+    launch_section(page, "private")
     page.locator("#launch").wait_for(state="hidden", timeout=90000)
     selected = page.locator("#icewing").get_attribute("data-renderer")
     assert selected == args.renderer, (selected, args.renderer)
     page.wait_for_timeout(1300)
-    click(page, 743, 423)
+    click(page, *INVITE_FIELD)
     page.evaluate("t => navigator.clipboard.writeText(t)", ticket)
     page.keyboard.press("Control+v")
     page.wait_for_timeout(500)
-    page.mouse.move(784, 486)
+    page.mouse.move(*JOIN_BUTTON)
     page.wait_for_timeout(150)
     page.mouse.down()
     page.wait_for_timeout(100)

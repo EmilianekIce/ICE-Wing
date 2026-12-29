@@ -19,7 +19,10 @@ use icewing_net::LinkState;
 // --- Ekran startowy, dołączanie, stany puste (krok UI.6) --------------------------------------
 
 pub const APP_TITLE: &str = "ICE-Wing";
-pub const START_SUBTITLE: &str = "Play X-Wing online with a friend. No game account required.";
+pub const PLAY_PUBLIC: &str = "Play Public";
+pub const PLAY_PRIVATE: &str = "Play Private";
+pub const PLAY_BOT: &str = "Play with a bot";
+pub const HISTORY: &str = "History";
 /// Wartość domyślna przed wyborem nicku.
 pub const NAME_HINT: &str = "Player";
 /// Najwięcej znaków nazwy gracza (własnej i cudzej przy wyświetlaniu).
@@ -114,7 +117,7 @@ pub const CONTROLS: &str = "Controls";
 pub const GO_OFFLINE: &str = "Go offline";
 pub const GO_ONLINE: &str = "Go online";
 pub const LEAVE: &str = "Leave game";
-pub const LEAVE_CONFIRM: &str = "Leave this game? It stays saved (Continue on the start screen).";
+pub const LEAVE_CONFIRM: &str = "Leave this game and return to the main menu?";
 pub const DIAGNOSTICS: &str = "Diagnostics";
 pub const ADD_TEST_SHIP: &str = "Place test ship";
 pub const SETTINGS_INTERFACE: &str = "Interface";

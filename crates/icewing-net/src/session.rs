@@ -47,6 +47,7 @@ use icewing_web_io::{read, write as write_atomic};
 use n0_future::time::{Duration, Instant};
 use tracing::debug;
 
+mod local;
 mod squads;
 
 use crate::frame::{Frame, Hello, PROTO_VERSION};
@@ -152,6 +153,7 @@ impl SquadVerifier {
 #[derive(Debug, Clone)]
 pub struct SessionConfig {
     pub role: Role,
+    pub reserved_guest: Option<crate::EndpointId>,
     pub relay: RelayChoice,
     pub bind: Option<SocketAddr>,
     /// Nazwa gracza w `Hello`.
@@ -188,6 +190,7 @@ impl SessionConfig {
     pub fn new(role: Role, name: impl Into<String>) -> Self {
         Self {
             role,
+            reserved_guest: None,
             relay: RelayChoice::Default,
             bind: None,
             name: name.into(),
@@ -349,7 +352,7 @@ struct Offer {
 
 /// Sesja gry jednego gracza (host albo gość).
 pub struct Session {
-    net: NetHandle,
+    net: local::Transport,
     me: PlayerId,
     name: String,
     /// Własna wersja danych (w `Hello` i w zapisie).
@@ -482,6 +485,18 @@ impl MatchClock {
 impl Session {
     /// Uruchamia sieć i sesję. Błąd: zły zapis, zły plik sekretów albo brak sieci.
     pub fn start(config: SessionConfig) -> Result<Session, SessionError> {
+        let me = match config.role {
+            Role::Host => PlayerId::Host,
+            Role::Join(_) => PlayerId::Guest,
+        };
+        Self::open(config, me, None)
+    }
+
+    fn open(
+        config: SessionConfig,
+        me: PlayerId,
+        local: Option<local::Transport>,
+    ) -> Result<Session, SessionError> {
         let squad_nonce = config.load.as_ref().and_then(|save| save.squad_nonce);
         let legacy_setup_until = config
             .load
@@ -492,10 +507,6 @@ impl Session {
             clock.set(save.elapsed_ms);
             clock.paused = save.clock_paused;
         }
-        let me = match config.role {
-            Role::Host => PlayerId::Host,
-            Role::Join(_) => PlayerId::Guest,
-        };
         // Zachowujemy lokalną historię i sekrety gościa także wtedy, gdy musi
         // dopiero uzgodnić wersję danych z hostem. Weryfikacja kart przed
         // LogTail lub Snapshot nastąpi już na właściwym katalogu.
@@ -559,14 +570,20 @@ impl Session {
         let base_hash = state_hash(&base);
         let current_hash = log.last().map_or(base_hash, |e| e.hash_after);
         let hello = make_hello(&config.name, &data, &state, current_hash, instance);
-        let net = NetHandle::start(NetConfig {
-            role: config.role,
-            relay: config.relay,
-            bind: config.bind,
-            secret_key: config.secret_key,
-            hello,
-        })
-        .map_err(|e| SessionError(format!("nie udało się uruchomić sieci: {e}")))?;
+        let net = match local {
+            Some(net) => net,
+            None => local::Transport::Online(
+                NetHandle::start(NetConfig {
+                    role: config.role,
+                    reserved_guest: config.reserved_guest,
+                    relay: config.relay,
+                    bind: config.bind,
+                    secret_key: config.secret_key,
+                    hello,
+                })
+                .map_err(|e| SessionError(format!("nie udało się uruchomić sieci: {e}")))?,
+            ),
+        };
 
         let mut s = Session {
             net,

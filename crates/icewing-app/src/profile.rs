@@ -19,7 +19,7 @@ pub(crate) use std::{fs::read, time::SystemTime};
 #[cfg(target_arch = "wasm32")]
 pub(crate) use web_time::SystemTime;
 
-use icewing_core::{save::SAVE_FORMAT, state::GameId};
+use icewing_core::{PlayerId, save::SAVE_FORMAT, state::GameId};
 use icewing_net::random_bytes;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -39,11 +39,12 @@ pub struct Profile {
     pub dir: PathBuf,
 }
 
-/// Zapis partii hosta na liście `Continue` ekranu startowego.
+/// Lokalny zapis gracza. Gość może obejrzeć powtórkę, ale wznawia przez kod hosta.
 #[derive(Debug, Clone)]
 pub struct SaveEntry {
     pub path: PathBuf,
     pub modified: Option<SystemTime>,
+    pub role: PlayerId,
 }
 
 pub fn hex(bytes: &[u8]) -> String {
@@ -154,13 +155,15 @@ impl Profile {
             .join(format!("guest-v{format}-{safe}.icesave"))
     }
 
-    /// Zapisy partii hosta, od najnowszego.
-    pub fn host_saves(&self) -> Vec<SaveEntry> {
-        let is_host_save = |p: &Path| {
-            p.extension().is_some_and(|x| x == "icesave")
-                && p.file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| n.starts_with("host-"))
+    /// Zapisy z bieżącego profilu, od najnowszego. Bez kopii w podkatalogach backup-v*.
+    pub fn game_saves(&self) -> Vec<SaveEntry> {
+        let role = |p: &Path| {
+            let name = p.file_name()?.to_str()?.strip_suffix(".icesave")?;
+            match name.split_once('-')?.0 {
+                "host" => Some(PlayerId::Host),
+                "guest" => Some(PlayerId::Guest),
+                _ => None,
+            }
         };
         #[cfg(not(target_arch = "wasm32"))]
         let files = std::fs::read_dir(self.saves_dir())
@@ -168,17 +171,23 @@ impl Profile {
             .flatten()
             .filter_map(Result::ok)
             .map(|e| e.path())
-            .filter(|path| is_host_save(path))
+            .filter(|path| role(path).is_some())
             .map(|path| {
                 let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
                 (path, modified)
             });
         #[cfg(target_arch = "wasm32")]
-        let files = icewing_web_io::files(&self.saves_dir(), is_host_save)
+        let files = icewing_web_io::files(&self.saves_dir(), |path| role(path).is_some())
             .unwrap_or_default()
             .into_iter();
         let mut out: Vec<SaveEntry> = files
-            .map(|(path, modified)| SaveEntry { path, modified })
+            .filter_map(|(path, modified)| {
+                Some(SaveEntry {
+                    role: role(&path)?,
+                    path,
+                    modified,
+                })
+            })
             .collect();
         out.sort_by_key(|e| std::cmp::Reverse(e.modified));
         out

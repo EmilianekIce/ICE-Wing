@@ -117,10 +117,14 @@ fn xwa_salvage_tow_requires_own_action_step_and_round_two() {
         RuleError::CacheDenied
     );
     assert_eq!(g.rule(HOST, RELEASE), RuleError::CannotJettison);
+    assert!(rules::mission::can_attempt_action(&g.s, 1));
+    assert!(g.s.mission.action_target(&g.s.ships[&1], 0));
     g.give(1, Token::Stress, 1);
+    assert!(!rules::mission::can_attempt_action(&g.s, 1));
     assert_eq!(g.rule(HOST, TOW), RuleError::Stressed { ship: 1 });
     assert!(g.undo(HOST));
     g.give(1, Token::Ion, 1);
+    assert!(!rules::mission::can_attempt_action(&g.s, 1));
     assert_eq!(g.rule(HOST, TOW), RuleError::Ionized { ship: 1 });
     assert!(g.undo(HOST));
     g.ok(HOST, action(ShipAction::Focus));
@@ -132,6 +136,8 @@ fn xwa_salvage_tow_requires_own_action_step_and_round_two() {
 fn xwa_salvage_failed_attempt_consumes_the_action_until_undone() {
     let mut g = table(2, 380_000, -80_000);
     g.activate(1);
+    assert!(rules::mission::can_attempt_action(&g.s, 1));
+    assert!(!(0..5).any(|i| g.s.mission.action_target(&g.s.ships[&1], i)));
     let before = g.s.clone();
     let events = g.ok(HOST, TOW);
     assert!(events.contains(&Event::CacheAction {
@@ -143,6 +149,7 @@ fn xwa_salvage_failed_attempt_consumes_the_action_until_undone() {
     assert_eq!(g.s.mission.towing(1), None);
     assert!(g.s.mission.on_table(0));
     assert!(g.s.ships[&1].actions.contains(&ActionKind::Tow));
+    assert!(!rules::mission::can_attempt_action(&g.s, 1));
     assert_eq!(
         g.rule(HOST, action(ShipAction::Focus)),
         RuleError::ActionStepClosed { ship: 1 }

@@ -20,19 +20,29 @@ use crate::pack::Pack;
 use crate::table::Ship;
 use crate::text as t;
 use crate::ui2::console::{self, ConsoleExt, Ctx, Section, SectionCx, Tab};
+use crate::ui2::icons::Sym;
 use crate::ui2::theme;
 use crate::ui2::widgets as w;
 
 mod layout;
 use layout::{Footprint, Placement};
 
+/// Wspólne dla graczy i obserwatora. Samo rysowanie bez komend gracza.
+pub(crate) struct TokenDiscsPlugin;
+
+impl Plugin for TokenDiscsPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<TokenDiscs>()
+            .add_systems(Startup, disc_assets)
+            .add_systems(PostUpdate, sync_discs.before(TransformSystems::Propagate));
+    }
+}
+
 pub struct TokensUiPlugin;
 
 impl Plugin for TokensUiPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<TokenDiscs>()
-            .add_systems(Startup, disc_assets)
-            .add_systems(PostUpdate, sync_discs.before(TransformSystems::Propagate))
+        app.add_plugins(TokenDiscsPlugin)
             .add_systems(EguiPrimaryContextPass, jam_window)
             // Zakładka `Tokens` konsoli statku (krok UI.4).
             .add_console_section(Section {
@@ -294,9 +304,52 @@ fn jam_window(mut contexts: EguiContexts, game: Res<Game>, mut inbox: ResMut<Gam
 
 // --- Krążki przy bazie ----------------------------------------------------------------------
 
+/// Znaczniki misji można wydać lub zrzucić wyłącznie w ramach jej zasad.
+/// Nie są żetonami statku dla Jam ani innych efektów kart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Disc {
+    Token(Chip),
+    Knowledge,
+    Supply(u8),
+}
+
+impl Disc {
+    fn carried(st: &GameState, id: ObjectId) -> Option<Self> {
+        st.ship(id)?;
+        if st.mission.knows(id) {
+            Some(Self::Knowledge)
+        } else {
+            st.mission.towing(id).map(Self::Supply)
+        }
+    }
+
+    fn marker(self) -> Option<(Sym, String)> {
+        match self {
+            Self::Token(_) => None,
+            Self::Knowledge => Some((Sym::Knowledge, t::ANCIENT_KNOWLEDGE.into())),
+            Self::Supply(index) => Some((Sym::Supply, format!("Supply cache #{index}"))),
+        }
+    }
+
+    fn top(self) -> f32 {
+        match self {
+            Self::Token(_) => DISC_H + TOP_LIFT,
+            Self::Knowledge => 3.93,
+            Self::Supply(_) => 6.85,
+        }
+    }
+}
+
+pub(crate) fn mission_marker(st: &GameState, id: ObjectId) -> Option<(Sym, String)> {
+    Disc::carried(st, id)?.marker()
+}
+
 /// Siatki i materiały krążków (wspólne dla wszystkich statków).
 #[derive(Resource)]
 struct DiscAssets {
+    knowledge: Handle<Mesh>,
+    supply: Handle<Mesh>,
+    mission: Handle<StandardMaterial>,
     /// Bryły (bok i spód) w kolorze rodzaju żetonu.
     round: Handle<Mesh>,
     square: Handle<Mesh>,
@@ -320,6 +373,7 @@ struct TopTexture {
 #[derive(Resource, Default)]
 pub(crate) struct TokenDiscs {
     frame: Option<(icewing_core::GameId, u64)>,
+    observer: Option<std::sync::Weak<crate::observer::Packet>>,
     ships: Vec<(ObjectId, Footprint)>,
     drawn: Vec<(Entity, Placement)>,
 }
@@ -376,18 +430,24 @@ fn disc_assets(
             ..default()
         })
     };
-    let materials = [
+    let colors = [
         mat(TokenColor::Green),
         mat(TokenColor::Orange),
         mat(TokenColor::Red),
         mat(TokenColor::Blue),
     ];
     commands.insert_resource(DiscAssets {
+        knowledge: meshes.add(crate::table::models::knowledge_token()),
+        supply: meshes.add(crate::table::models::supply_token()),
+        mission: materials.add(StandardMaterial {
+            unlit: true,
+            ..default()
+        }),
         round: meshes.add(Cylinder::new(ROUND_D / 2.0, DISC_H)),
         square: meshes.add(Cuboid::new(SQUARE_SIDE, DISC_H, SQUARE_SIDE)),
         round_top: meshes.add(Circle::new(ROUND_D / 2.0 - 0.1).mesh().resolution(48)),
         square_top: meshes.add(Rectangle::new(SQUARE_SIDE - 0.2, SQUARE_SIDE - 0.2)),
-        materials,
+        materials: colors,
     });
 }
 
@@ -436,6 +496,7 @@ fn sync_discs(
                 commands.entity(e).try_despawn();
             }
             board.ships.clear();
+            board.observer = None;
         }
         return;
     };
@@ -448,9 +509,17 @@ fn sync_discs(
     }));
     current.sort_by_key(|(id, _)| *id);
     let frame = Some((state.game_id, state.seq));
-    if board.frame == frame && board.ships == *current {
+    // Klatki widza celowo nie mają seq. Zrzut lub wydanie wiedzy może
+    // zmienić znaczniki bez ruchu statku i bez zmiany numeru rundy.
+    let same_observer = match (&board.observer, &game.observer) {
+        (None, None) => true,
+        (Some(old), Some(new)) => old.as_ptr() == std::sync::Arc::as_ptr(new),
+        _ => false,
+    };
+    if same_observer && board.frame == frame && board.ships == *current {
         return;
     }
+    board.observer = game.observer.as_ref().map(std::sync::Arc::downgrade);
     board.frame = frame;
     std::mem::swap(&mut board.ships, &mut current);
     let placements = layout::arrange(state, &board.ships, devices.iter().map(|t| (t.id, t.half)));
@@ -461,10 +530,8 @@ fn sync_discs(
         let tr = placement
             .footprint
             .transform(crate::scene::MAT_SURFACE_Y + DISC_H * 0.5);
-        let chip = &placement.chip;
-        let path = texture_path(chip.token);
         if let Some((entity, prev)) = old.next() {
-            if texture_path(prev.chip.token) == path && prev.chip.color == chip.color {
+            if prev.disc == placement.disc {
                 if prev.footprint != placement.footprint {
                     commands.entity(entity).try_insert(tr);
                 }
@@ -473,6 +540,24 @@ fn sync_discs(
             }
             commands.entity(entity).try_despawn();
         }
+        let Disc::Token(chip) = placement.disc else {
+            let mesh = if placement.disc == Disc::Knowledge {
+                &assets.knowledge
+            } else {
+                &assets.supply
+            };
+            let entity = commands
+                .spawn((
+                    Name::new("Znacznik misji"),
+                    Mesh3d(mesh.clone()),
+                    MeshMaterial3d(assets.mission.clone()),
+                    tr,
+                ))
+                .id();
+            board.drawn.push((entity, placement));
+            continue;
+        };
+        let path = texture_path(chip.token);
         let (body, face) = match chip.shape {
             TokenShape::Circular => (&assets.round, &assets.round_top),
             TokenShape::Square => (&assets.square, &assets.square_top),
@@ -536,17 +621,18 @@ impl TokenDiscs {
     ) {
         let Some(st) = game.state() else { return };
         let (camera, cam) = camera;
-        let h = crate::scene::MAT_SURFACE_Y + DISC_H + TOP_LIFT;
-        let cursor = window
+        let ray = window
             .cursor_position()
             .filter(|_| !ctx.is_pointer_over_egui())
-            .and_then(|pos| camera.viewport_to_world(cam, pos).ok())
-            .and_then(|ray| {
-                ray.plane_intersection_point(Vec3::Y * h, InfinitePlane3d::new(Vec3::Y))
-            })
-            .map(|p| p.xz());
+            .and_then(|pos| camera.viewport_to_world(cam, pos).ok());
         for (entity, placement) in &self.drawn {
             let footprint = placement.footprint;
+            let h = crate::scene::MAT_SURFACE_Y + placement.disc.top();
+            let cursor = ray
+                .and_then(|ray| {
+                    ray.plane_intersection_point(Vec3::Y * h, InfinitePlane3d::new(Vec3::Y))
+                })
+                .map(|p| p.xz());
             let mut r = egui::Rect::NOTHING;
             for corner in footprint.corners() {
                 if let Ok(p) = camera.world_to_viewport(cam, Vec3::new(corner.x, h, corner.y)) {
@@ -569,7 +655,14 @@ impl TokenDiscs {
                 )
                 .gap(12.)
                 .show(|ui| {
-                    let tip = placement.chip.tip(&game.names, st, placement.at);
+                    let tip = match placement.disc {
+                        Disc::Token(chip) => chip.tip(&game.names, st, placement.at),
+                        disc => format!(
+                            "{} · {}",
+                            t::ship_label(st, placement.at),
+                            disc.marker().unwrap().1
+                        ),
+                    };
                     ui.label(tip);
                 });
             }

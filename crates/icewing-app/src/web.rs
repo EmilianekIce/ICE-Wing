@@ -1,4 +1,4 @@
-//! Adapter for the browser page. Only the trusted local launcher selects an observer.
+//! The opener selects local replays. A shared URL only selects a live viewer.
 use bevy::{prelude::*, window::WindowResolution};
 use bevy_egui::{PrimaryEguiContext, egui, input::EguiInputEvent};
 use wasm_bindgen::prelude::*;
@@ -9,12 +9,18 @@ pub use icewing_web_io::read;
 extern "C" {
     #[wasm_bindgen(js_name = icewingMode)]
     fn mode() -> String;
+    #[wasm_bindgen(js_name = icewingObserverLink)]
+    pub fn observer_link(token: &str) -> String;
     #[wasm_bindgen(js_name = icewingAssetRoot)]
     pub fn asset_root() -> String;
     #[wasm_bindgen(js_name = icewingReady)]
     fn reveal();
     #[wasm_bindgen(js_name = icewingResolution)]
     pub fn set_resolution(height: u32);
+    #[wasm_bindgen(js_name = icewingMarkResume)]
+    fn mark(path: &str, resumable: bool);
+    #[wasm_bindgen(js_name = icewingLaunchSection)]
+    pub fn launch_section() -> String;
     #[wasm_bindgen(js_name = icewingLaunchQuality)]
     fn launch_quality() -> String;
     #[wasm_bindgen(js_name = icewingDisplayHeight)]
@@ -25,6 +31,13 @@ extern "C" {
     pub fn paste(field: &str, clicked: bool) -> Option<String>;
     #[wasm_bindgen(js_name = icewingSelectAll)]
     fn select_all_requested() -> bool;
+}
+
+/// Only a hint for the launch page. The game rechecks the local save before resuming.
+pub fn mark_resume(path: &std::path::Path, resumable: bool) {
+    if let Some(path) = path.to_str() {
+        mark(path, resumable);
+    }
 }
 
 /// Explicit startup choices also provide a way out of a preset that was too
@@ -86,6 +99,7 @@ pub fn args() -> crate::args::Args {
     crate::args::Args {
         offline: true, // Card data comes from the same immutable bundle as the program.
         observer_pipe: mode == "live",
+        watch_token: mode.strip_prefix("watch=").map(str::to_owned),
         observe_save: mode
             .strip_prefix("profile/saves/")
             .filter(|file| file.ends_with(".icesave") && !file.contains(['/', '\\']))

@@ -2,18 +2,28 @@
 
 The browser runs the same Rust client as Windows and Linux. It uses WebAssembly, WebGPU or WebGL 2, Web Audio and the usual ICE-Wing invite codes.
 
-**Versions 0.6.1 and 0.6.0 use protocol 33** on all three platforms. Both players need matching card data. Versions 0.5.0 and 0.5.1 use protocol 32. Save format 27 is unchanged. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
+**Versions 0.7.0, 0.6.1 and 0.6.0 use protocol 33** on all three platforms. Both players need matching card data. Versions 0.5.0 and 0.5.1 use protocol 32. Save format 27 is unchanged. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
-Reload the game to use the 0.6.1 guest fixes. A long transfer can keep going as long as data arrives within the connection limits. During play, the status bar shows how long you have been waiting if the host takes more than half a second to confirm an action.
+Reload the game to use the 0.7.0 menu and observer links. A long transfer can keep going as long as data arrives within the connection limits. During play, the status bar shows how long you have been waiting if the host takes more than half a second to confirm an action.
 
 ## Play
 
-[Play on GitHub Pages](https://emilianekice.github.io/ICE-Wing/play/) or open the [local preview](http://127.0.0.1:8765/play/) while it is running. Use a current desktop browser with WebGPU or WebGL 2, a keyboard and a mouse or trackpad. Press **Enter** to launch, enter a name and choose **Host a game** or **Join a game**. The first launch checks the graphics adapter before downloading the program. A phone or a touch-only device should stop on the welcome screen. The input check is a convenience and cannot verify physical hardware.
+[Play on GitHub Pages](https://emilianekice.github.io/ICE-Wing/play/) or open the [local preview](http://127.0.0.1:8765/play/) while it is running. Use a current desktop browser with WebGPU or WebGL 2, a keyboard and a mouse or trackpad. The first launch checks the graphics adapter before downloading the program. A phone or a touch-only device should stop on the welcome screen. The input check is a convenience and cannot verify physical hardware.
+
+Choose a mode directly on `/play/` or press **Enter** to open the main menu. Enter a name when prompted.
+
+- **Play Public** opens [matchmaking](#public-matchmaking).
+- **Play Private** lets you **Host a game** or **Join a game** by invitation.
+- [**Play with a bot**](solo.md) lets you choose the opponent's squad and difficulty. Click **Start game** to open the table.
+
+Choose **History** in the header to replay a local match as host or guest. **Continue** at the bottom of the main menu resumes your latest unfinished game as host or against a bot. For older games use **History → Continue**. Guests rejoin with the host's current invitation.
+
+### Connection and settings
 
 - Keep both players on the same protocol and card data. The browser build uses the card snapshot packaged with the site. Reload after a site update. With desktop players, leave **Local network only** off so the invitation contains an iroh relay address. An internet connection is required to play together.
 - Paste the invite or a YASB squad URL with Ctrl+V or ⌘V. If the **Paste** button cannot access your clipboard, click the field first and use the keyboard shortcut.
-- Leave **Graphics** on **Saved settings** to keep your last choices. New profiles start on **Auto**. You can pick a preset before pressing **Enter** to reset resolution and effect overrides. This helps if your last settings were too demanding. Lighting, controls, player name and saves stay intact.
-- Allow pop-ups for the game site to open replays or the public observer view in a separate window. Capture that window in OBS. The observer receives public frames through a local message channel.
+- Before launch, open **Settings** in the header to choose graphics quality. Leave **Saved settings** selected to keep your last choices. New profiles start on **Auto**. Picking a preset resets resolution and effect overrides. This helps if your last settings were too demanding. Lighting, controls, player name and saves stay intact.
+- For a [live spectator view](watch.md), choose **☰ → Share observer link → Copy observer link**. Both players can share. A spectator opens the link directly, without a profile, player invite or pop-up permission. Each spectator connects through an iroh relay. Only a player's own local replay needs a pop-up.
 - Settings, saves and reconnection keys stay in the current site's storage. Use the same browser profile and URL to resume. Clearing site data or ending a private browsing session can discard saves and keys. Browser and desktop profiles are separate. Avoid playing two simultaneous matches in one profile.
 
 ## Graphics on Linux and other desktops
@@ -29,7 +39,7 @@ The launcher checks the WebGPU adapter and tries to open a hardware device befor
 
 If you see a software rendering warning, keep **Auto** and the default lighting for smoother play. With both controls on Auto, the CPU renderer uses Low, caps the lobby at 1280×720 and starts the table at up to 800×450. It can reduce this to 704×396 or 640×360. Text may look softer. The game skips the wooden table and sky, draws the mat directly from its texture and simplifies the decorative rocks. Software rendering caps hull textures at 512 pixels per side. Movement and collisions stay the same. For a performance report, include the browser, operating system, the readout in Graphics and whether the slowdown happens when joining, loading ships, moving the camera or waiting for the host.
 
-If WebGPU starts but the table fails to appear, choose **Try WebGL 2 compatibility mode** on the welcome screen or [open WebGL 2 directly](https://emilianekice.github.io/ICE-Wing/play/?renderer=webgl2). Press **Enter** again. Open `play/` without the query to restore automatic selection. In WebGL 2, the game uses a single shadow cascade, disables ambient occlusion and limits glow and high resolution textures according to the graphics device. Your saved WebGPU preferences stay intact.
+If WebGPU starts but the table fails to appear, open **Settings** on the new play page and choose WebGL 2, or [open WebGL 2 directly](https://emilianekice.github.io/ICE-Wing/play/?renderer=webgl2). Press **Enter** again. Open `play/` without the query to restore automatic selection. In WebGL 2, the game uses a single shadow cascade, disables ambient occlusion and limits glow and high resolution textures according to the graphics device. Your saved WebGPU preferences stay intact.
 
 A browser can report hardware acceleration while declining an adapter request from a particular page. If neither renderer opens, try a current desktop browser or the [Linux or Windows download](https://github.com/EmilianekIce/ICE-Wing/releases/latest). WebGL 1 alone cannot run the game.
 
@@ -50,6 +60,16 @@ The build compiles two separate WebAssembly modules. Bevy selects the renderer a
 The Windows shortcut [Play-ICE-Wing.cmd](../web/Play-ICE-Wing.cmd) opens the game directly at `play/` on a built site. Keep the preview process running and press Ctrl+C when finished. It serves static files on the loopback interface. Double-clicking index.html cannot load the game modules.
 
 The development server binds only to 127.0.0.1. Another player needs their own copy or the public site URL. Game traffic uses iroh relays independently of where the page is hosted. No central game service, account, API credential or Cloudflare setup is required.
+
+## Public matchmaking
+
+Windows, Linux and the browser share a pool of compatible players. Open **Play Public**. **Quick match** pairs two people using that button. **Public games** lists players who chose **Host public game**. Pick a host and click **Request game**. Both players must click **Accept** within 30 seconds. Declining a match returns you to the search. **Cancel** stops it. To resume a match, the host selects **Continue** and sends a fresh invite code. The guest uses **Play Private → Join a game**.
+
+The first public search in each launch asks for confirmation. No account, password or additional service configuration is required. Search needs the default online connection and a card pack. When the game protocol or card data differ, players do not see each other. Check for updates and refresh the browser if necessary.
+
+The client sends a temporary identifier, search mode and compatibility information to [nos.lol](https://nos.lol/) and [offchain.pub](https://offchain.pub/) over WebSocket. The announcements use the ephemeral event type in [NIP-01](https://github.com/nostr-protocol/nips/blob/master/01.md). They contain no player name, IP address, invite code or game data. They are public and could be recorded. Relay operators can see the IP connecting to their service. Other clients can learn your display name over iroh. When a game connects directly your opponent may see your IP address. Display names are not verified.
+
+Availability and delays depend on the public relays. Keep the tab active while searching. If matchmaking fails, **Play Private** still works by code independently of Nostr. The browser always needs an iroh relay for the game connection.
 
 ## Project presentation and downloads
 
@@ -74,7 +94,7 @@ The 20-second clip uses game demonstrations and a local test match. Playback sta
 
 Upload the contents of a clean output directory to a trusted HTTPS origin. A subdirectory works. The game needs only static file hosting. Keep the original file names, including .nojekyll. Serve JavaScript as text/javascript. The .bin files contain compressed bytes decoded by the client. Serve them as ordinary files without adding a gzip Content-Encoding header to the already compressed data. Revalidate both the home and game HTML files and cache the content-addressed assets. Use a fresh output directory for releases so old assets from local iterations are excluded.
 
-The browser downloads rules, card data, small synchronous resources and compiled code at launch. Most textures, cards and ship models load when needed. The observer can reuse the already compiled module and immutable bundle without receiving the player's live memory. If the host enforces a content security policy, permit WebAssembly compilation, same-origin asset fetches and the iroh HTTPS and secure WebSocket endpoints. Host the game on an origin you trust because scripts on that origin share browser storage.
+The browser downloads rules, card data, small synchronous resources and compiled code at launch. Most textures, cards and ship models load when needed. A shared `play/#watch=…` link launches a separate client. A local replay pop-up can reuse the compiled module and immutable bundle without receiving the player's live memory. If the host enforces a content security policy, permit WebAssembly compilation, same-origin asset fetches and the iroh HTTPS and secure WebSocket endpoints. Host the game on an origin you trust because scripts on that origin share browser storage.
 
 Before publishing, include the matching source, notices and applicable asset permissions. See [asset provenance](third-party-assets.md) and [the portable build notes](portable.md). Building the site never publishes it.
 
@@ -86,6 +106,7 @@ cargo clippy --locked -p icewing-app --target wasm32-unknown-unknown --features 
 python -m pip install playwright
 python -m playwright install chromium
 python web/test_graphics.py --site dist/web
+python web/test_observer.py
 python web/test_landing.py --site dist/web
 python web/smoke.py --site dist/web --renderer webgpu
 python web/smoke.py --site dist/web --renderer webgl2
@@ -101,7 +122,9 @@ python web/bench.py --save path/to/synthetic.icesave --renderer webgl2
 python web/bench.py --save path/to/synthetic.icesave --renderer webgpu
 ```
 
-For a network test, use separate browser profiles, or use one browser and an online desktop client. Host a game, copy the invitation, join, and paste [Rebels](scripts/yasb-rebels.txt) and [Empire](scripts/yasb-empire.txt) in the two import windows. Both squads should appear together. Check the [mission, reroll and obstacle steps](playtest.md#set-up-a-mission-with-obstacles). Reload the guest and join again with the same code. Verify that the guest catches up to the host.
+For a network test, use separate browser profiles, or use one browser and an online desktop client. Choose **Play Private** on both sides. Host a game, copy the invitation, join, and paste [Rebels](scripts/yasb-rebels.txt) and [Empire](scripts/yasb-empire.txt) in the two import windows. Both squads should appear together. Check the [mission, reroll and obstacle steps](playtest.md#set-up-a-mission-with-obstacles). Reload the guest and join again with the same code. Verify that the guest catches up to the host.
+
+To test **Quick match**, run `python web/test_matchmaking.py --cli target/debug/icewing-cli.exe` with Playwright, Chromium and Pillow installed. This pairs isolated WebGL 2 and WebGPU profiles through iroh. Playwright simulates the discovery relays, including one refusal, so the test stays out of the public queue. It checks consent, mutual acceptance, matching replays and disconnection from discovery.
 
 To time a browser guest, build the CLI and use a pack matching the site's card data. The test starts a local CLI host and an isolated Chromium profile. It uses public iroh relays, so use only a synthetic save. Omit `--save` for a new lobby.
 

@@ -27,6 +27,7 @@ Użycie: icewing [opcje]
   --bind <ip:port>        lokalny adres UDP (np. 127.0.0.1:0 do prób na jednym komputerze)
   --script <plik.ron>     skrypt wykonywany po starcie (kamera, statki, akcje gry)
   --observer              otwórz drugie okno ICE-Wing Observer po rozpoczęciu gry
+  --watch <link>          oglądaj publiczny stół na żywo z linku obserwatora
   --observe-save <plik>   odtwórz jawny przebieg zapisu do OBS w oknie obserwatora
   --screenshot <out.png>  zapisz zrzut okna i zakończ
   --exit-after <klatki>   zakończ po tylu klatkach (ze zrzutem: zrzut w tej klatce)
@@ -54,6 +55,7 @@ pub struct Args {
     pub host: bool,
     pub observer: bool,
     pub observer_pipe: bool,
+    pub watch_token: Option<String>,
     pub observe_save: Option<PathBuf>,
     pub join: Option<String>,
     pub load: Option<PathBuf>,
@@ -106,6 +108,14 @@ impl Args {
                 "--no-pack" => out.no_pack = true,
                 "--observer" => out.observer = true,
                 "--observer-pipe" => out.observer_pipe = true,
+                "--watch" => {
+                    let link = value("--watch")?;
+                    let (_, token) = link
+                        .trim()
+                        .split_once("#watch=")
+                        .ok_or("Podaj link obserwatora z menu gry.")?;
+                    out.watch_token = Some(token.to_owned());
+                }
                 "--observe-save" => out.observe_save = Some(value("--observe-save")?.into()),
                 "--host" => out.host = true,
                 "--join" => out.join = Some(value("--join")?),
@@ -163,7 +173,9 @@ impl Args {
                 || out.script.is_some()
                 || out.observer
                 || out.ui_gallery.is_some()
-                || out.observer_pipe && out.observe_save.is_some())
+                || out.observer_pipe && out.observe_save.is_some()
+                || out.watch_token.is_some()
+                    && (out.observer_pipe || out.observe_save.is_some() || out.no_relay))
         {
             return Err("Okna obserwatora nie można łączyć z sesją gracza ani skryptem.".into());
         }
@@ -197,7 +209,7 @@ impl Args {
 
     /// Proces czytający wyłącznie publiczny widok. Nie uruchamia sesji gracza.
     pub fn view_only(&self) -> bool {
-        self.observer_pipe || self.observe_save.is_some()
+        self.observer_pipe || self.observe_save.is_some() || self.watch_token.is_some()
     }
 
     /// Tryb skryptu i zrzutów: stałe okno, zamrożone animacje i znaczniki. Nie obejmuje `--live`.

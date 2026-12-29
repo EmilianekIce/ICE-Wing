@@ -1,0 +1,21 @@
+// Żaden znacznik nie jest w zasięgu. Po próbie nie ma już akcji do pominięcia.
+(host: true, bot: true, steps: [
+    TopView,
+    Squad("uip-slam.json"),
+    Guest(Squad("uip-ability-fo.json")),
+    WaitShips(2),
+    Act(SetScenario(scenario: Scramble)),
+    RollFirstPlayer,
+    PlaceSatellite(host: (x: 250000, y: 120000), guest: (x: -250000, y: -120000)),
+    PlaceSatellite(host: (x: 250000, y: 120000), guest: (x: -250000, y: -120000)),
+    Act(SetPose(object: 1, pose: (x: 380000, y: -232000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 0, y: 350000, heading: 180000)))),
+    Act(SetPhase(phase: Activation, round: 2)),
+    Dial(ship: 1, code: "s2"),
+    Reveal(ship: 1),
+    Move(ship: 1, code: "s2"),
+    OpenMenu(1),
+    ScenarioAction(1),
+    ExpectRejected(Act(SkipAction(ship: 1))),
+    PrintHash,
+])

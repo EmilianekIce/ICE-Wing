@@ -233,7 +233,8 @@ fn main() -> ExitCode {
     #[cfg(any(windows, target_os = "linux"))]
     app.add_systems(PreUpdate, app_icon::set_window_icon);
     if args.view_only() {
-        app.add_plugins(default_plugins);
+        // The silent director needs no playback device or browser audio gesture.
+        app.add_plugins(default_plugins.disable::<bevy::audio::AudioPlugin>());
         return observer::run(app, &args, pack_dir, profile);
     }
     app.insert_resource(observer::WindowFeed::new(args.observer));
