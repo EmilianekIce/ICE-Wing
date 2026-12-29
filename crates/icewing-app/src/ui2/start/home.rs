@@ -17,6 +17,7 @@ pub(super) enum Section {
     Bot,
     History,
     Settings,
+    Tutorial,
     Resume,
 }
 
@@ -30,6 +31,7 @@ impl Section {
             Self::Bot => t::PLAY_BOT,
             Self::History => t::HISTORY,
             Self::Settings => t::SETTINGS,
+            Self::Tutorial => t::TUTORIAL,
             Self::Resume => t::CONTINUE,
         }
     }
@@ -321,7 +323,7 @@ pub(super) fn show(
                 pos2(area.left() + 22. * unit, mid),
                 38. * unit,
             );
-            if width > 405. {
+            if width > 525. {
                 let mut job = egui::text::LayoutJob::simple_singleline(
                     t::APP_TITLE.to_uppercase(),
                     th.font_strong(27. * unit),
@@ -348,6 +350,7 @@ pub(super) fn show(
             for (section, glyph) in [
                 (Section::Settings, Glyph::Sliders),
                 (Section::History, Glyph::Undo),
+                (Section::Tutorial, Glyph::Book),
             ] {
                 if nav
                     .add(button(Kind::Ghost, section.title()).glyph(glyph))

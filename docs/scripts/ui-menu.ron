@@ -1,5 +1,5 @@
 // Krok UI.6: menu gry przy `Advanced controls`: Resume, Copy invite code, Import squad,
-// Settings, Controls, Report a bug, Go offline, Leave game, a pod kreską statki testowe i diagnostyka.
+// Settings, Tutorial, Controls, Report a bug, Go offline, Leave game, a pod kreską statki testowe i diagnostyka.
 // icewing --offline --data-dir scratch\dsui --pack pack
 //         --script docs\scripts\ui-menu.ron --screenshot scratch\ui\menu.png --exit-after 120
 (

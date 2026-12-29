@@ -478,7 +478,7 @@ impl WindowFeed {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn window_command(pack: &Pack) -> io::Result<Command> {
+pub(crate) fn window_command(pack: &Pack) -> io::Result<Command> {
     let mut cmd = Command::new(std::env::current_exe()?);
     cmd.arg("--offline")
         .stdout(Stdio::null())

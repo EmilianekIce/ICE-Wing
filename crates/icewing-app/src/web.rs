@@ -11,6 +11,10 @@ extern "C" {
     fn mode() -> String;
     #[wasm_bindgen(js_name = icewingObserverLink)]
     pub fn observer_link(token: &str) -> String;
+    #[wasm_bindgen(js_name = icewingOpenPractice)]
+    pub fn open_practice() -> bool;
+    #[wasm_bindgen(js_name = icewingClosePractice)]
+    pub fn close_practice();
     #[wasm_bindgen(js_name = icewingAssetRoot)]
     pub fn asset_root() -> String;
     #[wasm_bindgen(js_name = icewingReady)]
@@ -98,6 +102,7 @@ pub fn args() -> crate::args::Args {
     let mode = mode();
     crate::args::Args {
         offline: true, // Card data comes from the same immutable bundle as the program.
+        practice_window: mode == "practice",
         observer_pipe: mode == "live",
         watch_token: mode.strip_prefix("watch=").map(str::to_owned),
         observe_save: mode

@@ -1,5 +1,4 @@
-//! Ściąga sterowania (D5/D10, krok UI.6): `F1`, pozycja `Controls` w menu gry i raz sama przy
-//! pierwszej grze (po pierwszym połączeniu z przeciwnikiem; poza trybem skryptu i zrzutów).
+//! Ściąga sterowania na żądanie (`F1` albo `Controls` w menu gry).
 //! Klawisze z tabeli [`hotkeys::BINDINGS`] (jedno źródło), mysz i kamera z `text::MOUSE_HELP`.
 
 use bevy::prelude::*;
@@ -8,11 +7,9 @@ use bevy_egui::egui::{self, Id, RichText, Ui, vec2};
 
 use super::game_menu::{Overlays, modal, raise};
 use super::hotkeys::{self, Panel, UiCmd};
-use super::settings::SettingsFile;
 use super::theme::{self, Theme};
 use super::widgets::{self as w, Glyph};
 use crate::data_update::{AppSettings, CameraControls};
-use crate::game::Game;
 use crate::text as t;
 
 /// Opis polecenia klawisza.
@@ -61,20 +58,6 @@ pub fn key_rows(mode: CameraControls) -> Vec<(String, &'static str)> {
         seen.push(b.cmd);
     }
     rows
-}
-
-/// Pierwsza gra: ściąga raz, po pierwszym połączeniu z przeciwnikiem (nie w trybie zrzutów).
-pub fn first_game_help(
-    game: Res<Game>,
-    file: Res<SettingsFile>,
-    mut settings: ResMut<AppSettings>,
-    mut overlays: ResMut<Overlays>,
-) {
-    if settings.seen_help || file.dir.is_none() || game.peer_name.is_none() {
-        return;
-    }
-    overlays.help = true;
-    settings.seen_help = true;
 }
 
 fn row(ui: &mut Ui, th: &Theme, key: &str, what: &str, key_w: f32) {

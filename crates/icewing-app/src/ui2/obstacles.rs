@@ -346,7 +346,12 @@ impl Choices {
 const TILE_W: f32 = 72.;
 
 pub(super) fn covered(overlays: &Overlays) -> bool {
-    overlays.menu || overlays.settings || overlays.help || overlays.watch || overlays.report
+    overlays.menu
+        || overlays.settings
+        || overlays.help
+        || overlays.watch
+        || overlays.report
+        || overlays.tutorial.is_open()
 }
 
 /// Jedna przewijana powierzchnia. Rozmiar wyznaczamy z aktualnej wysokości

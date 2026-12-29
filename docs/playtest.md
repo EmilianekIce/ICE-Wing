@@ -1,6 +1,6 @@
 # Play a match and check synchronization
 
-Use the same build on both sides. The new menu, matchmaking, bot and observer links are available in **0.7.0**. This release shares **protocol 33** and **save format 27** with **0.6.1** across browsers, Windows and Linux. Releases 0.5.0 and 0.5.1 use protocol 32 and cannot join a 0.6.1 game. Both players need the same base pack. See the [network protocol](protocol.md) for version history.
+Use the same build on both sides. The interactive tutorial is available in **0.7.1**. This release shares **protocol 33** and **save format 27** with **0.7.0** and **0.6.1** across browsers, Windows and Linux. Releases 0.5.0 and 0.5.1 use protocol 32 and cannot join a 0.6.1 game. Both players need the same base pack. See the [network protocol](protocol.md) for version history.
 
 [Connect](#connect-two-players) · [Set up the table](#set-up-a-mission-with-obstacles) · [Play a round](#play-a-round) · [Check combat](#resolve-an-attack) · [Reconnect](#reconnect-and-resume) · [Run the scripts](#automated-interface-and-save-checks)
 
@@ -120,6 +120,18 @@ With the [Special Operatives models](tts-audit.md#special-operatives), run [the 
 Developers can build a private executable with a custom mix by setting `ICEWING_SFX_DIR` to an absolute directory of prepared Ogg files for that build. Use only the effect names listed above. Files in the player's profile take priority. For a standard build leave the variable unset. Source recordings and private mixes stay outside version control.
 
 ## Player controls
+
+### First launch and tutorial
+
+1. Use a fresh profile. Click **Play now**, restart with the same profile and check that the question stays closed. Connecting to an opponent should leave the controls reference closed too. Use **F1** to open it yourself.
+2. On another fresh profile, click **Start tutorial**. Use the actual table. Select the pilot, hover over the card, set a speed 1 straight and confirm the phase. Pause and resume the timer, advance again and wait for the bot to move. Click **Reveal**, **Execute**, the focus icon and **Tokens**. Continue to **Attack**, click the target row and resolve each **Roll**, **Done** and **Apply damage** that appears. Confirm **Next phase**. **Finish tutorial** should return to the menu with no new save or entry in History.
+3. Reopen **Tutorial** from the main menu. Try another tab, collapse the controls, change the dial, use **Ctrl+Z** and try **☰ → Restart tutorial**. Check **Exit tutorial** before the round ends. Restart the program and verify the question stays closed.
+4. From a regular match, open **☰ → Tutorial**. Practice in the separate window. Make a move and exit. Check that the original ship, phase and log stay unchanged. The shared clock keeps running unless paused separately. If the browser blocks pop-ups, check the message in the original window.
+5. On the browser launch page, choose **Play with a bot** first. After completing the tutorial and entering a name, check that the bot panel opens. On another fresh profile, choosing **Tutorial** directly should open the practice table without an extra question.
+
+The [welcome script](scripts/ui-welcome.ron) shows the prompt and the [tutorial script](scripts/ui-tutorial.ron) opens the practice table. Use a pack with the T-65 X-wing and TIE Defender pilots. Both scripts use temporary settings. Use a normal launch with a separate `--data-dir` to test persistence.
+
+### Keyboard and mouse
 
 These shortcuts apply to the player window. Click outside chat and other text fields before testing them. Press `F1` for the in-game reference. The default **TTS** layout follows the [Tabletop Simulator camera controls](https://kb.tabletopsimulator.com/player-guides/basic-controls/). Switch layouts in **Settings → Camera controls**.
 
@@ -302,7 +314,7 @@ The script verifies the adapter and graphics preset in the log. It measures two 
 
 ## Historical test cases
 
-The following cases preserve the earlier test plans for comparison. Their old menu labels, manual editing controls and unrestricted undo behavior belong to previous builds. Use the current steps above when testing 0.7.0.
+The following cases preserve the earlier test plans for comparison. Their old menu labels, manual editing controls and unrestricted undo behavior belong to previous builds. Use the current steps above when testing 0.7.1.
 
 ### Stage 7 — connection and data versions
 

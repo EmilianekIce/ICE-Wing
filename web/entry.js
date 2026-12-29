@@ -4,12 +4,12 @@ const launch = $("launch");
 const key = $("key");
 const quality = $("quality");
 quality.value = "";
-globalThis.icewingLaunchQuality = () => observer ? "" : quality.value;
+globalThis.icewingLaunchQuality = () => observer || practice ? "" : quality.value;
 const navigation = launch.querySelector("nav");
 const graphics = $("graphics");
 const preferences = $("preferences");
 let section = "";
-globalThis.icewingLaunchSection = () => observer ? "" : section;
+globalThis.icewingLaunchSection = () => observer || practice ? "" : section;
 
 function settings(open) {
   preferences.hidden = !open;
@@ -38,7 +38,7 @@ function hideMenu() {
 // file to resume. Never accept a path, invitation or game action from a URL.
 const marker = "icewing:resume:";
 globalThis.icewingMarkResume = (path, active) => {
-  if (observer || !/^profile\/saves\/host-[^/]+\.icesave$/.test(path)) return;
+  if (observer || practice || !/^profile\/saves\/host-[^/]+\.icesave$/.test(path)) return;
   const id = marker + path.slice(0, -".icesave".length);
   try {
     if (active && localStorage.getItem("icewing:v1:" + path)) {
@@ -67,12 +67,13 @@ const pointer = matchMedia("(any-pointer: fine)");
 let ready = false;
 let starting = false;
 let fatal = false;
-// Only an observer address can come from the URL. A local save always
+// Only an observer address can carry data in the URL. A local save always
 // requires the private MessagePort handshake with the game window below.
 const remote = location.hash.startsWith("#watch=");
 const popup = location.hash === "#observer" && !!window.opener;
 const observer = remote || popup;
-let mode = remote ? location.hash.slice(1) : "play";
+const practice = location.hash === "#practice" && !!window.opener;
+let mode = remote ? location.hash.slice(1) : practice ? "practice" : "play";
 globalThis.icewingObserverLink = token => {
   const url = new URL("./", location.href);
   url.hash = "watch=" + token;
@@ -130,7 +131,7 @@ function fail(message) {
   progress.hidden = $("software").hidden = true;
   launch.hidden = false;
   status.textContent = message;
-  if (popup) {
+  if (popup || practice) {
     status.textContent += " Close this window and reopen it from ICE-Wing.";
     return;
   }
@@ -231,7 +232,7 @@ async function selectClient() {
 async function start(shared) {
   if (fatal || starting) return;
   const problem = checkDevice();
-  if (problem) return remote ? fail(problem) : prompt();
+  if (problem) return remote || practice ? fail(problem) : prompt();
   starting = true;
   hideMenu();
   progress.hidden = false;
@@ -305,7 +306,7 @@ async function start(shared) {
       canvas.focus({ preventScroll: true });
     }
   });
-  if (!popup && client === release) {
+  if (!popup && !practice && client === release) {
     // A driver may hang after adapter selection. Offer another path without
     // interrupting a slow startup or starting a second instance on this canvas.
     setTimeout(() => {
@@ -377,6 +378,32 @@ globalThis.icewingPaste = (field, clicked) => {
     paste = undefined;
     return result;
   }
+};
+
+// The tutorial has its own table. No player session, message port or replay
+// is transferred, and finishing it only closes the child window.
+let tutorial;
+globalThis.icewingOpenPractice = () => {
+  if (mode !== "play") return false;
+  try {
+    if (tutorial && !tutorial.closed) {
+      tutorial.focus();
+      return true;
+    }
+    const url = client === release.webgl2 ? "./?renderer=webgl2#practice" : "./#practice";
+    tutorial = window.open(url, "_blank", "popup,width=1280,height=800");
+    return !!tutorial && !tutorial.closed;
+  } catch {
+    return false;
+  }
+};
+globalThis.icewingClosePractice = () => {
+  if (!practice) return;
+  // Some browser settings keep script-opened windows alive after close().
+  status.textContent = "Close this window to return to your game.";
+  progress.hidden = $("software").hidden = true;
+  launch.hidden = false;
+  window.close();
 };
 
 // A transferred message port binds the public renderer to its opener. The URL
@@ -452,6 +479,11 @@ if (remote) {
   };
   window.addEventListener("message", connect);
   window.opener.postMessage("icewing:connect", origin);
+} else if (practice) {
+  document.title = "ICE-Wing Tutorial";
+  document.querySelector(".subtitle").textContent = "Controls tutorial";
+  $("controls").textContent = "Your game stays open in the original window.";
+  start().catch(problem);
 } else {
   prompt();
   for (const button of launch.querySelectorAll("button[data-section]")) {

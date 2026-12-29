@@ -23,6 +23,7 @@ use super::anim;
 use super::game_menu::{COPIED_SECS, Overlays};
 use super::layout::Layout;
 use super::theme::{self, Theme};
+use super::tutorial::Tutorial;
 use super::widgets::{self as w, Glyph, Kind, button};
 use crate::data_update::AppSettings;
 use crate::game::{Game, GameCmd, GameInbox, NetSettings};
@@ -49,6 +50,7 @@ const CARD_W: f32 = 400.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartKind {
     Host,
+    Tutorial,
     Matchmaking,
     /// `bad_code`: kod zaproszenia się nie czyta (np. z `--join`, bo ekran sprawdza go sam).
     Join {
@@ -83,6 +85,7 @@ pub fn note_start(inbox: Res<GameInbox>, mut st: ResMut<StartUi>) {
     for c in &inbox.0 {
         match c {
             GameCmd::Host { .. } | GameCmd::Solo(_) => st.last = Some(StartKind::Host),
+            GameCmd::Practice => st.last = Some(StartKind::Tutorial),
             GameCmd::Search(_) => st.last = Some(StartKind::Matchmaking),
             GameCmd::Join { ticket } => {
                 st.last = Some(StartKind::Join {
@@ -280,7 +283,7 @@ fn update_notice(
     let Some((title, body)) = details else {
         return false;
     };
-    if !update.popup || overlays.settings || overlays.help {
+    if !update.popup || overlays.settings || overlays.help || overlays.tutorial.is_open() {
         return false;
     }
     let id = Id::new("ui2_app_update");
@@ -347,7 +350,8 @@ pub fn start_screen(
     mut st: ResMut<StartUi>,
     mut observer: ResMut<crate::observer::WindowFeed>,
     #[cfg(feature = "self-update")] mut update: ResMut<crate::app_update::AppUpdate>,
-    #[cfg(feature = "self-update")] mut exit: MessageWriter<AppExit>,
+    mut exit: MessageWriter<AppExit>,
+    standalone: Res<crate::practice_window::Standalone>,
     mut inbox: ResMut<GameInbox>,
     mut settings: ResMut<AppSettings>,
     pack: Res<Pack>,
@@ -380,13 +384,32 @@ pub fn start_screen(
             }
         }
         st.ready = false;
-        st.section = None;
+        if !game.practice && !inbox.0.iter().any(|cmd| matches!(cmd, GameCmd::Practice)) {
+            st.section = None;
+        }
         st.artwork = None;
         st.matchmaking.pending = None;
         return Ok(());
     }
     let ctx = contexts.ctx_mut()?.clone();
     if !theme::fonts_ready(&ctx) {
+        return Ok(());
+    }
+    if standalone.0 {
+        if let Some(err) = &game.error {
+            let response =
+                super::game_menu::modal(Id::new("practice_error"), None).show(&ctx, |ui| {
+                    ui.set_width(380.);
+                    ui.heading("Could not start the tutorial");
+                    ui.label(err);
+                    ui.add(button(Kind::Primary, t::CLOSE)).clicked()
+                });
+            if response.inner || response.should_close() {
+                crate::practice_window::finish(&mut exit);
+            }
+        } else {
+            overlays.tutorial = Tutorial::Start;
+        }
         return Ok(());
     }
     if !st.ready {
@@ -431,9 +454,23 @@ pub fn start_screen(
             "bot" => st.section = Some(Section::Bot),
             "resume" => st.section = Some(Section::Resume),
             "history" => st.section = Some(Section::History),
-            "settings" => overlays.settings = true,
+            "settings" => st.section = Some(Section::Settings),
+            "tutorial" => overlays.tutorial = Tutorial::Start,
             _ => {}
         }
+    }
+    // W WWW zachowaj wybór z /play/ aż do powrotu z samouczka. Nie otwieraj
+    // w tle pola nazwy, ustawień ani zapisu wybranego przez Continue.
+    if game.error.is_none() && !overlays.settings && !overlays.help {
+        overlays.tutorial.offer(&settings);
+    }
+    if overlays.tutorial.is_open() {
+        home::show(&ctx, &mut st, None, false);
+        return Ok(());
+    }
+    if st.section == Some(Section::Settings) {
+        st.section = None;
+        overlays.settings = true;
     }
     let no_pack = pack.data().is_none();
     let blocked = (no_pack && !settings.advanced).then_some(t::NO_PACK_ADVANCED);
@@ -451,6 +488,7 @@ pub fn start_screen(
         !overlays.settings && !overlays.help && game.error.is_none(),
     );
     match selected {
+        Some(Section::Tutorial) => overlays.tutorial = Tutorial::Start,
         Some(Section::Settings) => overlays.settings = true,
         Some(Section::Resume) => {
             if let Some(row) = st.history.latest() {
@@ -670,6 +708,7 @@ fn no_pack_note(ui: &mut Ui, th: &Theme, advanced: bool) {
 /// Komunikat o nieudanym starcie z `Back`; zwraca `true` po kliknięciu `Back`.
 fn error_card(ui: &mut Ui, th: &Theme, last: Option<StartKind>, raw: &str) -> bool {
     let (title, body) = match last {
+        Some(StartKind::Tutorial) => ("Could not start the tutorial", raw),
         Some(StartKind::Matchmaking) => ("Matchmaking stopped", raw),
         Some(StartKind::Join { bad_code: true }) => (t::JOIN_FAILED, t::BAD_INVITE),
         Some(StartKind::Join { .. }) => (t::JOIN_FAILED, t::START_FAILED_BODY),
@@ -688,7 +727,7 @@ fn error_card(ui: &mut Ui, th: &Theme, last: Option<StartKind>, raw: &str) -> bo
         back = ui
             .add(button(Kind::Primary, t::BACK).min_width(96.0))
             .clicked();
-        if last != Some(StartKind::Matchmaking) {
+        if !matches!(last, Some(StartKind::Tutorial | StartKind::Matchmaking)) {
             ui.add_space(th.sp.sm);
             w::muted(ui, t::ERROR_DETAILS).on_hover_text(raw);
         }

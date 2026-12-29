@@ -5,6 +5,8 @@ mod link;
 mod overlay;
 mod public;
 mod roster;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use bridge::window_command;
 pub use bridge::{WindowFeed, publish};
 pub(crate) use link::{Sharing, broadcast};
 
@@ -638,6 +640,7 @@ pub fn run(mut app: App, args: &Args, pack_dir: Option<PathBuf>, profile: Profil
     let cards = crate::data_update::CardData::init(&crate::data_update::DataOptions {
         profile_dir: &profile.dir,
         explicit_dir: args.data_dir.is_some(),
+        bundle_only: false,
         pack_dir: pack_dir.as_deref(),
         no_pack: args.no_pack,
         offline: true,

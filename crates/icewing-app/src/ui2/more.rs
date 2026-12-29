@@ -18,6 +18,7 @@ use super::action_bar::{self, BarItem, Item};
 use super::console::{self, Ctx, Pick, SectionCx};
 use super::hotkeys::{self, UiCmd};
 use super::theme;
+use super::tutorial::{Target, mark};
 use super::widgets::{self as w, Kind};
 use crate::abilities_ui;
 use crate::game::GameCmd;
@@ -111,21 +112,21 @@ fn attack_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
         };
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = th.sp.sm;
-            if ui
-                .add(
-                    w::button(kind, card_label.as_deref().unwrap_or(t::ATTACK))
-                        .key(hotkeys::hint(cx.controls, UiCmd::ArmAttack))
-                        .selected(armed),
-                )
-                .clicked()
-            {
+            let response = ui.add(
+                w::button(kind, card_label.as_deref().unwrap_or(t::ATTACK))
+                    .key(hotkeys::hint(cx.controls, UiCmd::ArmAttack))
+                    .selected(armed),
+            );
+            mark(ui, Target::Attack, response.rect);
+            if response.clicked() {
                 arm_weapon(cx, pick);
             }
-            if !bonus
-                && ui.add(w::button(Kind::Secondary, t::PASS)).clicked()
-                && cx.propose(Action::Pass { ship: id })
-            {
-                cx.cs.pick = None;
+            if !bonus {
+                let response = ui.add(w::button(Kind::Secondary, t::PASS));
+                mark(ui, Target::Pass, response.rect);
+                if response.clicked() && cx.propose(Action::Pass { ship: id }) {
+                    cx.cs.pick = None;
+                }
             }
         });
         if armed {

@@ -32,6 +32,7 @@ use crate::profile::{KeyRole, Profile, copy_save_set, hex, secrets_path};
 use crate::testships;
 use crate::text::{self, LineKind};
 
+mod practice;
 pub mod solo;
 
 /// Najwięcej wierszy dziennika w pamięci.
@@ -63,6 +64,7 @@ pub struct NetSettings {
 /// Polecenie interfejsu lub skryptu dla sesji.
 #[derive(Debug, Clone)]
 pub enum GameCmd {
+    Practice,
     Solo(solo::Config),
     Search(Kind),
     ChooseTable(String),
@@ -488,6 +490,8 @@ pub struct Game {
     /// The scripted guest and local AI are independent modes.
     pub bot: Option<Session>,
     pub solo: Option<solo::Opponent>,
+    /// Local tutorial table, with no public or private save files.
+    pub practice: bool,
     pub want_bot: bool,
     /// Gracz sam wyłączył sieć przyciskiem.
     pub user_offline: bool,
@@ -951,7 +955,7 @@ pub fn handle_inbox(
         || pack.data().is_none(),
         |r| !(r.live_rules || r.done && r.restore_rules),
     );
-    if runner.is_some() {
+    if runner.is_some() && !game.practice {
         if let Some(session) = game.session.as_mut() {
             session.set_scripted(scripted);
         }
@@ -981,6 +985,15 @@ pub fn handle_inbox(
                 }
             }
             GameCmd::CancelSearch => game.search = None,
+            GameCmd::Practice => {
+                if game.session.is_none() && game.search.is_none() && game.observer.is_none() {
+                    game.reset();
+                    card.end_session(&mut pack);
+                    if let Err(error) = practice::start(&mut game, &settings, &pack) {
+                        game.error = Some(error);
+                    }
+                }
+            }
             GameCmd::Solo(_) | GameCmd::Host { .. } => {
                 let (load, solo) = match cmd {
                     GameCmd::Solo(config) => (None, Some(config)),
@@ -1060,6 +1073,13 @@ pub fn handle_inbox(
                     continue;
                 };
                 match other {
+                    GameCmd::Propose(Action::Undo) if game.practice && practice::at_start(s) => {
+                        game.toasts.push(Toast {
+                            text: "The tutorial starts at Planning. There is nothing to undo."
+                                .into(),
+                            left: TOAST_SECONDS,
+                        });
+                    }
                     GameCmd::Propose(a) => s.propose(a),
                     GameCmd::PauseClock(paused) => s.pause_clock(paused),
                     GameCmd::CommitCondition(key) => {
@@ -1105,6 +1125,7 @@ pub fn handle_inbox(
                         pointers.add(s.state(), s.me(), signal);
                     }
                     GameCmd::Host { .. }
+                    | GameCmd::Practice
                     | GameCmd::Solo(_)
                     | GameCmd::Join { .. }
                     | GameCmd::Leave

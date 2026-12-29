@@ -146,6 +146,7 @@ pub fn divider_h(ui: &mut Ui) {
 /// Proste glify rysowane kreską (bez czcionki ikon).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Glyph {
+    Book,
     Menu,
     Close,
     ChevronLeft,
@@ -168,6 +169,22 @@ pub fn paint_glyph(painter: &egui::Painter, rect: Rect, glyph: Glyph, color: Col
     let st = Stroke::new((s * 0.16).clamp(1.3, 2.0), color);
     let p = |x: f32, y: f32| pos2(c.x + x * s, c.y + y * s);
     match glyph {
+        Glyph::Book => {
+            for side in [-1., 1.] {
+                painter.add(Shape::line(
+                    vec![
+                        p(0., -0.46),
+                        p(side * 0.35, -0.61),
+                        p(side * 0.80, -0.61),
+                        p(side * 0.80, 0.46),
+                        p(side * 0.35, 0.46),
+                        p(0., 0.61),
+                    ],
+                    st,
+                ));
+            }
+            painter.line_segment([p(0., -0.46), p(0., 0.61)], st);
+        }
         Glyph::Menu => {
             for y in [-0.5, 0.0, 0.5] {
                 painter.line_segment([p(-0.65, y), p(0.65, y)], st);

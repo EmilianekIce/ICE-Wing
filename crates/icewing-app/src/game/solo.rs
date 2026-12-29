@@ -79,6 +79,17 @@ pub struct Opponent {
     delay: f32,
 }
 
+impl Opponent {
+    pub(super) fn new(pilot: Pilot) -> Self {
+        Self {
+            pilot,
+            task: None,
+            position: None,
+            delay: 0.,
+        }
+    }
+}
+
 pub(super) fn start(
     game: &mut Game,
     settings: &NetSettings,
@@ -111,17 +122,12 @@ pub(super) fn start(
             return Err("Could not verify the AI squad.".into());
         }
     }
-    game.solo = Some(Opponent {
-        pilot: Pilot::new(config.level, list.obstacles),
-        task: None,
-        position: None,
-        delay: 0.,
-    });
+    game.solo = Some(Opponent::new(Pilot::new(config.level, list.obstacles)));
     game.bot = Some(guest);
     Ok((host, path))
 }
 
-fn submit(guest: &mut Session, decision: Decision) -> bool {
+pub(super) fn submit(guest: &mut Session, decision: Decision) -> bool {
     match decision {
         Decision::Play(action) => guest.propose(action),
         Decision::Roll(spec) => guest.roll(spec),
@@ -139,6 +145,7 @@ fn submit(guest: &mut Session, decision: Decision) -> bool {
 }
 
 pub(super) fn think(mut game: ResMut<Game>, time: Res<Time>) {
+    let practice = game.practice;
     let Game {
         solo: Some(ai),
         bot: Some(guest),
@@ -172,7 +179,11 @@ pub(super) fn think(mut game: ResMut<Game>, time: Res<Time>) {
         let mut pilot = ai.pilot.clone();
         let st = st.clone();
         ai.task = Some(AsyncComputeTaskPool::get().spawn(async move {
-            let decision = pilot.decide(&st, PlayerId::Guest);
+            let decision = if practice {
+                super::practice::decide(&mut pilot, &st)
+            } else {
+                pilot.decide(&st, PlayerId::Guest)
+            };
             (pilot, decision)
         }));
     }

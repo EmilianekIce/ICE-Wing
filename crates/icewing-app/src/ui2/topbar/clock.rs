@@ -77,6 +77,10 @@ impl MatchClock {
             (58., Sense::hover())
         };
         let (r, response) = ui.allocate_exact_size(vec2(width, 36.), sense);
+        if can_pause {
+            use crate::ui2::tutorial::{Target, mark};
+            mark(ui, Target::Clock, r);
+        }
         let p = ui.painter();
         let bg = if can_pause && response.hovered() {
             th.col.hover

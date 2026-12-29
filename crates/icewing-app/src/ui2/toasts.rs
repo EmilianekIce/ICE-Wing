@@ -193,7 +193,8 @@ fn toasts(
         feed.push(ToastKind::Rule, toast.text, String::new(), toast.left);
     }
     match game.session.as_ref() {
-        Some(s) => collect_opponent(&mut feed, s, &game, settings.show_journal),
+        // W treningu ruch bota opisuje już instrukcja. Pełny przebieg zostaje w dzienniku.
+        Some(s) => collect_opponent(&mut feed, s, &game, settings.show_journal || game.practice),
         None => {
             feed.cursor = None;
         }
@@ -209,6 +210,9 @@ fn toasts(
     let now = anim::now(&ctx);
     let instant = anim::clock(&ctx).instant();
     let mut region = layout.toasts;
+    if game.practice {
+        region = region.translate(egui::vec2(super::tutorial::PANEL_W + th.sp.sm, 0.));
+    }
     // Przy rozliczaniu rundy poprzednie wpisy dziennika nadal są widoczne.
     // Zmieść je obok podsumowania, na wąskim ekranie daj pierwszeństwo oknu.
     if overlays.mission

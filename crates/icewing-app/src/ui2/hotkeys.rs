@@ -204,10 +204,11 @@ pub fn read_keys(
 /// fokus pierwszemu przyciskowi i kolejne klawisze przestałyby działać).
 pub fn eat_tab(
     game: Res<Game>,
+    overlays: Res<super::game_menu::Overlays>,
     egui_input: Res<EguiWantsInput>,
     mut inputs: Query<&mut EguiInput, With<PrimaryEguiContext>>,
 ) {
-    if game.session.is_none() || egui_input.wants_keyboard_input() {
+    if game.session.is_none() || overlays.tutorial.is_open() || egui_input.wants_keyboard_input() {
         return;
     }
     for mut input in &mut inputs {

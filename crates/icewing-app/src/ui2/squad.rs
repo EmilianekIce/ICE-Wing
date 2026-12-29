@@ -25,6 +25,7 @@ use super::icons::Sym;
 use super::layout::Layout;
 use super::selection::{self, Selected};
 use super::theme;
+use super::tutorial::{Target, mark};
 use super::widgets::{self as w, Glyph, ShipStatus, ShipTab, Stat};
 use crate::game::Game;
 use crate::table::SelectGameShip;
@@ -65,7 +66,11 @@ fn console_toggle(ctx: &egui::Context, rect: Rect, collapsed: &mut bool) {
         } else {
             (Glyph::ChevronDown, t::HIDE_SHIP_CONTROLS)
         };
-        if w::icon_button(ui, glyph, tip).clicked() {
+        let response = w::icon_button(ui, glyph, tip);
+        if *collapsed {
+            mark(ui, Target::Expand, response.rect);
+        }
+        if response.clicked() {
             *collapsed = !*collapsed;
         }
     });
@@ -278,6 +283,7 @@ pub fn squad_ui(
                             selected: current == Some(id),
                         };
                         let r = w::ship_tab(ui, Id::new(("ui2_tab", id)), tab, tab_w);
+                        mark(ui, Target::Ship, r.rect);
                         if focus && current == Some(id) {
                             r.scroll_to_me(None);
                         }

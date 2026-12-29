@@ -57,6 +57,7 @@ pub const INVITE_CODE_HINT: &str = "Invite code";
 pub const PASTE: &str = "Paste";
 pub const CONTINUE: &str = "Continue";
 pub const SETTINGS: &str = "Settings";
+pub const TUTORIAL: &str = "Tutorial";
 pub const LAN_ONLY: &str = "Local network only (no relay servers)";
 pub const BAD_INVITE: &str = "Invalid code. Paste the full invitation.";
 pub const EMPTY_CLIPBOARD: &str = "The clipboard has no text.";

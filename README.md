@@ -48,6 +48,10 @@ ICE-Wing checks your actions, explains why a move is illegal and resolves mandat
 
 ## Start a match
 
+On your first launch, choose **Start tutorial** to play a guided practice round against a bot or **Play now** to go straight to the game menu. Follow the blue outline on the table to select your ship, set a dial, move and use the combat panel. Practice games aren’t saved.
+
+Reopen **Tutorial** from the main menu or **☰ → Tutorial** at the table. During a match, practice opens in a separate window. Pause the shared clock first if needed. Press **F1** for the shortcut list.
+
 1. **Get the game.** [Open ICE-Wing in your browser](https://emilianekice.github.io/ICE-Wing/play/) or download one file above and save it in a writable folder. The download includes the cards, ship models and playmats. On Windows, double-click the downloaded `.exe`. On Linux, [run these two commands](#launch-on-linux). Allow about 600 MB of extra space for the first launch, plus room for updates. Players on Windows, Linux and [desktop browsers](docs/web.md) can play together. Use the same game version and card data.
 2. **Invite a friend.** Choose **Play Private** in the new menu. Enter your names when prompted. One player selects **Host a game → Copy invite code** and sends the code privately. The other pastes it under **Join a game** and clicks **Join a game**. Keep the default settings so the peer-to-peer connection can fall back to a relay if needed.
 3. **Bring your squad.** Copy the full squad URL from [YASB](https://yasb.app/) and paste it into **Import squad**. The game also accepts **Export → XWS** from YASB or Launch Bay Next in the same field. Check the preview and click **Place squad**. Both lists stay hidden until both players confirm. For a first game, try the [Rebel patrol](docs/scripts/training-rebels.json) and [Imperial patrol](docs/scripts/training-empire.json).
@@ -121,6 +125,11 @@ The **FIRST** marker identifies the first player. At equal initiative, that play
 - **End** — Both players see the points earned this round, including objectives and the points awarded for each damaged or lost ship. Click the score to review earlier rounds. Resolve any pending end-of-round effects. In the 50-point missions, the game checks for elimination, the score threshold and the 12-round limit.
 
 **Attack targets** lists legal ships and remote objects for your weapon, along with range and obstruction. Select a row or click the target on the table.
+
+### Changes in 0.7.1
+
+- **Tutorial** opens a practice table with a bot. A short prompt and a blue outline guide you through the controls as you play. Try a different maneuver, inspect your tokens or restart the exercise from the table menu.
+- Choose **Start tutorial** or **Play now** on first launch. Reopen the tutorial from either menu. **F1** and **Controls** show the shortcut list on demand.
 
 ### Changes in 0.7.0
 
@@ -208,13 +217,14 @@ Add `-Capture` to verify the starting state and both replays without opening int
 
 [All releases](https://github.com/EmilianekIce/ICE-Wing/releases) · [Latest release notes](https://github.com/EmilianekIce/ICE-Wing/releases/latest)
 
-Both players need the same protocol and card data. Versions 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Use **0.7.0** on both sides for the new features and scenario actions. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.7.0 writes save format 27 and also reads formats 25 and 26. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
+Both players need the same protocol and card data. Versions 0.7.1, 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. The tutorial runs locally, so you can still play with someone on 0.7.0. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.7.1 writes save format 27 and also reads formats 25 and 26. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
 <details>
 <summary>Check compatibility by version</summary>
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Browser and portable release 0.7.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.7.1) | `icewing/33` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.7.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.7.0) | `icewing/33` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.6.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.6.1) | `icewing/33` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.6.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.6.0) | `icewing/33` | 27, reads 25 and 26 | Yes |

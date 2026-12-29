@@ -429,7 +429,7 @@ impl Plugin for TablePlugin {
                     (landing::sync, effects::bank_hulls).chain(),
                     select_requested,
                     find_ship.in_set(HitTest).after(crate::measure::ToolInput),
-                    pick_and_drag,
+                    pick_and_drag.run_if(crate::ui2::game_menu::table_input),
                     (turrets::sync, effects::gunnery::track).chain(),
                     (
                         models::objectives.after(crate::measure::draw_satellites),

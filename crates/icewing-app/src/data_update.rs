@@ -65,7 +65,7 @@ pub struct AppSettings {
     pub animations: bool,
     /// Skala interfejsu w procentach; 0 = automatycznie z wysokości okna ([`auto_scale_pct`]).
     pub ui_scale_pct: u16,
-    /// Ściąga sterowania była już pokazana (pierwsza gra).
+    /// Gracz odpowiedział na pytanie o samouczek lub widział ściągę w starszej wersji.
     pub seen_help: bool,
     /// Po ustawieniu tarczy w planowaniu wybór sam przechodzi na następny własny statek bez
     /// tarczy (U2, odpowiedź użytkownika 2026-12-02).
@@ -488,6 +488,9 @@ pub struct DataOptions<'a> {
     /// Podano `--data-dir`: magazyn w `<profil>\data`, bez `ICEWING_DATA_DIR`.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub explicit_dir: bool,
+    /// Odczyt samej paczki bez otwierania ani aktualizowania magazynu gracza.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub bundle_only: bool,
     pub pack_dir: Option<&'a Path>,
     pub no_pack: bool,
     pub offline: bool,
@@ -525,15 +528,28 @@ impl CardData {
     /// Magazyn, wersja własna (bez sieci) i ewentualnie sprawdzanie w tle.
     pub fn init(o: &DataOptions) -> CardData {
         #[cfg(not(target_arch = "wasm32"))]
-        let (mut store, store_dir) = Self::open_store(o);
+        let (mut store, store_dir) = if o.bundle_only {
+            (None, None)
+        } else {
+            Self::open_store(o)
+        };
         #[cfg(target_arch = "wasm32")]
         let (store, store_dir) = (None, None);
         let pack_dir = if o.no_pack { None } else { o.pack_dir };
         let started = Instant::now();
+        let bundle = || {
+            pack_dir.map_or_else(no_data, |root| {
+                Store::from_bundle(root).unwrap_or_else(|e| {
+                    warn!("paczka {}: {e}; dane kart niedostępne", root.display());
+                    no_data()
+                })
+            })
+        };
         #[cfg(not(target_arch = "wasm32"))]
         let own = match (&mut store, pack_dir) {
             // `--no-pack`: bez danych kart, ale magazyn zostaje do wersji hosta.
             _ if o.no_pack => no_data(),
+            _ if o.bundle_only => bundle(),
             (Some(s), p) => s.startup(p),
             (None, Some(p)) => match PackData::load(p) {
                 Ok(d) => active_from(d),
@@ -545,12 +561,7 @@ impl CardData {
             (None, None) => no_data(),
         };
         #[cfg(target_arch = "wasm32")]
-        let own = pack_dir.map_or_else(no_data, |root| {
-            Store::from_bundle(root).unwrap_or_else(|e| {
-                warn!("paczka {}: {e}; dane kart niedostępne", root.display());
-                no_data()
-            })
-        });
+        let own = bundle();
         for w in &own.warnings {
             warn!("dane kart: {w}");
         }
@@ -975,6 +986,28 @@ mod tests {
         assert!(un(guest_plan(&need(1, 9, 3), false, true, base, false)));
         assert!(un(guest_plan(&need(1, 2, 3), false, true, None, false)));
         assert!(un(guest_plan(&need(1, 2, 3), false, false, base, false)));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn practice_does_not_open_or_create_a_card_store() {
+        let dir = std::env::temp_dir().join(format!(
+            "icewing-practice-{}",
+            to_hex(&icewing_net::random_bytes::<8>())
+        ));
+        let cards = CardData::init(&DataOptions {
+            profile_dir: &dir,
+            explicit_dir: true,
+            bundle_only: true,
+            pack_dir: None,
+            no_pack: true,
+            offline: true,
+            headless: false,
+            check_updates: true,
+        });
+        assert!(!cards.has_store());
+        assert!(cards.store_dir().is_none());
+        assert!(!dir.exists());
     }
 
     #[test]

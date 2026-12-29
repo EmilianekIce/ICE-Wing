@@ -55,6 +55,8 @@ pub struct Args {
     pub host: bool,
     pub observer: bool,
     pub observer_pipe: bool,
+    /// Osobne okno samouczka uruchomione z trwającej partii.
+    pub practice_window: bool,
     pub watch_token: Option<String>,
     pub observe_save: Option<PathBuf>,
     pub join: Option<String>,
@@ -108,6 +110,10 @@ impl Args {
                 "--no-pack" => out.no_pack = true,
                 "--observer" => out.observer = true,
                 "--observer-pipe" => out.observer_pipe = true,
+                "--practice-window" => {
+                    out.practice_window = true;
+                    out.offline = true;
+                }
                 "--watch" => {
                     let link = value("--watch")?;
                     let (_, token) = link
@@ -167,6 +173,17 @@ impl Args {
         let starts = usize::from(out.host)
             + usize::from(out.join.is_some())
             + usize::from(out.load.is_some());
+        if out.practice_window
+            && (starts != 0
+                || out.view_only()
+                || out.observer
+                || out.script.is_some()
+                || out.ui_gallery.is_some())
+        {
+            return Err(
+                "Okna samouczka nie można łączyć z sesją, obserwatorem ani skryptem.".into(),
+            );
+        }
         if out.view_only()
             && (starts != 0
                 || out.live
@@ -251,6 +268,27 @@ mod tests {
         assert!(parse(&["--check-update", "--offline"]).is_err());
         assert!(parse(&["--host", "--check-update"]).is_err());
         assert!(parse(&["--check-update", "--script", "s.ron"]).is_err());
+    }
+
+    #[test]
+    fn practice_window_is_offline_and_cannot_start_a_session() {
+        let a = parse(&["--practice-window", "--pack", "p"]).unwrap();
+        assert!(a.practice_window && a.offline && !a.view_only());
+        for extra in [
+            &["--host"][..],
+            &["--join", "invite"],
+            &["--load", "game.icesave"],
+            &["--observer"],
+            &["--observer-pipe"],
+            &["--watch", "#watch=token"],
+            &["--observe-save", "game.icesave"],
+            &["--script", "s.ron"],
+            &["--ui-gallery", "mock"],
+        ] {
+            let mut args = vec!["--practice-window"];
+            args.extend_from_slice(extra);
+            assert!(parse(&args).is_err(), "{args:?}");
+        }
     }
 
     #[test]

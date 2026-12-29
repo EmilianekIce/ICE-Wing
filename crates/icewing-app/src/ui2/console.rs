@@ -39,6 +39,7 @@ use super::hotkeys::UiCmd;
 use super::icons::Sym;
 use super::layout::Layout;
 use super::theme;
+use super::tutorial::{Target, mark};
 use super::widgets::{self as w, Unit};
 use crate::data_update::{AppSettings, CameraControls};
 use crate::game::{Game, GameCmd, GameInbox, TOAST_SECONDS, Toast};
@@ -926,9 +927,23 @@ fn tabs_row(world: &mut World, ui: &mut Ui, sc: &SectionCx) {
             let mut cs = world.resource_mut::<ConsoleState>();
             let mut idx = list.iter().position(|t| *t == cs.tab).unwrap_or(0);
             cs.tab = list[idx];
-            if w::tab_bar(ui, Id::new("ui2_console_tabs"), &names, &mut idx).is_some() {
+            let id = Id::new("ui2_console_tabs");
+            if w::tab_bar(ui, id, &names, &mut idx).is_some() {
                 cs.tab = list[idx];
                 cs.last_used = list[idx];
+            }
+            if sc.own {
+                for (i, tab) in list.iter().enumerate() {
+                    let target = match tab {
+                        Tab::Fly => Target::Fly,
+                        Tab::Attack => Target::AttackTab,
+                        Tab::Tokens => Target::Tokens,
+                        _ => continue,
+                    };
+                    if let Some(response) = ui.ctx().read_response(id.with(i)) {
+                        mark(ui, target, response.rect);
+                    }
+                }
             }
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

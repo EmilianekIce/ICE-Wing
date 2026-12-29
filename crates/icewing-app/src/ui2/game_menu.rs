@@ -1,5 +1,5 @@
 //! Menu gry (D10, krok UI.6): przycisk menu w pasku albo `Esc` bez wybranego statku.
-//! `Resume`, `Copy invite code`, `Import squad`, `Settings`, `Controls`, `Report a bug`, `Go offline`/`Leave
+//! `Resume`, `Copy invite code`, `Import squad`, `Settings`, `Tutorial`, `Controls`, `Report a bug`, `Go offline`/`Leave
 //! game`; przy `Diagnostics and network` także statki testowe i diagnostyka (seq, hash, dane, RTT).
 //!
 //! Tu jest też stan nakładek ([`Overlays`]: menu, ustawienia, ściąga), obsługa `Esc`/`F1`
@@ -18,6 +18,7 @@ use super::hotkeys::{self, UiCmd, UiCmds};
 use super::layout::Layout;
 use super::selection::Selected;
 use super::theme::{self, Theme};
+use super::tutorial::Tutorial;
 use super::widgets::{self as w, Kind, button};
 use crate::camera::OrbitCamera;
 use crate::coords::bevy_to_core_mm;
@@ -51,6 +52,14 @@ impl Plugin for GameMenuPlugin {
             .add_systems(Update, crate::observer::publish.after(GameSet))
             .init_resource::<super::start::StartUi>()
             .add_systems(
+                EguiPrimaryContextPass,
+                super::tutorial::begin.before(UiPanels),
+            )
+            .add_systems(
+                EguiPrimaryContextPass,
+                super::tutorial::coach.after(UiPanels),
+            )
+            .add_systems(
                 Update,
                 (
                     overlay_keys
@@ -58,7 +67,7 @@ impl Plugin for GameMenuPlugin {
                         .before(crate::measure::ToolInput)
                         .before(hotkeys::apply_cmds),
                     super::start::note_start.before(GameSet),
-                    super::help::first_game_help,
+                    super::tutorial::switch_table.after(GameSet),
                 ),
             )
             // Kolejność rysowania = kolejność warstw przy pierwszym pokazaniu: ekran startowy
@@ -74,6 +83,7 @@ impl Plugin for GameMenuPlugin {
                     super::settings::settings_window,
                     report::window,
                     super::help::help_window,
+                    super::tutorial::window,
                 )
                     .chain()
                     .in_set(UiPanels),
@@ -109,15 +119,21 @@ pub struct Overlays {
     pub mat_list: bool,
     /// Ściąga sterowania.
     pub help: bool,
+    pub(super) tutorial: Tutorial,
     /// Pytanie o wyjście z gry rozwinięte w menu.
     leave_confirm: bool,
     /// Czas egui, do którego widać "Copied" po skopiowaniu kodu zaproszenia.
     pub copied_until: f64,
 }
 
+/// Również narzędzia stołu i kamera czytają fizyczne klawisze poza tabelą skrótów.
+pub(crate) fn table_input(overlays: Res<Overlays>) -> bool {
+    !overlays.tutorial.is_open()
+}
+
 impl Overlays {
     /// Otwiera nakładkę po nazwie (krok skryptu `UiOpen`): `menu`, `report`, `settings`,
-    /// `settings.mat` (ustawienia z rozwiniętą listą mat), `controls`, `none` (zamyka
+    /// `settings.mat` (ustawienia z rozwiniętą listą mat), `controls`, `tutorial`, `none` (zamyka
     /// wszystkie).
     pub fn open_named(&mut self, name: &str) -> Result<(), String> {
         match name.trim().to_ascii_lowercase().as_str() {
@@ -149,6 +165,7 @@ impl Overlays {
                 self.mat_list = true;
             }
             "controls" | "help" => self.help = true,
+            "tutorial" => self.tutorial = Tutorial::Start,
             "none" => {
                 self.menu = false;
                 self.watch = false;
@@ -158,10 +175,11 @@ impl Overlays {
                 self.settings = false;
                 self.mat_list = false;
                 self.help = false;
+                self.tutorial = Tutorial::Closed;
             }
             other => {
                 return Err(format!(
-                    "unknown window '{other}' (menu|watch|report|mission|obstacles|settings|settings.mat|controls|none)"
+                    "unknown window '{other}' (menu|watch|report|mission|obstacles|settings|settings.mat|controls|tutorial|none)"
                 ));
             }
         }
@@ -237,6 +255,11 @@ pub fn overlay_keys(
     mut overlays: ResMut<Overlays>,
     mut import: ResMut<ImportState>,
 ) {
+    // Nawigacja należy do okna egui. Enter i Ctrl+Z nie mogą trafić do rozgrywki.
+    if overlays.tutorial.is_open() {
+        cmds.0.clear();
+        return;
+    }
     let menu_allowed =
         game.session.is_some() && selected.ship().is_none() && !measure.captures_clicks();
     cmds.0.retain(|cmd| match cmd {
@@ -463,9 +486,26 @@ pub fn game_menu(
                                 overlays.settings = true;
                                 overlays.menu = false;
                             }
+                            let tutorial = if game.practice {
+                                item(ui, "Restart tutorial", None, false)
+                            } else {
+                                item(ui, t::TUTORIAL, Some("New window"), false)
+                                    .on_hover_text("Practice at a separate table. This game and its clock keep running.")
+                            };
+                            if tutorial.clicked() {
+                                overlays.tutorial = Tutorial::Start;
+                                overlays.menu = false;
+                            }
                             if item(ui, t::CONTROLS, Some("F1"), false).clicked() {
                                 overlays.help = true;
                                 overlays.menu = false;
+                            }
+                            if game.practice {
+                                if item(ui, "Exit tutorial", None, true).clicked() {
+                                    overlays.tutorial = Tutorial::Exit;
+                                    overlays.menu = false;
+                                }
+                                return;
                             }
                             if item(ui, report::TITLE, None, false).clicked() {
                                 overlays.report = true;
@@ -810,6 +850,40 @@ mod tests {
         assert!(o.menu);
         assert!(o.esc(&mut import, true));
         assert!(!o.menu);
+    }
+
+    #[test]
+    fn only_the_prompt_captures_table_commands() {
+        let mut app = App::new();
+        let overlays = Overlays {
+            tutorial: Tutorial::Welcome,
+            ..default()
+        };
+        app.insert_resource(overlays)
+            .init_resource::<Game>()
+            .init_resource::<Measure>()
+            .init_resource::<Selected>()
+            .init_resource::<ImportState>()
+            .insert_resource(UiCmds(vec![
+                UiCmd::Primary,
+                UiCmd::Undo,
+                UiCmd::NextPhase,
+                UiCmd::Help,
+            ]))
+            .add_systems(Update, overlay_keys);
+        app.update();
+        assert!(app.world().resource::<UiCmds>().0.is_empty());
+        let mut overlays = app.world_mut().resource_mut::<Overlays>();
+        assert!(overlays.tutorial.is_open() && !overlays.help);
+        overlays.open_named("none").unwrap();
+        assert!(!overlays.tutorial.is_open());
+        app.world_mut().resource_mut::<Game>().practice = true;
+        app.world_mut()
+            .resource_mut::<UiCmds>()
+            .0
+            .push(UiCmd::Primary);
+        app.update();
+        assert_eq!(app.world().resource::<UiCmds>().0, [UiCmd::Primary]);
     }
 
     #[test]

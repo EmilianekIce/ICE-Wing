@@ -114,6 +114,34 @@ def check_browser(browser, url, output, save, renderer="auto", expect_ships=Fals
     assert page.evaluate("""() => ["InfiniteDice", "GlitterDice"].every(name =>
         new DataView(icewingRead("pack/media/dice/" + name + ".glb").slice().buffer)
             .getUint32(0, true) === 0x46546c67)""")
+    page.screenshot(path=str(output / "welcome.png"))
+
+    def wait_for_setting(value):
+        page.wait_for_function("""value => {
+            const settings = localStorage.getItem('icewing:v1:profile/settings.ron');
+            return settings && atob(settings.split(':')[1]).includes(value);
+        }""", arg=value, timeout=30000)
+
+    # Exercise both first-launch choices. A practice round must not create a save.
+    tour = selected == "webgpu"
+    page.mouse.click(530 if tour else 750, 420, delay=180)
+    wait_for_setting("seen_help: true")
+    page.wait_for_timeout(800)
+    if tour:
+        page.wait_for_timeout(1600)
+        page.mouse.click(344, 650, delay=180)
+        page.wait_for_timeout(900)
+        page.mouse.move(1100, 330)
+        page.wait_for_timeout(850)
+        page.mouse.move(430, 655)
+        page.wait_for_timeout(500)
+        page.screenshot(path=str(output / "tutorial.png"))
+        page.mouse.click(430, 655, delay=180)
+        page.wait_for_timeout(650)
+        page.screenshot(path=str(output / "practice-dial.png"))
+        page.mouse.click(329, 178, delay=180)
+        page.wait_for_timeout(1050)
+        assert not page.evaluate("Object.keys(localStorage).some(k => k.endsWith('.icesave'))")
     page.screenshot(path=str(output / "launch.png"))
     # First launch asks for a name only after the player selects a mode.
     page.mouse.move(640, 353)
@@ -127,8 +155,7 @@ def check_browser(browser, url, output, save, renderer="auto", expect_ships=Fals
     page.keyboard.type("Nova", delay=150)
     page.wait_for_timeout(800)
     page.mouse.click(640, 429, delay=180)
-    page.wait_for_function(
-        "() => localStorage.getItem('icewing:v1:profile/settings.ron')", timeout=30000)
+    wait_for_setting('"Nova"')
     settings = page.evaluate("localStorage.getItem('icewing:v1:profile/settings.ron')")
     assert b'"Nova"' in base64.b64decode(settings.split(":", 1)[1])
     page.wait_for_timeout(1200)

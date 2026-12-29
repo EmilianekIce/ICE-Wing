@@ -1,0 +1,4 @@
+// Pierwsze uruchomienie. Skrypty zwykle pomijają to pytanie.
+(
+    steps: [Setting("seen_help", "false")],
+)

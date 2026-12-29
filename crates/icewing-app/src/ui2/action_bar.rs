@@ -21,6 +21,7 @@ use icewing_core::state::{ActionKind, GameState};
 use super::console::{self, ConsoleState, Ctx, Detail, Pick, SectionCx};
 use super::icons::Sym;
 use super::theme;
+use super::tutorial::{Target, mark};
 use super::widgets::{self as w, Kind};
 use crate::game::{Game, GameCmd};
 use crate::move_preview::{AlignPreview, AlignedMove, preview_result};
@@ -496,12 +497,12 @@ fn bar_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
     }
     ui.horizontal(|ui| {
         ui.label(w::caption_text(ui, t::ACTIONS));
-        if skip
-            && ui
-                .add(w::button(Kind::Secondary, t::SKIP_ACTION).small())
-                .clicked()
-        {
-            cx.propose(Action::SkipAction { ship: id });
+        if skip {
+            let response = ui.add(w::button(Kind::Secondary, t::SKIP_ACTION).small());
+            mark(ui, Target::Skip, response.rect);
+            if response.clicked() {
+                cx.propose(Action::SkipAction { ship: id });
+            }
         }
     });
     let mut clicked = None;
@@ -525,6 +526,9 @@ fn bar_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
             )
             .side(30.0)
             .show(ui);
+            if sym == Sym::Focus {
+                mark(ui, Target::Focus, response.rect);
+            }
             if variants().nth(1).is_some() {
                 egui::Popup::menu(&response).show(|ui| {
                     for v in variants() {

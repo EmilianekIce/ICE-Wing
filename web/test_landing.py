@@ -36,7 +36,7 @@ def check(browser, server, site):
     expect(page).to_have_url(server.url + "play/")
     expect(page.locator("#launch")).to_be_visible()
     expect(page.locator("#quality")).to_be_hidden()
-    for mode in ("public", "private", "bot", "history"):
+    for mode in ("public", "private", "bot", "history", "tutorial"):
         expect(page.locator(f'button[data-section="{mode}"]')).to_be_in_viewport()
     expect(page.locator("#resume")).to_be_hidden()
     page.locator("#graphics").click()

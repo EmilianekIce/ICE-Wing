@@ -156,8 +156,15 @@ pub struct OrbitCameraPlugin;
 
 impl Plugin for OrbitCameraPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<FocusRequest>()
-            .add_systems(Update, (orbit_input, focus_ship, apply_orbit).chain());
+        app.init_resource::<FocusRequest>().add_systems(
+            Update,
+            (
+                orbit_input.run_if(crate::ui2::game_menu::table_input),
+                focus_ship,
+                apply_orbit,
+            )
+                .chain(),
+        );
     }
 }
 

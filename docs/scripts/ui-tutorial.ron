@@ -1,0 +1,4 @@
+// Osobna sesja samouczka z paczką kart. Bez sieci i zapisu partii.
+(
+    steps: [UiOpen("tutorial"), WaitShips(2)],
+)

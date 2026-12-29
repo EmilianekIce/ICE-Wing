@@ -1,0 +1,399 @@
+//! Odczytujemy stan sesji po przyjęciu poleceń, także po Undo. Osobno
+//! pamiętamy obejrzenie karty i wypróbowanie zegara w tej partii.
+use super::{ConsoleState, Marks, Selected, Target};
+use crate::ui2::console::Tab;
+use icewing_core::{
+    GameId,
+    geometry::Maneuver,
+    rules,
+    state::{AttackStep, Phase, Token},
+};
+use icewing_net::Session;
+
+#[derive(Default)]
+pub(in crate::ui2) struct Progress {
+    table: Option<GameId>,
+    read_card: bool,
+    tried_clock: bool,
+    furthest: f32,
+}
+
+pub(super) struct Hint {
+    pub stage: &'static str,
+    pub progress: f32,
+    pub target: Option<Target>,
+    pub title: &'static str,
+    pub body: &'static str,
+}
+
+impl Hint {
+    pub fn finished(&self) -> bool {
+        self.progress >= 1.
+    }
+}
+
+impl Progress {
+    pub(super) fn guide(
+        &mut self,
+        s: &Session,
+        selected: Selected,
+        console: &ConsoleState,
+        marks: &Marks,
+    ) -> Hint {
+        let id = s.state().game_id;
+        if self.table != Some(id) {
+            *self = Self {
+                table: Some(id),
+                ..Self::default()
+            };
+        }
+        let mut hint = self.step(s, selected, console, marks);
+        // Kolejne decyzje bota przeplatają się z decyzjami gracza.
+        // Samo czekanie lub zmiana zakładki nie cofa licznika.
+        self.furthest = self.furthest.max(hint.progress);
+        hint.progress = self.furthest;
+        hint
+    }
+
+    fn step(
+        &mut self,
+        s: &Session,
+        selected: Selected,
+        console: &ConsoleState,
+        marks: &Marks,
+    ) -> Hint {
+        use Target::*;
+        let st = s.state();
+        let me = s.me();
+        let stage = match st.phase {
+            Phase::Setup | Phase::Planning => "PLANNING",
+            Phase::System => "SYSTEM",
+            Phase::Activation => "ACTIVATION",
+            Phase::Engagement => "ENGAGEMENT",
+            Phase::End => "END",
+        };
+        let hint = |progress, target, title, body| Hint {
+            stage,
+            progress,
+            target,
+            title,
+            body,
+        };
+        let shown = |t| marks.get(t).is_some();
+        let waiting = || {
+            hint(
+                0.,
+                None,
+                "Watch the table",
+                "The bot is taking its turn. The combat panel shows whose input is needed next.",
+            )
+        };
+        if st.phase == Phase::End || st.round > 1 || st.mission.finished() {
+            return hint(
+                1.,
+                None,
+                "Practice complete",
+                "Press J for the game log or F1 for controls. Use Import squad to paste a YASB link or XWS list in a regular game. History holds your saved games.",
+            );
+        }
+        let Some((&ship, _)) = st.ships.iter().find(|(_, u)| u.owner == me) else {
+            return waiting();
+        };
+        if s.clock_paused() {
+            self.tried_clock = true;
+            return hint(
+                0.,
+                Some(Clock),
+                "Resume the clock",
+                "Click the timer again to resume. In a match this affects both players. Opening a menu leaves the clock running.",
+            );
+        }
+        if let Some(a) = &st.attack {
+            if rules::step_player(st) != Some(me) {
+                return waiting();
+            }
+            if shown(Damage) {
+                return hint(
+                    0.91,
+                    Some(Damage),
+                    "Apply damage",
+                    "Click Apply damage to resolve the results, even if they cancel out. Watch the shields and hull on your ship’s strip.",
+                );
+            }
+            if shown(Roll) {
+                return if a.step == AttackStep::RollDefense {
+                    hint(
+                        0.84,
+                        Some(Roll),
+                        "Roll your defense",
+                        "You’re defending now. Click Roll for the green dice. The app sets the number of dice and shares the results.",
+                    )
+                } else {
+                    hint(
+                        0.71,
+                        Some(Roll),
+                        "Roll your attack",
+                        "Click Roll for the red dice. Both players see the result. A completed roll can’t be undone.",
+                    )
+                };
+            }
+            if shown(Done) {
+                return match a.step {
+                    AttackStep::AttackerModifiesAttack | AttackStep::DefenderModifiesDefense => {
+                        hint(
+                            if a.step == AttackStep::AttackerModifiesAttack {
+                                0.74
+                            } else {
+                                0.87
+                            },
+                            Some(Done),
+                            "Check your dice",
+                            "If you have a focus token and eye results, click the token to spend it. Click Done to close this step, even if you changed nothing.",
+                        )
+                    }
+                    AttackStep::DefenderModifiesAttack | AttackStep::AttackerModifiesDefense => {
+                        hint(
+                            0.77,
+                            Some(Done),
+                            "Check the other roll",
+                            "You get a turn to modify the other player’s dice. The app won’t suggest effects. Click Done to pass.",
+                        )
+                    }
+                    _ => hint(
+                        0.8,
+                        Some(Done),
+                        "Confirm each step",
+                        "Look at the highlighted step in the combat panel. Each window needs its own Done, even with no effects to use.",
+                    ),
+                };
+            }
+            return hint(
+                0.,
+                None,
+                "Follow the combat panel",
+                "Let the dice settle. Watch the player name next to the button to see who acts next.",
+            );
+        }
+        let select = || {
+            hint(
+                0.05,
+                Some(Ship),
+                "Select your ship",
+                "Scroll over the mat to zoom. Right-drag to rotate, middle-drag to pan. Click your pilot below or the ship on the mat to open its controls.",
+            )
+        };
+        let controls = |tab| {
+            if selected.ship() != Some(ship) {
+                Some(select())
+            } else if console.collapsed {
+                Some(hint(
+                    0.14,
+                    Some(Expand),
+                    "Open the controls",
+                    "Click the arrow beside your pilot to expand the ship controls.",
+                ))
+            } else if console.tab != tab {
+                Some(if tab == Tab::Attack {
+                    hint(
+                        0.6,
+                        Some(AttackTab),
+                        "Open Attack",
+                        "Click the Attack tab below your ship to see its weapons.",
+                    )
+                } else {
+                    hint(
+                        0.19,
+                        Some(Fly),
+                        "Return to Fly",
+                        "Click Fly below your ship. This tab holds the dial and action controls.",
+                    )
+                })
+            } else {
+                None
+            }
+        };
+        if s.phase_ready(me) || !st.rolls.is_empty() {
+            return hint(
+                0.,
+                None,
+                "Waiting for the table",
+                "Both players confirm each phase. Watch the top bar for the change.",
+            );
+        }
+        match st.phase {
+            Phase::Planning | Phase::Setup => {
+                let dial = st.dials.get(&ship);
+                let straight = dial
+                    .and_then(|d| s.secrets().dials.get(&d.commit))
+                    .is_some_and(|d| d.maneuver == Maneuver::straight(1));
+                if straight || st.first_player.is_some() {
+                    return hint(
+                        0.26,
+                        Some(NextPhase),
+                        "Confirm your dial",
+                        "Click Next phase at the top or press Enter. Once both players confirm, the app rolls for first player. Your dial stays hidden.",
+                    );
+                }
+                if let Some(h) = controls(Tab::Fly) {
+                    return h;
+                }
+                if shown(Read) {
+                    self.read_card = true;
+                }
+                if dial.is_none() && !self.read_card {
+                    if shown(CardHandle) {
+                        return hint(
+                            0.1,
+                            Some(CardHandle),
+                            "Show the cards",
+                            "Click the arrow on the right or press C to open your pilot’s cards.",
+                        );
+                    }
+                    return hint(
+                        0.12,
+                        Some(Card),
+                        "Read your pilot card",
+                        "Hover over the card on the right to enlarge it. In a regular game, the app won’t remind you about optional abilities. Click a card to use one.",
+                    );
+                }
+                if dial.is_some() {
+                    return hint(
+                        0.21,
+                        Some(Straight),
+                        "Change the dial",
+                        "You picked a different move. Click the straight arrow on row 1 to line up this exercise. You can change a hidden dial before confirming.",
+                    );
+                }
+                hint(
+                    0.2,
+                    Some(Straight),
+                    "Set a hidden dial",
+                    "In Fly, click the straight arrow on row 1. This sets your dial without moving the ship. The app won’t preview its final position.",
+                )
+            }
+            Phase::System if !self.tried_clock && shown(Clock) => hint(
+                0.3,
+                Some(Clock),
+                "Pause the clock",
+                "Click the timer at the top. It started when both players confirmed their dials. You can pause it while you check a card.",
+            ),
+            Phase::System => hint(
+                0.34,
+                Some(NextPhase),
+                "Advance from System",
+                "The app handles mandatory effects and asks for required choices. There’s nothing to do here. Click Next phase to continue.",
+            ),
+            Phase::Activation => {
+                if shown(NextPhase) {
+                    if shown(Tokens)
+                        && console.tab != Tab::Tokens
+                        && st.ships[&ship].token_count(Token::Focus) > 0
+                    {
+                        return hint(
+                            0.53,
+                            Some(Tokens),
+                            "Find your token",
+                            "Click Tokens to inspect your ship’s tokens. You can also see the green focus icon next to your ship and below its name.",
+                        );
+                    }
+                    return hint(
+                        0.56,
+                        Some(NextPhase),
+                        "Move on to combat",
+                        "Click Next phase. Before moving on, you can undo a reversible action with Ctrl+Z. Hover over disabled buttons to see why they’re blocked.",
+                    );
+                }
+                let needs_action = rules::action_required(st) == Some(ship);
+                if !needs_action && !rules::is_current(st, ship) {
+                    return hint(
+                        0.36,
+                        None,
+                        "Watch the queue",
+                        "The bot moves first. The queue on the left shows the active ship. Your controls change when it’s your turn.",
+                    );
+                }
+                if let Some(h) = controls(Tab::Fly) {
+                    return h;
+                }
+                if needs_action {
+                    if shown(Focus) {
+                        return hint(
+                            0.5,
+                            Some(Focus),
+                            "Take an action",
+                            "Click the eye icon for Focus. Your token appears on the ship strip. In a regular game you must pick an action or click Skip action.",
+                        );
+                    }
+                    if shown(Skip) {
+                        return hint(
+                            0.5,
+                            Some(Skip),
+                            "Close the action step",
+                            "Click Skip action to move on. The bar only shows actions you can attempt. The app checks the outcome after you choose.",
+                        );
+                    }
+                    return hint(
+                        0.5,
+                        None,
+                        "Finish or cancel",
+                        "Complete your choice or press Esc to return to the action bar. You can skip the action there.",
+                    );
+                }
+                if shown(Execute) {
+                    hint(
+                        0.44,
+                        Some(Execute),
+                        "Move the ship",
+                        "Click Execute to carry out the revealed maneuver. The app moves the ship and checks for collisions.",
+                    )
+                } else {
+                    hint(
+                        0.4,
+                        Some(Reveal),
+                        "Reveal the dial",
+                        "Click Reveal in your ship’s controls. Both players can now see your choice. Revealing and moving are separate clicks.",
+                    )
+                }
+            }
+            Phase::Engagement => {
+                if shown(NextPhase) {
+                    return hint(
+                        0.96,
+                        Some(NextPhase),
+                        "End the exchange",
+                        "Click Next phase to finish the exercise. In a regular game, the two players confirm the end of combat together.",
+                    );
+                }
+                if !rules::is_current(st, ship) {
+                    return waiting();
+                }
+                if shown(Defender) {
+                    return hint(
+                        0.67,
+                        Some(Defender),
+                        "Choose a target",
+                        "Only after you choose a weapon does the app list legal targets, range and obstruction. Click the target row or the enemy ship. Esc cancels.",
+                    );
+                }
+                if let Some(h) = controls(Tab::Attack) {
+                    return h;
+                }
+                if console.picking() && shown(Pass) {
+                    return hint(
+                        0.66,
+                        Some(Pass),
+                        "No target in arc",
+                        "Click Pass if the target list is empty. To try the full exchange, open the top-left menu and choose Restart tutorial.",
+                    );
+                }
+                hint(
+                    0.61,
+                    Some(Attack),
+                    "Choose your weapon",
+                    "Click Attack for the primary weapon. In a regular game, click a weapon upgrade to use it instead. Pass skips your attack.",
+                )
+            }
+            Phase::End => unreachable!(),
+        }
+    }
+}

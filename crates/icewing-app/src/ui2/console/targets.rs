@@ -245,8 +245,12 @@ pub(super) fn show(ctx: &egui::Context, cx: &mut Ctx, center: egui::Rect) {
                     .max_height((center.height() - 80.).clamp(68., 300.))
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = th.sp.xs;
-                        for shot in shots {
-                            if row(ui, shot, st, cx.names).clicked() {
+                        for (i, shot) in shots.iter().enumerate() {
+                            let response = row(ui, shot, st, cx.names);
+                            if i == 0 {
+                                mark(ui, Target::Defender, response.rect);
+                            }
+                            if response.clicked() {
                                 selected = Some(shot.click);
                             }
                         }

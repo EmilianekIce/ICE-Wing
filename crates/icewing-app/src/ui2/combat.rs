@@ -4,6 +4,7 @@ use super::{
     console::Takeover,
     icons::Sym,
     theme,
+    tutorial::{Target, mark},
     widgets::{self as w, Kind, button},
 };
 use crate::{
@@ -325,11 +326,14 @@ impl Panel<'_> {
                 .truncate(),
             )
             .on_hover_text(nick);
-            let label = match a.step {
-                _ if matches!(cmd, GameCmd::Propose(_)) => t::COMBAT_DONE,
-                AttackStep::RollAttack | AttackStep::RollDefense => t::ROLL,
-                AttackStep::DefenderAfterNeutralize => t::APPLY_DAMAGE,
-                _ => t::COMBAT_DONE,
+            let (label, target) = match (&cmd, a.step) {
+                (GameCmd::Roll(_), AttackStep::RollAttack | AttackStep::RollDefense) => {
+                    (t::ROLL, Target::Roll)
+                }
+                (GameCmd::Roll(_), AttackStep::DefenderAfterNeutralize) => {
+                    (t::APPLY_DAMAGE, Target::Damage)
+                }
+                _ => (t::COMBAT_DONE, Target::Done),
             };
             let key = (self.st.game_id, self.st.seq, self.me);
             if self.ready && self.selection.checked != Some(key) {
@@ -355,12 +359,12 @@ impl Panel<'_> {
             } else {
                 Some(t::DICE_BUSY)
             };
-            if ui
-                .add(button(Kind::Primary, label).min_width(124.0).disabled(why))
-                .clicked()
-                && why.is_none()
-            {
-                self.cmd = Some(cmd);
+            let response = ui.add(button(Kind::Primary, label).min_width(124.0).disabled(why));
+            if why.is_none() {
+                mark(ui, target, response.rect);
+                if response.clicked() {
+                    self.cmd = Some(cmd);
+                }
             }
         }
     }

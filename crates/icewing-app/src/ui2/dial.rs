@@ -24,6 +24,7 @@ use icewing_net::Session;
 use super::console::{self, ConsoleState, Ctx, Detail, SectionCx};
 use super::icons::Sym;
 use super::theme;
+use super::tutorial::{Target, mark};
 use super::widgets::{self as w, DialCell, Kind};
 use crate::game::GameCmd;
 use crate::ship_moves::dial_entries;
@@ -158,6 +159,9 @@ pub fn grid(
                             };
                             let r = w::dial_cell_sized(ui, id.with((sp, ci)), cell, size)
                                 .on_hover_text(t::maneuver(m));
+                            if interactive && *m == Maneuver::straight(1) {
+                                mark(ui, Target::Straight, r.rect);
+                            }
                             if interactive && r.clicked() {
                                 clicked = Some((*m, *d));
                             }
@@ -334,16 +338,22 @@ pub fn status_and_primary(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
         // `Execute 3` + symbol manewru (pełna nazwa w podpowiedzi): długie nazwy, np.
         // "3 Segnor's loop (turn) left", nachodziłyby na zakładki.
         let key = super::hotkeys::hint(cx.controls, super::hotkeys::UiCmd::Primary);
-        let resp = match &a {
-            Action::ExecuteManeuver { maneuver, .. } => ui
-                .add(
+        let (resp, target) = match &a {
+            Action::ExecuteManeuver { maneuver, .. } => (
+                ui.add(
                     w::button(Kind::Primary, &label)
                         .sym_after(Sym::maneuver(maneuver), th.col.on_accent)
                         .key(key),
                 )
                 .on_hover_text(t::execute_tip(maneuver)),
-            _ => ui.add(w::button(Kind::Primary, &label).key(key)),
+                Target::Execute,
+            ),
+            _ => (
+                ui.add(w::button(Kind::Primary, &label).key(key)),
+                Target::Reveal,
+            ),
         };
+        mark(ui, target, resp.rect);
         if resp.clicked() {
             run_primary(cx, id);
         }

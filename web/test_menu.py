@@ -22,7 +22,7 @@ def check(browser, url):
     width = idle.bounding_box()["width"]
     idle.hover()
     page.wait_for_function("w => document.querySelector('#play').offsetWidth > w * 1.15", arg=width)
-    for section in ("public", "private", "bot", "history", "settings"):
+    for section in ("public", "private", "bot", "tutorial", "history", "settings"):
         if section == "settings":
             page.locator("#graphics").click()
         button = page.locator(f'button[data-section="{section}"]')
@@ -56,12 +56,40 @@ def check(browser, url):
     page.locator("#resume").click()
     expect(page.locator("#launch")).to_be_hidden()
     assert page.evaluate("icewingLaunchSection()") == "resume"
+
+    # Practice from an existing table has its own window, without the
+    # player's launch choice, observer connection or access to resume hints.
+    with page.expect_popup() as popup:
+        assert page.evaluate("icewingOpenPractice()")
+    child = popup.value
+    expect(child.locator("#launch")).to_be_hidden()
+    assert child.evaluate("icewingMode()") == "practice"
+    assert child.evaluate("icewingLaunchSection()") == ""
+    assert not child.evaluate("icewingOpenPractice()")
+    assert not child.evaluate("icewingWatch('live', false)")
+    child.evaluate("icewingMarkResume('profile/saves/host-a.icesave', false)")
+    assert page.evaluate("icewingOpenPractice()")
+    assert len(page.context.pages) == 2
+    with child.expect_event("close"):
+        child.evaluate("icewingClosePractice()")
+    assert page.evaluate("icewingMode()") == "play"
+    assert page.evaluate("icewingLaunchSection()") == "resume"
+    assert not page.evaluate("() => { window.open = () => null; return icewingOpenPractice(); }")
+    page.reload()
+    expect(page.locator("#resume")).to_be_visible()
     mark("host-a", False)
     page.reload()
     expect(page.locator("#resume")).to_be_hidden()
     page.keyboard.press("Enter")
     expect(page.locator("#launch")).to_be_hidden()
     assert page.evaluate("icewingLaunchSection()") == ""
+    page.set_viewport_size({"width": 320, "height": 640})
+    page.reload()
+    tutorial = page.get_by_role("button", name="Tutorial")
+    expect(tutorial).to_be_in_viewport(ratio=1)
+    tutorial.press("Enter")
+    expect(page.locator("#launch")).to_be_hidden()
+    assert page.evaluate("icewingLaunchSection()") == "tutorial"
     assert not errors, errors[:2]
     page.close()
 

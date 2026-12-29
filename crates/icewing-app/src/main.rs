@@ -21,6 +21,7 @@ mod media;
 mod pack;
 #[cfg(feature = "portable")]
 mod portable;
+mod practice_window;
 mod profile;
 mod queue;
 // Krok UI.7b: światło, cienie, otoczenie, ustawienia grafiki.
@@ -145,17 +146,30 @@ fn main() -> ExitCode {
     let headless = args.headless();
     let scripted = args.scripted() || args.view_only();
     let app_settings = if scripted {
-        // Tryb skryptu nie pyta o nick: domyślna nazwa (krok `Setting("player_name", "")`
-        // pokazuje okno pierwszego uruchomienia).
+        // Skrypty pomijają oba pytania. Setting pozwala pokazać je na potrzeby prób.
         AppSettings {
             player_name: "Player".into(),
+            seen_help: true,
             ..AppSettings::default()
         }
     } else {
         AppSettings::load(&profile.dir)
     };
     #[cfg(target_arch = "wasm32")]
-    let app_settings = web::apply_launch_quality(app_settings, &profile.dir);
+    let app_settings = if args.practice_window {
+        app_settings
+    } else {
+        web::apply_launch_quality(app_settings, &profile.dir)
+    };
+    // Ćwiczenie korzysta z preferencji sterowania i grafiki. Systemom gry
+    // nie przekazujemy jednak folderu kluczy i zapisów właściwej partii.
+    let profile = if args.practice_window {
+        Profile {
+            dir: profile.dir.join("tutorial"),
+        }
+    } else {
+        profile
+    };
     let window = if args.view_only() {
         let (w, h) = args
             .size
@@ -179,7 +193,11 @@ fn main() -> ExitCode {
         let ws = &app_settings.window;
         let (w, h) = ws.start_size();
         Window {
-            title: "ICE-Wing".into(),
+            title: if args.practice_window {
+                "ICE-Wing Tutorial".into()
+            } else {
+                "ICE-Wing".into()
+            },
             resolution: WindowResolution::new(w, h),
             position: ws.position.map_or(WindowPosition::Automatic, |(x, y)| {
                 WindowPosition::At(IVec2::new(x, y))
@@ -201,7 +219,9 @@ fn main() -> ExitCode {
         ..window
     };
     #[cfg(all(target_os = "linux", feature = "portable"))]
-    if let Err(error) = app_icon::desktop::register(&args) {
+    if !args.practice_window
+        && let Err(error) = app_icon::desktop::register(&args)
+    {
         eprintln!("Could not register the ICE-Wing desktop icon: {error}");
     }
     let default_plugins = DefaultPlugins
@@ -237,6 +257,7 @@ fn main() -> ExitCode {
         app.add_plugins(default_plugins.disable::<bevy::audio::AudioPlugin>());
         return observer::run(app, &args, pack_dir, profile);
     }
+    app.insert_resource(practice_window::Standalone(args.practice_window));
     app.insert_resource(observer::WindowFeed::new(args.observer));
     #[cfg(target_arch = "wasm32")]
     app.add_systems(
@@ -287,6 +308,7 @@ fn main() -> ExitCode {
     let card = data_update::CardData::init(&data_update::DataOptions {
         profile_dir: &profile.dir,
         explicit_dir: args.data_dir.is_some(),
+        bundle_only: args.practice_window,
         pack_dir: pack_dir.as_deref(),
         no_pack: args.no_pack,
         offline: args.offline,
@@ -309,7 +331,7 @@ fn main() -> ExitCode {
         })
         .unwrap_or_else(default_name);
     app.insert_resource(ui2::settings::SettingsFile {
-        dir: (!scripted).then(|| profile.dir.clone()),
+        dir: (!scripted && !args.practice_window).then(|| profile.dir.clone()),
     });
     #[cfg(feature = "self-update")]
     app.insert_resource(app_update::AppUpdate::start(&args, &app_settings))

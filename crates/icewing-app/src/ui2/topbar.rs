@@ -25,6 +25,7 @@ use super::game_menu::Overlays;
 use super::layout::Layout;
 use super::obstacles::Setup;
 use super::theme::{self, Theme};
+use super::tutorial::{Target, mark};
 use super::widgets::{self as w, Glyph, Kind, button};
 use crate::data_update::CardData;
 use crate::game::{Game, GameCmd, GameInbox};
@@ -277,7 +278,8 @@ fn top_bar(
         && (phase, round) != (st.phase, st.round)
         && (st.phase == Phase::End || phase == Phase::End)
     {
-        overlays.mission = st.phase == Phase::End;
+        // Stół ćwiczeniowy nie ma misji. Zamiast jej podsumowania gracz kończy trening.
+        overlays.mission = !game.practice && st.phase == Phase::End;
     }
     let forgetting = st.mission.must_forget() == Some(s.me());
     if (st.mission.finished() && !*was_over) || (forgetting && !*was_forgetting) {
@@ -1399,6 +1401,7 @@ fn right_group(
                 .disabled(reason.as_deref()),
             );
             if reason.is_none() {
+                mark(ui, Target::NextPhase, resp.rect);
                 let resp = if mission::result(st).is_some() {
                     resp.on_hover_text("Confirm the final score")
                 } else {

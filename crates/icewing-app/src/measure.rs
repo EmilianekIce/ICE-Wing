@@ -1157,7 +1157,10 @@ impl Plugin for MeasurePlugin {
             .add_systems(
                 Update,
                 (
-                    measure_clicks.in_set(ToolInput).before(hotkeys::apply_cmds),
+                    measure_clicks
+                        .in_set(ToolInput)
+                        .before(hotkeys::apply_cmds)
+                        .run_if(crate::ui2::game_menu::table_input),
                     placement::sync,
                     obstacles::sync,
                     obstacles::outlines,

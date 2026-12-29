@@ -48,6 +48,7 @@ pub mod start;
 pub mod theme;
 pub mod toasts;
 pub mod topbar;
+mod tutorial;
 pub mod widgets;
 
 use bevy::prelude::*;

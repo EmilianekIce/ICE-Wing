@@ -475,6 +475,9 @@ fn dock_body(
         }
         let key = CardKey::pilot(id);
         let drawn_card = dock_card(ui, cx, key, full_w, ship, mine);
+        if mine {
+            super::tutorial::mark(ui, super::tutorial::Target::Card, drawn_card.resp.rect);
+        }
         drawn.push(drawn_card);
         let Some(card) = &ship.card else {
             return;
@@ -1199,7 +1202,9 @@ fn card_overlay(
             r,
             w::panel_frame(th).inner_margin(egui::Margin::same(4)),
             |ui| {
-                if w::icon_button(ui, Glyph::ChevronLeft, t::SHOW_CARD).clicked() {
+                let handle = w::icon_button(ui, Glyph::ChevronLeft, t::SHOW_CARD);
+                super::tutorial::mark(ui, super::tutorial::Target::CardHandle, handle.rect);
+                if handle.clicked() {
                     ui_state.panel_open = true;
                 }
                 if let Some(c) = pulse_c {
@@ -1269,6 +1274,9 @@ fn card_overlay(
         let ready = now - since >= ZOOM_DELAY;
         let t = anim::open(&ctx, Id::new(("card_zoom", key)), ready);
         if ready || t > 0.0 {
+            if ready && selected == Some(key.ship) && key == CardKey::pilot(key.ship) {
+                super::tutorial::record(&ctx, super::tutorial::Target::Read, d.resp.rect);
+            }
             let left = dock_rect.map_or(d.resp.rect.min.x, |r| r.min.x);
             zoom(&ctx, &cx, &layout, key, Some((d.resp.rect, left)), t);
             zoomed = true;
