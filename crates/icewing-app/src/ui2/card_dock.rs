@@ -86,6 +86,8 @@ pub struct CardsUi {
     peek: Option<(ObjectId, Pos2)>,
     /// Podgląd zamówiony przez inny panel w tej albo poprzedniej klatce ([`Self::request_peek`]).
     requested_peek: Option<ObjectId>,
+    /// Przypięcie szarej zakładki działa także przy wyłączonym Hover cards.
+    pub(super) pinned_lost: Option<(icewing_core::GameId, ObjectId)>,
     /// Karta pod kursorem i od kiedy (czas egui), do opóźnienia powiększenia.
     hover: Option<(CardKey, f64)>,
     /// Ostatni prostokąt i statek doku (dok wysuwa się z nimi przy chowaniu).
@@ -108,6 +110,7 @@ impl Default for CardsUi {
             force_peek: None,
             peek: None,
             requested_peek: None,
+            pinned_lost: None,
             hover: None,
             last_dock: None,
             scroll_to: None,
@@ -173,12 +176,12 @@ fn ship_header(
     let mut closed = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = th.sp.sm;
-        w::ship_badge(
-            ui,
-            icewing_core::rules::initiative(cx.state, id),
-            player_no(ship.owner),
-            24.0,
-        );
+        let init = if cx.lost.is_some() {
+            ship.initiative()
+        } else {
+            rules::initiative(cx.state, id)
+        };
+        w::ship_badge(ui, init, player_no(ship.owner), 24.0);
         let right = if closable {
             th.size.control_h + th.sp.sm
         } else {
@@ -198,7 +201,12 @@ fn ship_header(
             closed = w::icon_button(ui, Glyph::Close, t::HIDE_CARD).clicked();
         }
     });
-    w::muted(ui, &t::dock_subtitle(mine, ship.card.as_ref()));
+    let subtitle = t::dock_subtitle(mine, ship.card.as_ref());
+    if cx.lost.is_some() {
+        w::muted(ui, &format!("Lost · {subtitle}"));
+    } else {
+        w::muted(ui, &subtitle);
+    }
     // Kadłub i tarcze wprost ze stanu po rozliczeniu efektów.
     let (hull_max, shield_max) = health_max(ship);
     let hp = w::health_bar(
@@ -224,7 +232,16 @@ fn ship_header(
     let card = ship.card.as_ref();
     let force = card.map_or(0, |c| c.force);
     let value = ship.counter(Counter::Force);
-    let tokens = super::console::token_syms(id, cx.state, cx.names);
+    let tokens = if cx.lost.is_some() {
+        // Namierzenia przy celu i żetony misji dotyczą aktualnego stołu.
+        ship.tokens
+            .iter()
+            .filter(|(token, _)| !matches!(token, icewing_core::state::Token::Lock { .. }))
+            .map(|(token, n)| (super::icons::Sym::token(token), *n, t::token_name(token)))
+            .collect()
+    } else {
+        super::console::token_syms(id, cx.state, cx.names)
+    };
     if force > 0 || value > 0 || !tokens.is_empty() {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(th.sp.xs + 2., th.sp.xs);
@@ -241,6 +258,9 @@ fn ship_header(
                 super::console::token_glyph(ui, sym, n, &tip, 22.);
             }
         });
+    }
+    if cx.lost.is_some() {
+        return closed;
     }
     for (&slot, state) in &ship.card_state {
         // Pilot i ulepszenia mają swoje ikony także w podglądzie obu eskadr.
@@ -314,7 +334,9 @@ fn dock_card(
         // Przechwytujemy klik nad ładunkami, aby nie aktywował karty pod nimi.
         r.on_hover_text(format!("{} {n}/{max}", t::counter_name(counter)));
     }
-    if let Some(markers) = resources.markers {
+    if cx.lost.is_none()
+        && let Some(markers) = resources.markers
+    {
         for (rect, token) in resources.marker_rects {
             let r = ui.interact(rect, Id::new(("dock_marker", key, token)), Sense::click());
             hovered |= r.hovered();
@@ -499,6 +521,13 @@ fn dock_body(
                         ui.spacing_mut().item_spacing.y = th.sp.xs;
                         let key = CardKey::upgrade(id, i);
                         let drawn_card = dock_card(ui, cx, key, cw, ship, mine);
+                        if mine {
+                            super::tutorial::mark(
+                                ui,
+                                super::tutorial::Target::Upgrade(i),
+                                drawn_card.resp.rect,
+                            );
+                        }
                         // Obrót karty dwustronnej: ikona na rogu miniatury, dodana po karcie
                         // (leży nad nią, więc jej klik nie jest klikiem karty).
                         let dual = card.upgrades.get(usize::from(i)).is_some_and(|u| u.dual);
@@ -655,7 +684,7 @@ fn push_peek_card(cols: &mut Vec<PeekColumn>, max_h: f32, index: u8, size: egui:
 /// W podglądzie statku podpis i ikony zajmują oddzielne wiersze.
 fn peek_size(ctx: &egui::Context, cx: &CardCx, key: CardKey, width: f32) -> egui::Vec2 {
     let mut size = cv::card_size(cx, key, width, CropMode::Cropped);
-    if let Some(ship) = cx.state.ship(key.ship) {
+    if let Some(ship) = cx.ship(key.ship) {
         let resources = card_resources(ship, key.slot);
         if resources.charges.is_none() && resources.markers.is_none() {
             return size;
@@ -685,7 +714,6 @@ fn peek_columns(
     let mut cols = Vec::new();
     for i in (0..n).filter_map(|i| u8::try_from(i).ok()) {
         if cx
-            .state
             .ship(ship)
             .and_then(|s| s.card.as_ref())
             .and_then(|c| c.upgrades.get(usize::from(i)))
@@ -737,7 +765,8 @@ fn peek_transform(source: Rect, room: Rect, right_side: bool) -> egui::emath::TS
     egui::emath::TSTransform::new(offset, scale)
 }
 
-/// Podgląd kart statku (tylko do odczytu, warstwa podpowiedzi: nie przechwytuje myszy).
+/// Podgląd kart statku, tylko do odczytu. Przypięte karty utraconego statku
+/// zasłaniają również kliknięcia w stół pod nimi.
 /// Stoi w wolnym środku stołu (`Layout::center`, więc nie na doku ani na pasku przeciwnika):
 /// po prawej, gdy kursor jest w lewej połowie, inaczej po lewej; karty maleją, gdy się nie
 /// mieszczą.
@@ -792,14 +821,18 @@ fn ship_peek(
         }
         scale = (scale * 0.9).max(PEEK_MIN_SCALE);
     };
-    let shown = egui::Area::new(Id::new("ship_peek"))
-        .order(egui::Order::Tooltip)
+    let lost = cx.lost.is_some();
+    let shown = egui::Area::new(Id::new(if lost { "lost_ship_peek" } else { "ship_peek" }))
+        .order(if lost {
+            egui::Order::Foreground
+        } else {
+            egui::Order::Tooltip
+        })
         .fixed_pos(room.min)
-        .interactable(false)
+        .interactable(lost)
         .constrain(false)
         .show(ctx, |ui| {
-            // Warstwa nie obsługuje kliknięć. Skala i pozycja wynikają
-            // z faktycznego rozmiaru po ułożeniu całej zawartości.
+            // Skala i pozycja wynikają z rozmiaru po ułożeniu całej zawartości.
             ui.set_clip_rect(Rect::EVERYTHING);
             w::panel_frame(th)
                 .inner_margin(egui::Margin::same(pad as i8))
@@ -827,10 +860,12 @@ fn ship_peek(
                 });
         });
     let response = shown.response;
-    ctx.transform_layer_shapes(
-        response.layer_id,
-        peek_transform(response.rect, room, right_side),
-    );
+    let transform = peek_transform(response.rect, room, right_side);
+    if lost {
+        ctx.set_transform_layer(response.layer_id, transform);
+    } else {
+        ctx.transform_layer_shapes(response.layer_id, transform);
+    }
 }
 
 // --- Powiększenie --------------------------------------------------------------------------------
@@ -841,7 +876,7 @@ fn ship_peek(
 fn zoom(
     ctx: &egui::Context,
     cx: &CardCx,
-    layout: &Layout,
+    screen: Rect,
     key: CardKey,
     src: Option<(Rect, f32)>,
     t: f32,
@@ -867,7 +902,6 @@ fn zoom(
     let footer = resources
         .as_ref()
         .map_or(0., |_| cv::MARKER_SIZE + 2. * th.sp.xs);
-    let screen = layout.screen;
     // Cała karta w granicach okna: wyższa (albo szersza) niż okno maleje do jego rozmiaru.
     let size = fit_size(
         cv::card_size(&zcx, key, full_w, CropMode::Full),
@@ -939,11 +973,15 @@ fn find_peek_ship(
     let peek = if game.session.is_none() || !settings.hover_cards {
         None
     } else if let Some(id) = ui_state.force_peek {
-        ships
-            .iter()
-            .find(|(s, _)| s.game == Some(id))
-            .and_then(|(_, t)| screen(t))
-            .map(|p| (id, p))
+        if game.lost.get(id).is_some() {
+            Some((id, Pos2::ZERO))
+        } else {
+            ships
+                .iter()
+                .find(|(s, _)| s.game == Some(id))
+                .and_then(|(_, t)| screen(t))
+                .map(|p| (id, p))
+        }
     } else if egui_input.wants_pointer_input() || mouse.pressed(MouseButton::Left) {
         None
     } else {
@@ -1141,6 +1179,7 @@ fn card_overlay(
     let cx = CardCx {
         names: &game.names,
         state: st,
+        lost: None,
         pack: &pack,
         images: &images,
         view: settings.card_view,
@@ -1260,6 +1299,11 @@ fn card_overlay(
     ui_state.menu = menu;
 
     // Powiększenie: najechanie 0,25 s albo krok skryptu.
+    let zoom_area = if game.practice {
+        super::tutorial::zoom_area(&layout)
+    } else {
+        layout.screen
+    };
     let now = anim::now(&ctx);
     let hovered = drawn.iter().find(|d| d.hovered);
     ui_state.hover = match (hovered, ui_state.hover) {
@@ -1278,7 +1322,7 @@ fn card_overlay(
                 super::tutorial::record(&ctx, super::tutorial::Target::Read, d.resp.rect);
             }
             let left = dock_rect.map_or(d.resp.rect.min.x, |r| r.min.x);
-            zoom(&ctx, &cx, &layout, key, Some((d.resp.rect, left)), t);
+            zoom(&ctx, &cx, zoom_area, key, Some((d.resp.rect, left)), t);
             zoomed = true;
         } else {
             ctx.request_repaint();
@@ -1293,22 +1337,27 @@ fn card_overlay(
             .find(|d| d.key == key)
             .zip(dock_rect)
             .map(|(d, r)| (d.resp.rect, r.min.x));
-        zoom(&ctx, &cx, &layout, key, src, 1.0);
+        zoom(&ctx, &cx, zoom_area, key, src, 1.0);
         zoomed = true;
     }
 
     // Podgląd statku pod kursorem albo zamówiony przez inny panel; nie dubluje doku.
-    let requested = ui_state.requested_peek.take();
-    let peek = requested
+    let pinned = ui_state
+        .pinned_lost
+        .filter(|(game_id, id)| *game_id == st.game_id && game.lost.get(*id).is_some())
+        .map(|(_, id)| id);
+    let peek = pinned
+        .or(ui_state.requested_peek.take())
         .map(|id| (id, None))
         .or(ui_state.peek.map(|(id, p)| (id, Some(p.x))))
         .filter(|(id, _)| !(visible && Some(*id) == selected));
     if !zoomed
-        && settings.hover_cards
+        && (settings.hover_cards || pinned.is_some())
         && let Some((id, cursor_x)) = peek
-        && let Some(ship) = st.ship(id)
+        && let Some(ship) = st.ship(id).or_else(|| game.lost.get(id))
     {
         let pcx = CardCx {
+            lost: st.ship(id).is_none().then_some((id, ship)),
             view: CardView::Original,
             pulse: &[],
             ..cx
@@ -1325,6 +1374,70 @@ fn card_overlay(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lost_ship_peek_draws_pilot_and_loadout_without_enabling_actions() {
+        use crate::script::{Script, Step};
+        use icewing_core::{GameId, apply};
+        let mut st = GameState::new(GameId([7; 16]));
+        let script = Script::parse(include_str!(
+            "../../../../docs/scripts/uip-ability-multi.ron"
+        ))
+        .unwrap();
+        let Step::Act(spawn) = &script.steps[0] else {
+            panic!()
+        };
+        apply(&mut st, PlayerId::Host, spawn).unwrap();
+        let ship = st.ships.remove(&1).unwrap();
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, true, None);
+        let layout = layout::compute(vec2(1280., 720.), LayoutFlags::default());
+        let cx = CardCx {
+            names: &t::PlayerNames::default(),
+            state: &st,
+            lost: Some((1, &ship)),
+            pack: &Pack::default(),
+            images: &UiImages::default(),
+            view: CardView::Original,
+            pulse: &[],
+        };
+        for me in PlayerId::ALL {
+            let frame = || {
+                ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(layout.screen),
+                        ..default()
+                    },
+                    |_| ship_peek(&ctx, &cx, &layout, 1, &ship, None, me == ship.owner),
+                )
+            };
+            frame().textures_delta.clear();
+            let mut drawn = frame();
+            drawn.textures_delta.clear();
+            let text = drawn
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            for label in [
+                "Lost ·",
+                "Blue Squadron Escort",
+                "Reserve battery",
+                "Squadron relay",
+            ] {
+                assert!(text.contains(label), "{text}");
+            }
+            assert_eq!(
+                card_click_for(&st, cx.pack, me, CardKey::pilot(1)),
+                CardClick::Nothing
+            );
+            assert!(cv::take_pointed(&ctx).is_empty());
+        }
+    }
 
     #[test]
     fn card_attack_uses_its_own_slot_in_regular_and_bonus_attacks() {
@@ -1536,6 +1649,7 @@ mod tests {
             let cx = CardCx {
                 names: &t::PlayerNames::default(),
                 state: &st,
+                lost: None,
                 pack: &Pack::default(),
                 images: &UiImages::default(),
                 view,
@@ -1623,6 +1737,7 @@ mod tests {
                 let cx = CardCx {
                     names: &t::PlayerNames::default(),
                     state: &st,
+                    lost: None,
                     pack: &Pack::default(),
                     images: &UiImages::default(),
                     view,

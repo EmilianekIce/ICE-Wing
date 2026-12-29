@@ -149,7 +149,7 @@ fn welcome(ctx: &egui::Context) -> Option<bool> {
         });
         ui.add_space(th.sp.md);
         ui.label(RichText::new("Try a practice round?").font(th.heading()));
-        let intro = "Take the controls of a ship, set its dial and roll dice against a bot. You can leave at any time. Practice games aren’t saved.";
+        let intro = "Fly Luke’s X-wing, click cards to use their abilities and roll dice against a bot. You can leave at any time. Practice games aren’t saved.";
         ui.label(RichText::new(intro).font(th.font(15.)).color(th.col.text_muted));
         ui.add_space(th.sp.lg);
         let mut answer = None;
@@ -181,6 +181,7 @@ fn welcome(ctx: &egui::Context) -> Option<bool> {
 pub(super) enum Target {
     Ship,
     Card,
+    Upgrade(u8),
     CardHandle,
     Read,
     Expand,
@@ -318,6 +319,19 @@ fn outline(ctx: &egui::Context, rect: Rect) {
 }
 
 pub(super) const PANEL_W: f32 = 284.;
+
+/// Na małym ekranie powiększenie karty może zasłonić końcówki wierszy
+/// wskazówki. Mieść je między panelem a dokiem, póki karta pozostaje czytelna.
+pub(super) fn zoom_area(layout: &layout::Layout) -> Rect {
+    let mut room = layout.screen;
+    room.min.x = layout.center.left() + PANEL_W;
+    room.max.x = layout.card_dock.left();
+    if room.width() >= layout::DOCK_W {
+        room
+    } else {
+        layout.screen
+    }
+}
 
 fn panel(ctx: &egui::Context, layout: &layout::Layout, hint: Hint) -> bool {
     let th = theme::get();

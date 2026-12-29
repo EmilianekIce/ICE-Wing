@@ -34,6 +34,7 @@ use crate::measure::{Measure, Tool};
 use crate::text as t;
 
 pub(crate) mod clock;
+pub(crate) mod luck;
 
 pub struct TopBarPlugin;
 
@@ -569,6 +570,8 @@ fn top_bar(
         // A scrolled score history must not hide a new mandatory choice.
         .id(if forgetting {
             Id::new(("discard_knowledge", st.game_id, st.round))
+        } else if st.mission.finished() {
+            Id::new(("final_score", st.game_id))
         } else if choosing {
             Id::new("mission_choice")
         } else {
@@ -594,7 +597,7 @@ fn top_bar(
                 ui,
                 st,
                 s.me(),
-                &game.names,
+                &game,
                 s.is_live_game(),
                 roll_busy(s, &game),
                 &mut out,
@@ -881,12 +884,13 @@ fn mission_panel(
     ui: &mut Ui,
     st: &GameState,
     me: PlayerId,
-    names: &t::PlayerNames,
+    game: &Game,
     live: bool,
     busy: bool,
     out: &mut Vec<GameCmd>,
 ) {
     let th = theme::of(ui);
+    let names = &game.names;
     let scenario = st.mission.scenario;
     ui.set_width((ui.ctx().content_rect().width() - 36.).clamp(1., 338.));
     if live && st.phase == Phase::Setup && !st.squads_ready() {
@@ -1002,15 +1006,34 @@ fn mission_panel(
     if st.mission.finished()
         && let Some(result) = mission::result(st)
     {
-        ui.label(
-            RichText::new(names.result(result.winner()))
-                .font(th.heading())
-                .color(th.col.accent),
-        );
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(format!("{} – {}", st.players[0].score, st.players[1].score))
+                    .font(th.heading())
+                    .color(th.col.text),
+            );
+            let result = names.result(result.winner());
+            ui.add(
+                egui::Label::new(
+                    RichText::new(&result)
+                        .font(th.heading())
+                        .color(th.col.accent),
+                )
+                .truncate(),
+            )
+            .on_hover_text(result);
+        });
     }
     ui.add_space(th.sp.sm);
     if st.mission.finished() {
         ui.label("Final score · The player who ended the game can undo that step.");
+        ui.add_space(th.sp.xs);
+        luck::panel(
+            ui,
+            game.dice_stats.totals(),
+            PlayerId::ALL.map(|p| names.get(p)),
+        );
+        ui.add_space(th.sp.xs);
     } else if let Some(player) = st.mission.must_forget() {
         if player == me {
             ui.label(t::FORGET_KNOWLEDGE);
@@ -1697,6 +1720,41 @@ mod tests {
             })
             .collect::<std::collections::BTreeMap<_, _>>();
         (labels, out)
+    }
+
+    #[test]
+    fn both_players_see_dice_luck_only_after_confirming_the_last_round() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, true, None);
+        let mut st = two_ships(Phase::End);
+        st.round = mission::LAST_ROUND;
+        st.mission.scenario = Scenario::ChanceEngagement;
+        for player in &mut st.players {
+            player.squad = Some(icewing_core::squad::SquadInfo {
+                name: "Test".into(),
+                faction: "rebelalliance".into(),
+                points_set: "xwa".into(),
+                points: 50,
+            });
+        }
+        let labels = |st: &GameState, me| mission_frame(&ctx, st, me, vec![]).0;
+        assert!(!labels(&st, PlayerId::Host).contains_key("DICE LUCK"));
+        apply(&mut st, PlayerId::Host, &Action::NextPhase).unwrap();
+        for me in PlayerId::ALL {
+            let shown = labels(&st, me);
+            for name in [
+                "DICE LUCK",
+                "Red dice",
+                "Green dice",
+                "Avg. 45%",
+                "Avg. 40%",
+                "—",
+            ] {
+                assert!(shown.contains_key(name), "{name}: {shown:?}");
+            }
+        }
+        apply(&mut st, PlayerId::Host, &Action::Undo).unwrap();
+        assert!(!labels(&st, PlayerId::Guest).contains_key("DICE LUCK"));
     }
 
     #[test]

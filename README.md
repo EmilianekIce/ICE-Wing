@@ -126,6 +126,12 @@ The **FIRST** marker identifies the first player. At equal initiative, that play
 
 **Attack targets** lists legal ships and remote objects for your weapon, along with range and obstruction. Select a row or click the target on the table.
 
+### Changes in 0.8.1
+
+- **Tutorial** walks you through three card clicks. Open Servomotor S-foils before revealing the dial, spend Force with Heightened Perception and click Luke’s pilot card to recover Force when defending. In a regular game you decide when to click an optional ability.
+- Hover over a grey **Lost** entry on either squad strip to inspect its pilot and upgrades. Click to keep the cards open, even with hover previews off. Click again or press **Esc** to release the preview.
+- **Dice luck** appears in the final score and at the end of a completed game in **History**. Each player gets separate red and green scores. Each raw combat die contributes 100 for a critical hit or evade, 80 for a hit, 10 for focus and 0 for blank. The average per die gives the percentage. A typical red die averages 45% and a green die 40%. Each reroll counts as another throw. Changing a face with a token or card leaves the score unchanged.
+
 ### Changes in 0.8.0
 
 - **Master** is the fifth [solo difficulty](docs/solo.md). It anticipates enemy formations, plans follow-up moves and weighs card costs and risky plays against the score.
@@ -224,13 +230,14 @@ Add `-Capture` to verify the starting state and both replays without opening int
 
 [All releases](https://github.com/EmilianekIce/ICE-Wing/releases) · [Latest release notes](https://github.com/EmilianekIce/ICE-Wing/releases/latest)
 
-Both players need the same protocol and card data. Versions 0.8.0, 0.7.1, 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Update both clients to 0.8.0 to use the Salvage fix. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.8.0 writes save format 27 and also reads formats 25 and 26. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
+Both players need the same protocol and card data. Versions 0.8.1, 0.8.0, 0.7.1, 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Update both clients to 0.8.0 or later to use the Salvage fix. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.8.1 writes save format 27 and also reads formats 25 and 26. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
 <details>
 <summary>Check compatibility by version</summary>
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Browser and portable release 0.8.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.1) | `icewing/33` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.8.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.0) | `icewing/33` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.7.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.7.1) | `icewing/33` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.7.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.7.0) | `icewing/33` | 27, reads 25 and 26 | Yes |

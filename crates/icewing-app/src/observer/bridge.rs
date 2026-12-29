@@ -27,6 +27,7 @@ use super::{
     public::{self, Frame},
 };
 use crate::{
+    game::dice_stats::DiceStats,
     game::{self, AnimRequest, Game, Shot},
     pack::Pack,
     text::PlayerNames,
@@ -55,12 +56,13 @@ impl Projection {
         save: icewing_core::save::SaveFile,
         names: &PlayerNames,
         limit: usize,
+        mut stats: Option<&mut DiceStats>,
     ) -> io::Result<(Self, VecDeque<Packet>)> {
         let mut view = Self::new(save.snapshot, names);
         view.legacy_until = save.legacy_setup_until;
         let mut frames = VecDeque::from([view.current()]);
         for entry in &save.log_since_snapshot {
-            if let Some(update) = view.step(entry, names)? {
+            if let Some(update) = view.step_with_stats(entry, names, stats.as_deref_mut())? {
                 if frames.len() == limit {
                     frames.pop_front();
                 }
@@ -69,6 +71,7 @@ impl Projection {
         }
         Ok((view, frames))
     }
+
     pub fn current(&self) -> Packet {
         Packet {
             frame: self.last.clone(),
@@ -87,9 +90,22 @@ impl Projection {
         Some(self.current())
     }
     pub fn step(&mut self, entry: &LogEntry, names: &PlayerNames) -> io::Result<Option<Packet>> {
+        self.step_with_stats(entry, names, None)
+    }
+    fn step_with_stats(
+        &mut self,
+        entry: &LogEntry,
+        names: &PlayerNames,
+        stats: Option<&mut DiceStats>,
+    ) -> io::Result<Option<Packet>> {
         let before = self.state.clone();
         let events = apply_saved_entry(&mut self.state, entry, self.legacy_until)
             .map_err(|_| io::Error::other("Cannot reconstruct match"))?;
+        // A commit need not produce a public frame. Only local save replay
+        // passes a collector, and it sees every confirmed event.
+        if let Some(stats) = stats {
+            stats.observe(&events);
+        }
         self.shield_loss.observe(&events);
         let mut frame = public::project(&self.state, names);
         let cue = public::cue(&before, &self.state, entry, &events);
@@ -414,7 +430,7 @@ impl WindowFeed {
 
     #[cfg(target_arch = "wasm32")]
     fn start(&self, s: &Session, names: &PlayerNames, _pack: &Pack) -> io::Result<Running> {
-        let (view, frames) = Projection::history(s.save_file(), names, super::MAX_HISTORY)?;
+        let (view, frames) = Projection::history(s.save_file(), names, super::MAX_HISTORY, None)?;
         let clock = MatchClock::from_session(s);
         web::history(&frames)?;
         web::send(LiveUpdate::Clock(clock))?;
@@ -464,7 +480,7 @@ impl WindowFeed {
             .name("observer-publisher".into())
             .spawn(move || -> io::Result<()> {
                 let (mut view, frames) =
-                    Projection::history(initial, &initial_names, super::MAX_HISTORY)?;
+                    Projection::history(initial, &initial_names, super::MAX_HISTORY, None)?;
                 write_initial(&mut pipe, &frames)?;
                 drop(frames);
                 write_packet(&mut pipe, &LiveUpdate::Clock(clock))?;
@@ -677,7 +693,8 @@ mod tests {
             })
             .collect();
         let save = icewing_core::save::SaveFile::new(initial, log);
-        let (projection, frames) = Projection::history(save, &PlayerNames::default(), 2).unwrap();
+        let (projection, frames) =
+            Projection::history(save, &PlayerNames::default(), 2, None).unwrap();
         let mut buf = vec![];
         write_initial(&mut buf, &frames).unwrap();
         assert!(!buf.windows(12).any(|s| s == b"PRIVATE-TEXT"));

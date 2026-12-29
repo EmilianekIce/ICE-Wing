@@ -14,6 +14,7 @@ use icewing_core::state::PlayerId;
 use icewing_net::{LinkState, Session};
 
 use super::UiPanels;
+use super::card_dock::CardsUi;
 use super::hotkeys::{self, UiCmd, UiCmds};
 use super::layout::Layout;
 use super::selection::Selected;
@@ -250,6 +251,7 @@ impl Overlays {
 pub fn overlay_keys(
     mut cmds: ResMut<UiCmds>,
     game: Res<Game>,
+    mut cards: ResMut<CardsUi>,
     selected: Res<Selected>,
     mut measure: ResMut<Measure>,
     mut overlays: ResMut<Overlays>,
@@ -267,6 +269,7 @@ pub fn overlay_keys(
             overlays.help = !overlays.help;
             true
         }
+        UiCmd::Cancel if cards.pinned_lost.take().is_some() => false,
         UiCmd::Cancel => {
             !overlays.esc(&mut import, menu_allowed) && !overlays.cancel_placement(&mut measure)
         }
@@ -860,6 +863,7 @@ mod tests {
             ..default()
         };
         app.insert_resource(overlays)
+            .init_resource::<CardsUi>()
             .init_resource::<Game>()
             .init_resource::<Measure>()
             .init_resource::<Selected>()
@@ -884,6 +888,12 @@ mod tests {
             .push(UiCmd::Primary);
         app.update();
         assert_eq!(app.world().resource::<UiCmds>().0, [UiCmd::Primary]);
+        app.world_mut().resource_mut::<CardsUi>().pinned_lost = Some((Default::default(), 7));
+        app.world_mut().resource_mut::<UiCmds>().0 = vec![UiCmd::Cancel];
+        app.update();
+        assert!(app.world().resource::<CardsUi>().pinned_lost.is_none());
+        assert!(app.world().resource::<UiCmds>().0.is_empty());
+        assert!(!app.world().resource::<Overlays>().menu);
     }
 
     #[test]

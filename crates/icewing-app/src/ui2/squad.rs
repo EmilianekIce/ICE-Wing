@@ -103,10 +103,19 @@ fn opponent_order(st: &GameState, me: PlayerId) -> Vec<ObjectId> {
     v.into_iter().map(|(_, id)| id).collect()
 }
 
-/// Szare pozycje za aktywną częścią eskadry. Bez akcji, skrótu i podglądu
-/// nieistniejącej karty. Numer w opisie rozróżnia kopie tego samego pilota.
-fn lost_tab(ui: &mut egui::Ui, size: egui::Vec2, (id, name, points): (ObjectId, &str, u16)) {
-    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
+/// Szare pozycje za aktywną częścią eskadry. Podgląd bez wyboru statku i skrótu.
+fn lost_tab(
+    ui: &mut egui::Ui,
+    size: egui::Vec2,
+    (id, name, points): (ObjectId, &str, u16),
+    available: bool,
+) -> egui::Response {
+    let sense = if available {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(size, sense);
     let th = theme::of(ui);
     let c = &th.col;
     let p = ui.painter();
@@ -142,9 +151,16 @@ fn lost_tab(ui: &mut egui::Ui, size: egui::Vec2, (id, name, points): (ObjectId, 
         th.small(),
         c.text_muted,
     );
-    response.on_hover_text(format!(
-        "#{id} {name} · {points} pts\nDestroyed or fled the battlefield"
-    ));
+    let detail = format!("#{id} {name} · {points} pts\nDestroyed or fled the battlefield");
+    if available {
+        response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(format!(
+                "{detail}\nClick to keep cards open until the next click."
+            ))
+    } else {
+        response.on_hover_text(format!("{detail}\nCards unavailable in this snapshot."))
+    }
 }
 
 #[allow(clippy::too_many_arguments)] // parametry systemu Bevy
@@ -159,6 +175,7 @@ pub fn squad_ui(
     mut last_tab: Local<(Option<ObjectId>, f32)>,
 ) -> Result {
     let Some(s) = game.session.as_ref() else {
+        cards.pinned_lost = None;
         return Ok(());
     };
     let ctx = contexts.ctx_mut()?.clone();
@@ -170,6 +187,19 @@ pub fn squad_ui(
     let current = selection::current_ship(&select, *selected);
     let mut pick = None;
     let mut hover: Option<ObjectId> = None;
+    let mut lost_hover = None;
+    let mut lost_click = None;
+    let mut loss = |ui: &mut egui::Ui, size, row: (ObjectId, &str, u16)| {
+        let id = row.0;
+        let available = game.lost.get(id).is_some();
+        let r = lost_tab(ui, size, row, available);
+        if available && r.hovered() {
+            lost_hover = Some(id);
+        }
+        if r.clicked() {
+            lost_click = Some((st.game_id, id));
+        }
+    };
     // Puls wskazania karty przy schowanym doku: obwódka zakładki albo plakietki statku.
     let pulse = |id: ObjectId| (!cards.panel_open).then(|| cards.ship_pulse(id)).flatten();
     let icons = |tokens: &[(Sym, u16, String)]| {
@@ -291,7 +321,7 @@ pub fn squad_ui(
                         interact(ui, r, id, ship.owner, row, &tokens, crits);
                     }
                     for &row in &own_lost {
-                        lost_tab(ui, vec2(tab_w, w::SHIP_TAB_H), row);
+                        loss(ui, vec2(tab_w, w::SHIP_TAB_H), row);
                     }
                 })
             });
@@ -368,7 +398,7 @@ pub fn squad_ui(
                                 interact(ui, r, id, ship.owner, row, &tokens, crits);
                             }
                             for &row in &opp_lost {
-                                lost_tab(ui, vec2(plate_w, w::SHIP_STATUS_H), row);
+                                loss(ui, vec2(plate_w, w::SHIP_STATUS_H), row);
                             }
                         })
                     });
@@ -382,7 +412,16 @@ pub fn squad_ui(
         selection::select_ship(id, &mut select);
     }
     // Najechanie = karta jak przy najechaniu na statek (dok kart UI.5, wyłącznik `Hover cards`).
-    if let Some(id) = hover {
+    if let Some(key) = lost_click {
+        cards.pinned_lost = (cards.pinned_lost != Some(key)).then_some(key);
+    } else if cards
+        .pinned_lost
+        .is_some_and(|(game_id, id)| st.game_id != game_id || game.lost.get(id).is_none())
+        || ctx.input(|i| i.pointer.any_click())
+    {
+        cards.pinned_lost = None;
+    }
+    if let Some(id) = hover.or(lost_hover) {
         cards.request_peek(id);
     }
     Ok(())
@@ -416,6 +455,42 @@ fn outline(ui: &egui::Ui, rect: Rect, color: egui::Color32) {
 mod tests {
     use super::*;
     use crate::ui2::layout::{self, LayoutFlags};
+
+    #[test]
+    fn lost_ship_tabs_accept_hover_and_click_on_both_strips() {
+        for size in [
+            vec2(TAB_MIN_W, w::SHIP_TAB_H),
+            vec2(PLATE_MAX_W, w::SHIP_STATUS_H),
+        ] {
+            let ctx = egui::Context::default();
+            theme::apply(&ctx, true, None);
+            let frame = |events| {
+                let mut hit = (Rect::NOTHING, false, false);
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        events,
+                        ..default()
+                    },
+                    |ui| {
+                        let r = lost_tab(ui, size, (2, "Blue Squadron Escort", 4), true);
+                        hit = (r.rect, r.hovered(), r.clicked());
+                    },
+                );
+                output.textures_delta.clear();
+                hit
+            };
+            let pos = frame(vec![]).0.center();
+            assert!(frame(vec![egui::Event::PointerMoved(pos)]).1);
+            let click = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(vec![click(true)]);
+            assert!(frame(vec![click(false)]).2);
+        }
+    }
 
     #[test]
     fn ship_controls_collapse_and_reopen_from_the_moving_bottom_strip() {

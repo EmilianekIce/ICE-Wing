@@ -13,6 +13,7 @@ use super::{
     roster,
 };
 use crate::{
+    game::dice_stats::Totals,
     pack::Pack,
     table::Ship,
     text,
@@ -20,7 +21,8 @@ use crate::{
         anim::{self, UiClock},
         icons::{Sym, SymbolFont},
         theme,
-        widgets::paint_sym,
+        topbar::luck,
+        widgets::{paint_sym, panel_at},
     },
 };
 
@@ -43,6 +45,24 @@ pub(super) fn bounds(w: f32, h: f32, clean: bool) -> Rect {
     };
     let y = if clean { h * 0.5 } else { h * 0.472 };
     Rect::from_center_size(Vec2::new(w * 0.5, y), Vec2::splat(edge))
+}
+
+// On completed local replays the last dice trays give way to a full-width
+// score and statistics strip. Keep the mat square and entirely above it.
+const STACK_BELOW: f32 = 520.;
+fn stats_height(partial: bool) -> f32 {
+    if partial { 184. } else { 162. }
+}
+
+pub(super) fn final_bounds(w: f32, h: f32, scale: f32, partial: bool) -> Rect {
+    let mat = bounds(w, h, false);
+    let stacked = w < STACK_BELOW * scale;
+    let strip = (stats_height(partial) + if stacked { 72. } else { 0. }) * scale;
+    let edge = mat.width().min(h - mat.min.y - strip.min(h * 0.5));
+    Rect::from_center_size(
+        Vec2::new(w * 0.5, mat.min.y + edge * 0.5),
+        Vec2::splat(edge),
+    )
 }
 
 fn fit(p: &Painter, r: R, text: &str, mut size: f32, color: C) {
@@ -266,27 +286,33 @@ fn action_symbol(action: icewing_core::state::ActionKind) -> Option<Sym> {
 }
 
 fn lower(p: &Painter, r: R, f: &Frame, d: &Director) {
-    let u = (r.width() / 855.).min(r.height() / 134.);
+    let mut u = (r.width() / 855.).min(r.height() / 134.);
     p.rect_filled(r, 0., PANEL);
     p.hline(r.x_range(), r.top(), Stroke::new(1., LINE));
     let combat = f.attack.as_ref();
-    dice(
-        p,
-        band(r, 0.013, 0.232),
-        &f.dice[0],
-        true,
-        u,
-        combat.is_some(),
-    );
-    dice(
-        p,
-        band(r, 0.768, 0.987),
-        &f.dice[1],
-        false,
-        u,
-        combat.is_some(),
-    );
-    let card = band(r, 0.245, 0.755);
+    let card = if let Some(totals) = d.final_stats() {
+        let card = score_and_stats(p, r, f, totals);
+        u = (card.height() / 134.).min(1.3);
+        card
+    } else {
+        dice(
+            p,
+            band(r, 0.013, 0.232),
+            &f.dice[0],
+            true,
+            u,
+            combat.is_some(),
+        );
+        dice(
+            p,
+            band(r, 0.768, 0.987),
+            &f.dice[1],
+            false,
+            u,
+            combat.is_some(),
+        );
+        band(r, 0.245, 0.755)
+    };
     p.rect_filled(card, 0., INK);
     let cue = d.previous.as_ref();
     let tone = if f.result.is_some() {
@@ -376,6 +402,35 @@ fn lower(p: &Painter, r: R, f: &Frame, d: &Director) {
         18.5 * u,
         SOFT,
     );
+}
+
+/// Draw the same panel as at the table and return the area left for the score.
+fn score_and_stats(p: &Painter, r: R, f: &Frame, totals: &Totals) -> R {
+    let mut card = R::from_center_size(r.center(), vec2(r.width().min(840.), r.height()));
+    let mut stats = card;
+    if card.width() < STACK_BELOW {
+        card.set_height(72_f32.min(r.height() * 0.35));
+        stats.min.y = card.bottom();
+    } else {
+        stats.min.x = card.right() - (card.width() * 0.55).clamp(350., 420.);
+        card.max.x = stats.left();
+    }
+    let size = stats.size().min(vec2(420., stats_height(totals.partial)));
+    let area = R::from_center_size(stats.center(), size);
+    panel_at(
+        p.ctx(),
+        egui::Id::new("replay-final-dice"),
+        area,
+        egui::Frame::new().fill(PANEL).inner_margin(8),
+        |ui| {
+            let names = f.names.each_ref().map(String::as_str);
+            egui::ScrollArea::both().show(ui, |ui| {
+                ui.set_width((area.width() - 16.).max(330.));
+                luck::panel(ui, totals, names);
+            });
+        },
+    );
+    card
 }
 
 struct Tracked {
@@ -680,12 +735,22 @@ pub(super) fn draw(
     let mat = R::from_min_max(at(lens.rect.min), at(lens.rect.max));
     let p = ctx.layer_painter(egui::LayerId::background());
     let side = mat.left().max(0.);
+    let summary = view.final_stats().is_some();
+    let side_bottom = if summary {
+        mat.bottom()
+    } else {
+        screen.bottom()
+    };
     let sides = [
-        R::from_min_max(screen.min, pos2(side, screen.bottom())),
-        R::from_min_max(pos2(mat.right(), 0.), screen.max),
+        R::from_min_max(screen.min, pos2(side, side_bottom)),
+        R::from_min_max(pos2(mat.right(), 0.), pos2(screen.right(), side_bottom)),
     ];
     let top = R::from_min_max(pos2(side, 0.), mat.right_top());
-    let bottom = R::from_min_max(mat.left_bottom(), pos2(mat.right(), screen.bottom()));
+    let bottom = if summary {
+        R::from_min_max(pos2(screen.left(), mat.bottom()), screen.max)
+    } else {
+        R::from_min_max(mat.left_bottom(), pos2(mat.right(), screen.bottom()))
+    };
     for r in [top, bottom, sides[0], sides[1]] {
         p.rect_filled(r, 0., INK);
     }
@@ -731,6 +796,23 @@ pub(super) fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn final_stats_fit_below_the_mat_even_with_a_partial_save() {
+        for (w, h, dpi) in [
+            (1920., 1080., 1.),
+            (1280., 720., 1.),
+            (960., 540., 1.),
+            (1366., 768., 1.5),
+            (780., 1688., 2.),
+        ] {
+            let mat = final_bounds(w, h, dpi, true);
+            let strip = (h - mat.max.y) / dpi;
+            assert!(strip >= stats_height(true) - 0.1);
+            assert!(mat.min.y > 0. && mat.min.x > 0.);
+            assert!((mat.width() - mat.height()).abs() < 0.01);
+        }
+    }
+
     #[test]
     fn mat_and_panels_fit_the_capture() {
         for (w, h) in [

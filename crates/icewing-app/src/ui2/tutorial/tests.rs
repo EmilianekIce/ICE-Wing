@@ -122,3 +122,57 @@ fn highlights_use_only_visible_controls() {
     assert_eq!(shown.get(Target::Done), None);
     assert!(ctx.data(|d| d.get_temp::<Marks>(id)).is_none());
 }
+
+#[test]
+fn card_preview_leaves_the_coach_and_click_target_visible() {
+    for size in [vec2(1064., 640.), vec2(1280., 720.), vec2(1920., 1080.)] {
+        let board = layout::compute(
+            size,
+            layout::LayoutFlags {
+                dock: true,
+                console: true,
+                ..default()
+            },
+        );
+        let preview = zoom_area(&board);
+        assert!(preview.left() >= board.center.left() + PANEL_W);
+        assert!(preview.right() <= board.card_dock.left());
+        assert!(preview.width() >= layout::DOCK_W);
+    }
+}
+
+#[test]
+fn each_card_lesson_follows_selection_dock_and_scrolling() {
+    use crate::game::practice::CardLesson::*;
+    use lessons::card_hint;
+    for (lesson, target, card) in [
+        (OpenFoils(1), Target::Upgrade(1), "Servomotor S-foils"),
+        (
+            HeightenedPerception(0),
+            Target::Upgrade(0),
+            "Heightened Perception",
+        ),
+        (RecoverForce, Target::Card, "Luke Skywalker"),
+    ] {
+        let rect = Rect::from_min_size(Pos2::ZERO, vec2(120., 96.));
+        let mut marks = Marks(vec![(Target::CardHandle, rect)]);
+        assert_eq!(card_hint(lesson, false, &marks).target, Some(Target::Ship));
+        assert_eq!(
+            card_hint(lesson, true, &marks).target,
+            Some(Target::CardHandle)
+        );
+        marks.0.clear();
+        marks
+            .0
+            .push((target, Rect::from_min_size(Pos2::ZERO, vec2(120., 2.))));
+        assert!(card_hint(lesson, true, &marks).target.is_none());
+        marks.0 = vec![
+            (Target::Card, rect),
+            (Target::Upgrade(0), rect),
+            (Target::Upgrade(1), rect),
+        ];
+        let hint = card_hint(lesson, true, &marks);
+        assert_eq!(hint.target, Some(target));
+        assert!(hint.body.contains(card) && hint.body.to_lowercase().contains("click"));
+    }
+}

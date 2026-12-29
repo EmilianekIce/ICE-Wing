@@ -1,0 +1,27 @@
+// The score panel shows both colors for each player. Both attacks are
+// changed to blanks after rolling, which must not change the luck scores.
+(host: true, bot: true, steps: [
+    Squad("uip-ability-guest.json"),
+    Guest(Squad("uip-ability-guest.json")),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: -100000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 0, y: 100000, heading: 180000)))),
+    Act(SetPhase(phase: Engagement, round: 12)),
+    Act(AddToken(ship: 1, token: Lock(target: 2))),
+    Engage(ship: 1, target: 2),
+    CombatNext, Guest(CombatNext),
+    SelectDice([0, 1]), ClickToken(1, "Lock"),
+    SetFace(die: 0, face: Blank), SetFace(die: 1, face: Blank), SetFace(die: 2, face: Blank),
+    CombatNext, Guest(CombatNext),
+    CombatNext, Guest(CombatNext), CombatNext, Guest(CombatNext), CombatNext, Guest(CombatNext),
+    Guest(Engage(ship: 2, target: 1)),
+    Guest(CombatNext),
+    Guest(SetFace(die: 0, face: Blank)), Guest(SetFace(die: 1, face: Blank)), Guest(SetFace(die: 2, face: Blank)),
+    CombatNext, Guest(CombatNext), CombatNext,
+    Guest(CombatNext), CombatNext, Guest(CombatNext), CombatNext, Guest(CombatNext), CombatNext,
+    Act(NextPhase), Act(NextPhase),
+    ExpectScore(host: 0, guest: 0, finished: true),
+    Act(Undo), Act(NextPhase),
+    ExpectScore(host: 0, guest: 0, finished: true),
+    Sleep(12), PrintHash,
+])

@@ -1,0 +1,19 @@
+// Practice the three clicks and their timing windows on a disposable table.
+// Pass the player's attack to reach the defensive pilot ability sooner.
+(steps: [
+    UiOpen("tutorial"), WaitShips(2), Sleep(80),
+    SelectShip(1), Dial(ship: 1, code: "s1"), Sleep(4100),
+    ClickCard(ship: 1, slot: Upgrade(0)), Sleep(60),
+    Act(Undo), Sleep(60), ClickCard(ship: 1, slot: Upgrade(0)), Sleep(60),
+    Reveal(ship: 1), Sleep(60), Move(ship: 1, code: "s1"), Sleep(120),
+    Act(PerformAction(ship: 1, action: Focus, difficulty: White)), Sleep(900),
+    ClickCard(ship: 1, slot: Upgrade(1)), Sleep(80),
+    ExpectCounter(ship: 1, counter: Force, value: 1),
+    Act(Undo), Sleep(60), ExpectCounter(ship: 1, counter: Force, value: 2),
+    ClickCard(ship: 1, slot: Upgrade(1)), Sleep(60),
+    Pass(1), Sleep(1200), ClickCard(ship: 1, slot: Pilot), Sleep(60),
+    ExpectCounter(ship: 1, counter: Force, value: 2),
+    Act(Undo), Sleep(60), ExpectCounter(ship: 1, counter: Force, value: 1),
+    ClickCard(ship: 1, slot: Pilot), Sleep(60),
+    ExpectCounter(ship: 1, counter: Force, value: 2), Sleep(1250), PrintHash,
+])

@@ -32,7 +32,9 @@ use crate::profile::{KeyRole, Profile, copy_save_set, hex, secrets_path};
 use crate::testships;
 use crate::text::{self, LineKind};
 
-mod practice;
+pub(crate) mod dice_stats;
+mod lost;
+pub(crate) mod practice;
 pub mod solo;
 
 /// Najwięcej wierszy dziennika w pamięci.
@@ -525,10 +527,13 @@ pub struct Game {
     pub roll_routes: BTreeMap<RollId, TrayId>,
     /// Zdarzenia rzutów kości (rzut, przerzut, zmiana ścianki) dla kości 3D (`dice3d.rs`).
     pub dice_events: Vec<Event>,
+    pub dice_stats: dice_stats::DiceStats,
     pub anims: Vec<AnimRequest>,
     pub shots: Vec<Shot>,
     /// Tylko faktyczne zdjęcie zniszczonego statku, także po ogniu jednoczesnym.
     pub destroyed: Vec<ObjectId>,
+    /// Ostatni publiczny stan kart utraconych statków, tylko dla podglądu graczy.
+    pub(crate) lost: lost::LostShips,
     pub device_fx: Vec<DeviceFx>,
     pub sounds: Vec<crate::sound::Cue>,
     declared: Option<(ObjectId, ObjectId, FiringMode)>,
@@ -578,7 +583,9 @@ impl Game {
 
     /// Dziennik od nowa z zapisu (po wczytaniu i po migawce).
     fn rebuild_journal(&mut self, save: &SaveFile) {
+        self.dice_stats = dice_stats::DiceStats::from_snapshot(&save.snapshot);
         self.journal.retain(|l| l.kind == LineKind::Local);
+        self.lost.restore_snapshot(&save.snapshot);
         let mut state = save.snapshot.clone();
         if state.seq > 0 {
             self.line(
@@ -590,6 +597,7 @@ impl Game {
         for entry in &save.log_since_snapshot {
             match replay_saved_entry(state, entry, save.legacy_setup_until) {
                 Ok((next, events)) => {
+                    self.lost.observe(&next, &events);
                     self.journal_entry(&next, entry, &events);
                     state = next;
                 }
@@ -602,6 +610,7 @@ impl Game {
     }
 
     fn journal_entry(&mut self, state: &GameState, entry: &LogEntry, events: &[Event]) {
+        self.dice_stats.observe(events);
         for (kind, t) in text::describe(&self.names, state, entry.actor, &entry.action, events) {
             self.line(Some(entry.seq), kind, t);
         }
@@ -1481,6 +1490,11 @@ pub fn poll_sessions(
             }
             SessionEvent::Applied { entry, events } => {
                 let state = session.state();
+                // Po nadrobieniu długiego ogona logu stos cofania może już nie
+                // zawierać zdjętego statku. Odczytamy go przy odtwarzaniu dziennika.
+                if !need_rebuild && !g.lost.observe(state, &events) {
+                    need_rebuild = true;
+                }
                 if entry.actor == me {
                     new_ships.extend(events.iter().filter_map(|e| match e {
                         Event::ShipSpawned { ship, owner } if *owner == me => Some(*ship),
@@ -1488,6 +1502,7 @@ pub fn poll_sessions(
                     }));
                 }
                 if !need_rebuild && (index >= history_end || g.peer_name.is_some()) {
+                    g.dice_stats.observe(&events);
                     for (kind, t) in
                         text::describe(&g.names, state, entry.actor, &entry.action, &events)
                     {

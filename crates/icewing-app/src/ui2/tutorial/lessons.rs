@@ -1,6 +1,7 @@
 //! Odczytujemy stan sesji po przyjęciu poleceń, także po Undo. Osobno
 //! pamiętamy obejrzenie karty i wypróbowanie zegara w tej partii.
 use super::{ConsoleState, Marks, Selected, Target};
+use crate::game::practice::{CardLesson, card_lesson};
 use crate::ui2::console::Tab;
 use icewing_core::{
     GameId,
@@ -16,6 +17,9 @@ pub(in crate::ui2) struct Progress {
     read_card: bool,
     tried_clock: bool,
     furthest: f32,
+    /// The reducer checks the practice card on a copy of the position.
+    /// Panel visibility and selection can change without another action.
+    card: Option<(u64, Option<CardLesson>)>,
 }
 
 pub(super) struct Hint {
@@ -93,7 +97,7 @@ impl Progress {
                 1.,
                 None,
                 "Practice complete",
-                "Press J for the game log or F1 for controls. Use Import squad to paste a YASB link or XWS list in a regular game. History holds your saved games.",
+                "In a match, click cards for optional abilities without a reminder. Import squad accepts YASB links or XWS. History lists saved games. Press J for the log or F1 for controls.",
             );
         }
         let Some((&ship, _)) = st.ships.iter().find(|(_, u)| u.owner == me) else {
@@ -107,6 +111,16 @@ impl Progress {
                 "Resume the clock",
                 "Click the timer again to resume. In a match this affects both players. Opening a menu leaves the clock running.",
             );
+        }
+        // Luke's pilot ability comes before the other player's attack roll.
+        // It must take precedence over the normal “watch the table” hint.
+        if self.card.is_none_or(|(seq, _)| seq != st.seq) {
+            self.card = Some((st.seq, card_lesson(st)));
+        }
+        if !s.phase_ready(me)
+            && let Some((_, Some(lesson))) = self.card
+        {
+            return card_hint(lesson, selected.ship() == Some(ship), marks);
         }
         if let Some(a) = &st.attack {
             if rules::step_player(st) != Some(me) {
@@ -253,7 +267,7 @@ impl Progress {
                         0.12,
                         Some(Card),
                         "Read your pilot card",
-                        "Hover over the card on the right to enlarge it. In a regular game, the app won’t remind you about optional abilities. Click a card to use one.",
+                        "Hover over Luke’s card on the right to read it. The word “may” means you choose. To use the ability, click the card at the right moment.",
                     );
                 }
                 if dial.is_some() {
@@ -304,7 +318,10 @@ impl Progress {
                     );
                 }
                 let needs_action = rules::action_required(st) == Some(ship);
-                if !needs_action && !rules::is_current(st, ship) {
+                if !rules::live_queue(st)
+                    .iter()
+                    .any(|q| q.current && q.ship == ship)
+                {
                     return hint(
                         0.36,
                         None,
@@ -396,4 +413,69 @@ impl Progress {
             Phase::End => unreachable!(),
         }
     }
+}
+
+pub(super) fn card_hint(lesson: CardLesson, selected: bool, marks: &Marks) -> Hint {
+    let (progress, stage, target, title, body) = match lesson {
+        CardLesson::OpenFoils(i) => (
+            0.38,
+            "ACTIVATION",
+            Target::Upgrade(i),
+            "Click a card to use it",
+            "Before revealing your dial, click Servomotor S-foils on the right. The card flips to Open and your primary attack gets its full dice back.",
+        ),
+        CardLesson::HeightenedPerception(i) => (
+            0.58,
+            "ENGAGEMENT",
+            Target::Upgrade(i),
+            "Spend Force with a card",
+            "At the start of combat, click Heightened Perception. The card spends 1 Force for you. Look for initiative 7 in the queue on the left.",
+        ),
+        CardLesson::RecoverForce => (
+            0.82,
+            "ENGAGEMENT",
+            Target::Card,
+            "Use your pilot ability",
+            "You’re the defender. Click Luke Skywalker’s pilot card to recover 1 Force before the attack roll. The bot is waiting for your click.",
+        ),
+    };
+    let hint = |target, title, body| Hint {
+        stage,
+        progress,
+        target,
+        title,
+        body,
+    };
+    if !selected {
+        return hint(
+            Some(Target::Ship),
+            "Select Luke",
+            "Click Luke’s ship strip below to get back to his cards.",
+        );
+    }
+    if marks.get(Target::CardHandle).is_some() {
+        return hint(
+            Some(Target::CardHandle),
+            "Show the cards",
+            "Click the arrow on the right or press C to open Luke’s cards.",
+        );
+    }
+    if marks.get(target).is_none_or(|rect| rect.height() < 12.) {
+        return hint(
+            None,
+            "Scroll through your cards",
+            match lesson {
+                CardLesson::RecoverForce => {
+                    "Scroll up in the right panel to find Luke’s pilot card."
+                }
+                CardLesson::OpenFoils(_) => {
+                    "Scroll through the right panel to find Servomotor S-foils below Luke’s pilot card."
+                }
+                CardLesson::HeightenedPerception(_) => {
+                    "Scroll through the right panel to find Heightened Perception below Luke’s pilot card."
+                }
+            },
+        );
+    }
+    hint(Some(target), title, body)
 }

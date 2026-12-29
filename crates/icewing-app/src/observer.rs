@@ -20,14 +20,17 @@ use std::sync::{Arc, mpsc};
 
 use crate::{
     args::Args,
-    game::{AnimRequest, DeviceFx, Game, Shot},
+    game::{
+        AnimRequest, DeviceFx, Game, Shot,
+        dice_stats::{DiceStats, Totals},
+    },
     pack::Pack,
     profile::Profile,
     text::PlayerNames,
     ui2::{anim::UiClock, icons::SymbolFont, topbar::clock::MatchClock},
 };
 use bevy::{prelude::*, window::PrimaryWindow};
-use bevy_egui::{EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass};
+use bevy_egui::{EguiContexts, EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass};
 use icewing_core::{geometry::ObjectId, save::SaveFile, state::PlayerId};
 use public::Frame;
 
@@ -124,6 +127,8 @@ struct Director {
     // Set on any discontinuity. Never fly through an unseen position on seek.
     shown: Option<Arc<Packet>>,
     replay: bool,
+    // Local save only. Never include these in public packets.
+    final_totals: Option<Totals>,
     paused: bool,
     catching_up: bool,
     elapsed: f32,
@@ -186,6 +191,22 @@ impl Director {
     }
     fn last(&self) -> usize {
         self.history.len().saturating_sub(1)
+    }
+    fn load_replay(&mut self, save: SaveFile, names: &PlayerNames) -> io::Result<()> {
+        let mut stats = DiceStats::from_snapshot(&save.snapshot);
+        let (_, frames) = bridge::Projection::history(save, names, usize::MAX, Some(&mut stats))?;
+        self.final_totals = frames
+            .back()
+            .filter(|p| p.frame.result.is_some())
+            .map(|_| stats.totals().clone());
+        self.replay = true;
+        self.history = frames.into_iter().map(Arc::new).collect();
+        Ok(())
+    }
+    fn final_stats(&self) -> Option<&Totals> {
+        self.final_totals
+            .as_ref()
+            .filter(|_| self.replay && self.cursor == self.last() && !self.clean)
     }
     fn seek(&mut self, index: usize) {
         if self.live_only {
@@ -381,9 +402,7 @@ fn archive(path: &std::path::Path, viewer: &mut Director, args: &Args) -> io::Re
     }
     let save = SaveFile::from_bytes(&crate::profile::read(path)?).map_err(io::Error::other)?;
     let names = replay_names(path, save.snapshot.game_id, args.name.as_deref());
-    let (_, frames) = bridge::Projection::history(save, &names, usize::MAX)?;
-    viewer.replay = true;
-    viewer.history = frames.into_iter().map(Arc::new).collect();
+    viewer.load_replay(save, &names)?;
     if args.target_frame().is_some() {
         let frame = std::env::var("ICEWING_OBSERVER_FRAME")
             .ok()
@@ -581,11 +600,19 @@ fn advance(
     mut cut: ResMut<crate::table::ObserverCut>,
     time: Res<Time>,
     window: Single<&Window, With<PrimaryWindow>>,
+    mut contexts: EguiContexts,
 ) {
     let w = window.physical_width() as f32;
     let h = window.physical_height() as f32;
-    lens.rect = overlay::bounds(w, h, viewer.clean);
     viewer.next(time.delta_secs());
+    lens.rect = if let Some(totals) = viewer.final_stats() {
+        let scale = contexts
+            .ctx_mut()
+            .map_or(window.scale_factor(), |ctx| ctx.pixels_per_point());
+        overlay::final_bounds(w, h, scale, totals.partial)
+    } else {
+        overlay::bounds(w, h, viewer.clean)
+    };
     viewer.present(&mut game, &mut lens, &mut cut);
 }
 pub fn run(mut app: App, args: &Args, pack_dir: Option<PathBuf>, profile: Profile) -> ExitCode {
@@ -776,6 +803,95 @@ mod tests {
         assert!(d.catching_up);
         d.next(2.);
         assert_eq!(d.cursor, 1);
+    }
+
+    #[test]
+    fn dice_luck_is_visible_only_at_the_confirmed_end_of_a_local_replay() {
+        use crate::{
+            game::GameCmd,
+            script::{Script, Step},
+        };
+        use icewing_core::{
+            Action, GameState, execute,
+            fair::{Secrets, contribute},
+            rules::{self, mission},
+            state::DieColor,
+        };
+        let script = Script::parse(include_str!("../../../docs/scripts/e12b-no-pack.ron")).unwrap();
+        let mut st = GameState::new(Default::default());
+        let mut save = SaveFile::new(st.clone(), vec![]);
+        let mut secrets = Secrets::new(st.game_id);
+        let mut append = |st: &mut GameState, actor, action| {
+            save.log_since_snapshot
+                .push(execute(st, actor, action).unwrap().0);
+        };
+        for step in script.steps {
+            let (who, step) = match step {
+                Step::Guest(step) => (PlayerId::Guest, *step),
+                step => (PlayerId::Host, step),
+            };
+            match step {
+                Step::Act(Action::SetPhase { phase, .. }) => append(
+                    &mut st,
+                    who,
+                    Action::SetPhase {
+                        phase,
+                        round: mission::LAST_ROUND,
+                    },
+                ),
+                Step::Act(a) => append(&mut st, who, a),
+                Step::Engage { ship, target, .. } => {
+                    append(
+                        &mut st,
+                        who,
+                        Action::Engage {
+                            ship,
+                            target,
+                            weapon: Default::default(),
+                        },
+                    );
+                    break;
+                }
+                _ => {}
+            }
+        }
+        while let Some(cmd) = crate::ui2::combat::advance(&st) {
+            let who = rules::step_player(&st).unwrap();
+            match cmd {
+                GameCmd::Propose(a) => append(&mut st, who, a),
+                GameCmd::Roll(specs) => {
+                    for spec in specs {
+                        let roll = st.next_roll;
+                        let seed_a = [roll as u8; 32];
+                        append(&mut st, who, secrets.commit_roll(spec, seed_a));
+                        append(&mut st, who.opponent(), contribute(roll, [44; 32]));
+                        append(&mut st, who, Action::RollReveal { roll, seed_a });
+                    }
+                }
+                _ => panic!("unexpected combat step"),
+            }
+        }
+        if st.ship(2).is_some_and(|ship| !ship.engaged) {
+            append(&mut st, PlayerId::Guest, Action::Pass { ship: 2 });
+        }
+        append(&mut st, PlayerId::Host, Action::NextPhase);
+        append(&mut st, PlayerId::Host, Action::NextPhase);
+        assert!(save.checked_restore().unwrap().mission.finished());
+        let mut viewer = Director::default();
+        let names = PlayerNames::default();
+        viewer.load_replay(save.clone(), &names).unwrap();
+        viewer.live();
+        let totals = viewer.final_stats().unwrap();
+        assert_eq!(totals.players(DieColor::Red).map(|c| c.dice), [3, 0]);
+        assert_eq!(totals.players(DieColor::Green).map(|c| c.dice), [0, 2]);
+        viewer.seek(viewer.last() - 1);
+        assert!(viewer.final_stats().is_none());
+        viewer.live();
+        assert!(viewer.final_stats().is_some());
+        save.log_since_snapshot.pop();
+        viewer.load_replay(save, &names).unwrap();
+        viewer.live();
+        assert!(viewer.final_stats().is_none());
     }
 
     fn test_lens() -> Lens {

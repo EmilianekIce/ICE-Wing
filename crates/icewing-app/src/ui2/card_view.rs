@@ -163,11 +163,22 @@ pub fn card_image_path(
 pub struct CardCx<'a> {
     pub names: &'a crate::text::PlayerNames,
     pub state: &'a GameState,
+    /// Tylko w podglądzie po utracie statku. Nie dodajemy statku do stanu gry.
+    pub lost: Option<(ObjectId, &'a icewing_core::state::Ship)>,
     pub pack: &'a Pack,
     pub images: &'a UiImages,
     pub view: CardView,
     /// Karty wskazane przez graczy (kolor ramki).
     pub pulse: &'a [(CardKey, Color32)],
+}
+
+impl CardCx<'_> {
+    pub(super) fn ship(&self, id: ObjectId) -> Option<&icewing_core::state::Ship> {
+        self.state.ship(id).or_else(|| {
+            self.lost
+                .and_then(|(key, ship)| (key == id).then_some(ship))
+        })
+    }
 }
 
 /// Obraz karty w tej klatce.
@@ -181,7 +192,7 @@ fn tex_of(cx: &CardCx, key: CardKey, mode: CropMode) -> Tex {
     if cx.view != CardView::Original {
         return Tex::None;
     }
-    let Some(ship) = cx.state.ship(key.ship) else {
+    let Some(ship) = cx.ship(key.ship) else {
         return Tex::None;
     };
     let Some(card) = ship.card.as_ref() else {
@@ -346,7 +357,7 @@ pub(super) fn draw_card(
     if (resources.charges.is_some() || resources.markers.is_some())
         && resources.charge_rect.is_none()
         && resources.marker_rects.is_empty()
-        && let Some(ship) = cx.state.ship(key.ship)
+        && let Some(ship) = cx.ship(key.ship)
     {
         let th = theme::of(ui);
         let name = caption(cx.pack, ship, key.slot);
@@ -366,7 +377,7 @@ pub(super) fn draw_card(
     let hover = super::anim::open_for(
         ui.ctx(),
         resp.id.with("outline"),
-        resp.hovered(),
+        cx.lost.is_none() && resp.hovered(),
         theme::of(ui).dur.fast,
     );
     if hover > 0. {
@@ -381,7 +392,9 @@ pub(super) fn draw_card(
     if let Some(color) = pulse_color(cx.pulse, |k| k == key) {
         pulse_frame(ui.painter(), resp.rect, color);
     }
-    note_pointed(ui, &resp, key);
+    if cx.lost.is_none() {
+        note_pointed(ui, &resp, key);
+    }
     resp
 }
 
@@ -413,7 +426,7 @@ fn text_card(
     resources: &mut CardResources<'_>,
 ) -> Response {
     let th = theme::of(ui);
-    let Some(ship) = cx.state.ship(key.ship) else {
+    let Some(ship) = cx.ship(key.ship) else {
         return ui.allocate_exact_size(vec2(width, 10.0), Sense::click()).1;
     };
     let frame = egui::Frame::new()
