@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -55,15 +56,32 @@ def build_code(bindgen, dest, renderer):
                    check=True)
 
 
-def stage_landing(out):
+def launcher_pack(out):
+    """Reuse the active launcher's models even in builds containing older packs."""
+    launcher = out / "play/index.html"
+    if not launcher.is_file():
+        return ""
+    script = re.search(r'src="\.\./(entry-[0-9a-f]+\.js)"', launcher.read_text("utf-8"))
+    if not script:
+        return ""
+    source = (out / script[1]).read_text("utf-8")
+    root = re.search(r'"root":\s*"(pack-[0-9a-f]+)"', source)
+    return root[1] if root else ""
+
+
+def stage_landing(out, media_root=None):
     """Serve the tour at the project root and keep existing media URLs stable."""
     about = out / "about"
     assets = about / "assets"
     assets.mkdir(parents=True, exist_ok=True)
     landing = HERE / "landing"
-    for name in ("landing.css", "landing.js", "releases.js", "releases.json"):
+    for name in ("landing.css", "landing.js", "flyby.js", "releases.js", "releases.json"):
         shutil.copyfile(landing / name, about / name)
-    for name in ("orbit.webp", "xwing.webp", "fighter.webp", "freighter.webp", "wing.svg",
+    for name in ("ice-wing.jpg", "ice-rise.webp", "ice-rise-tall.webp", "ice-rise-square.webp",
+                 "blue-leader.webp", "blue-port.webp", "blue-starboard.webp",
+                 "vulture.webp", "intercept.webp", "menu-master.webp", "menu-public.webp",
+                 "watch-overview.webp", "watch-zoom.webp", "watch-cleanzoom.webp", "dice-luck.webp",
+                 "orbit.webp", "xwing.webp", "fighter.webp", "freighter.webp", "wing.svg",
                  "Inter-Regular.woff2", "Inter-SemiBold.woff2", "OFL.txt", "gameplay.mp4",
                  "plan-flight.jpg"):
         shutil.copyfile(landing / "assets" / name, assets / name)
@@ -73,7 +91,20 @@ def stage_landing(out):
         name = f"training-{faction}.json"
         shutil.copyfile(ROOT / "docs/scripts" / name, assets / name)
     shutil.copyfile(landing / "about.html", about / "index.html")
-    shutil.copyfile(landing / "index.html", out / "index.html")
+    page = (landing / "index.html").read_text("utf-8")
+    root = media_root if media_root is not None else launcher_pack(out)
+    (out / "index.html").write_bytes(page.replace('data-pack=""', f'data-pack="{root}"').encode("utf-8"))
+
+
+def stage_headers(out):
+    """Keep content-addressed game files across launches on Cloudflare Pages."""
+    lines = ["/*", "  Referrer-Policy: no-referrer", "  X-Content-Type-Options: nosniff",
+             "  X-Frame-Options: SAMEORIGIN", ""]
+    for path in sorted(out.iterdir()):
+        if re.fullmatch(r"[a-z]+-[0-9a-f]{16}(?:\.[a-z0-9]+)?", path.name):
+            route = "/" + path.name + ("/*" if path.is_dir() else "")
+            lines.extend([route, "  Cache-Control: public, max-age=31536000, immutable", ""])
+    (out / "_headers").write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
 
 
 def stage_launcher(out, boot, sky):
@@ -155,7 +186,8 @@ def stage(pack, generated, out, notices=None):
     if not source.exists():
         source = next((pack / "media/mats").glob("*.jpg"))
     stage_launcher(out, boot, source.name)
-    stage_landing(out)
+    stage_landing(out, root)
+    stage_headers(out)
     print(f"{out}\nWebGPU {boot['bytes'] / 1e6:.2f} MB or WebGL 2 "
           f"{boot['webgl2']['bytes'] / 1e6:.2f} MB at launch + JS, {len(media)} on-demand files")
     return boot

@@ -10,6 +10,10 @@ ICE-Wing is an unofficial fan project. ICE-Wing 0.7.1 uses the same pack as 0.7.
 
 The desktop and browser menus share [three 1200 × 1520 renders](../crates/icewing-app/assets/menu). The scenes were rendered in Blender with the same models, textures and mats as the game. The public match uses two T-65s above Blue Planet Moons, the invitation panel shows two TIE/ln fighters at Bespin Sunrise, and the bot panel uses a Vulture-class fighter against Purple Star Nebula. These source materials come from the Tabletop Simulator mod listed below. The same licensing limitations apply to the menu artwork.
 
+## Project website
+
+The [home page artwork](../web/landing/assets) includes five Blender renders. The three T-65 X-wings, the Vulture-class droid fighter and the TIE/in interceptor formation use models and textures from the X-Wing mod in the game pack. The interactive views of the Vulture and the interceptors load these models and textures directly from the pack. The same redistribution limitations apply to the interactive views, the renders and the link preview which uses the X-wings. The three skies were generated procedurally for this page. The mode screens, observer camera examples and final dice statistics come from local test sessions. The page uses [Inter](../web/landing/assets/OFL.txt).
+
 ## Special Operatives card images
 
 The 0.7.0 pack adds 42 JPEG files from the color edition of [Special Ops Cards](https://www.xwing.life/content), released by the X-Wing Alliance on December 20, 2026. They show 23 pilots, including all five Resistance Racers, and 18 upgrades, including both faces of Power Diverted. The [offline import script](scripts/special_ops/import_cards.py) renders each card at 200 dpi from the supplied PDF. The source PDF and images remain outside the code repository. The same redistribution caveat applies to these images.

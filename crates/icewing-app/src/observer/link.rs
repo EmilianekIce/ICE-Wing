@@ -12,7 +12,7 @@ use crate::{game::Game, text::PlayerNames};
 
 #[cfg(not(target_arch = "wasm32"))]
 fn url(token: &str) -> String {
-    format!("https://emilianekice.github.io/ICE-Wing/play/#watch={token}")
+    format!("https://icewing.net/play/#watch={token}")
 }
 #[cfg(target_arch = "wasm32")]
 use crate::web::observer_link as url;
