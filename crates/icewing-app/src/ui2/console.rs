@@ -1082,9 +1082,22 @@ pub fn token_syms(id: ObjectId, st: &GameState, names: &t::PlayerNames) -> Vec<(
         let sym = chip.token.as_ref().map_or(Sym::TokenLocked, Sym::token);
         (sym, chip.count, chip.tip(names, st, id))
     });
-    crate::tokens_ui::mission_marker(st, id)
+    let movement = st
+        .abilities
+        .moments
+        .iter()
+        .rev()
+        .find(|e| e.subject == id && e.ev == icewing_core::ability::Ev::ManeuverExecuted)
+        .and_then(|e| e.maneuver.map(|run| run.maneuver))
+        .or_else(|| st.dials.get(&id).and_then(|d| d.revealed.or(d.shown)))
+        .map(|m| (Sym::maneuver(&m), u16::from(m.speed), t::maneuver_name(&m)));
+    movement
         .into_iter()
-        .map(|(sym, label)| (sym, 1, label))
+        .chain(
+            crate::tokens_ui::mission_marker(st, id)
+                .into_iter()
+                .map(|(sym, label)| (sym, 1, label)),
+        )
         .chain(tokens)
         .collect()
 }
@@ -1258,7 +1271,7 @@ pub fn token_glyph(ui: &mut Ui, sym: Sym, n: u16, name: &str, side: f32) -> egui
 
 pub(super) fn token_icon(ui: &mut Ui, sym: Sym, n: u16, side: f32) -> egui::Response {
     let th = theme::of(ui);
-    let count = (n > 1).then(|| {
+    let count = (n > 1 || sym.is_maneuver()).then(|| {
         ui.painter()
             .layout_no_wrap(n.to_string(), th.font_strong(10.), th.col.text)
     });
@@ -1484,6 +1497,27 @@ mod tests {
                 weapon
             }
         );
+    }
+
+    #[test]
+    fn maneuver_preview_uses_public_dials_only() {
+        let mut st = GameState::new(Default::default());
+        let names = t::PlayerNames::default();
+        st.dials.insert(
+            1,
+            icewing_core::state::Dial {
+                owner: PlayerId::Guest,
+                commit: [1; 32],
+                revealed: None,
+                executed: false,
+                shown: None,
+            },
+        );
+        assert!(token_syms(1, &st, &names).is_empty());
+        st.dials.get_mut(&1).unwrap().revealed =
+            Some(icewing_core::geometry::Maneuver::straight(1));
+        let icons = token_syms(1, &st, &names);
+        assert_eq!((icons[0].0, icons[0].1), (Sym::Straight, 1));
     }
 
     #[test]

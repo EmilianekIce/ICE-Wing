@@ -45,12 +45,12 @@ impl Setup {
             Self::Import
         } else if !st.squads_ready() {
             Self::WaitingForSquad
-        } else if st.mission.scenario == Scenario::Manual {
-            Self::Mission
         } else if !st.obstacles.tokens.iter().any(|t| t.owner == me) {
             Self::Select
         } else if st.obstacles.tokens.len() != 6 {
             Self::Waiting
+        } else if st.mission.scenario == Scenario::Manual {
+            Self::Mission
         } else if st.first_player.is_none() {
             Self::Roll
         } else if !st.mission.ready() {
@@ -683,6 +683,8 @@ mod tests {
         assert_eq!(Setup::step(&st, me, false), Setup::WaitingForSquad);
         assert_eq!(Setup::step(&st, me.opponent(), false), Setup::Import);
         st.players[1].squad = st.players[0].squad.clone();
+        assert_eq!(Setup::step(&st, me, false), Setup::Waiting);
+        apply(&mut st, me.opponent(), &action).unwrap();
         assert_eq!(Setup::step(&st, me, false), Setup::Mission);
         apply(
             &mut st,
@@ -692,19 +694,12 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(Setup::step(&st, me, false), Setup::Waiting);
+        assert_eq!(Setup::step(&st, me, false), Setup::Roll);
         apply(&mut st, me, &Action::Undo).unwrap();
+        assert_eq!(Setup::step(&st, me, false), Setup::Mission);
         apply(&mut st, me, &Action::Undo).unwrap();
         assert_eq!(choices.sync(&st, me, &import, true), None);
         assert!(choices.edit);
-        apply(
-            &mut st,
-            me,
-            &Action::SetScenario {
-                scenario: Scenario::Scramble,
-            },
-        )
-        .unwrap();
         assert_eq!(Setup::step(&st, me, false), Setup::Select);
     }
 

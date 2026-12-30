@@ -124,10 +124,38 @@ pub(super) fn window(
             }
         }
         Tutorial::Start => {
-            if game.practice {
-                inbox.0.push(GameCmd::Leave);
+            let mut selected = None;
+            let response = modal(Id::new("practice_lessons"), None).show(ctx, |ui| {
+                ui.set_width((ctx.content_rect().width() - 56.).clamp(170., 412.));
+                ui.heading("Choose a lesson");
+                egui::ScrollArea::vertical()
+                    .max_height((ctx.content_rect().height() - 140.).max(60.))
+                    .show(ui, |ui| {
+                        for lesson in crate::game::practice::Lesson::ALL {
+                            if ui
+                                .add_sized(
+                                    [ui.available_width(), 42.],
+                                    egui::Button::new(lesson.title()).wrap(),
+                                )
+                                .clicked()
+                            {
+                                selected = Some(lesson);
+                            }
+                        }
+                    });
+                ui.button("Cancel").clicked()
+            });
+            raise(ctx, Id::new("practice_lessons"));
+            if let Some(lesson) = selected {
+                if game.practice {
+                    inbox.0.push(GameCmd::Leave);
+                }
+                inbox.0.push(GameCmd::Practice(lesson));
+            } else if !response.inner && !response.should_close() {
+                overlays.tutorial = Tutorial::Start;
+            } else if standalone.0 && !game.practice {
+                practice_window::finish(&mut exit);
             }
-            inbox.0.push(GameCmd::Practice);
         }
         Tutorial::Exit if standalone.0 => practice_window::finish(&mut exit),
         Tutorial::Exit if game.practice => inbox.0.push(GameCmd::Leave),

@@ -123,18 +123,25 @@ fn live_setup_requires_mission_two_squads_and_six_tokens_before_deployment() {
     check(&g, HOST, &roll, RuleError::ChooseMission);
     check(&g, HOST, &Action::NextPhase, RuleError::ChooseMission);
     check(&g, HOST, &Action::Undo, RuleError::SquadsRevealed);
-    assert_eq!(rules::validate_live(&g.s, HOST, &choose), Ok(()));
+    let draw = Action::RollCommit {
+        spec: RollSpec::Mission,
+        commit: [1; 32],
+    };
+    for action in [&choose, &draw] {
+        check(&g, HOST, action, RuleError::ObstacleSelection);
+    }
+    g.ok(HOST, set.clone());
+    for action in [&choose, &draw] {
+        check(&g, HOST, action, RuleError::ObstacleSelection);
+    }
+    g.ok(GUEST, set.clone());
+    for action in [&choose, &draw] {
+        assert_eq!(rules::validate_live(&g.s, HOST, action), Ok(()));
+    }
     g.ok(HOST, choose.clone());
-    check(&g, GUEST, &Action::Undo, RuleError::SquadsRevealed);
-    assert_eq!(rules::validate_live(&g.s, HOST, &Action::Undo), Ok(()));
     assert!(g.undo(HOST));
     assert_eq!(g.s.mission.scenario, Scenario::Manual);
-    check(&g, HOST, &Action::Undo, RuleError::SquadsRevealed);
     g.ok(HOST, choose);
-    check(&g, HOST, &Action::NextPhase, RuleError::ObstacleSelection);
-    g.ok(HOST, set.clone());
-    check(&g, HOST, &roll, RuleError::ObstacleSelection);
-    g.ok(GUEST, set.clone());
     assert_eq!(rules::validate_live(&g.s, HOST, &roll), Ok(()));
     let first = g.first_player(HOST);
     check(&g, GUEST, &Action::Undo, RuleError::FirstPlayerDecided);

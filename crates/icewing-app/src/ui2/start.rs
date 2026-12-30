@@ -97,7 +97,7 @@ pub fn note_start(inbox: Res<GameInbox>, mut st: ResMut<StartUi>) {
     for c in &inbox.0 {
         match c {
             GameCmd::Host { .. } | GameCmd::Solo(_) => st.last = Some(StartKind::Host),
-            GameCmd::Practice => st.last = Some(StartKind::Tutorial),
+            GameCmd::Practice(_) => st.last = Some(StartKind::Tutorial),
             GameCmd::Search(..) => st.last = Some(StartKind::Matchmaking),
             GameCmd::Join { ticket } => {
                 st.last = Some(StartKind::Join {
@@ -402,7 +402,12 @@ pub fn start_screen(
             }
         }
         st.ready = false;
-        if !game.practice && !inbox.0.iter().any(|cmd| matches!(cmd, GameCmd::Practice)) {
+        if !game.practice
+            && !inbox
+                .0
+                .iter()
+                .any(|cmd| matches!(cmd, GameCmd::Practice(_)))
+        {
             st.section = None;
         }
         st.artwork = None;

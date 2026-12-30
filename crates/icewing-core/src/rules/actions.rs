@@ -331,6 +331,13 @@ fn in_action_range(
         return range.allows_lock(shot.base_range)
             || super::devices::via_probe(state, ship.owner, other, |r| range.allows_lock(r));
     }
+    // C-3PO’s conditional CoordinateRange uses the last band for “beyond 2”.
+    // The target's full bar was checked by HasAction(Each, Calculate).
+    // Only SpendLockForRange marks a coordinate action as requiring a lock.
+    if !range.unlimited && action.kind() == ActionKind::Coordinate && range.max == super::MAX_RANGE
+    {
+        return shot.base_range != Some(0);
+    }
     if range.unlimited {
         let token = Token::Lock { target: other };
         return ship.token_count(token) > 0 && hooks::can_spend(state, id, token);

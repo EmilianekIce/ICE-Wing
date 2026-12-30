@@ -10,7 +10,7 @@
 
 Play in a desktop browser with WebGPU or WebGL 2, a keyboard and a mouse or trackpad. Choose a mode on the new play page or press **Enter** to open the game menu. [Browser guide](docs/web.md)
 
-[Download the Android APK](https://github.com/EmilianekIce/ICE-Wing/releases/download/v0.8.6/ICE-Wing-0.8.6-android.apk) for Android 11 or later. Read about [installation and updates](docs/android.md) and [touch controls for phones and tablets](docs/web.md#touch-controls).
+[Download the Android APK](https://github.com/EmilianekIce/ICE-Wing/releases/download/v0.8.7/ICE-Wing-0.8.7-android.apk) for Android 11 or later. Read about [installation and updates](docs/android.md) and [touch controls for phones and tablets](docs/web.md#touch-controls).
 
 ![Wedge Antilles fires past the Millennium Falcon as violet lightning spreads across a TIE Defender’s shields.](docs/screenshots/dogfight.jpg)
 
@@ -50,14 +50,14 @@ ICE-Wing checks your actions, explains why a move is illegal and resolves mandat
 
 ## Start a match
 
-On your first launch, choose **Start tutorial** to play a guided practice round against a bot or **Play now** to go straight to the game menu. Follow the blue outline on the table to select your ship, set a dial, move and use the combat panel. Practice games aren’t saved.
+On your first launch, choose **Start tutorial** to play a guided practice round against a bot or **Play now** to go straight to the game menu. Follow the blue outline on the table to select your ship, set a dial, move and use the combat panel. Practice games aren’t saved. Choose Luke’s first round or practice Refined Gyrostabilizers, Full Throttle, Fire Convergence or Trajectory Simulator.
 
 Reopen **Tutorial** from the main menu or **☰ → Tutorial** at the table. During a match, practice opens in a separate window. Pause the shared clock first if needed. Press **F1** for the shortcut list.
 
 1. **Get the game.** [Open ICE-Wing in your browser](https://icewing.net/play/) or download one file above and save it in a writable folder. The download includes the cards, ship models and playmats. On Windows, double-click the downloaded `.exe`. On Linux, [run these two commands](#launch-on-linux). Allow about 600 MB of extra space for the first launch, plus room for updates. Players on Windows, Linux and [desktop browsers](docs/web.md) can play together. Use the same game version and card data.
 2. **Invite a friend.** Choose **Play Private** in the new menu. Enter your names when prompted. One player selects **Host a game → Copy invite code** and sends the code privately. The other pastes it under **Join a game** and clicks **Join a game**. Keep the default settings so the peer-to-peer connection can fall back to a relay if needed.
 3. **Bring your squad.** Copy the full squad URL from [YASB](https://yasb.app/) and paste it into **Import squad**. The game also accepts **Export → XWS** from YASB or Launch Bay Next in the same field. Check the preview and click **Place squad**. Both lists stay hidden until both players confirm. For a first game, try the [Rebel patrol](docs/scripts/training-rebels.json) and [Imperial patrol](docs/scripts/training-empire.json).
-4. **Pick the mission.** The host chooses one of five XWA 50-point missions or clicks **Random mission**. Roll for first player, place the objectives and obstacles, then deploy your ships. [See the setup walkthrough](docs/playtest.md#set-up-a-mission-with-obstacles).
+4. **Choose obstacles and a mission.** Each player selects three obstacles or uses the set from their squad. Once both sets are ready, the host chooses one of five XWA 50-point missions or clicks **Random mission**. Roll for first player, place the objectives and obstacles, then deploy your ships. [See the setup walkthrough](docs/playtest.md#set-up-a-mission-with-obstacles).
 
 **Looking for an opponent?** Open **Play Public**. Select **Quick match**, pick a table in **Public games** or list your own with **Host public game**. Both players have 30 seconds to accept. You can play across Windows, Linux and desktop browsers without an account. Use the same card data and game protocol.
 
@@ -130,6 +130,15 @@ The **FIRST** marker identifies the first player. At equal initiative, that play
 
 **Attack targets** lists legal ships and remote objects for your weapon, along with range and obstruction. Select a row or click the target on the table.
 
+### Changes in 0.8.7
+
+- Both players choose obstacles before the host picks or draws the mission.
+- Switch between automatic and manual bot play on the table. Undo can reverse the bot’s last action and switches to manual play.
+- Practice Refined Gyrostabilizers, Full Throttle, Fire Convergence and Trajectory Simulator in four new lessons.
+- Public maneuvers appear beside tokens. Desktop ability prompts open over their cards.
+- Large bases can extend beyond range 1 when touching their own edge. Resistance C-3PO can coordinate ships with Calculate beyond range 5, including ships equipped with PZ-4CO.
+- Use 0.8.7 on both sides. Finish existing games in the original version before updating.
+
 ### Changes in 0.8.6
 
 - Press **L** to hide or restore ship labels. Under **Settings → Interface → Ship labels**, choose which values to show beside each ship. The game remembers your choices for initiative, hull, shields, turret and dial.
@@ -171,7 +180,7 @@ The **FIRST** marker identifies the first player. At equal initiative, that play
 
 - **Master** is the fifth [solo difficulty](docs/solo.md). It anticipates enemy formations, plans follow-up moves and weighs card costs and risky plays against the score.
 - Assign a YASB or XWS squad to the bot or draw by faction from 28 practice squads and 28 tournament squads. Use **Copy XWS** to practice with the same squad.
-- In **Settings → Solo play**, choose a response time or select **Next button**. Click **Next** or press **N** to allow one bot action.
+- In **Settings → Solo play**, choose **Automatic** or **Next button**. Switch modes on the table with **Bot: auto** or **Bot: manual**. Click **Next** or press **N** for one bot action. **Undo** reverses the latest undoable move by either side and switches to manual play.
 - In Salvage, resolve a destroyed carrier’s cache drop before the decision to use an ability that triggers before removal.
 
 ### Changes in 0.7.1
@@ -225,7 +234,7 @@ Each player brings three different obstacles. ICE-Wing uses the selection from t
 
 Select an objective or obstacle to see where its **center** can go. The teal area changes as you rotate the token with **Q** and **E**. Hold **Shift** for one-degree steps. The outline turns green at a legal position and red elsewhere. Click the mat to place the token. **Cancel** or **Esc** returns a selected obstacle to the pool. You can adjust your latest placement until the opponent places the next obstacle.
 
-The entire [obstacle outline](docs/obstacle-geometry.md) must be more than 200 mm from the edges and more than 100 mm from other obstacles. Keep mission objectives clear. Deploy ships within range 1 of your edge in ascending initiative order, with the first player breaking ties. Choose the initial turret direction in **Attack**.
+The entire [obstacle outline](docs/obstacle-geometry.md) must be more than 200 mm from the edges and more than 100 mm from other obstacles. Keep mission objectives clear. Deploy ships within range 1 of your edge in ascending initiative order, with the first player breaking ties. A large base may extend beyond range 1 if it touches your edge and stays on the mat. Choose the initial turret direction in **Attack**.
 
 Drag a ship close to the same row as one of your deployed ships to line up their fronts or centers. Leave about one maneuver template's width between the bases and they snap to a 20 mm gap. Hold **Shift** while dragging for free placement. **Q** and **E** rotate the ship.
 
@@ -267,7 +276,7 @@ Add `-Capture` to verify the starting state and both replays without opening int
 
 [All releases](https://github.com/EmilianekIce/ICE-Wing/releases) · [Latest release notes](https://github.com/EmilianekIce/ICE-Wing/releases/latest)
 
-Both players need the same protocol and card data. Version 0.8.6 uses protocol 35 for the revised card and linked action rules. Save format 27 is unchanged. When the game checks an older replay, a linked action or another change in the rules can produce a different game state. Keep a backup of your saves and use the original version with its card data to finish those matches.
+Both players need the same protocol and card data. Versions 0.8.6 and 0.8.7 use protocol 35 for the revised card and linked action rules. Save format 27 is unchanged. When the game checks an older replay, a linked action or another change in the rules can produce a different game state. Keep a backup of your saves and use the original version with its card data to finish those matches.
 
 Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement on Windows, Linux and the web. Players on these versions can play together. Versions 0.8.1, 0.8.0, 0.7.1, 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Update both clients to 0.8.0 or later to use the Salvage fix. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.8.5 writes save format 27 and also reads formats 25 and 26. Use 0.8.2 or later for saves with the new Tallon Roll choice. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
@@ -276,6 +285,7 @@ Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement on Window
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Android, browser and portable release 0.8.7](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.7) | `icewing/35` | 27, reads 25 and 26 | Yes |
 | [Android, browser and portable release 0.8.6](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.6) | `icewing/35` | 27, reads 25 and 26 | Yes |
 | [Android, browser and portable release 0.8.5](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.5) | `icewing/34` | 27, reads 25 and 26 | Yes |
 | [Browser and portable release 0.8.4](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.4) | `icewing/34` | 27, reads 25 and 26 | Yes |

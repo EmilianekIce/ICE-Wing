@@ -651,6 +651,13 @@ pub(super) fn validate_live(
             spec: RollSpec::Mission,
             ..
         } if !legacy_setup && !state.squads_ready() => Err(RuleError::SquadsRequired),
+        Action::SetScenario { .. }
+        | Action::RollCommit {
+            spec: RollSpec::Mission,
+            ..
+        } if !legacy_setup && state.obstacles.tokens.len() != TOTAL => {
+            Err(RuleError::ObstacleSelection)
+        }
         Action::SetScenario {
             scenario: Scenario::Manual,
         } => Err(RuleError::ChooseMission),

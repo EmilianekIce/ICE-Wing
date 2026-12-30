@@ -1252,9 +1252,8 @@ fn ability_menu(
     }
     let resp = egui::Area::new(Id::new("card_ability_menu"))
         .order(egui::Order::Foreground)
-        // Na lewo od karty, równo z jej górą: nie zasłania nazwy ani tekstu karty.
-        .pivot(Align2::RIGHT_TOP)
-        .fixed_pos(pos2(card.min.x - 4.0, card.min.y))
+        .pivot(Align2::CENTER_CENTER)
+        .fixed_pos(card.center())
         .constrain_to(layout.screen)
         .show(ctx, |ui| {
             w::panel_frame(th)
@@ -1427,6 +1426,19 @@ fn card_overlay(
         .menu
         .filter(|k| visible && Some(k.ship) == selected);
     for d in &mut drawn {
+        if let Some(frame) = st.abilities.runs.last()
+            && frame.src.ship == d.key.ship
+            && (frame.src.card == core_slot(d.key.slot)
+                || (frame.src.card == CardSlot::ShipAbility
+                    && core_slot(d.key.slot) == CardSlot::Pilot))
+        {
+            ctx.data_mut(|data| {
+                data.insert_temp(
+                    Id::new(("source_card", st.game_id, frame.src.ship, frame.src.card)),
+                    d.resp.rect.center(),
+                )
+            });
+        }
         if d.read {
             ui_state.reader = Some((st.game_id, d.key));
             menu = None;

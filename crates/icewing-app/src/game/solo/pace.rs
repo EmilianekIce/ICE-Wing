@@ -7,7 +7,6 @@ use icewing_core::GameState;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Prompt {
     Manual,
-    Timed(f32),
 }
 
 pub(super) struct Waiting {
@@ -25,16 +24,6 @@ impl Waiting {
             prompt: None,
             allowed: false,
         }
-    }
-
-    fn automatic(&self, st: &GameState) -> bool {
-        // A dial commitment does not close ability moments. The two
-        // confirmations cannot advance a phase without the human's consent.
-        matches!(self.decision, Decision::CommitDial(_, _) if st.phase == Phase::Planning)
-            || matches!(
-                self.decision,
-                Decision::Play(Action::NextPhase | Action::SelectObstacles { .. })
-            )
     }
 }
 
@@ -66,8 +55,7 @@ impl Opponent {
         }
     }
 
-    // A denied card click leaves seq unchanged. Give the player another
-    // full interval even if the click coincided with the last timer tick.
+    // A denied card click cancels any simultaneous Next click.
     pub(in crate::game) fn interrupted(&mut self) {
         if let Some(w) = &mut self.waiting {
             w.allowed = false;
@@ -109,28 +97,14 @@ impl Opponent {
             if w.elapsed < delay {
                 return None;
             }
-        } else if self.retry.is_some() || !w.automatic(st) {
+        } else {
             if blocked {
                 self.interrupted();
                 return None;
             }
-            if !w.allowed {
-                if pace.manual || self.retry.is_some() {
-                    w.prompt = Some(Prompt::Manual);
-                    return None;
-                }
-                // Start after the reply is ready and the previous animation
-                // has finished. Don't charge time spent on the preceding frame.
-                if matches!(w.prompt, Some(Prompt::Timed(_))) {
-                    w.elapsed += dt;
-                } else {
-                    w.elapsed = 0.;
-                }
-                let left = pace.seconds() - w.elapsed;
-                if left > 0. {
-                    w.prompt = Some(Prompt::Timed(left));
-                    return None;
-                }
+            if !w.allowed && (pace.manual || self.retry.is_some()) {
+                w.prompt = Some(Prompt::Manual);
+                return None;
             }
         }
         self.waiting.take().map(|w| w.decision)
@@ -151,10 +125,7 @@ mod tests {
     };
 
     fn manual() -> BotPace {
-        BotPace {
-            manual: true,
-            ..BotPace::default()
-        }
+        BotPace { manual: true }
     }
 
     fn pending(st: &GameState, decision: Decision) -> Opponent {
@@ -243,24 +214,14 @@ mod tests {
     }
 
     #[test]
-    fn timed_play_waits_for_motion_and_restarts_after_a_rejected_click() {
+    fn automatic_play_waits_for_motion_and_stops_after_rejection() {
         let st = GameState::new(Default::default());
         let action = Decision::RevealDial(1);
         let mut ai = pending(&st, action.clone());
-        let pace = BotPace {
-            manual: false,
-            delay_ms: 4500,
-        };
+        let pace = BotPace { manual: false };
         let tick = |ai: &mut Opponent, blocked, dt| ai.advance(&st, pace, false, blocked, dt);
         assert!(tick(&mut ai, true, 10.).is_none());
         assert!(ai.prompt(st.seq).is_none());
-        assert!(tick(&mut ai, false, 1.).is_none());
-        assert_eq!(ai.prompt(st.seq), Some(Prompt::Timed(4.5)));
-        assert!(tick(&mut ai, false, 4.).is_none());
-        ai.allow_once(st.seq);
-        ai.interrupted();
-        assert!(tick(&mut ai, false, 1.).is_none());
-        assert!(tick(&mut ai, false, 4.).is_none());
         assert_eq!(tick(&mut ai, false, 0.5), Some(action.clone()));
         assert!(tick(&mut ai, false, 30.).is_none());
         ai.rejected();
@@ -273,7 +234,7 @@ mod tests {
     }
 
     #[test]
-    fn manual_steps_leave_hidden_planning_and_bilateral_readiness_alone() {
+    fn manual_steps_also_gate_planning_and_readiness() {
         let mut st = GameState::new(Default::default());
         st.phase = Phase::Planning;
         for action in [
@@ -281,6 +242,8 @@ mod tests {
             Decision::Play(Action::NextPhase),
         ] {
             let mut ai = pending(&st, action.clone());
+            assert!(ai.advance(&st, manual(), false, false, 10.).is_none());
+            ai.allow_once(st.seq);
             assert_eq!(ai.advance(&st, manual(), false, false, 0.), Some(action));
             assert!(ai.prompt(st.seq).is_none());
         }

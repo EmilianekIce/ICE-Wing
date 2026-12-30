@@ -351,6 +351,26 @@ impl Sym {
     }
 
     /// Symbol manewru z tarczy. Ślizg boczny i odmiany Talona rysują się jak ich podstawa.
+    pub fn is_maneuver(self) -> bool {
+        use Sym::*;
+        matches!(
+            self,
+            Stop | Straight
+                | BankLeft
+                | BankRight
+                | TurnLeft
+                | TurnRight
+                | KTurn
+                | SloopLeft
+                | SloopRight
+                | TallonLeft
+                | TallonRight
+                | ReverseStraight
+                | ReverseBankLeft
+                | ReverseBankRight
+        )
+    }
+
     pub fn maneuver(m: &icewing_core::geometry::Maneuver) -> Sym {
         use icewing_core::geometry::{Bearing, Direction, ManeuverExtra as X};
         let left = m.direction == Some(Direction::Left);

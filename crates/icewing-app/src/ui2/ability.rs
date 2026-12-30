@@ -462,8 +462,22 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
     // Poza rzędem statków i dokiem kart. Okno można odsunąć z linii strzału.
     let width = 250.;
     let right = center.right() - width - 2. * (th.sp.md + th.size.border);
+    let source = ctx.data(|data| {
+        data.get_temp::<egui::Pos2>(egui::Id::new((
+            "source_card",
+            st.game_id,
+            f.src.ship,
+            f.src.card,
+        )))
+    });
     let area = if touch {
         decision_area("card_choice", center)
+    } else if let Some(pos) = source {
+        egui::Area::new("card_choice".into())
+            .pivot(egui::Align2::CENTER_CENTER)
+            .fixed_pos(pos)
+            .constrain_to(ctx.content_rect())
+            .order(egui::Order::Foreground)
     } else {
         egui::Area::new("card_choice".into())
             .default_pos(egui::pos2(right.max(center.left()), center.top()))

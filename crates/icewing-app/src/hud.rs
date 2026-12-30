@@ -573,9 +573,19 @@ fn ship_labels(
     Ok(())
 }
 
-/// Ostatni wpis własnego stosu cofania i czy można go teraz cofnąć (u gościa nie, dopóki
-/// poprzednia propozycja czeka na `Commit`: podwójne kliknięcie nie cofnie dwóch akcji).
-pub(crate) fn undo_state(s: &Session, names: &t::PlayerNames) -> (Option<String>, Option<String>) {
+/// W solo wybieramy właściciela najnowszego wpisu. W P2P cofamy tylko własne akcje.
+pub(crate) fn undo_session<'a>(s: &'a Session, bot: Option<&'a Session>) -> &'a Session {
+    let seq = |p: &Session| p.state().player(p.me()).undo.last().map(|e| e.seq);
+    bot.filter(|b| b.state().seq == s.state().seq && seq(b) > seq(s))
+        .unwrap_or(s)
+}
+
+pub(crate) fn undo_state(
+    s: &Session,
+    bot: Option<&Session>,
+    names: &t::PlayerNames,
+) -> (Option<String>, Option<String>) {
+    let s = undo_session(s, bot);
     let st = s.state();
     let last = st
         .player(s.me())

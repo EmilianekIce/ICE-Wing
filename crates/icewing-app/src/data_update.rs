@@ -122,26 +122,10 @@ impl Default for ShipLabels {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[serde(default)]
 pub struct BotPace {
     pub manual: bool,
-    pub delay_ms: u16,
-}
-
-impl Default for BotPace {
-    fn default() -> Self {
-        Self {
-            manual: false,
-            delay_ms: 2500,
-        }
-    }
-}
-
-impl BotPace {
-    pub fn seconds(self) -> f32 {
-        f32::from(self.delay_ms.clamp(500, 30000)) / 1000.
-    }
 }
 
 /// Lokalny układ sterowania kamerą i kolidujących skrótów gry.
@@ -1107,10 +1091,7 @@ mod tests {
             dice_volume: Some(54),
             token_volume: Some(0),
             camera_controls: CameraControls::Orbit,
-            bot_pace: BotPace {
-                manual: true,
-                delay_ms: 8500,
-            },
+            bot_pace: BotPace { manual: true },
             ship_labels: ShipLabels {
                 enabled: false,
                 initiative: false,

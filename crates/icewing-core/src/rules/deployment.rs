@@ -62,14 +62,20 @@ pub fn current(state: &GameState, id: ObjectId) -> bool {
     turn(state, id, s, &state.deployed)
 }
 
-fn own_zone(owner: PlayerId, shape: &Shape) -> bool {
+fn own_zone(owner: PlayerId, size: BaseSize, shape: &Shape) -> bool {
     let sign = if owner == PlayerId::Host { -1 } else { 1 };
     // Do miarki bierzemy cztery narożniki płytki, do kolizji także prowadnice.
-    shape.parts()[0].points().iter().all(|p| {
-        let x = libm::round(p.x.abs() * 1000.) as i64;
-        let y = libm::round(p.y * 1000.) as i64;
-        x <= 457_200 && (0..=RANGE_BAND_UM).contains(&(457_200 - sign * y))
-    })
+    let mut near = i64::MAX;
+    let mut far = 0;
+    for p in shape.parts()[0].points() {
+        let depth = 457_200 - sign * libm::round(p.y * 1000.) as i64;
+        if libm::round(p.x.abs() * 1000.) > 457_200. || depth < 0 {
+            return false;
+        }
+        near = near.min(depth);
+        far = far.max(depth);
+    }
+    far <= RANGE_BAND_UM || (size == BaseSize::Large && near == 0)
 }
 
 fn plate(shape: &Shape) -> Shape {
@@ -234,7 +240,7 @@ fn reserve_location(
     shape: &Shape,
 ) -> Result<(), RuleError> {
     let on_token = obstacle::in_range_at(state, pose, ship.size, None, 0, 0);
-    if !on_token && !own_zone(ship.owner, shape) {
+    if !on_token && !own_zone(ship.owner, ship.size, shape) {
         return Err(RuleError::DeployReserveObstacle);
     }
     let enemies: Vec<_> = state
@@ -319,7 +325,7 @@ fn location(state: &GameState, id: ObjectId, ship: &Ship, pose: Pose) -> Result<
             }
             reserve_location(&original, id, ship, pose, &shape)?;
         }
-    } else if !own_zone(ship.owner, &shape) {
+    } else if !own_zone(ship.owner, ship.size, &shape) {
         alternate(state, id, ship, pose, &shape)?;
     }
     if state.ships.iter().any(|(&other, s)| {
@@ -346,7 +352,7 @@ fn test_location(
         }
         if s.owner != owner
             && (reserve(s) || pilot_is(s, "hansolo-scavengedyt1300"))
-            && !own_zone(s.owner, &other)
+            && !own_zone(s.owner, s.size, &other)
             && plate(&other).distance_um(&plate(&shape)) <= 3 * RANGE_BAND_UM
         {
             return Err(RuleError::DeployReserveEnemy);
@@ -368,9 +374,9 @@ fn protect_reserve(
         .copied()
         .filter(|&id| {
             Some(id) != changed
-                && state
-                    .ship(id)
-                    .is_some_and(|s| reserve(s) || !own_zone(s.owner, &ship_shape(s.pose, s.size)))
+                && state.ship(id).is_some_and(|s| {
+                    reserve(s) || !own_zone(s.owner, s.size, &ship_shape(s.pose, s.size))
+                })
         })
         .peekable();
     if reserved.peek().is_some() {
@@ -520,4 +526,27 @@ pub(crate) fn valid(state: &GameState) -> bool {
                         && location(state, id, s, s.pose).is_ok()
                 }))
     })
+}
+
+#[test]
+fn large_plate_may_extend_past_range_one_only_at_own_edge() {
+    for owner in PlayerId::ALL {
+        let sign = if owner == PlayerId::Host { -1 } else { 1 };
+        for size in [BaseSize::Large, BaseSize::Medium] {
+            let at = |x, y| ship_shape(Pose::new(x, sign * y, 45000), size);
+            let half = at(0, 0).parts()[0]
+                .points()
+                .iter()
+                .map(|p| libm::round(p.y * 1000.) as i32)
+                .max()
+                .unwrap();
+            let edge = 457_200 - half;
+            assert!(own_zone(owner, size, &at(0, edge)));
+            assert!(!own_zone(owner, size, &at(0, edge + 1)));
+            assert!(!own_zone(owner, size, &at(457_200, edge)));
+            if size == BaseSize::Large {
+                assert!(!own_zone(owner, size, &at(0, edge - 1)));
+            }
+        }
+    }
 }

@@ -20,8 +20,78 @@ const SQUADS: [&str; 2] = [
     r#"{"faction":"galacticempire","pilots":[{"id":"deltasquadronpilot","ship":"tieddefender"}]}"#,
 ];
 
-pub(super) fn start(game: &mut Game, settings: &NetSettings, pack: &Pack) -> Result<(), String> {
-    let (host, guest) = table(settings, pack, SQUADS)?;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lesson {
+    Basics,
+    Gyros,
+    Throttle,
+    Convergence,
+    Simulator,
+}
+
+impl Lesson {
+    pub const ALL: [Self; 5] = [
+        Self::Basics,
+        Self::Gyros,
+        Self::Throttle,
+        Self::Convergence,
+        Self::Simulator,
+    ];
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Basics => "Luke Skywalker · First round",
+            Self::Gyros => "Resistance A-wing · Refined Gyrostabilizers",
+            Self::Throttle => "Ric Olié · Full Throttle",
+            Self::Convergence => "LAAT/i · Fire Convergence",
+            Self::Simulator => "Captain Nym · Trajectory Simulator",
+        }
+    }
+
+    fn squad(self) -> &'static str {
+        match self {
+            Self::Basics => SQUADS[0],
+            Self::Gyros => {
+                r#"{"faction":"resistance","pilots":[{"id":"bluesquadronrecruit","ship":"rz2awing"}]}"#
+            }
+            Self::Throttle => {
+                r#"{"faction":"galacticrepublic","pilots":[{"id":"ricolie","ship":"nabooroyaln1starfighter"}]}"#
+            }
+            Self::Convergence => {
+                r#"{"faction":"galacticrepublic","pilots":[{"id":"212thbattalionpilot","ship":"laatigunship"},{"id":"ricolie","ship":"nabooroyaln1starfighter"}]}"#
+            }
+            Self::Simulator => {
+                r#"{"faction":"scumandvillainy","pilots":[{"id":"captainnym","ship":"scurrgh6bomber","upgrades":{"title":["havoc"],"sensor":["trajectorysimulator"],"device":["protonbombs"]}}]}"#
+            }
+        }
+    }
+
+    pub fn current(st: &GameState) -> Self {
+        let has = |name| {
+            st.ships.values().any(|s| {
+                s.owner == PlayerId::Host && s.card.as_ref().is_some_and(|c| c.pilot.xws == name)
+            })
+        };
+        if has("212thbattalionpilot") {
+            Self::Convergence
+        } else if has("ricolie") {
+            Self::Throttle
+        } else if has("bluesquadronrecruit") {
+            Self::Gyros
+        } else if has("captainnym") {
+            Self::Simulator
+        } else {
+            Self::Basics
+        }
+    }
+}
+
+pub(super) fn start(
+    game: &mut Game,
+    settings: &NetSettings,
+    pack: &Pack,
+    lesson: Lesson,
+) -> Result<(), String> {
+    let (host, guest) = table(settings, pack, [lesson.squad(), SQUADS[1]])?;
     game.names.set(PlayerId::Host, &settings.name);
     game.names.set(PlayerId::Guest, TRAINER);
     game.peer_name = Some(TRAINER.into());
@@ -64,17 +134,20 @@ fn table(
     poll(&mut guest)?;
     for (s, list) in [&mut host, &mut guest].into_iter().zip(lists) {
         let (_, cards) = icewing_data::squad::import(list, data, None)
-            .map_err(|e| format!("The tutorial needs Luke Skywalker, Servomotor S-foils, Heightened Perception and the TIE Defender. {e}"))?;
-        let expected = if s.me() == PlayerId::Host {
-            Maneuver::straight(1)
-        } else {
-            TRAINER_MANEUVER
+            .map_err(|e| format!("Could not load the tutorial squad. {e}"))?;
+        let speed = match (s.me(), list) {
+            (PlayerId::Guest, _) => TRAINER_MANEUVER.speed,
+            (_, x) if x == Lesson::Throttle.squad() => 3,
+            (_, x) if x == SQUADS[0] || !Lesson::ALL.iter().any(|l| l.squad() == x) => 1,
+            _ => 2,
         };
-        if !cards
-            .squad
-            .ships
-            .first()
-            .is_some_and(|ship| ship.dial.iter().any(|d| d.maneuver == expected))
+        if cards.squad.ships.is_empty()
+            || cards.squad.ships.iter().any(|ship| {
+                !ship
+                    .dial
+                    .iter()
+                    .any(|d| d.maneuver == Maneuver::straight(speed))
+            })
         {
             return Err(
                 "The tutorial needs both maneuver dials. Check the installed card pack.".into(),
@@ -95,16 +168,35 @@ fn table(
     // let it return fire even if the player rolls three hits.
     host.set_scripted(true);
     guest.set_scripted(true);
-    for (player, pose) in [
-        (PlayerId::Host, Pose::new(0, -180_000, 0)),
-        (PlayerId::Guest, Pose::new(0, 180_000, 180_000)),
-    ] {
-        let (&object, _) = host
-            .state()
-            .ships
-            .iter()
-            .find(|(_, s)| s.owner == player)
-            .ok_or("Could not place both tutorial ships. Check the installed card pack.")?;
+    let lesson = Lesson::current(host.state());
+    let positions: Vec<_> = host
+        .state()
+        .ships
+        .iter()
+        .map(|(&object, s)| {
+            let gunship = s
+                .card
+                .as_ref()
+                .is_some_and(|c| c.pilot.xws == "212thbattalionpilot");
+            let pose = if s.owner == PlayerId::Guest {
+                Pose::new(
+                    0,
+                    if lesson == Lesson::Simulator {
+                        160_000
+                    } else {
+                        180_000
+                    },
+                    180_000,
+                )
+            } else if gunship {
+                Pose::new(-75_000, -230_000, 0)
+            } else {
+                Pose::new(0, -180_000, 0)
+            };
+            (object, pose)
+        })
+        .collect();
+    for (object, pose) in positions {
         host.propose(Action::SetPose { object, pose });
     }
     host.propose(Action::NextPhase);
@@ -199,6 +291,25 @@ pub(super) fn decide(pilot: &mut Pilot, st: &GameState) -> Option<Decision> {
     // Keep the first exchange predictable. Let the usual AI handle all dice
     // windows and choose between attacking and passing based on the real arc.
     if st.round == 1 {
+        // The Defender must not close the A-wing's post-action window.
+        if st.phase == Phase::Activation
+            && Lesson::current(st) == Lesson::Gyros
+            && let Some((&ship, s)) = st.ships.iter().find(|(_, s)| s.owner == PlayerId::Host)
+            && s.actions.contains(&icewing_core::state::ActionKind::Focus)
+            && s.actions.len() == 1
+            && rules::check(
+                st,
+                PlayerId::Host,
+                &Action::UseCardAbility {
+                    ship,
+                    card: CardSlot::ShipAbility,
+                    ability: 0,
+                },
+            )
+            .is_ok()
+        {
+            return None;
+        }
         // Luke has to click *before* the attacker rolls. Wait for the
         // confirmed pilot ability, even if the player needs to reopen cards.
         if st.attack.is_some() && card_lesson(st) == Some(CardLesson::RecoverForce) {
@@ -394,7 +505,7 @@ mod tests {
     #[test]
     fn missing_cards_leave_no_session() {
         let mut game = Game::default();
-        let error = start(&mut game, &settings(), &Pack::default()).unwrap_err();
+        let error = start(&mut game, &settings(), &Pack::default(), Lesson::Basics).unwrap_err();
         assert!(error.contains("card pack"));
         assert!(game.session.is_none() && game.bot.is_none() && !game.practice);
     }
@@ -418,6 +529,208 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires ICEWING_EFFECTIVE_DIR"]
+    fn resistance_coordinate_uses_pz4co_bar_at_range_three_and_beyond_five() {
+        let dir = PathBuf::from(std::env::var_os("ICEWING_EFFECTIVE_DIR").unwrap());
+        let pack = Pack {
+            active: active_from(PackData::load(&dir).unwrap()),
+            ..Pack::default()
+        };
+        let squad = r#"{"faction":"resistance","pilots":[{"id":"finn","ship":"resistancetransportpod","upgrades":{"crew":["c3po-crew"]}},{"id":"rosetico","ship":"resistancetransportpod","upgrades":{"crew":["pz4co"]}}]}"#;
+        let (host, _) = table(&settings(), &pack, [squad, SQUADS[1]]).unwrap();
+        let mut st = host.state().clone();
+        st.phase = Phase::Activation;
+        for distance in [300_000, 650_000] {
+            st.ships.get_mut(&1).unwrap().pose = Pose::new(-distance / 2, 0, 0);
+            st.ships.get_mut(&2).unwrap().pose = Pose::new(distance / 2, 0, 0);
+            let act = |action| Action::PerformAction {
+                ship: 1,
+                action,
+                difficulty: Difficulty::Red,
+            };
+            assert_eq!(
+                rules::check(&st, PlayerId::Host, &act(ShipAction::CoordinateNoTarget)),
+                Err(icewing_core::action::ActionError::CoordinateTargetRequired)
+            );
+            rules::check(
+                &st,
+                PlayerId::Host,
+                &act(ShipAction::Coordinate { target: 2 }),
+            )
+            .unwrap();
+            let mut plain = st.clone();
+            plain
+                .ships
+                .get_mut(&2)
+                .unwrap()
+                .card
+                .as_mut()
+                .unwrap()
+                .upgrades
+                .clear();
+            assert!(
+                rules::check(
+                    &plain,
+                    PlayerId::Host,
+                    &act(ShipAction::Coordinate { target: 2 })
+                )
+                .is_err()
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "requires ICEWING_EFFECTIVE_DIR"]
+    fn advanced_lesson_clicks_with_installed_cards() {
+        let dir = PathBuf::from(std::env::var_os("ICEWING_EFFECTIVE_DIR").unwrap());
+        let pack = Pack {
+            active: active_from(PackData::load(&dir).unwrap()),
+            ..Pack::default()
+        };
+        for lesson in Lesson::ALL.into_iter().skip(1) {
+            let (mut host, mut guest) =
+                table(&settings(), &pack, [lesson.squad(), SQUADS[1]]).unwrap();
+            assert_eq!(Lesson::current(host.state()), lesson);
+            let ids: Vec<_> = host
+                .state()
+                .ships
+                .iter()
+                .filter(|(_, s)| s.owner == PlayerId::Host)
+                .map(|(&id, _)| id)
+                .collect();
+            for id in ids {
+                host.commit_dial(
+                    id,
+                    Maneuver::straight(if lesson == Lesson::Throttle { 3 } else { 2 }),
+                );
+                poll(&mut host).unwrap();
+            }
+            let mut player = Pilot::new(Level::Cadet, vec![]);
+            let mut trainer = Pilot::new(Level::Cadet, vec![]);
+            let mut clicked = false;
+            for _ in 0..180 {
+                poll(&mut host).unwrap();
+                poll(&mut guest).unwrap();
+                let st = host.state();
+                if st.phase == Phase::End {
+                    break;
+                }
+                if !st.rolls.is_empty() || guest.pending_proposals() != 0 {
+                    continue;
+                }
+                let ship = 1;
+                let slot = if lesson == Lesson::Simulator {
+                    CardSlot::Upgrade(
+                        st.ships[&ship]
+                            .card
+                            .as_ref()
+                            .unwrap()
+                            .upgrades
+                            .iter()
+                            .position(|u| u.card.xws == "trajectorysimulator")
+                            .unwrap() as u8,
+                    )
+                } else {
+                    CardSlot::ShipAbility
+                };
+                let click = Action::UseCardAbility {
+                    ship,
+                    card: slot,
+                    ability: 0,
+                };
+                if rules::validate_live(st, PlayerId::Host, &click).is_ok()
+                    && rules::check(st, PlayerId::Host, &click).is_ok()
+                {
+                    let key = match slot {
+                        CardSlot::Upgrade(i) => CardKey::upgrade(ship, i),
+                        _ => CardKey::pilot(ship),
+                    };
+                    let buttons = match card_click_for(st, &pack, host.me(), key) {
+                        CardClick::Use(button) => vec![button],
+                        CardClick::Menu(items) => items,
+                        _ => panic!("Missing card click for {lesson:?}"),
+                    };
+                    assert!(buttons.iter().any(|b| b.program == Some((slot, 0))));
+                    if lesson == Lesson::Gyros {
+                        assert!(decide(&mut trainer, st).is_none());
+                    }
+                    host.propose(click);
+                    poll(&mut host).unwrap();
+                    poll(&mut guest).unwrap();
+                    match lesson {
+                        Lesson::Gyros | Lesson::Throttle => {
+                            let (action, difficulty) = if lesson == Lesson::Gyros {
+                                (
+                                    ShipAction::RotateArc(rules::TurretFacing::Rear),
+                                    Difficulty::Red,
+                                )
+                            } else {
+                                (ShipAction::Evade, Difficulty::White)
+                            };
+                            host.propose(Action::PerformAction {
+                                ship,
+                                action,
+                                difficulty,
+                            });
+                            poll(&mut host).unwrap();
+                            poll(&mut guest).unwrap();
+                            assert!(host.state().ships[&ship].actions.contains(&action.kind()));
+                        }
+                        Lesson::Simulator => assert_eq!(host.state().devices.tokens.len(), 1),
+                        Lesson::Convergence => assert!(
+                            host.state().ships[&ship].counter(Counter::Charges)
+                                < host.state().ships[&ship].card.as_ref().unwrap().charges
+                        ),
+                        _ => unreachable!(),
+                    }
+                    host.state().validate().unwrap();
+                    assert_eq!(host.confirmed_hash(), guest.confirmed_hash());
+                    clicked = true;
+                    break;
+                }
+                for session in [&mut host, &mut guest] {
+                    let me = session.me();
+                    if session.phase_ready(me) {
+                        continue;
+                    }
+                    let st = session.state();
+                    let decision = if me == PlayerId::Guest {
+                        decide(&mut trainer, st)
+                    } else if let Some(ship) =
+                        rules::action_required(st).filter(|&id| st.unit_owner(id) == Some(me))
+                    {
+                        Some(Decision::Play(Action::PerformAction {
+                            ship,
+                            action: ShipAction::Focus,
+                            difficulty: Difficulty::White,
+                        }))
+                    } else {
+                        player.decide(st, me)
+                    };
+                    if let Some(d) = decision {
+                        assert!(solo::submit(session, d));
+                    } else if session.can_confirm_phase().is_ok() {
+                        session.propose(Action::NextPhase);
+                    } else {
+                        continue;
+                    }
+                    break;
+                }
+            }
+            assert!(
+                clicked,
+                "{lesson:?} at {:?}: {:?}",
+                host.state().phase,
+                host.log()
+                    .iter()
+                    .map(|e| &e.action)
+                    .skip(5)
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[test]
     #[ignore = "requires ICEWING_EFFECTIVE_DIR pointing to an installed card version"]
     fn tutorial_with_installed_cards() {
         let dir = PathBuf::from(std::env::var_os("ICEWING_EFFECTIVE_DIR").unwrap());
@@ -426,7 +739,7 @@ mod tests {
             ..Pack::default()
         };
         let mut game = Game::default();
-        start(&mut game, &settings(), &pack).unwrap();
+        start(&mut game, &settings(), &pack, Lesson::Basics).unwrap();
         assert!(game.practice && game.save_path.is_none() && game.solo.is_some());
         play_round(
             game.session.as_mut().unwrap(),

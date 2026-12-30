@@ -1,7 +1,7 @@
 //! Odczytujemy stan sesji po przyjęciu poleceń, także po Undo. Osobno
 //! pamiętamy obejrzenie karty i wypróbowanie zegara w tej partii.
 use super::{ConsoleState, Marks, Selected, Target};
-use crate::game::practice::{CardLesson, card_lesson};
+use crate::game::practice::{CardLesson, Lesson, card_lesson};
 use crate::mobile::Page;
 use crate::ui2::console::Tab;
 use icewing_core::{
@@ -57,6 +57,9 @@ impl Progress {
         let mut hint = self.step(s, selected, console, marks, page);
         // Kolejne decyzje bota przeplatają się z decyzjami gracza.
         // Samo czekanie lub zmiana zakładki nie cofa licznika.
+        if Lesson::current(s.state()) != Lesson::Basics {
+            return hint;
+        }
         self.furthest = self.furthest.max(hint.progress);
         hint.progress = self.furthest;
         hint
@@ -106,6 +109,130 @@ impl Progress {
                 "The bot is taking its turn. The combat panel shows whose input is needed next.",
             )
         };
+        let lesson = Lesson::current(st);
+        if lesson != Lesson::Basics {
+            use icewing_core::state::{ActionKind, Counter};
+            let Some((&id, ship)) = st.ships.iter().find(|(_, s)| {
+                s.owner == me
+                    && (lesson != Lesson::Convergence
+                        || s.card
+                            .as_ref()
+                            .is_some_and(|c| c.pilot.xws == "212thbattalionpilot"))
+            }) else {
+                return waiting();
+            };
+            let done = match lesson {
+                Lesson::Gyros => {
+                    ship.actions.contains(&ActionKind::Focus)
+                        && (ship.actions.contains(&ActionKind::RotateArc)
+                            || ship.actions.contains(&ActionKind::Boost))
+                }
+                Lesson::Throttle => ship.actions.contains(&ActionKind::Evade),
+                Lesson::Convergence => {
+                    ship.card
+                        .as_ref()
+                        .is_some_and(|c| ship.counter(Counter::Charges) < c.charges)
+                        && st.abilities.runs.is_empty()
+                }
+                Lesson::Simulator => !st.devices.tokens.is_empty(),
+                Lesson::Basics => false,
+            };
+            let title = lesson.title();
+            if done {
+                return hint(
+                    1.,
+                    None,
+                    title,
+                    "Lesson complete. Undo to try it again, or choose another lesson from the tutorial menu.",
+                );
+            }
+            if st.phase == Phase::End
+                || st.round > 1
+                || (lesson == Lesson::Simulator && st.phase == Phase::Activation)
+            {
+                return hint(
+                    0.9,
+                    None,
+                    title,
+                    "The ability window has passed. Use Undo or restart the tutorial to try again.",
+                );
+            }
+            if st.phase == Phase::Planning {
+                let body = match lesson {
+                    Lesson::Throttle => {
+                        "Set Ric’s dial to 3 straight. Confirm Planning, then advance through System."
+                    }
+                    Lesson::Convergence => {
+                        "Set both ships to 2 straight. Keep the LAAT/i turret facing front and rear. Confirm Planning."
+                    }
+                    Lesson::Simulator => {
+                        "Set a 2 straight and confirm Planning. Stay in System to launch the bomb."
+                    }
+                    _ => {
+                        "Set the A-wing to 2 straight. Confirm Planning, then advance through System."
+                    }
+                };
+                return hint(0.1, None, title, body);
+            }
+            if lesson == Lesson::Simulator {
+                return hint(
+                    0.45,
+                    None,
+                    title,
+                    "Select Nym and click Trajectory Simulator to launch Proton Bombs with the 5 straight template.",
+                );
+            }
+            if st.phase == Phase::System {
+                return hint(
+                    0.25,
+                    None,
+                    title,
+                    "Advance to Activation. Wait for the Defender if it moves first.",
+                );
+            }
+            if st.phase == Phase::Activation {
+                let body = match lesson {
+                    Lesson::Gyros if ship.actions.contains(&ActionKind::Focus) => {
+                        "Click the A-wing pilot card for Refined Gyrostabilizers. Use the red Rotate Arc to point behind you."
+                    }
+                    Lesson::Gyros => {
+                        "Reveal and execute 2 straight, then take Focus. Stay in Activation."
+                    }
+                    Lesson::Throttle if st.dials.get(&id).is_some_and(|d| d.executed) => {
+                        "Click Ric’s pilot card for Full Throttle. Take the white Evade before your regular action."
+                    }
+                    Lesson::Throttle => {
+                        "Reveal Ric’s dial and fully execute 3 straight. Wait before taking your regular action."
+                    }
+                    _ => {
+                        "Move both ships 2 straight and take Focus. Keep the turret forward. Advance to Engagement."
+                    }
+                };
+                return hint(0.5, None, title, body);
+            }
+            if lesson == Lesson::Convergence {
+                return hint(
+                    0.8,
+                    None,
+                    title,
+                    if st
+                        .attack
+                        .as_ref()
+                        .is_some_and(|a| a.step == AttackStep::AttackerModifiesAttack)
+                    {
+                        "Select the LAAT/i and click its pilot card for Fire Convergence. Select one or two attack dice on the tray and reroll."
+                    } else {
+                        "Attack the Defender with Ric’s front primary weapon. Roll attack dice and wait for your attack modification step."
+                    },
+                );
+            }
+            return hint(
+                0.9,
+                None,
+                title,
+                "The activation window has passed. Undo to try again or restart the lesson.",
+            );
+        }
         if st.phase == Phase::End || st.round > 1 || st.mission.finished() {
             return hint(
                 1.,

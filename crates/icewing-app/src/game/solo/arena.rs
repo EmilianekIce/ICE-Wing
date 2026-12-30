@@ -86,7 +86,6 @@ fn duel(
         assert_eq!(host.confirmed_hash(), hash);
         assert_eq!(guest.confirmed_hash(), hash);
     }
-    host.propose(Action::SetScenario { scenario });
     let mut idle = 0;
     for _ in 0..8000 {
         pump(&mut host);
@@ -120,7 +119,11 @@ fn duel(
             && st.rolls.is_empty()
             && st.obstacles.tokens.len() == 6
         {
-            host.roll(RollSpec::FirstPlayer);
+            if st.mission.scenario == Scenario::Manual {
+                host.propose(Action::SetScenario { scenario });
+            } else {
+                host.roll(RollSpec::FirstPlayer);
+            }
             continue;
         }
         if idle > 12 {
@@ -188,9 +191,7 @@ fn resume_after_both_players_commit_private_dials() {
     }
     pump(&mut guest);
     pump(&mut host);
-    host.propose(Action::SetScenario {
-        scenario: Scenario::ChanceEngagement,
-    });
+
     let mut a = Pilot::new(Level::Pilot, vec![]);
     let mut b = Pilot::new(Level::Expert, vec![]);
     for _ in 0..100 {
@@ -204,7 +205,13 @@ fn resume_after_both_players_commit_private_dials() {
             && host.state().obstacles.tokens.len() == 6
             && host.state().rolls.is_empty()
         {
-            host.roll(RollSpec::FirstPlayer);
+            if host.state().mission.scenario == Scenario::Manual {
+                host.propose(Action::SetScenario {
+                    scenario: Scenario::ChanceEngagement,
+                });
+            } else {
+                host.roll(RollSpec::FirstPlayer);
+            }
         } else if !drive(&mut host, &mut a) {
             drive(&mut guest, &mut b);
         }

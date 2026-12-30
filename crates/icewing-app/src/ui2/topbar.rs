@@ -238,6 +238,7 @@ fn dot(ui: &mut Ui, color: Color32) {
 #[allow(clippy::too_many_arguments)] // parametry systemu Bevy
 fn top_bar(
     mut contexts: EguiContexts,
+    mut settings: ResMut<crate::data_update::AppSettings>,
     game: Res<Game>,
     layout: Res<Layout>,
     card: Res<CardData>,
@@ -466,6 +467,9 @@ fn top_bar(
                         .min_scrolled_width(0.)
                         .show(ui, |ui| {
                             ui.horizontal_centered(|ui| {
+                                if game.solo.is_some() && !game.practice {
+                                    bot_mode(ui, &mut settings);
+                                }
                                 if !s.clock_paused()
                                     && let Some(prompt) =
                                         game.solo.as_ref().and_then(|ai| ai.prompt(st.seq))
@@ -558,6 +562,9 @@ fn top_bar(
                             &mut console,
                             awaiting_squads,
                         );
+                        if game.solo.is_some() && !game.practice {
+                            bot_mode(ui, &mut settings);
+                        }
                         if !s.clock_paused()
                             && let Some(prompt) =
                                 game.solo.as_ref().and_then(|ai| ai.prompt(st.seq))
@@ -1141,6 +1148,10 @@ fn mission_panel(
         ui.label(t::SQUADS_REQUIRED);
         return;
     }
+    if live && st.phase == Phase::Setup && st.obstacles.tokens.len() != 6 {
+        ui.label("Both players must choose three obstacles first.");
+        return;
+    }
     if st.mission_rolling() {
         ui.horizontal(|ui| {
             crate::ui2::widgets::busy(ui);
@@ -1401,6 +1412,21 @@ fn mission_panel(
     ui.label(scoring);
 }
 
+fn bot_mode(ui: &mut Ui, settings: &mut ResMut<'_, crate::data_update::AppSettings>) {
+    let label = if settings.bot_pace.manual {
+        "Bot: manual"
+    } else {
+        "Bot: auto"
+    };
+    if ui
+        .add(button(Kind::Secondary, label))
+        .on_hover_text("Switch between automatic play and one action per click")
+        .clicked()
+    {
+        settings.bot_pace.manual = !settings.bot_pace.manual;
+    }
+}
+
 fn bot_step(
     ui: &mut Ui,
     prompt: crate::game::solo::Prompt,
@@ -1408,11 +1434,7 @@ fn bot_step(
     out: &mut Vec<GameCmd>,
 ) {
     use crate::game::solo::Prompt;
-    let (kind, label) = match prompt {
-        Prompt::Manual => (Kind::Primary, "Next".to_owned()),
-        Prompt::Timed(left) => (Kind::Secondary, format!("Bot · {:.1} s", left.max(0.1))),
-    };
-    let mut next = button(kind, &label).min_width(94.);
+    let mut next = button(Kind::Primary, "Next").min_width(94.);
     if prompt == Prompt::Manual {
         next = next.key(super::hotkeys::SOLO_NEXT_KEY);
     }
@@ -1722,7 +1744,13 @@ fn right_group(
     if crate::mobile::touch_ui() {
         return placing;
     }
-    let (last, block) = undo_state(s, &game.names);
+    let (last, block) = undo_state(
+        s,
+        game.bot
+            .as_ref()
+            .filter(|_| game.solo.is_some() && !game.practice),
+        &game.names,
+    );
     let resp = ui.add(
         button(Kind::Ghost, t::UNDO)
             .glyph(Glyph::Undo)

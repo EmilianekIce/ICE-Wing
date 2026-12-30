@@ -308,7 +308,15 @@ pub fn apply_cmds(
             }
             UiCmd::Undo => {
                 if let Some(s) = game.session.as_ref()
-                    && undo_state(s, &game.names).1.is_none()
+                    && undo_state(
+                        s,
+                        game.bot
+                            .as_ref()
+                            .filter(|_| game.solo.is_some() && !game.practice),
+                        &game.names,
+                    )
+                    .1
+                    .is_none()
                 {
                     inbox.0.push(GameCmd::Propose(Action::Undo));
                 }

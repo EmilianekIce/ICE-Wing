@@ -1479,6 +1479,7 @@ fn mission_deploy(duo: &mut Duo, scenario: Scenario) {
     duo.pump_until("wspólne odkrycie", |h, g| {
         h.state().squads_ready() && settled(h, g)
     });
+    choose_obstacles(duo);
     duo.act(Host, Action::SetScenario { scenario });
     mission_objects(duo, scenario);
     for (player, object, pose) in [
@@ -1489,7 +1490,7 @@ fn mission_deploy(duo: &mut Duo, scenario: Scenario) {
     }
 }
 
-fn mission_objects(duo: &mut Duo, scenario: Scenario) {
+fn choose_obstacles(duo: &mut Duo) {
     use PlayerId::{Guest, Host};
     for (who, keys) in [
         (Host, ["coreasteroid5", "gascloud1", "yt2400debris2"]),
@@ -1498,6 +1499,10 @@ fn mission_objects(duo: &mut Duo, scenario: Scenario) {
         let xws = keys.map(String::from).to_vec();
         duo.act(who, Action::SelectObstacles { xws });
     }
+}
+
+fn mission_objects(duo: &mut Duo, scenario: Scenario) {
+    use PlayerId::Host;
     duo.roll(Host, RollSpec::FirstPlayer);
     if matches!(scenario, Scenario::Salvage | Scenario::Assault) {
         let first = duo.host.state().first_player.unwrap();
@@ -1913,6 +1918,7 @@ fn session_live_turns_actions_and_combat_reject_manual_changes() {
     duo.pump_until("obie eskadry", |h, g| {
         h.state().squads_ready() && settled(h, g)
     });
+    choose_obstacles(&mut duo);
     duo.act(Host, Action::SetScenario { scenario });
     mission_objects(&mut duo, scenario);
     let pose = |object, x| Action::SetPose {
@@ -2131,6 +2137,8 @@ fn session_live_mission_draw_twice_and_resume() {
     duo.pump_until("wspólne odkrycie eskadr", |h, g| {
         h.state().squads_ready() && settled(h, g)
     });
+    reject(&mut duo, Host, commit.clone());
+    choose_obstacles(&mut duo);
     reject(&mut duo, Guest, commit.clone());
     duo.act(
         Host,

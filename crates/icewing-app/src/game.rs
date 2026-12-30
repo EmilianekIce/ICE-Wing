@@ -66,7 +66,7 @@ pub struct NetSettings {
 /// Polecenie interfejsu lub skryptu dla sesji.
 #[derive(Debug, Clone)]
 pub enum GameCmd {
-    Practice,
+    Practice(practice::Lesson),
     Solo(solo::Config),
     /// Permission for one prepared reply to this exact public position.
     SoloNext {
@@ -966,6 +966,7 @@ impl Search {
 }
 
 pub fn handle_inbox(
+    mut app_settings: ResMut<crate::data_update::AppSettings>,
     mut inbox: ResMut<GameInbox>,
     mut game: ResMut<Game>,
     settings: Res<NetSettings>,
@@ -1008,11 +1009,11 @@ pub fn handle_inbox(
                 }
             }
             GameCmd::CancelSearch => game.search = None,
-            GameCmd::Practice => {
+            GameCmd::Practice(lesson) => {
                 if game.session.is_none() && game.search.is_none() && game.observer.is_none() {
                     game.reset();
                     card.end_session(&mut pack);
-                    if let Err(error) = practice::start(&mut game, &settings, &pack) {
+                    if let Err(error) = practice::start(&mut game, &settings, &pack, lesson) {
                         game.error = Some(error);
                     }
                 }
@@ -1122,6 +1123,19 @@ pub fn handle_inbox(
                             left: TOAST_SECONDS,
                         });
                     }
+                    GameCmd::Propose(Action::Undo) if !game.practice && game.solo.is_some() => {
+                        app_settings.bot_pace.manual = true;
+                        if let Some(ai) = &mut game.solo {
+                            ai.interrupted();
+                        }
+                        if let Some(bot) = &mut game.bot
+                            && crate::hud::undo_session(s, Some(bot)).me() == PlayerId::Guest
+                        {
+                            bot.propose(Action::Undo);
+                        } else {
+                            s.propose(Action::Undo);
+                        }
+                    }
                     GameCmd::Propose(a) => s.propose(a),
                     GameCmd::PauseClock(paused) => s.pause_clock(paused),
                     GameCmd::CommitCondition(key) => {
@@ -1167,7 +1181,7 @@ pub fn handle_inbox(
                         pointers.add(s.state(), s.me(), signal);
                     }
                     GameCmd::Host { .. }
-                    | GameCmd::Practice
+                    | GameCmd::Practice(_)
                     | GameCmd::Solo(_)
                     | GameCmd::Join { .. }
                     | GameCmd::Leave

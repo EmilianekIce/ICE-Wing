@@ -2375,7 +2375,7 @@ fn paint_status_tokens(ui: &Ui, row: Rect, tokens: &[(Sym, u16)], crits: u8, fad
         let h = if glyphs { (slot - 2.).min(22.) } else { 17. };
         let sr = Rect::from_center_size(c0, vec2(slot, h));
         paint_sym(p, sr, sym, token_color(th, sym).gamma_multiply(fade));
-        if n > 1 {
+        if n > 1 || sym.is_maneuver() {
             let g = text_galley(ui, &n.to_string(), th.font_strong(10.), c.text);
             let at = pos2(sr.right() - g.size().x - 1., row.bottom() - g.size().y);
             p.rect_filled(Rect::from_min_size(at, g.size()).expand(1.), 3., c.sunken);

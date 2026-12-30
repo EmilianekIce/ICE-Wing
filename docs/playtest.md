@@ -1,6 +1,6 @@
 # Play a match and check synchronization
 
-Use the same build and base pack on both sides. Version 0.8.6 uses **protocol 35** and **save format 27**. Releases 0.8.2 through 0.8.5 use protocol 34. Public releases from 0.6.0 through 0.8.1 use protocol 33. See the [network protocol](protocol.md) for version history.
+Use the same build and base pack on both sides. Versions 0.8.6 and 0.8.7 use **protocol 35** and **save format 27**. Releases 0.8.2 through 0.8.5 use protocol 34. Public releases from 0.6.0 through 0.8.1 use protocol 33. See the [network protocol](protocol.md) for version history.
 
 [Connect](#connect-two-players) · [Set up the table](#set-up-a-mission-with-obstacles) · [Play a round](#play-a-round) · [Check combat](#resolve-an-attack) · [Reconnect](#reconnect-and-resume) · [Run the scripts](#automated-interface-and-save-checks)
 
@@ -34,7 +34,7 @@ This creates two separate profiles under `scratch/training`, connects the window
 
 ## Set up a mission with obstacles
 
-Once both squads are revealed, have the host click **Random mission**. Both players should see **Mission · Random** in the top bar and the same result under **Random mission #1**. On the host, click **Reroll mission**. Check that the scenario changes, both panels show **Random mission #2**, and each draw appears once in the journal. Only the host can reroll. After the first-player roll starts, the button should disappear.
+Once both squads are revealed, confirm three obstacles per player. Check that the host can only choose or draw a mission once both sets are ready. Have the host click **Random mission**. Both players should see **Mission · Random** in the top bar and the same result under **Random mission #1**. On the host, click **Reroll mission**. Check that the scenario changes, both panels show **Random mission #2**, and each draw appears once in the journal. Only the host can reroll. After the first-player roll starts, the button should disappear.
 
 To check the result before rolling for first player, run [the host script](scripts/mission-reroll-host.ron) and [the guest script](scripts/mission-reroll-guest.ron) together or use [the single-client script](scripts/mission-reroll.ron) with its built-in opponent.
 

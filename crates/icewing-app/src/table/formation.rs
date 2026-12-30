@@ -61,14 +61,17 @@ pub(super) fn snap(
     let others = st.ships.iter().filter_map(|(&other, s)| {
         (other != id && s.owner == me && deployment::placed(st, other)).then_some(s)
     });
+    let edge = forward * (half - 457_200);
     let y = others
         .clone()
         .flat_map(|s| {
             let front = s.pose.y + forward * (half_height(&plate(s.pose, s.size)) - half);
             [front, s.pose.y]
         })
+        // An angled large plate can exceed R1 only with exact edge contact.
+        .chain((ship.size == BaseSize::Large).then_some(edge))
         .filter(|&y| (y - raw.y).abs() <= SNAP_UM)
-        .min_by_key(|&y| (y - raw.y).abs())
+        .min_by_key(|&y| (ship.size == BaseSize::Large && y != edge, (y - raw.y).abs()))
         .unwrap_or(raw.y);
     let row = Pose { y, ..raw };
     let x = others
@@ -160,6 +163,24 @@ mod tests {
         )
         .unwrap();
         st
+    }
+
+    #[test]
+    fn large_plate_snaps_to_own_edge_even_without_a_nearby_ship() {
+        for me in [Host, Guest] {
+            let sign = if me == Host { -1 } else { 1 };
+            let mut st = setup(me, Pose::new(-200_000, sign * 400_000, 0), BaseSize::Small);
+            let ship = st.ships.get_mut(&2).unwrap();
+            ship.size = BaseSize::Large;
+            ship.card.as_mut().unwrap().size = BaseSize::Large;
+            let mut raw = Pose::new(0, 0, 45_000);
+            let edge = sign * (457_200 - half_height(&plate(raw, BaseSize::Large)));
+            raw.y = edge - sign * 1_000;
+            let pose = snap(&st, me, 2, raw, &ButtonInput::default());
+            assert_eq!(pose.y, edge);
+            deployment::check(&st, me, 2, pose).unwrap();
+            assert!(deployment::check(&st, me, 2, raw).is_err());
+        }
     }
 
     #[test]

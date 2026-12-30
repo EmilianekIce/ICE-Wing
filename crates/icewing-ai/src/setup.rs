@@ -10,13 +10,13 @@ pub(crate) fn setup(
     level: Level,
     rocks: &[String],
 ) -> Option<Decision> {
-    if st.mission.scenario == mission::Scenario::Manual {
-        return None; // The human host chooses the mission, including a random draw.
-    }
     if !st.obstacles.tokens.iter().any(|o| o.owner == me) {
         return Some(Decision::Play(Action::SelectObstacles {
             xws: rocks.to_vec(),
         }));
+    }
+    if st.mission.scenario == mission::Scenario::Manual {
+        return None; // The human host chooses the mission, including a random draw.
     }
     st.first_player?;
     let sign = if me == PlayerId::Host { -1 } else { 1 };

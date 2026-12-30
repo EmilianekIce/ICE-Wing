@@ -400,9 +400,6 @@ mod tests {
         assert_eq!(host.confirmed_hash(), hash);
         assert_eq!(guest.confirmed_hash(), hash);
         assert!(guest.pending_squad().is_none());
-        host.propose(Action::SetScenario {
-            scenario: icewing_core::rules::mission::Scenario::Scramble,
-        });
         guest.poll();
         let decision = game
             .solo
@@ -439,6 +436,47 @@ mod tests {
         assert_eq!(guest.pending_proposals(), 0);
         assert_eq!(host.confirmed_hash(), guest.confirmed_hash());
         assert_eq!(host.log().last().unwrap().actor, PlayerId::Guest);
+        assert_eq!(
+            crate::hud::undo_session(host, Some(guest)).me(),
+            PlayerId::Guest
+        );
+        use crate::data_update::{CardData, DataOptions};
+        use crate::game::{GameCmd, GameInbox, handle_inbox};
+        world.insert_resource(CardData::init(&DataOptions {
+            profile_dir: &dir,
+            explicit_dir: true,
+            bundle_only: true,
+            pack_dir: None,
+            no_pack: true,
+            offline: true,
+            headless: true,
+            check_updates: false,
+        }));
+        world.insert_resource(pack);
+        world.insert_resource(GameInbox(vec![GameCmd::Propose(Action::Undo)]));
+        assert!(!world.resource::<AppSettings>().bot_pace.manual);
+        world.run_system_once(handle_inbox).unwrap();
+        assert!(world.resource::<AppSettings>().bot_pace.manual);
+        let mut game = world.resource_mut::<Game>();
+        let Game {
+            session: Some(host),
+            bot: Some(guest),
+            ..
+        } = &mut *game
+        else {
+            unreachable!()
+        };
+        guest.poll();
+        host.poll();
+        guest.poll();
+        assert_eq!(host.state().seq, seq + 2);
+        assert!(host.state().obstacles.tokens.is_empty());
+        assert_eq!(host.confirmed_hash(), guest.confirmed_hash());
+        host.state().validate().unwrap();
+        assert_eq!(
+            host.save_file().checked_live_restore().unwrap(),
+            *host.state()
+        );
         drop(world);
         std::fs::remove_dir_all(dir).unwrap();
     }

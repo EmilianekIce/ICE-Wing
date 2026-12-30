@@ -315,7 +315,6 @@ pub fn set(s: &mut AppSettings, name: &str, value: &str) -> Result<(), String> {
         "check_updates" => s.check_updates = parse_bool(value)?,
         "auto_update_app" => s.auto_update_app = parse_bool(value)?,
         "bot_manual" => s.bot_pace.manual = parse_bool(value)?,
-        "bot_delay_ms" => s.bot_pace.delay_ms = parse_u16(name, value, (500, 2500, 30000))?,
         "player_name" => s.player_name = value.trim().to_string(),
         "show_journal" => s.show_journal = parse_bool(value)?,
         "advanced" => s.advanced = parse_bool(value)?,
@@ -506,7 +505,7 @@ pub(super) fn bot_pace(ui: &mut Ui, pace: &mut BotPace) {
         segmented(
             ui,
             &mut pace.manual,
-            &[(false, "Timed"), (true, "Next button")],
+            &[(false, "Automatic"), (true, "Next button")],
         );
     });
     if pace.manual {
@@ -515,24 +514,9 @@ pub(super) fn bot_pace(ui: &mut Ui, pace: &mut BotPace) {
             "Click Next or press N for one bot action. You can play cards before you continue.",
         );
     } else {
-        setting_row(ui, "Time to respond", None, |ui| {
-            ui.spacing_mut().slider_width = (ui.available_width() - 70.).clamp(72., 172.);
-            let mut seconds = pace.seconds();
-            if ui
-                .add(
-                    egui::Slider::new(&mut seconds, 0.5..=30.)
-                        .step_by(0.5)
-                        .fixed_decimals(1)
-                        .suffix(" s"),
-                )
-                .changed()
-            {
-                pace.delay_ms = (seconds * 1000.).round() as u16;
-            }
-        });
         w::muted(
             ui,
-            "The bot waits before each action. Click its countdown to continue early.",
+            "The bot acts automatically. Undo switches to the Next button.",
         );
     }
 }
@@ -1385,16 +1369,12 @@ mod tests {
     }
 
     #[test]
-    fn solo_pacing_remembers_the_timed_duration_and_rejects_bad_values() {
+    fn solo_pacing_switches_between_manual_and_automatic() {
         let mut s = AppSettings::default();
         set(&mut s, "bot_manual", "true").unwrap();
-        set(&mut s, "bot_delay_ms", "4500").unwrap();
         assert!(s.bot_pace.manual);
-        assert_eq!(s.bot_pace.seconds(), 4.5);
-        assert!(set(&mut s, "bot_delay_ms", "30001").is_err());
-        assert!(set(&mut s, "bot_delay_ms", "0").is_err());
         set(&mut s, "bot_manual", "false").unwrap();
-        assert_eq!(s.bot_pace.seconds(), 4.5);
+        assert!(!s.bot_pace.manual);
     }
 
     #[test]
