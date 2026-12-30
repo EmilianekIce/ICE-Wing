@@ -203,21 +203,40 @@ fn compute_layout(world: &mut World) {
     let in_game = game.session.is_some() && !game.joining();
     let selected = world.resource::<Selected>().ship();
     if crate::mobile::touch_ui() {
-        let next = touch::compute(world, &ctx, selected);
+        let mut next = touch::compute(world, &ctx, selected);
+        queue::fit_queue(world, &mut next);
         world.resource_mut::<Layout>().set_if_neq(next);
         return;
+    }
+    let prefs = world.resource::<AppSettings>().layout;
+    let console_pref = (game.state().map(|st| st.game_id), prefs.collapse_console);
+    let slot = world.resource::<AppSettings>().layout_slot;
+    if world.resource::<LayoutState>().slot != Some(slot) {
+        let mut state = world.resource_mut::<LayoutState>();
+        state.slot = Some(slot);
+        state.chat_open = false;
+        state.applied_console = None;
+    }
+    if world.resource::<LayoutState>().applied_console != Some(console_pref) {
+        world.resource_mut::<console::ConsoleState>().collapsed = prefs.collapse_console;
+        world.resource_mut::<LayoutState>().applied_console = Some(console_pref);
+    }
+    // CardsUi współdzielą widoki mobilne i desktopowe.
+    if world.resource::<CardsUi>().panel_open == prefs.hide_cards {
+        world.resource_mut::<CardsUi>().panel_open = !prefs.hide_cards;
     }
     let flags = LayoutFlags {
         journal: in_game
             && (world.resource::<AppSettings>().show_journal
                 || world.resource::<LayoutState>().chat_open),
-        queue_collapsed: world.resource::<LayoutState>().queue_collapsed,
+        prefs,
         dock: in_game && world.resource::<CardsUi>().panel_open && selected.is_some(),
         console: in_game && console::shown(world),
     };
     // Wysuwanie konsoli (P-D2); zamrożony zegar albo wyłączone animacje: od razu stan końcowy.
     let open = anim::open(&ctx, egui::Id::new("ui2_console_open"), flags.console);
-    let next = layout::compute_open(ctx.content_rect().size(), flags, open);
+    let mut next = layout::compute_open(ctx.content_rect().size(), flags, open);
+    queue::fit_queue(world, &mut next);
     let mut layout = world.resource_mut::<Layout>();
     if *layout != next {
         *layout = next;

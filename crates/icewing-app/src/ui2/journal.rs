@@ -272,7 +272,17 @@ fn chat_tabs(
             });
         } else if panels.chat_open {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if w::icon_button(ui, Glyph::ChevronLeft, t::COLLAPSE).clicked() {
+                if w::icon_button(
+                    ui,
+                    if ui.max_rect().center().x > ui.ctx().content_rect().center().x {
+                        Glyph::ChevronRight
+                    } else {
+                        Glyph::ChevronLeft
+                    },
+                    t::COLLAPSE,
+                )
+                .clicked()
+                {
                     panels.chat_open = false;
                 }
             });

@@ -46,6 +46,7 @@ impl Progress {
         console: &ConsoleState,
         marks: &Marks,
         page: Option<Page>,
+        zoom_cards_on_hover: bool,
     ) -> Hint {
         let id = s.state().game_id;
         if self.table != Some(id) {
@@ -53,6 +54,10 @@ impl Progress {
                 table: Some(id),
                 ..Self::default()
             };
+        }
+        // Nie wymagaj wyłączonego powiększenia. Dotyk używa przytrzymania.
+        if page.is_none() && !zoom_cards_on_hover {
+            self.read_card = true;
         }
         let mut hint = self.step(s, selected, console, marks, page);
         // Kolejne decyzje bota przeplatają się z decyzjami gracza.
@@ -429,7 +434,7 @@ impl Progress {
                             Some(CardHandle),
                             "Show the cards",
                             text(
-                                "Click the arrow on the right or press C to open your pilot’s cards.",
+                                "Click the card panel arrow or press C to open your pilot’s cards.",
                                 "Tap Cards on the bottom bar to open your pilot’s cards.",
                             ),
                         );
@@ -439,7 +444,7 @@ impl Progress {
                         Some(Card),
                         "Read your pilot card",
                         text(
-                            "Hover over Luke’s card on the right to read it. The word “may” means you choose. To use the ability, click the card at the right moment.",
+                            "Hover over Luke’s card to read it. The word “may” means you choose. To use the ability, click the card at the right moment.",
                             "Hold Luke’s pilot card to read it. The word “may” means you choose. Tap the card at the right moment to use its ability.",
                         ),
                     );
@@ -510,7 +515,7 @@ impl Progress {
                         None,
                         "Watch the queue",
                         text(
-                            "The bot moves first. The queue on the left shows the active ship. Your controls change when it’s your turn.",
+                            "The bot moves first. The queue shows the active ship. Your controls change when it’s your turn.",
                             "The bot moves first. Ships shows the queue. Your controls change when it’s your turn.",
                         ),
                     );
@@ -617,7 +622,7 @@ pub(super) fn card_hint(lesson: CardLesson, selected: bool, marks: &Marks) -> Hi
             Target::Upgrade(i),
             "Click a card to use it",
             text(
-                "Before revealing your dial, click Servomotor S-foils on the right. The card flips to Open and your primary attack gets its full dice back.",
+                "Before revealing your dial, click Servomotor S-foils in the card panel. The card flips to Open and your primary attack gets its full dice back.",
                 "Before revealing your dial, tap Servomotor S-foils in Cards. The card flips to Open and your primary attack gets its full dice back.",
             ),
         ),
@@ -627,7 +632,7 @@ pub(super) fn card_hint(lesson: CardLesson, selected: bool, marks: &Marks) -> Hi
             Target::Upgrade(i),
             "Spend Force with a card",
             text(
-                "At the start of combat, click Heightened Perception. The card spends 1 Force for you. Look for initiative 7 in the queue on the left.",
+                "At the start of combat, click Heightened Perception. The card spends 1 Force for you. Look for initiative 7 in the queue.",
                 "At the start of combat, tap Heightened Perception. The card spends 1 Force for you. Open Ships to see initiative 7 in the queue.",
             ),
         ),
@@ -661,7 +666,7 @@ pub(super) fn card_hint(lesson: CardLesson, selected: bool, marks: &Marks) -> Hi
             Some(Target::CardHandle),
             "Show the cards",
             text(
-                "Click the arrow on the right or press C to open Luke’s cards.",
+                "Click the card panel arrow or press C to open Luke’s cards.",
                 "Tap Cards on the bottom bar to open Luke’s cards.",
             ),
         );
@@ -681,13 +686,13 @@ pub(super) fn card_hint(lesson: CardLesson, selected: bool, marks: &Marks) -> Hi
             } else {
                 match lesson {
                     CardLesson::RecoverForce => {
-                        "Scroll up in the right panel to find Luke’s pilot card."
+                        "Scroll up in the card panel to find Luke’s pilot card."
                     }
                     CardLesson::OpenFoils(_) => {
-                        "Scroll through the right panel to find Servomotor S-foils below Luke’s pilot card."
+                        "Scroll through the card panel to find Servomotor S-foils below Luke’s pilot card."
                     }
                     CardLesson::HeightenedPerception(_) => {
-                        "Scroll through the right panel to find Heightened Perception below Luke’s pilot card."
+                        "Scroll through the card panel to find Heightened Perception below Luke’s pilot card."
                     }
                 }
             },

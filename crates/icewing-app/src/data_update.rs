@@ -96,6 +96,73 @@ pub struct AppSettings {
     pub bot_pace: BotPace,
     /// Etykiety przy modelach. Wyłącznie lokalnie, także dla statków przeciwnika.
     pub ship_labels: ShipLabels,
+    pub layout: TableLayout,
+    pub layout_slot: LayoutSlot,
+    /// Tylko nieaktywne układy. Aktywny używa też pola show_journal ze starszych profili.
+    pub other_layouts: std::collections::BTreeMap<LayoutSlot, (TableLayout, bool)>,
+    /// Niezależnie od podglądu eskadry po wskazaniu statku.
+    pub zoom_cards_on_hover: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum LayoutSlot {
+    #[default]
+    One,
+    Two,
+    Three,
+}
+
+impl LayoutSlot {
+    pub fn initial(self) -> TableLayout {
+        let mut layout = TableLayout::default();
+        match self {
+            Self::One => (),
+            Self::Two => layout.cards_left = true,
+            Self::Three => {
+                layout.queue = QueueMode::Compact;
+                layout.hide_cards = true;
+                layout.hide_opponent = true;
+            }
+        }
+        layout
+    }
+}
+
+impl AppSettings {
+    pub fn select_layout(&mut self, slot: LayoutSlot) {
+        if self.layout_slot == slot {
+            return;
+        }
+        self.other_layouts
+            .insert(self.layout_slot, (self.layout, self.show_journal));
+        (self.layout, self.show_journal) = self
+            .other_layouts
+            .remove(&slot)
+            .unwrap_or_else(|| (slot.initial(), false));
+        self.layout_slot = slot;
+    }
+}
+
+/// Preferencje komputera. Układ dotykowy ma własną nawigację.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(default)]
+pub struct TableLayout {
+    pub cards_left: bool,
+    pub hide_cards: bool,
+    pub hide_opponent: bool,
+    pub collapse_console: bool,
+    pub queue: QueueMode,
+    pub side_dice: bool,
+    pub wide_console: bool,
+    pub compact_chat: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum QueueMode {
+    #[default]
+    Auto,
+    Full,
+    Compact,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -266,6 +333,7 @@ impl Default for AppSettings {
             show_journal: false,
             advanced: false,
             hover_cards: true,
+            zoom_cards_on_hover: true,
             animations: true,
             ui_scale_pct: 0,
             seen_help: false,
@@ -285,6 +353,9 @@ impl Default for AppSettings {
             camera_controls: CameraControls::default(),
             bot_pace: BotPace::default(),
             ship_labels: ShipLabels::default(),
+            layout: TableLayout::default(),
+            layout_slot: LayoutSlot::default(),
+            other_layouts: Default::default(),
         }
     }
 }
@@ -1060,6 +1131,7 @@ mod tests {
             show_journal: true,
             advanced: true,
             hover_cards: false,
+            zoom_cards_on_hover: false,
             animations: false,
             ui_scale_pct: 150,
             seen_help: true,
@@ -1092,6 +1164,18 @@ mod tests {
             token_volume: Some(0),
             camera_controls: CameraControls::Orbit,
             bot_pace: BotPace { manual: true },
+            layout_slot: LayoutSlot::Two,
+            other_layouts: [(LayoutSlot::One, (TableLayout::default(), true))].into(),
+            layout: TableLayout {
+                cards_left: true,
+                hide_cards: true,
+                hide_opponent: true,
+                collapse_console: true,
+                queue: QueueMode::Compact,
+                side_dice: true,
+                wide_console: true,
+                compact_chat: true,
+            },
             ship_labels: ShipLabels {
                 enabled: false,
                 initiative: false,
@@ -1127,9 +1211,32 @@ mod tests {
     }
 
     #[test]
+    fn layout_slots_keep_independent_changes_across_restart() {
+        let mut s: AppSettings = ron::from_str("(show_journal:true)").unwrap();
+        assert_eq!(s.layout, TableLayout::default());
+        s.layout.side_dice = true;
+        s.select_layout(LayoutSlot::Two);
+        assert!(s.layout.cards_left && !s.layout.side_dice && !s.show_journal);
+        s.layout.wide_console = true;
+        s.select_layout(LayoutSlot::Three);
+        assert_eq!(s.layout.queue, QueueMode::Compact);
+        s.layout.hide_cards = false;
+        let mut s: AppSettings = ron::from_str(&ron::to_string(&s).unwrap()).unwrap();
+        assert_eq!(s.layout_slot, LayoutSlot::Three);
+        assert!(!s.layout.hide_cards);
+        s.select_layout(LayoutSlot::One);
+        assert!(s.layout.side_dice && s.show_journal && !s.layout.cards_left);
+        s.select_layout(LayoutSlot::Two);
+        assert!(s.layout.wide_console && !s.show_journal);
+        s.select_layout(LayoutSlot::Three);
+        assert!(!s.layout.hide_cards);
+    }
+
+    #[test]
     fn old_settings_file_keeps_defaults_for_new_fields() {
         let old: AppSettings = ron::from_str("(check_updates: false)").unwrap();
         assert!(old.auto_update_app);
+        assert!(old.zoom_cards_on_hover);
         assert_eq!(old.camera_controls, CameraControls::Tts);
         assert_eq!(old.bot_pace, BotPace::default());
         assert_eq!(old.ship_labels, ShipLabels::default());

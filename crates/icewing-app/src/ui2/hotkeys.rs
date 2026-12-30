@@ -22,6 +22,7 @@ use super::console::ConsoleState;
 use super::selection::{self, Selected};
 use super::widgets::tab_after_key;
 use crate::camera::FocusRequest;
+use crate::data_update::LayoutSlot;
 use crate::data_update::{AppSettings, CameraControls};
 use crate::game::{Game, GameCmd, GameInbox};
 use crate::hud::undo_state;
@@ -46,6 +47,7 @@ pub enum Panel {
 pub enum UiCmd {
     /// Własny statek o numerze zakładki 1..8.
     SelectOwn(u8),
+    SelectLayout(LayoutSlot),
     /// Następny (+1) albo poprzedni (-1) własny statek na kolejce.
     CycleOwn(i8),
     /// Przycisk główny zakładki `Fly` (UI.4).
@@ -129,6 +131,21 @@ pub const BINDINGS: &[Binding] = &[
     key(KeyCode::Digit6, "6", UiCmd::SelectOwn(6)),
     key(KeyCode::Digit7, "7", UiCmd::SelectOwn(7)),
     key(KeyCode::Digit8, "8", UiCmd::SelectOwn(8)),
+    shift(
+        KeyCode::Digit1,
+        "Shift+1",
+        UiCmd::SelectLayout(LayoutSlot::One),
+    ),
+    shift(
+        KeyCode::Digit2,
+        "Shift+2",
+        UiCmd::SelectLayout(LayoutSlot::Two),
+    ),
+    shift(
+        KeyCode::Digit3,
+        "Shift+3",
+        UiCmd::SelectLayout(LayoutSlot::Three),
+    ),
     key(KeyCode::Tab, "Tab", UiCmd::CycleOwn(1)),
     shift(KeyCode::Tab, "Shift+Tab", UiCmd::CycleOwn(-1)),
     key(KeyCode::Space, "Space", UiCmd::Primary),
@@ -255,11 +272,22 @@ pub fn apply_cmds(
     }
     for cmd in std::mem::take(&mut cmds.0) {
         match cmd {
-            UiCmd::Toggle(Panel::Cards) => cards.panel_open = !cards.panel_open,
+            UiCmd::Toggle(Panel::Cards) => {
+                if crate::mobile::touch_ui() {
+                    cards.panel_open = !cards.panel_open;
+                } else {
+                    settings.layout.hide_cards = !settings.layout.hide_cards;
+                }
+            }
             UiCmd::Toggle(Panel::Journal) => settings.show_journal = !settings.show_journal,
             UiCmd::Toggle(Panel::HoverCards) => settings.hover_cards = !settings.hover_cards,
             UiCmd::Toggle(Panel::ShipLabels) => {
                 settings.ship_labels.enabled = !settings.ship_labels.enabled;
+            }
+            UiCmd::SelectLayout(slot) => {
+                if !crate::mobile::touch_ui() {
+                    settings.select_layout(slot);
+                }
             }
             UiCmd::SelectOwn(n) => {
                 let Some(s) = game.session.as_ref() else {
@@ -393,6 +421,11 @@ mod tests {
         assert_eq!(cmd_for_name("ctrl+z"), Some(UiCmd::Undo));
         assert_eq!(cmd_for_name("n"), Some(UiCmd::SoloNext));
         assert_eq!(cmd_for_name("l"), Some(UiCmd::Toggle(Panel::ShipLabels)));
+        assert_eq!(
+            cmd_for_name("shift+2"),
+            Some(UiCmd::SelectLayout(LayoutSlot::Two))
+        );
+        assert_eq!(cmd_for_name("2"), Some(UiCmd::SelectOwn(2)));
         assert_eq!(cmd_for_name("9"), None);
         assert_eq!(cmd_for_name("Z"), None);
     }

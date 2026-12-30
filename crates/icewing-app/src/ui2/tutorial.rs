@@ -296,6 +296,7 @@ pub(super) fn begin(mut contexts: EguiContexts, game: Res<Game>) -> Result {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn coach(
     mut contexts: EguiContexts,
+    settings: Res<AppSettings>,
     game: Res<Game>,
     selected: Res<Selected>,
     console: Res<ConsoleState>,
@@ -326,7 +327,14 @@ pub(super) fn coach(
         .data_mut(|d| d.remove_temp::<Marks>(Id::new("practice_targets")))
         .unwrap_or_default();
     let page = touch_ui().then_some(controls.page);
-    let hint = progress.guide(s, *selected, &console, &marks, page);
+    let hint = progress.guide(
+        s,
+        *selected,
+        &console,
+        &marks,
+        page,
+        settings.zoom_cards_on_hover,
+    );
     let target = hint.target.and_then(|t| marks.get(t));
     if let Some(rect) = target
         && !progress.hidden
@@ -390,7 +398,7 @@ pub(super) fn zoom_area(layout: &layout::Layout) -> Rect {
     }
     let mut room = layout.screen;
     room.min.x = layout.center.left() + PANEL_W;
-    room.max.x = layout.card_dock.left();
+    room.max.x = layout.center.right();
     if room.width() >= layout::DOCK_W {
         room
     } else {

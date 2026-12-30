@@ -762,6 +762,7 @@ fn exec(
         }
         Step::ShowCards(on) => {
             cx.cards.panel_open = *on;
+            cx.settings.layout.hide_cards = !*on;
             return Ok(Outcome::Done);
         }
         Step::Cards {
@@ -769,7 +770,10 @@ fn exec(
             opponent,
             panel,
         } => {
-            cx.cards.set_open(*own, *opponent, *panel);
+            cx.cards.own_open = *own;
+            cx.cards.panel_open = *panel;
+            cx.settings.layout.hide_opponent = !*opponent;
+            cx.settings.layout.hide_cards = !*panel;
             return Ok(Outcome::Done);
         }
         Step::CardText(on) => {
@@ -1737,6 +1741,7 @@ fn run_game_steps(
                     if matches!(name.as_str(), "console.collapse" | "console.expand") =>
                 {
                     console.collapsed = name == "console.collapse";
+                    app_settings.layout.collapse_console = console.collapsed;
                     Some(Ok(()))
                 }
                 Step::UiOpen(name) if name == "solo.random" => {

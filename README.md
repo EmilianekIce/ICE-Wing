@@ -10,7 +10,7 @@
 
 Play in a desktop browser with WebGPU or WebGL 2, a keyboard and a mouse or trackpad. Choose a mode on the new play page or press **Enter** to open the game menu. [Browser guide](docs/web.md)
 
-[Download the Android APK](https://github.com/EmilianekIce/ICE-Wing/releases/download/v0.8.7/ICE-Wing-0.8.7-android.apk) for Android 11 or later. Read about [installation and updates](docs/android.md) and [touch controls for phones and tablets](docs/web.md#touch-controls).
+[Download the Android APK](https://github.com/EmilianekIce/ICE-Wing/releases/download/v0.8.8/ICE-Wing-0.8.8-android.apk) for Android 11 or later. Read about [installation and updates](docs/android.md) and [touch controls for phones and tablets](docs/web.md#touch-controls).
 
 ![Wedge Antilles fires past the Millennium Falcon as violet lightning spreads across a TIE Defender’s shields.](docs/screenshots/dogfight.jpg)
 
@@ -26,15 +26,19 @@ Will that hard turn clear the asteroid? Commit to a maneuver without a preview o
 
 Ships bank into turns, turrets track their firing arcs and wingtip cannons fire in bursts. Shields flare on impact, hull hits throw sparks and destroyed ships break apart.
 
-**Prefer the tabletop look?** Open **Settings → Interface** and turn off **Animations** for instant moves, miniatures on pegs and flat tokens. ICE-Wing always measures range from bases and token outlines. You and your opponent can use different settings.
+**Arrange your table.** Open **Settings → Layout** on desktop. Layout 1 starts with cards on the right, Layout 2 puts them on the left and Layout 3 leaves more room for the table. Customize each one independently. Switch during play with **Shift+1**, **Shift+2** or **Shift+3**. The game remembers changes and the last layout you used in your local profile. **Reset layout** restores only the selected layout. Turn on **Last rolls** to see dice above the queue. Combat rolls remain visible during attacks.
 
-**Sound is independent.** Keep the clatter of dice and the click of a target lock even with animations off. In **Settings → Sound**, five sliders let you balance ships and combat, bombs and mines, dice rolls, tokens and locks, and interface sounds. Use **Test** to hear each group or set **Master volume** to zero to mute the game.
+**Card previews.** In **Settings → Play**, turn off **Enlarge cards on hover** to keep cards at their panel size. **Show cards on ship hover** controls the separate preview when you point at a ship. The Settings header shows your running game version.
+
+**Prefer the tabletop look?** Open **Settings → Play → Interface** and turn off **Animations** for instant moves, miniatures on pegs and flat tokens. ICE-Wing always measures range from bases and token outlines. You and your opponent can use different settings.
+
+**Sound is independent.** Keep the clatter of dice and the click of a target lock even with animations off. In **Settings → Audio**, five sliders let you balance ships and combat, bombs and mines, dice rolls, tokens and locks, and interface sounds. Use **Test** to hear each group or set **Master volume** to zero to mute the game.
 
 Both players use the host's playmat. Joining a game keeps your own mat preference for the next time you host. Lighting, dice styles, interface scale and camera controls are personal.
 
 **TTS** is the default camera layout. Pan with **WASD** or a middle drag, rotate with a right drag and zoom toward the pointer with the wheel. Press **Z** or click the middle button to zoom in and again to return. **Space** resets the view to your side. Use **Shift+Space** to reveal or execute a dial and **Shift+A** to attack.
 
-Choose **Settings → Camera controls → Orbit** to restore the previous mouse controls, **Space** for the dial and **A** for attacks. In either mode, press **F** to focus on a selected ship or **T** for a top-down view.
+Choose **Settings → Play → Camera controls → Orbit** to restore the previous mouse controls, **Space** for the dial and **A** for attacks. In either mode, press **F** to focus on a selected ship or **T** for a top-down view.
 
 ## Choose your shot
 
@@ -130,18 +134,25 @@ The **FIRST** marker identifies the first player. At equal initiative, that play
 
 **Attack targets** lists legal ships and remote objects for your weapon, along with range and obstruction. Select a row or click the target on the table.
 
+### Changes in 0.8.8
+
+- Switch between three desktop layouts with **Shift+1**, **Shift+2** and **Shift+3**. Start with cards on the right, cards on the left or a compact table. Customize them in **Settings → Layout**. Each layout saves on this device.
+- The queue now starts at the top. Enable **Last rolls** to bring back the side dice. Combat dice stay visible during attacks.
+- Turn off **Enlarge cards on hover** under **Settings → Play** to keep the board clear while reading your cards. Ship previews have their own switch.
+- Find the running game version in the Settings header. Touch devices keep their existing navigation.
+
 ### Changes in 0.8.7
 
 - Both players choose obstacles before the host picks or draws the mission.
 - Switch between automatic and manual bot play on the table. Undo can reverse the bot’s last action and switches to manual play.
 - Practice Refined Gyrostabilizers, Full Throttle, Fire Convergence and Trajectory Simulator in four new lessons.
 - Public maneuvers appear beside tokens. Desktop ability prompts open over their cards.
-- Large bases can extend beyond range 1 when touching their own edge. Resistance C-3PO can coordinate ships with Calculate beyond range 5, including ships equipped with PZ-4CO.
+- Large bases can extend beyond range 1 when touching their own edge. Resistance C-3PO can coordinate friendly ships beyond range 2 if they have Calculate on their action bar, including ships that gain it from PZ-4CO.
 - Use 0.8.7 on both sides. Finish existing games in the original version before updating.
 
 ### Changes in 0.8.6
 
-- Press **L** to hide or restore ship labels. Under **Settings → Interface → Ship labels**, choose which values to show beside each ship. The game remembers your choices for initiative, hull, shields, turret and dial.
+- Press **L** to hide or restore ship labels. Under **Settings → Play → Interface → Ship labels**, choose which values to show beside each ship. The game remembers your choices for initiative, hull, shields, turret and dial.
 - Linked actions after a card effect now preserve the normal action step. The game also checks reroll costs and Padmé’s limit before spending tokens.
 - Fixed loadouts, titles and upgrade requirements now work together more reliably when you import a squad.
 - Both players need 0.8.6. Finish ongoing matches in the original version before updating. See [save compatibility](#versions-and-older-saves).
@@ -180,7 +191,7 @@ The **FIRST** marker identifies the first player. At equal initiative, that play
 
 - **Master** is the fifth [solo difficulty](docs/solo.md). It anticipates enemy formations, plans follow-up moves and weighs card costs and risky plays against the score.
 - Assign a YASB or XWS squad to the bot or draw by faction from 28 practice squads and 28 tournament squads. Use **Copy XWS** to practice with the same squad.
-- In **Settings → Solo play**, choose **Automatic** or **Next button**. Switch modes on the table with **Bot: auto** or **Bot: manual**. Click **Next** or press **N** for one bot action. **Undo** reverses the latest undoable move by either side and switches to manual play.
+- In **Settings → Play → Solo play**, choose **Automatic** or **Next button**. Switch modes on the table with **Bot: auto** or **Bot: manual**. Click **Next** or press **N** for one bot action. **Undo** reverses the latest undoable move by either side and switches to manual play.
 - In Salvage, resolve a destroyed carrier’s cache drop before the decision to use an ability that triggers before removal.
 
 ### Changes in 0.7.1
@@ -276,7 +287,7 @@ Add `-Capture` to verify the starting state and both replays without opening int
 
 [All releases](https://github.com/EmilianekIce/ICE-Wing/releases) · [Latest release notes](https://github.com/EmilianekIce/ICE-Wing/releases/latest)
 
-Both players need the same protocol and card data. Versions 0.8.6 and 0.8.7 use protocol 35 for the revised card and linked action rules. Save format 27 is unchanged. When the game checks an older replay, a linked action or another change in the rules can produce a different game state. Keep a backup of your saves and use the original version with its card data to finish those matches.
+Both players need the same protocol and card data. Versions 0.8.6 through 0.8.8 use protocol 35 for the revised card and linked action rules. Save format 27 is unchanged. When the game checks an older replay, a linked action or another change in the rules can produce a different game state. Keep a backup of your saves and use the original version with its card data to finish those matches.
 
 Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement on Windows, Linux and the web. Players on these versions can play together. Versions 0.8.1, 0.8.0, 0.7.1, 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Update both clients to 0.8.0 or later to use the Salvage fix. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.8.5 writes save format 27 and also reads formats 25 and 26. Use 0.8.2 or later for saves with the new Tallon Roll choice. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
@@ -285,6 +296,7 @@ Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement on Window
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Android, browser and portable release 0.8.8](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.8) | `icewing/35` | 27, reads 25 and 26 | Yes |
 | [Android, browser and portable release 0.8.7](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.7) | `icewing/35` | 27, reads 25 and 26 | Yes |
 | [Android, browser and portable release 0.8.6](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.6) | `icewing/35` | 27, reads 25 and 26 | Yes |
 | [Android, browser and portable release 0.8.5](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.5) | `icewing/34` | 27, reads 25 and 26 | Yes |
@@ -317,7 +329,7 @@ Reload the browser game after an update. Your browser stores saves, settings and
 
 Portable builds check for signed application updates before a match can start. Keep the game open while the progress dialog is visible. The updater verifies the signature, size and SHA-256 digest before installing. **When updating from 0.3.1, restart the game yourself.** Starting with 0.4.0, ICE-Wing automatically restarts after installing an update, using the same profile and launch options. The previous executable stays in a folder ending in `.previous-<version>`.
 
-In **Settings → Updates and card data**, you can change application updates and YASB card updates independently. Use `--check-update` to check without installing or `--offline` to disable both update checks. Multiplayer connectivity is separate.
+In **Settings → Play → Updates and card data**, you can change application updates and YASB card updates independently. Use `--check-update` to check without installing or `--offline` to disable both update checks. Multiplayer connectivity is separate.
 
 The default profile is `%APPDATA%\ICE-Wing` on Windows or `~/.icewing` on Linux. Use `--data-dir` to select another directory. Moving the executable leaves your settings, keys and saves in the original profile.
 

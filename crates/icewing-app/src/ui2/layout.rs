@@ -17,7 +17,7 @@
 //! ```
 //!
 //! Region schowany (dok zamknięty, konsola bez statku) ma rozmiar zero
-//! i stoi przy swojej krawędzi. Lewa kolumna ma szerokość kolejki, a przy widocznym dzienniku
+//! i stoi przy swojej krawędzi. Kolumna boczna ma szerokość kolejki, a przy widocznym dzienniku
 //! pełne 240 px. Konsola (P-D2) wysuwa się od dołu: przy schowanej zakładki eskadry leżą przy
 //! dolnej krawędzi, a w trakcie wysuwania jadą razem z nią ([`compute_open`] dostaje ułamek
 //! otwarcia). Toasty (P-D4) stoją w lewym górnym rogu wolnego stołu.
@@ -27,11 +27,12 @@ use bevy_egui::egui::{Pos2, Rect, Vec2, pos2, vec2};
 
 use super::theme;
 use super::widgets::{SHIP_STATUS_H, SHIP_TAB_H};
+use crate::data_update::{QueueMode, TableLayout};
 
 /// Szerokość kolejki rozwiniętej i zwiniętej (same numery).
 pub const QUEUE_W: f32 = 240.0;
 pub const QUEUE_COLLAPSED_W: f32 = 44.0;
-/// Poniżej tej szerokości okna (w punktach) kolejka jest zawsze zwinięta.
+/// Próg zwijania kolejki w trybie automatycznym.
 pub const NARROW_W: f32 = 1280.0;
 /// Dok karty wybranego statku.
 pub const DOCK_W: f32 = 300.0;
@@ -58,12 +59,21 @@ const QUEUE_MIN_H: f32 = 120.0;
 pub struct LayoutFlags {
     /// Pełny panel z dziennikiem lub ręcznie rozwinięty czat.
     pub journal: bool,
-    /// Kolejka zwinięta przez gracza (przy wąskim oknie zawsze).
-    pub queue_collapsed: bool,
+    pub prefs: TableLayout,
     /// Dok karty wysunięty (jest wybrany statek, a gracz go nie schował).
     pub dock: bool,
     /// Konsola widoczna (wybrany statek albo aktywny widok zastępujący, `Takeover`).
     pub console: bool,
+}
+
+impl QueueMode {
+    pub(super) fn collapsed(self, width: f32) -> bool {
+        match self {
+            Self::Auto => width < NARROW_W,
+            Self::Full => false,
+            Self::Compact => true,
+        }
+    }
 }
 
 /// Prostokąty regionów ekranu gry w punktach egui.
@@ -164,35 +174,45 @@ pub fn compute_open(size: Vec2, flags: LayoutFlags, console_open: f32) -> Layout
     let y1 = (h - m).max(y0);
 
     // Lewa kolumna: kolejka, pod nią czat z opcjonalnym dziennikiem.
-    let queue_collapsed = flags.queue_collapsed || w < NARROW_W;
+    let prefs = flags.prefs;
+    let queue_collapsed = prefs.queue.collapsed(w);
     let queue_w = if queue_collapsed {
         QUEUE_COLLAPSED_W
     } else {
         QUEUE_W
     };
-    let column_w = if flags.journal { QUEUE_W } else { queue_w };
+    let compact_chat = !flags.journal && (queue_collapsed || prefs.compact_chat);
+    let chat_w = if compact_chat {
+        QUEUE_COLLAPSED_W
+    } else {
+        QUEUE_W
+    };
+    let column_w = chat_w.max(queue_w);
     let column_h = y1 - y0;
-    // Dwa stałe rzędy kości w lewej kolumnie, również przy zwiniętej kolejce.
-    let dice_h = (if column_w < QUEUE_W {
+    // Opcjonalna historia rzutów nie zajmuje miejsca po wyłączeniu.
+    let dice_h = (if !prefs.side_dice {
+        0.
+    } else if column_w < QUEUE_W {
         100.0_f32
     } else {
         142.0_f32
     })
     .min((column_h - QUEUE_MIN_H - m).max(0.0));
     let dice = span(pos2(m, y0), pos2(m + column_w, y0 + dice_h));
+    let queue_top = dice.bottom() + if dice_h > 0. { m } else { 0. };
     let panel_h = if flags.journal {
         (column_h * JOURNAL_FRAC).clamp(JOURNAL_MIN_H, JOURNAL_MAX_H)
-    } else if queue_collapsed {
+    } else if compact_chat {
         // Zostaw przycisk czatu z liczbą nowych wiadomości nawet w wąskim oknie.
         QUEUE_COLLAPSED_W
     } else {
         CHAT_H
     }
-    .min(column_h - dice_h - 2.0 * m - QUEUE_MIN_H)
+    .min(y1 - queue_top - m - QUEUE_MIN_H)
     .max(0.0);
-    let journal = span(pos2(m, y1 - panel_h), pos2(m + column_w, y1));
+    let journal = span(pos2(m, y1 - panel_h), pos2(m + chat_w, y1));
     let queue_bottom = journal.min.y - m;
-    let queue = span(pos2(m, dice.max.y + m), pos2(m + queue_w, queue_bottom));
+    let queue = span(pos2(m, queue_top), pos2(m + queue_w, queue_bottom));
 
     // Prawy dok.
     let card_dock = if flags.dock {
@@ -210,10 +230,25 @@ pub fn compute_open(size: Vec2, flags: LayoutFlags, console_open: f32) -> Layout
     };
     let mid = span(pos2(left, y0), pos2(right, y1));
 
-    let opp_strip = span(mid.min, pos2(mid.max.x, (y0 + SHIP_STATUS_H).min(y1)));
+    // Nie zasłaniaj skrajnej plakietki uchwytem schowanego doku.
+    let handle = if prefs.hide_cards && !flags.dock {
+        th.size.control_h + 2. * m
+    } else {
+        0.
+    };
+    let opp_h = if prefs.hide_opponent {
+        th.size.control_h + 4.
+    } else {
+        SHIP_STATUS_H
+    };
+    let opp_strip = span(mid.min, pos2(mid.max.x - handle, (y0 + opp_h).min(y1)));
     // Konsola na dole środka (wysuwana od dołu); zakładki przyklejone nad jej widoczną
     // częścią, przy schowanej przy dolnej krawędzi.
-    let console_w = CONSOLE_MAX_W.min(mid.width());
+    let console_w = if prefs.wide_console {
+        mid.width()
+    } else {
+        CONSOLE_MAX_W.min(mid.width())
+    };
     let room = (mid.height() - opp_strip.height() - TABS_H - 2.0 * m).max(0.0);
     let console_full_h = CONSOLE_H.min(room);
     let console_h = console_full_h * console_open.clamp(0.0, 1.0);
@@ -240,7 +275,7 @@ pub fn compute_open(size: Vec2, flags: LayoutFlags, console_open: f32) -> Layout
             (center.min.y + TOASTS_MAX_H).min(center.max.y),
         ),
     );
-    Layout {
+    let mut result = Layout {
         screen,
         top_bar,
         touch_nav: Rect::NOTHING,
@@ -256,16 +291,35 @@ pub fn compute_open(size: Vec2, flags: LayoutFlags, console_open: f32) -> Layout
         card_dock,
         toasts,
         center,
+    };
+    if prefs.cards_left {
+        // Odbijamy tylko położenie paneli. Tekst i kolejność statków pozostają bez zmian.
+        for r in [
+            &mut result.dice,
+            &mut result.queue,
+            &mut result.journal,
+            &mut result.card_dock,
+            &mut result.opp_strip,
+            &mut result.squad_tabs,
+            &mut result.console,
+            &mut result.console_slot,
+            &mut result.center,
+        ] {
+            (r.min.x, r.max.x) = (w - r.max.x, w - r.min.x);
+        }
+        result.toasts = Rect::from_min_size(result.center.min, toasts.size());
     }
+    result
 }
 
-/// Stan zwinięcia paneli, którego nie ma w ustawieniach (zmienia go gracz w trakcie gry).
+/// Stan przejściowy paneli poza zapisanymi preferencjami.
 #[derive(Resource, Debug, Default, Clone, Copy)]
 pub struct LayoutState {
-    /// Kolejka zwinięta przyciskiem (UI.3).
-    pub queue_collapsed: bool,
     /// Czat rozwinięty z przycisku w wąskiej kolumnie.
     pub chat_open: bool,
+    pub slot: Option<crate::data_update::LayoutSlot>,
+    /// Nie cofaj wymuszonego otwarcia np. przy koordynacji w kolejnej klatce.
+    pub applied_console: Option<(Option<icewing_core::GameId>, bool)>,
     pub touch_hide_queue: bool,
 }
 
@@ -281,7 +335,14 @@ mod tests {
                     for console in [false, true] {
                         out.push(LayoutFlags {
                             journal,
-                            queue_collapsed,
+                            prefs: TableLayout {
+                                queue: if queue_collapsed {
+                                    QueueMode::Compact
+                                } else {
+                                    QueueMode::Auto
+                                },
+                                ..Default::default()
+                            },
                             dock,
                             console,
                         });
@@ -367,6 +428,37 @@ mod tests {
     }
 
     #[test]
+    fn custom_layouts_keep_panels_separate_and_release_unused_space() {
+        for size in SIZES {
+            for mut flags in all_flags() {
+                for bits in 0..32 {
+                    flags.prefs.cards_left = bits & 1 != 0;
+                    flags.prefs.compact_chat = bits & 2 != 0;
+                    flags.prefs.side_dice = bits & 4 != 0;
+                    flags.prefs.hide_opponent = bits & 8 != 0;
+                    flags.prefs.wide_console = bits & 16 != 0;
+                    flags.prefs.hide_cards = !flags.dock;
+                    let result = check(size, flags);
+                    assert_eq!(result.dice.is_positive(), flags.prefs.side_dice);
+                    assert_eq!(
+                        result.queue.left() > result.center.right(),
+                        flags.prefs.cards_left
+                    );
+                    if flags.prefs.wide_console {
+                        assert_eq!(result.console.width(), result.center.width());
+                    }
+                    if !flags.prefs.side_dice {
+                        assert_eq!(result.queue.top(), result.opp_strip.top());
+                    }
+                }
+            }
+        }
+        let mut flags = LayoutFlags::default();
+        flags.prefs.queue = QueueMode::Full;
+        assert!(!compute(vec2(1100., 700.), flags).queue_collapsed);
+    }
+
+    #[test]
     fn hidden_console_puts_tabs_at_the_bottom_and_they_ride_with_it() {
         for size in SIZES {
             let flags = LayoutFlags {
@@ -406,7 +498,8 @@ mod tests {
         assert_eq!(l.top_bar.height(), 44.0);
         assert_eq!(l.queue.width(), QUEUE_W);
         assert_eq!(l.dice.width(), QUEUE_W);
-        assert!(l.dice.bottom() < l.queue.top());
+        assert_eq!(l.dice.height(), 0.);
+        assert_eq!(l.queue.top(), l.card_dock.top());
         assert!(!l.queue_collapsed);
         assert_eq!(l.card_dock.width(), DOCK_W);
         assert_eq!(l.console.height(), CONSOLE_H);
@@ -429,7 +522,7 @@ mod tests {
             LayoutFlags {
                 journal: true,
                 dock: true,
-                queue_collapsed: false,
+                prefs: TableLayout::default(),
                 console: true,
             },
         );

@@ -119,6 +119,7 @@ pub struct Overlays {
     pub obstacles: bool,
     /// Rozwiń listę mat w ustawieniach w najbliższej klatce (krok `UiOpen("settings.mat")`).
     pub mat_list: bool,
+    pub layout_page: bool,
     /// Ściąga sterowania.
     pub help: bool,
     pub(super) tutorial: Tutorial,
@@ -163,6 +164,10 @@ impl Overlays {
             "update.installed" => {
                 self.update_preview = Some(crate::app_update::Status::Installed("1.0.0".into()));
             }
+            "settings.layout" => {
+                self.settings = true;
+                self.layout_page = true;
+            }
             "settings.mat" => {
                 self.settings = true;
                 self.mat_list = true;
@@ -178,12 +183,13 @@ impl Overlays {
                 self.obstacles = false;
                 self.settings = false;
                 self.mat_list = false;
+                self.layout_page = false;
                 self.help = false;
                 self.tutorial = Tutorial::Closed;
             }
             other => {
                 return Err(format!(
-                    "unknown window '{other}' (menu|watch|report|stats|mission|obstacles|settings|settings.mat|controls|tutorial|none)"
+                    "unknown window '{other}' (menu|watch|report|stats|mission|obstacles|settings|settings.layout|settings.mat|controls|tutorial|none)"
                 ));
             }
         }
@@ -218,6 +224,8 @@ impl Overlays {
             self.watch = false;
         } else if self.settings {
             self.settings = false;
+            self.layout_page = false;
+            self.mat_list = false;
         } else if import.open {
             import.open = false;
         } else if self.obstacles {

@@ -1,4 +1,4 @@
-//! Kolejka inicjatywy (D3, krok UI.3): lewa szyna z listą z `rules::queue`; wiersz 28 px
+//! Kolejka inicjatywy (D3, krok UI.3): panel boczny z listą z `rules::queue`; wiersz 28 px
 //! z inicjatywą w kolorze gracza, nazwą i znakiem stanu (odhaczony, na ruchu, czeka); klik =
 //! wybór statku. Zwinięta (przyciskiem albo przy oknie węższym niż 1280 punktów) pokazuje same
 //! plakietki inicjatywy. Logika przeniesiona z dawnego `queue.rs::queue_panel` (otoczki na stole
@@ -108,8 +108,79 @@ pub struct QueuePanelPlugin;
 
 impl Plugin for QueuePanelPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(EguiPrimaryContextPass, queue_panel.in_set(UiPanels));
+        app.init_resource::<QueueContent>()
+            .add_systems(EguiPrimaryContextPass, queue_panel.in_set(UiPanels));
     }
+}
+
+#[derive(Resource)]
+pub(super) struct QueueContent {
+    items: Vec<QueueItem>,
+    setup: bool,
+    header: bool,
+    list_max: f32,
+    rect: Rect,
+}
+
+impl Default for QueueContent {
+    fn default() -> Self {
+        Self {
+            items: Vec::new(),
+            setup: false,
+            header: false,
+            list_max: 0.,
+            rect: Rect::NOTHING,
+        }
+    }
+}
+
+/// Etykiety statków mogą zajmować wolne miejsce pod krótką kolejką.
+/// Liczymy listę raz, przed rysowaniem zarówno panelu, jak i etykiet.
+pub(super) fn fit_queue(world: &mut World, layout: &mut Layout) {
+    if !layout.queue.is_positive() {
+        return;
+    }
+    let Some(s) = world.resource::<Game>().session.as_ref() else {
+        return;
+    };
+    let st = s.state();
+    let items = rules::live_queue(st);
+    let th = theme::get();
+    let region = layout.queue;
+    let collapsed = layout.queue_collapsed;
+    let touch = crate::mobile::touch_ui();
+    let pad = th.sp.sm;
+    let step = th.size.row_h + ROW_GAP;
+    let setup = st.phase == Phase::Setup && s.is_live_game() && items.is_empty();
+    let body_h = if setup && !collapsed {
+        140.
+    } else if items.is_empty() {
+        if collapsed { 0.0 } else { 36.0 }
+    } else {
+        items.len() as f32 * step - ROW_GAP
+    };
+    // Grubość obu obramowań i odstęp pod nagłówkiem zajmują część panelu.
+    // Dolna nawigacja zamyka ekran statków. W niskim oknie zachowaj miejsce na wiersze.
+    let header = !touch || region.height() >= 180.;
+    let chrome = 2.0 * (pad + th.size.border)
+        + if header {
+            HEADER_H.max(th.size.control_h) + th.sp.xs + ROW_GAP
+        } else {
+            0.
+        };
+    let want = chrome + body_h;
+    let rect = Rect::from_min_size(region.min, vec2(region.width(), want.min(region.height())));
+    let list_max = (rect.height() - chrome).max(0.0);
+    if !touch {
+        layout.queue = rect;
+    }
+    *world.resource_mut::<QueueContent>() = QueueContent {
+        items,
+        setup,
+        header,
+        list_max,
+        rect,
+    };
 }
 
 /// Stan pozycji kolejki do wiersza.
@@ -163,9 +234,11 @@ fn queue_panel(
     mut contexts: EguiContexts,
     game: Res<Game>,
     layout: Res<Layout>,
+    content: Res<QueueContent>,
     controls: Option<ResMut<crate::mobile::Controls>>,
     selected: Res<Selected>,
     mut lstate: ResMut<LayoutState>,
+    mut settings: ResMut<crate::data_update::AppSettings>,
     mut select: ResMut<SelectGameShip>,
     mut memo: Local<Memo>,
 ) -> Result {
@@ -181,7 +254,7 @@ fn queue_panel(
     if !layout.queue.is_positive() {
         return Ok(());
     }
-    let items = rules::live_queue(st);
+    let items = &content.items;
     let first_current = items.iter().position(|q| q.current);
     // Przewinięcie do bieżących statków tylko przy zmianie fazy albo kroku kolejki, żeby nie
     // walczyć z ręcznym przewijaniem.
@@ -189,31 +262,17 @@ fn queue_panel(
     let scroll_row = (key != memo.scrolled_to).then_some(first_current).flatten();
     memo.scrolled_to = key;
 
-    let region = layout.queue;
     let collapsed = layout.queue_collapsed;
-    let touch = crate::mobile::touch_ui();
+    let right = layout.queue.center().x > layout.screen.center().x;
     let pad = th.sp.sm;
     let step = th.size.row_h + ROW_GAP;
-    let setup = st.phase == Phase::Setup && s.is_live_game() && items.is_empty();
-    let body_h = if setup && !collapsed {
-        140.
-    } else if items.is_empty() {
-        if collapsed { 0.0 } else { 36.0 }
-    } else {
-        items.len() as f32 * step - ROW_GAP
-    };
-    // Grubość obu obramowań i odstęp pod nagłówkiem zajmują część panelu.
-    // Dolna nawigacja zamyka ekran statków. W niskim oknie zachowaj miejsce na wiersze.
-    let header = !touch || region.height() >= 180.;
-    let chrome = 2.0 * (pad + th.size.border)
-        + if header {
-            HEADER_H.max(th.size.control_h) + th.sp.xs + ROW_GAP
-        } else {
-            0.
-        };
-    let want = chrome + body_h;
-    let rect = Rect::from_min_size(region.min, vec2(region.width(), want.min(region.height())));
-    let list_max = (rect.height() - chrome).max(0.0);
+    let QueueContent {
+        setup,
+        header,
+        list_max,
+        rect,
+        ..
+    } = *content;
     let sel = selected.ship();
     let mut pick = None;
     let mut toggle = false;
@@ -229,7 +288,15 @@ fn queue_panel(
                 ui.horizontal(|ui| {
                     ui.set_height(HEADER_H);
                     if collapsed {
-                        let r = w::icon_button(ui, Glyph::ChevronRight, t::EXPAND);
+                        let r = w::icon_button(
+                            ui,
+                            if right {
+                                Glyph::ChevronLeft
+                            } else {
+                                Glyph::ChevronRight
+                            },
+                            t::EXPAND,
+                        );
                         toggle |= r.clicked();
                     } else {
                         ui.add_space(th.sp.xs);
@@ -238,7 +305,15 @@ fn queue_panel(
                             if setup { "Setup" } else { t::QUEUE_TITLE },
                         ));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let r = w::icon_button(ui, Glyph::ChevronLeft, t::COLLAPSE);
+                            let r = w::icon_button(
+                                ui,
+                                if right {
+                                    Glyph::ChevronRight
+                                } else {
+                                    Glyph::ChevronLeft
+                                },
+                                t::COLLAPSE,
+                            );
                             toggle |= r.clicked();
                         });
                     }
@@ -293,7 +368,7 @@ fn queue_panel(
                 ));
             }
             let list = area.show(ui, |ui| {
-                for q in &items {
+                for q in items {
                     let resp = if collapsed {
                         mini_row(ui, th, q)
                     } else {
@@ -334,7 +409,12 @@ fn queue_panel(
     if toggle && crate::mobile::touch_ui() {
         lstate.touch_hide_queue = true;
     } else if toggle {
-        lstate.queue_collapsed = !lstate.queue_collapsed;
+        use crate::data_update::QueueMode;
+        settings.layout.queue = if collapsed {
+            QueueMode::Full
+        } else {
+            QueueMode::Compact
+        };
     }
     if let Some(id) = pick {
         select.0 = Some(id);

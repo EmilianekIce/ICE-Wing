@@ -1,0 +1,13 @@
+// Layout changes are local. Every PrintHash must report the same sequence and hash.
+(host: true, bot: true, steps: [
+    TopView,
+    Squad("ui-cards-rebels.json"),
+    Guest(Squad("uip-empire.json")),
+    WaitShips(5),
+    SelectShip(1),
+    PrintHash,
+    Key("Shift+2"), Sleep(50), PrintHash,
+    Key("Shift+3"), Sleep(50), PrintHash,
+    Key("Shift+1"), Sleep(50), PrintHash,
+    Key("Shift+3"), Sleep(50), UiOpen("settings.layout"),
+])

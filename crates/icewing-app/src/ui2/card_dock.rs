@@ -70,10 +70,8 @@ impl Plugin for CardDockPlugin {
 /// Stan kart na ekranie (lokalny, nie wchodzi do gry).
 #[derive(Resource)]
 pub struct CardsUi {
-    /// Zakładki własnej eskadry i żetony przeciwnika widoczne (krok skryptu `Cards`; czyta je
-    /// UI.4).
+    /// Widoczność własnej eskadry w skrypcie.
     pub own_open: bool,
-    pub opp_open: bool,
     /// Dok karty wybranego statku wysunięty (`C`, `ShowCards`).
     pub panel_open: bool,
     /// Karty podświetlone ramką w kolorze wskazującego gracza (co klatkę z `pointer.rs`).
@@ -106,7 +104,6 @@ impl Default for CardsUi {
     fn default() -> Self {
         Self {
             own_open: true,
-            opp_open: true,
             panel_open: true,
             pulse: Vec::new(),
             force_hover: None,
@@ -125,13 +122,6 @@ impl Default for CardsUi {
 }
 
 impl CardsUi {
-    /// Stan z kroku skryptu `Cards` (`panel` = dok).
-    pub fn set_open(&mut self, own: bool, opponent: bool, panel: bool) {
-        self.own_open = own;
-        self.opp_open = opponent;
-        self.panel_open = panel;
-    }
-
     /// Kolor wskazania którejś karty statku (zakładka statku pulsuje, gdy karty nie widać).
     pub fn ship_pulse(&self, ship: ObjectId) -> Option<Color32> {
         pulse_color(&self.pulse, |k| k.ship == ship)
@@ -991,7 +981,7 @@ fn ship_peek(
 
 // --- Powiększenie --------------------------------------------------------------------------------
 
-/// Cała karta (z szarą częścią i ograniczeniami) na lewo od doku (`left_of`), na wysokości
+/// Cała karta (z szarą częścią i ograniczeniami) obok doku, na wysokości
 /// karty źródłowej; karta spoza doku (wymuszona krokiem skryptu) na środku okna. Rośnie od
 /// rozmiaru karty źródłowej (`t` = postęp otwarcia).
 fn zoom(
@@ -999,7 +989,7 @@ fn zoom(
     cx: &CardCx,
     screen: Rect,
     key: CardKey,
-    src: Option<(Rect, f32)>,
+    src: Option<(Rect, Rect)>,
     t: f32,
 ) {
     let th = theme::get();
@@ -1029,10 +1019,14 @@ fn zoom(
         screen.shrink(m).size() - vec2(0., footer),
     );
     let target = match src {
-        Some((s, left_of)) => Rect::from_min_size(
-            pos2(left_of - m - size.x, s.center().y - size.y * 0.5),
-            size,
-        ),
+        Some((s, dock)) => {
+            let x = if dock.center().x < screen.center().x {
+                dock.right() + m
+            } else {
+                dock.left() - m - size.x
+            };
+            Rect::from_min_size(pos2(x, s.center().y - size.y * 0.5), size)
+        }
         None => Rect::from_center_size(screen.center(), size),
     };
     let mut bounds = screen.shrink(m);
@@ -1291,7 +1285,7 @@ fn card_overlay(
     pack: Res<Pack>,
     images: Res<UiImages>,
     layout: Res<Layout>,
-    settings: Res<AppSettings>,
+    mut settings: ResMut<AppSettings>,
     mut ui_state: ResMut<CardsUi>,
     mut console: ResMut<ConsoleState>,
     mut inbox: ResMut<GameInbox>,
@@ -1312,6 +1306,7 @@ fn card_overlay(
                 ctx.content_rect().size(),
                 LayoutFlags {
                     dock: true,
+                    prefs: settings.layout,
                     ..LayoutFlags::default()
                 },
             )
@@ -1343,7 +1338,7 @@ fn card_overlay(
     let mut out = Vec::new();
     let mut drawn: Vec<Drawn> = Vec::new();
 
-    // Dok: wysuwa się z prawej krawędzi i zanika.
+    let left = !crate::mobile::touch_ui() && settings.layout.cards_left;
     let visible = ui_state.panel_open && selected.is_some();
     let open_t = if crate::mobile::touch_ui() {
         f32::from(visible)
@@ -1362,7 +1357,10 @@ fn card_overlay(
         && let Some((rect, id)) = dock_ship
         && let Some(ship) = st.ship(id)
     {
-        let rect = rect.translate(anim::slide(open_t, vec2(rect.width() + th.sp.lg, 0.0)));
+        let rect = rect.translate(anim::slide(
+            open_t,
+            vec2((rect.width() + th.sp.lg) * if left { -1. } else { 1. }, 0.0),
+        ));
         dock_rect = Some(rect);
         let frame = w::panel_frame(th).inner_margin(egui::Margin::same(th.sp.sm as i8));
         egui::Area::new(Id::new("card_dock"))
@@ -1388,7 +1386,10 @@ fn card_overlay(
                 });
             });
     }
-    // Schowany dok: uchwyt przy prawej krawędzi (pulsuje, gdy wskazano kartę tego statku).
+    if visible && !ui_state.panel_open && !crate::mobile::touch_ui() {
+        settings.layout.hide_cards = true;
+    }
+    // Schowany dok: uchwyt przy krawędzi (pulsuje, gdy wskazano kartę tego statku).
     if !crate::mobile::touch_ui()
         && !ui_state.panel_open
         && let Some(id) = selected
@@ -1396,7 +1397,11 @@ fn card_overlay(
         let side = th.size.control_h + th.sp.sm;
         let r = Rect::from_min_size(
             pos2(
-                layout.screen.max.x - th.sp.sm - side,
+                if left {
+                    th.sp.sm
+                } else {
+                    layout.screen.max.x - th.sp.sm - side
+                },
                 layout.card_dock.min.y,
             ),
             vec2(side, side),
@@ -1408,10 +1413,19 @@ fn card_overlay(
             r,
             w::panel_frame(th).inner_margin(egui::Margin::same(4)),
             |ui| {
-                let handle = w::icon_button(ui, Glyph::ChevronLeft, t::SHOW_CARD);
+                let handle = w::icon_button(
+                    ui,
+                    if left {
+                        Glyph::ChevronRight
+                    } else {
+                        Glyph::ChevronLeft
+                    },
+                    t::SHOW_CARD,
+                );
                 super::tutorial::mark(ui, super::tutorial::Target::CardHandle, handle.rect);
                 if handle.clicked() {
                     ui_state.panel_open = true;
+                    settings.layout.hide_cards = false;
                 }
                 if let Some(c) = pulse_c {
                     pulse_frame(ui.painter(), r, c);
@@ -1507,7 +1521,9 @@ fn card_overlay(
         layout.screen
     };
     let now = anim::now(&ctx);
-    let hovered = drawn.iter().find(|d| d.hovered);
+    let hovered = drawn
+        .iter()
+        .find(|d| d.hovered && settings.zoom_cards_on_hover);
     ui_state.hover = match (hovered, ui_state.hover) {
         (Some(d), Some((k, since))) if k == d.key => Some((k, since)),
         (Some(d), _) => Some((d.key, now)),
@@ -1523,14 +1539,15 @@ fn card_overlay(
             if ready && selected == Some(key.ship) && key == CardKey::pilot(key.ship) {
                 super::tutorial::record(&ctx, super::tutorial::Target::Read, d.resp.rect);
             }
-            let left = dock_rect.map_or(d.resp.rect.min.x, |r| r.min.x);
-            zoom(&ctx, &cx, zoom_area, key, Some((d.resp.rect, left)), t);
+            let src = (d.resp.rect, dock_rect.unwrap_or(d.resp.rect));
+            zoom(&ctx, &cx, zoom_area, key, Some(src), t);
             zoomed = true;
         } else {
             ctx.request_repaint();
         }
     }
     if !zoomed
+        && settings.zoom_cards_on_hover
         && let Some(key) = ui_state.force_hover
         && st.ship(key.ship).is_some()
     {
@@ -1538,7 +1555,7 @@ fn card_overlay(
             .iter()
             .find(|d| d.key == key)
             .zip(dock_rect)
-            .map(|(d, r)| (d.resp.rect, r.min.x));
+            .map(|(d, r)| (d.resp.rect, r));
         zoom(&ctx, &cx, zoom_area, key, src, 1.0);
         zoomed = true;
     }

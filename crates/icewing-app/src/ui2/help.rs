@@ -16,6 +16,7 @@ use crate::text as t;
 pub fn describe(cmd: UiCmd) -> &'static str {
     match cmd {
         UiCmd::SelectOwn(_) => t::KEY_SELECT_OWN,
+        UiCmd::SelectLayout(_) => "Switch saved layout",
         UiCmd::CycleOwn(d) if d < 0 => t::KEY_PREV_SHIP,
         UiCmd::CycleOwn(_) => t::KEY_NEXT_SHIP,
         UiCmd::Primary => t::KEY_PRIMARY,
@@ -52,6 +53,11 @@ pub fn key_rows(mode: CameraControls) -> Vec<(String, &'static str)> {
                         _ => b.name.to_string(),
                     };
                     rows.push((name, describe(b.cmd)));
+                }
+            }
+            UiCmd::SelectLayout(_) => {
+                if !seen.iter().any(|c| matches!(c, UiCmd::SelectLayout(_))) {
+                    rows.push(("Shift+1-3".into(), describe(b.cmd)));
                 }
             }
             c if seen.contains(&c) => continue,

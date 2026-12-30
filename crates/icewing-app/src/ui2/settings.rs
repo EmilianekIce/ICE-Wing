@@ -33,7 +33,8 @@ use super::widgets::{self as w, Glyph, Kind, button};
 use crate::data_update::WindowSettings;
 use crate::data_update::{
     AppSettings, BotPace, CameraControls, CardData, CardView, CheckState, DiceSkin, FILL_PCT,
-    GraphicsPreset, GraphicsSettings, LIGHT_PCT, MAT_STARS, SUN_ELEVATION, auto_scale_pct,
+    GraphicsPreset, GraphicsSettings, LIGHT_PCT, MAT_STARS, QueueMode, SUN_ELEVATION,
+    auto_scale_pct,
 };
 use crate::game::Game;
 use crate::pack::{MatEntry, Pack};
@@ -149,7 +150,7 @@ pub fn apply_scale(
         pct,
         (window.physical_width() as f32 / ratio).round() as u32,
         height,
-        settings.show_journal || panels.chat_open,
+        settings.show_journal || panels.chat_open || settings.layout.queue == QueueMode::Full,
     ) * ratio
         / native;
     if (ctx.zoom_factor() - zoom).abs() > 1e-3 {
@@ -317,6 +318,18 @@ pub fn set(s: &mut AppSettings, name: &str, value: &str) -> Result<(), String> {
         "bot_manual" => s.bot_pace.manual = parse_bool(value)?,
         "player_name" => s.player_name = value.trim().to_string(),
         "show_journal" => s.show_journal = parse_bool(value)?,
+        "cards_left" => s.layout.cards_left = parse_bool(value)?,
+        "side_dice" => s.layout.side_dice = parse_bool(value)?,
+        "compact_chat" => s.layout.compact_chat = parse_bool(value)?,
+        "wide_console" => s.layout.wide_console = parse_bool(value)?,
+        "queue" => {
+            s.layout.queue = match value.trim() {
+                "auto" => QueueMode::Auto,
+                "full" => QueueMode::Full,
+                "compact" => QueueMode::Compact,
+                _ => return Err("queue: auto|full|compact".into()),
+            }
+        }
         "advanced" => s.advanced = parse_bool(value)?,
         "camera_controls" => {
             s.camera_controls = match value.trim().to_ascii_lowercase().as_str() {
@@ -334,6 +347,7 @@ pub fn set(s: &mut AppSettings, name: &str, value: &str) -> Result<(), String> {
             }
         }
         "hover_cards" => s.hover_cards = parse_bool(value)?,
+        "zoom_cards_on_hover" => s.zoom_cards_on_hover = parse_bool(value)?,
         "ship_labels" => s.ship_labels.enabled = parse_bool(value)?,
         "ship_labels.initiative" => s.ship_labels.initiative = parse_bool(value)?,
         "ship_labels.hull" => s.ship_labels.hull = parse_bool(value)?,
@@ -720,13 +734,6 @@ fn play_settings(ui: &mut Ui, s: &mut AppSettings, popups: &mut Vec<Id>) {
                 ],
             );
         });
-        bool_row(
-            ui,
-            "journal",
-            t::SET_JOURNAL,
-            t::SET_JOURNAL_HINT,
-            &mut s.show_journal,
-        );
     }
     ship_labels(ui, s);
     setting_row(ui, t::SET_CARDS, Some(t::SET_CARDS_HINT), |ui| {
@@ -747,6 +754,13 @@ fn play_settings(ui: &mut Ui, s: &mut AppSettings, popups: &mut Vec<Id>) {
             t::SET_HOVER,
             t::SET_HOVER_HINT,
             &mut s.hover_cards,
+        );
+        bool_row(
+            ui,
+            "zoom_cards_on_hover",
+            "Enlarge cards on hover",
+            "Show a larger copy beside the card panel when the pointer rests on a card.",
+            &mut s.zoom_cards_on_hover,
         );
     }
     bool_row(
@@ -785,6 +799,186 @@ fn play_settings(ui: &mut Ui, s: &mut AppSettings, popups: &mut Vec<Id>) {
     bot_pace(ui, &mut s.bot_pace);
 }
 
+fn layout_settings(ui: &mut Ui, preview: &mut Ui, s: &mut AppSettings, screen: egui::Vec2) {
+    use super::layout::{self, LayoutFlags};
+    let th = theme::of(ui);
+    use crate::data_update::LayoutSlot;
+    preview.spacing_mut().item_spacing = vec2(th.sp.sm, th.sp.sm);
+    section_caption(preview, "Saved layouts");
+    preview.horizontal(|ui| {
+        let width = (ui.available_width() - 2. * th.sp.sm) / 3.;
+        for (slot, title) in [
+            (LayoutSlot::One, "Layout 1"),
+            (LayoutSlot::Two, "Layout 2"),
+            (LayoutSlot::Three, "Layout 3"),
+        ] {
+            if ui
+                .add(
+                    button(Kind::Secondary, title)
+                        .selected(slot == s.layout_slot)
+                        .min_width(width),
+                )
+                .clicked()
+            {
+                s.select_layout(slot);
+            }
+        }
+    });
+    section_caption(ui, "Side panels");
+    let prefs = &mut s.layout;
+    setting_row(ui, "Card panel", None, |ui| {
+        segmented(
+            ui,
+            &mut prefs.cards_left,
+            &[(true, "Left"), (false, "Right")],
+        );
+    });
+    let mut cards = !prefs.hide_cards;
+    bool_row(
+        ui,
+        "dock",
+        "Show selected ship’s cards",
+        "Toggle with C during play.",
+        &mut cards,
+    );
+    prefs.hide_cards = !cards;
+    setting_row(
+        ui,
+        "Queue",
+        Some("Auto switches to ship numbers in narrow windows."),
+        |ui| {
+            segmented(
+                ui,
+                &mut prefs.queue,
+                &[
+                    (QueueMode::Auto, "Auto"),
+                    (QueueMode::Full, "Full"),
+                    (QueueMode::Compact, "Compact"),
+                ],
+            );
+        },
+    );
+    bool_row(
+        ui,
+        "side_dice",
+        "Last rolls",
+        "Show attack and defense dice above the queue.",
+        &mut prefs.side_dice,
+    );
+    section_caption(ui, "Chat and controls");
+    bool_row(
+        ui,
+        "journal",
+        t::SET_JOURNAL,
+        t::SET_JOURNAL_HINT,
+        &mut s.show_journal,
+    );
+
+    if s.show_journal || prefs.queue.collapsed(screen.x) {
+        setting_row(ui, "Chat", None, |ui| {
+            let text = if s.show_journal {
+                "Open with journal"
+            } else {
+                "Minimized with queue"
+            };
+            ui.label(
+                RichText::new(text)
+                    .font(th.small())
+                    .color(th.col.text_muted),
+            );
+        });
+    } else {
+        bool_row(
+            ui,
+            "compact_chat",
+            "Minimize chat",
+            "Keep the unread count visible. Click to open chat.",
+            &mut prefs.compact_chat,
+        );
+    }
+    bool_row(
+        ui,
+        "opponent",
+        "Collapse opponent’s squad",
+        "Keep the arrow above the table.",
+        &mut prefs.hide_opponent,
+    );
+    bool_row(
+        ui,
+        "console",
+        "Collapse ship controls",
+        "Required combat and card controls still appear.",
+        &mut prefs.collapse_console,
+    );
+    bool_row(
+        ui,
+        "wide_console",
+        "Full-width console",
+        "Extend the ship controls across the space between panels.",
+        &mut prefs.wide_console,
+    );
+    ui.add_space(th.sp.md);
+    if ui.add(button(Kind::Secondary, "Reset layout")).clicked() {
+        *prefs = s.layout_slot.initial();
+        s.show_journal = false;
+    }
+
+    section_caption(preview, "Preview");
+    let l = layout::compute(
+        screen,
+        LayoutFlags {
+            prefs: *prefs,
+            journal: s.show_journal,
+            dock: !prefs.hide_cards,
+            console: !prefs.collapse_console,
+        },
+    );
+    let scale = (preview.available_width() / screen.x).min(246. / screen.y);
+    let (area, _) = preview.allocate_exact_size(screen * scale, Sense::hover());
+    let p = preview.painter();
+    p.rect_filled(area, 5, th.col.sunken);
+    for (rect, label, fill) in [
+        (l.top_bar, "", th.col.border_strong),
+        (
+            if prefs.hide_opponent {
+                egui::Rect::NOTHING
+            } else {
+                l.opp_strip
+            },
+            "",
+            th.col.border,
+        ),
+        (l.dice, "Dice", th.col.raised),
+        (l.queue, "Queue", th.col.raised),
+        (
+            l.journal,
+            if s.show_journal { "Log" } else { "Chat" },
+            th.col.raised,
+        ),
+        (l.card_dock, "Cards", th.col.accent_soft),
+        (l.squad_tabs, "", th.col.border_strong),
+        (l.console, "Console", th.col.accent_soft),
+    ] {
+        if !rect.is_positive() {
+            continue;
+        }
+        let r =
+            egui::Rect::from_min_size(area.min + rect.min.to_vec2() * scale, rect.size() * scale)
+                .shrink(0.5);
+        p.rect_filled(r, 3, fill);
+        if r.width() > 46. && r.height() > 16. && !label.is_empty() {
+            p.text(
+                r.center(),
+                egui::Align2::CENTER_CENTER,
+                label,
+                th.small(),
+                th.col.text,
+            );
+        }
+    }
+    preview.label(RichText::new("Use Shift+1, Shift+2 or Shift+3 to switch layouts during play. Changes save automatically on this device.").font(th.small()).color(th.col.text_muted));
+}
+
 /// Okno ustawień (D9/D10): interfejs, grafika (pod UI.7b), dane kart, `Diagnostics and network`.
 /// Zmiana działa od razu i zapisuje się (`save_settings`); sprawdzanie danych kart działa od
 /// następnego startu.
@@ -792,6 +986,7 @@ fn play_settings(ui: &mut Ui, s: &mut AppSettings, popups: &mut Vec<Id>) {
 pub fn settings_window(
     mut contexts: EguiContexts,
     mut overlays: ResMut<Overlays>,
+    mut panels: ResMut<super::layout::LayoutState>,
     mut settings: ResMut<AppSettings>,
     game: Res<Game>,
     mut card: ResMut<CardData>,
@@ -835,38 +1030,36 @@ pub fn settings_window(
                     .font(th.heading())
                     .color(th.col.text),
             );
+            ui.label(RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
+                .font(th.body()).color(th.col.text_muted));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 close = w::icon_button(ui, Glyph::Close, t::CLOSE).clicked();
             });
         });
-        let tab = if touch {
-            let key = id.with("settings_page");
-            let mut selected = ui.data(|d| d.get_temp::<usize>(key)).unwrap_or_default();
-            if overlays.mat_list {
-                selected = 2;
+        let key = id.with("settings_page");
+        let mut tab = ui.data(|d| d.get_temp::<usize>(key)).unwrap_or_default();
+        if touch && tab == 3 { tab = 0; }
+        if overlays.mat_list {
+            tab = 2;
+        } else if std::mem::take(&mut overlays.layout_page) && !touch {
+            tab = 3;
+        }
+        let pages: &[(usize, &str)] = if touch {
+            &[(0, "Play"), (1, "Audio"), (2, "Graphics")]
+        } else {
+            &[(0, "Play"), (3, "Layout"), (1, "Audio"), (2, "Graphics")]
+        };
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.;
+            for &(i, title) in pages {
+                let b = button(Kind::Secondary, title).selected(i == tab)
+                    .small().min_width((width + 4.) / pages.len() as f32 - 4.);
+                if ui.add(b).clicked() { tab = i; }
             }
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.;
-                for (i, title) in ["Play", "Audio", "Graphics"].into_iter().enumerate() {
-                    let tab = button(Kind::Secondary, title)
-                        .selected(i == selected)
-                        .small()
-                        .min_width((width - 10.) / 3.);
-                    if ui.add(tab).clicked() {
-                        selected = i;
-                    }
-                }
-            });
-            ui.data_mut(|d| d.insert_temp(key, selected));
-            Some(selected)
-        } else {
-            None
-        };
-        let scroll = if touch {
-            egui::ScrollArea::vertical().id_salt(tab)
-        } else {
-            egui::ScrollArea::both()
-        };
+        });
+        ui.data_mut(|d| d.insert_temp(key, tab));
+        let scroll = egui::ScrollArea::vertical().id_salt(tab);
+        let max_h = if touch { max_h } else { max_h - th.size.control_h - th.sp.sm };
         scroll
             .auto_shrink([false, true])
             // Wysokość z ekranu, nie z poprzedniej klatki okna modalnego.
@@ -881,80 +1074,90 @@ pub fn settings_window(
                     let (left, right) = cols.split_at_mut(1);
                     let ui = &mut left[0];
                     ui.spacing_mut().item_spacing = vec2(th.sp.sm, 2.0);
-                    if tab.is_none_or(|t| t == 0) {
-                        play_settings(ui, &mut s, &mut popups);
-                    }
-                    if tab.is_none_or(|t| t == 1) {
-                        sound_section(ui, &mut s, &mut mixer);
-                        if !touch {
-                            section_caption(ui, t::SETTINGS_DICE);
-                        let red_popup = dice_row(ui, t::SET_DICE_ATTACK, &mut s.dice.attack, true);
-                        let green_popup = dice_row(ui, t::SET_DICE_DEFENSE, &mut s.dice.defense, false);
-                        popups.extend([red_popup, green_popup]);
-                        }
-                    }
-                    if tab.is_some_and(|t| t != 2) {
+                    if tab == 3 {
+                        layout_settings(ui, &mut right[0], &mut s, screen);
                         return;
                     }
-                    let ui = right.first_mut().unwrap_or(ui);
-                    ui.spacing_mut().item_spacing = vec2(th.sp.sm, 2.0);
-                    section_caption(ui, t::SETTINGS_GRAPHICS);
-                    let g = &mut s.graphics;
-                    #[cfg(target_arch = "wasm32")]
-                    if let Ok(window) = window.single() {
-                        use bevy::diagnostic::FrameTimeDiagnosticsPlugin;
-                        let api = if scene::WEBGL2 { "WebGL 2" } else { "WebGPU" };
-                        let mode = if crate::web::software_renderer() { "CPU" } else { "GPU" };
-                        let quality = if gfx.high { t::QUALITY_HIGH } else if gfx.medium { t::QUALITY_MEDIUM } else if gfx.potato { t::QUALITY_POTATO } else { t::QUALITY_LOW };
-                        let fps = diagnostics.get(&FrameTimeDiagnosticsPlugin::FPS)
-                            .and_then(|d| d.smoothed()).unwrap_or_default();
-                        ui.label(RichText::new(format!(
-                            "{api} · {mode} · {quality} · {}×{} · {fps:.0} FPS",
-                            window.physical_width(), window.physical_height()
-                        )).font(th.body()).color(th.col.info));
+                    if tab == 0 {
+                        play_settings(ui, &mut s, &mut popups);
+                        if touch { return; }
                     }
-                    setting_row(ui, t::SET_QUALITY, Some(t::SET_QUALITY_HINT), |ui| {
-                        segmented(
-                            ui,
-                            &mut g.preset,
-                            &[
-                                (GraphicsPreset::Auto, t::AUTO),
-                                (GraphicsPreset::Potato, t::QUALITY_POTATO),
-                                (GraphicsPreset::Low, t::QUALITY_LOW),
-                                (GraphicsPreset::Medium, t::QUALITY_MEDIUM),
-                                (GraphicsPreset::High, t::QUALITY_HIGH),
-                            ],
-                        );
-                    });
-                    #[cfg(target_arch = "wasm32")]
-                    setting_row(ui, "Resolution", Some("Native uses every display pixel. The other limits keep the window shape. Auto follows quality and frame rate."), |ui| {
-                        use crate::data_update::WebResolution::*;
-                        segmented(ui, &mut g.resolution, &[(Auto, t::AUTO), (P720, "720p"), (P1080, "1080p"), (P1440, "1440p"), (Native, "Native")]);
-                    });
-                    gfx_row(ui, t::SET_SHADOWS, None, &mut g.shadows);
-                    gfx_row(ui, t::SET_REFLECTIONS, None, &mut g.reflections);
-                    for (title, hint, value, supported) in [
-                        (t::SET_BLOOM, None, &mut g.bloom, support.bloom),
-                        (
-                            t::SET_SSAO,
-                            Some(t::SET_SSAO_HINT),
-                            &mut g.ssao,
-                            support.ssao,
-                        ),
-                    ] {
-                        if supported {
-                            gfx_row(ui, title, hint, value);
-                        } else {
-                            setting_row(ui, title, None, |ui| {
-                                ui.weak("Unavailable in WebGL 2");
-                            });
+                    if tab == 1 {
+                        sound_section(ui, &mut s, &mut mixer);
+                        if !touch {
+                            let ui = &mut right[0];
+                            ui.spacing_mut().item_spacing = vec2(th.sp.sm, 2.);
+                            section_caption(ui, t::SETTINGS_DICE);
+                            let red_popup = dice_row(ui, t::SET_DICE_ATTACK, &mut s.dice.attack, true);
+                            let green_popup = dice_row(ui, t::SET_DICE_DEFENSE, &mut s.dice.defense, false);
+                            popups.extend([red_popup, green_popup]);
                         }
+                        return;
                     }
-                    let remote_mat = game.session.as_ref().and_then(|s| s.remote_mat());
-                    mat_popup =
-                        mat_row(ui, &mut s.mat, &pack.mats(), remote_mat, overlays.mat_list);
-                    section_caption(ui, t::SETTINGS_LIGHT);
-                    light_section(ui, &mut s.graphics);
+                    if tab == 2 {
+                        section_caption(ui, t::SETTINGS_GRAPHICS);
+                        let g = &mut s.graphics;
+                        #[cfg(target_arch = "wasm32")]
+                        if let Ok(window) = window.single() {
+                            use bevy::diagnostic::FrameTimeDiagnosticsPlugin;
+                            let api = if scene::WEBGL2 { "WebGL 2" } else { "WebGPU" };
+                            let mode = if crate::web::software_renderer() { "CPU" } else { "GPU" };
+                            let quality = if gfx.high { t::QUALITY_HIGH } else if gfx.medium { t::QUALITY_MEDIUM } else if gfx.potato { t::QUALITY_POTATO } else { t::QUALITY_LOW };
+                            let fps = diagnostics.get(&FrameTimeDiagnosticsPlugin::FPS)
+                                .and_then(|d| d.smoothed()).unwrap_or_default();
+                            ui.label(RichText::new(format!(
+                                "{api} · {mode} · {quality} · {}×{} · {fps:.0} FPS",
+                                window.physical_width(), window.physical_height()
+                            )).font(th.body()).color(th.col.info));
+                        }
+                        setting_row(ui, t::SET_QUALITY, Some(t::SET_QUALITY_HINT), |ui| {
+                            segmented(
+                                ui,
+                                &mut g.preset,
+                                &[
+                                    (GraphicsPreset::Auto, t::AUTO),
+                                    (GraphicsPreset::Potato, t::QUALITY_POTATO),
+                                    (GraphicsPreset::Low, t::QUALITY_LOW),
+                                    (GraphicsPreset::Medium, t::QUALITY_MEDIUM),
+                                    (GraphicsPreset::High, t::QUALITY_HIGH),
+                                ],
+                            );
+                        });
+                        #[cfg(target_arch = "wasm32")]
+                        setting_row(ui, "Resolution", Some("Native uses every display pixel. The other limits keep the window shape. Auto follows quality and frame rate."), |ui| {
+                            use crate::data_update::WebResolution::*;
+                            segmented(ui, &mut g.resolution, &[(Auto, t::AUTO), (P720, "720p"), (P1080, "1080p"), (P1440, "1440p"), (Native, "Native")]);
+                        });
+                        gfx_row(ui, t::SET_SHADOWS, None, &mut g.shadows);
+                        gfx_row(ui, t::SET_REFLECTIONS, None, &mut g.reflections);
+                        for (title, hint, value, supported) in [
+                            (t::SET_BLOOM, None, &mut g.bloom, support.bloom),
+                            (
+                                t::SET_SSAO,
+                                Some(t::SET_SSAO_HINT),
+                                &mut g.ssao,
+                                support.ssao,
+                            ),
+                        ] {
+                            if supported {
+                                gfx_row(ui, title, hint, value);
+                            } else {
+                                setting_row(ui, title, None, |ui| {
+                                    ui.weak("Unavailable in WebGL 2");
+                                });
+                            }
+                        }
+                        let remote_mat = game.session.as_ref().and_then(|s| s.remote_mat());
+                        mat_popup =
+                            mat_row(ui, &mut s.mat, &pack.mats(), remote_mat, overlays.mat_list);
+                        let ui = right.first_mut().unwrap_or(ui);
+                        ui.spacing_mut().item_spacing = vec2(th.sp.sm, 2.);
+                        section_caption(ui, t::SETTINGS_LIGHT);
+                        light_section(ui, &mut s.graphics);
+                        if !touch { return; }
+                    }
+                    let ui = right.first_mut().unwrap_or(ui);
+                    ui.spacing_mut().item_spacing = vec2(th.sp.sm, 2.);
                     section_caption(ui, t::SETTINGS_ADVANCED);
                     bool_row(
                         ui,
@@ -1001,6 +1204,12 @@ pub fn settings_window(
                 egui::LayerId::new(egui::Order::Foreground, p),
             );
         }
+    }
+    if settings.layout_slot != s.layout_slot
+        || settings.layout != s.layout
+        || settings.show_journal != s.show_journal
+    {
+        panels.chat_open = false;
     }
     if *settings != s {
         *settings = s;
@@ -1396,7 +1605,11 @@ mod tests {
     fn card_view_is_independent_of_ship_hover() {
         let mut s = AppSettings::default();
         assert_eq!(s.card_view, CardView::Original);
+        set(&mut s, "zoom_cards_on_hover", "false").unwrap();
+        assert!(s.hover_cards && !s.zoom_cards_on_hover);
         set(&mut s, "hover_cards", "false").unwrap();
+        set(&mut s, "zoom_cards_on_hover", "true").unwrap();
+        assert!(!s.hover_cards && s.zoom_cards_on_hover);
         for (value, expected) in [
             ("names", CardView::Names),
             ("descriptions", CardView::Descriptions),
@@ -1407,6 +1620,65 @@ mod tests {
             assert!(!s.hover_cards);
         }
         assert!(set(&mut s, "card_view", "unknown").is_err());
+    }
+
+    #[test]
+    fn click_saved_layouts_and_reset_only_the_selected_one() {
+        use crate::data_update::LayoutSlot;
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, true, None);
+        let mut settings = AppSettings::default();
+        let mut frame = |events, label: &str| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..default()
+                },
+                |ui| {
+                    ui.set_width(850.);
+                    ui.columns(2, |cols| {
+                        let (left, right) = cols.split_at_mut(1);
+                        layout_settings(
+                            &mut left[0],
+                            &mut right[0],
+                            &mut settings,
+                            vec2(1280., 720.),
+                        );
+                    });
+                },
+            );
+            output.textures_delta.clear();
+            let pos = output.shapes.iter().find_map(|s| {
+                let egui::Shape::Text(text) = &s.shape else {
+                    return None;
+                };
+                text.galley
+                    .text()
+                    .eq_ignore_ascii_case(label)
+                    .then(|| text.pos + text.galley.size() * 0.5)
+            });
+            (pos, settings.layout_slot, settings.layout)
+        };
+        let mut click = |label| {
+            let pos = frame(vec![], label)
+                .0
+                .unwrap_or_else(|| panic!("missing {label}"));
+            let pointer = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: default(),
+            };
+            frame(vec![egui::Event::PointerMoved(pos), pointer(true)], label);
+            frame(vec![pointer(false)], label)
+        };
+        assert_eq!(click("Compact").2.queue, QueueMode::Compact);
+        assert!(click("Layout 2").2.cards_left);
+        assert!(!click("Right").2.cards_left);
+        assert!(click("Reset layout").2.cards_left);
+        let (_, slot, prefs) = click("Layout 1");
+        assert_eq!(slot, LayoutSlot::One);
+        assert_eq!(prefs.queue, QueueMode::Compact);
     }
 
     #[test]

@@ -171,6 +171,7 @@ pub fn squad_ui(
     selected: Res<Selected>,
     mut select: ResMut<SelectGameShip>,
     mut cards: ResMut<CardsUi>,
+    mut settings: ResMut<crate::data_update::AppSettings>,
     mut console: ResMut<ConsoleState>,
     controls: Option<ResMut<crate::mobile::Controls>>,
     mut last_tab: Local<(Option<ObjectId>, f32)>,
@@ -272,7 +273,11 @@ pub fn squad_ui(
         && current.is_some_and(|id| st.ship(id).is_some() && can_collapse(st, id))
     {
         let (tabs, toggle) = split_tabs(rect);
+        let was_collapsed = console.collapsed;
         console_toggle(&ctx, toggle, &mut console.collapsed);
+        if was_collapsed != console.collapsed {
+            settings.layout.collapse_console = console.collapsed;
+        }
         rect = tabs;
     }
     if cards.own_open && own_count != 0 {
@@ -348,7 +353,7 @@ pub fn squad_ui(
         let btn = if touch { 0. } else { th.size.control_h + gap };
         let min = if touch { 132. } else { PLATE_MIN_W };
         let plate_w = ((rect.width() - btn - gap * (n - 1.0)) / n).clamp(min, PLATE_MAX_W);
-        let total = if touch || cards.opp_open {
+        let total = if touch || !settings.layout.hide_opponent {
             btn + n * plate_w + (n - 1.0) * gap
         } else {
             btn
@@ -364,14 +369,14 @@ pub fn squad_ui(
                 if !touch {
                     ui.vertical(|ui| {
                         ui.add_space(4.0);
-                        let (glyph, tip) = if cards.opp_open {
+                        let (glyph, tip) = if !settings.layout.hide_opponent {
                             (Glyph::ChevronUp, crate::text::HIDE_OPP_SQUAD)
                         } else {
                             (Glyph::ChevronDown, crate::text::SHOW_OPP_SQUAD)
                         };
                         toggle = w::icon_button(ui, glyph, tip).clicked();
                     });
-                    if !cards.opp_open {
+                    if settings.layout.hide_opponent {
                         return;
                     }
                 }
@@ -420,7 +425,7 @@ pub fn squad_ui(
             });
         });
         if toggle {
-            cards.opp_open = !cards.opp_open;
+            settings.layout.hide_opponent = !settings.layout.hide_opponent;
         }
     }
     if let Some(id) = pick {
