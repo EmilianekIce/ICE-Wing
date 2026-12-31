@@ -364,6 +364,9 @@ pub(crate) fn tray_result<'a>(
         RollOutcome::Dice { color: c, faces } if *c == color => {
             Some((id, r.owner, faces.as_slice()))
         }
+        RollOutcome::ProtonShot { faces, .. } if color == DieColor::Red => {
+            Some((id, r.owner, faces.as_slice()))
+        }
         _ => None,
     };
     if let Some(a) = &st.attack {
@@ -432,7 +435,6 @@ fn side_trays(
     table: Res<DiceTable>,
     views: Option<Res<TrayViews>>,
 ) -> Result {
-    use super::icons::Sym;
     let Some(st) = game.state() else {
         return Ok(());
     };
@@ -564,19 +566,7 @@ fn side_trays(
                             pos2(x + (i as f32 + 0.5) * step, r.bottom() - 18.),
                             egui::Vec2::splat(step - 2.),
                         );
-                        p.rect_filled(slot, 3, ink.gamma_multiply(0.19));
-                        let sym = match f {
-                            DieFace::Hit => Some(Sym::Hit),
-                            DieFace::Crit => Some(Sym::Crit),
-                            DieFace::Focus => Some(Sym::Focus),
-                            DieFace::Evade => Some(Sym::Evade),
-                            DieFace::Blank => None,
-                        };
-                        if let Some(sym) = sym {
-                            w::paint_sym(&p, slot.shrink(2.), sym, ink);
-                        } else {
-                            p.circle_stroke(slot.center(), slot.width() * 0.22, (1.4, ink));
-                        }
+                        face_icon(&p, slot, f, ink);
                     }
                 }
             }
@@ -584,6 +574,23 @@ fn side_trays(
         }
     });
     Ok(())
+}
+
+pub(super) fn face_icon(p: &egui::Painter, slot: Rect, face: DieFace, ink: egui::Color32) {
+    use super::icons::Sym;
+    p.rect_filled(slot, 3, ink.gamma_multiply(0.19));
+    let sym = match face {
+        DieFace::Hit => Some(Sym::Hit),
+        DieFace::Crit => Some(Sym::Crit),
+        DieFace::Focus => Some(Sym::Focus),
+        DieFace::Evade => Some(Sym::Evade),
+        DieFace::Blank => None,
+    };
+    if let Some(sym) = sym {
+        w::paint_sym(p, slot.shrink(2.), sym, ink);
+    } else {
+        p.circle_stroke(slot.center(), slot.width() * 0.22, (1.4, ink));
+    }
 }
 
 #[cfg(test)]

@@ -139,6 +139,13 @@ fn attack_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
         if card_label.is_some() {
             return;
         }
+        if !bonus
+            && st.mission.scenario == rules::mission::Scenario::Yavin
+            && ship.owner == icewing_core::PlayerId::Host
+            && !st.mission.finished()
+        {
+            proton_shot(ui, cx, id);
+        }
     }
     let mut weapons = rules::weapons(ship);
     weapons.retain(|(weapon, _)| matches!(weapon, Weapon::Primary { .. }));
@@ -182,6 +189,31 @@ fn attack_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
         } else {
             for (wp, _) in &weapons {
                 w::chip(ui, &t::weapon_label(st, id, *wp), None);
+            }
+        }
+    });
+}
+
+/// The player chooses to spend Focus before the shared roll. Never probe
+/// the ship's position to suggest a shot or reveal that a pose is legal.
+fn proton_shot(ui: &mut Ui, cx: &mut Ctx, ship: ObjectId) {
+    use icewing_core::state::RollSpec;
+
+    ui.label(w::caption_text(ui, "Exhaust port · 3 hits on 4 dice"));
+    ui.horizontal_wrapped(|ui| {
+        for (focus, label) in [(false, "Proton shot"), (true, "Proton shot + Focus")] {
+            let response = ui.add(w::button(Kind::Secondary, label).small());
+            if response.clicked() {
+                let st = cx.s.state();
+                if let Err(e) = rules::mission::yavin::check_shot(st, ship, focus) {
+                    cx.toast(t::rule_reason(st, &e));
+                } else if !st.rolls.is_empty() {
+                    cx.toast(t::DICE_BUSY);
+                } else {
+                    cx.cs.pick = None;
+                    cx.out
+                        .push(GameCmd::Roll(vec![RollSpec::ProtonShot { ship, focus }]));
+                }
             }
         }
     });

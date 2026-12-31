@@ -168,6 +168,11 @@ pub fn draw(
         }
         RollSpec::Index { n } => Drawn::Index(s.next_index(*n)),
         RollSpec::FriendlyOverlap { .. } => Drawn::Faces(vec![s.next_face(DieColor::Red)]),
+        RollSpec::ProtonShot { .. } => Drawn::Faces(
+            (0..crate::rules::mission::yavin::DICE)
+                .map(|_| s.next_face(DieColor::Red))
+                .collect(),
+        ),
         RollSpec::FirstPlayer => Drawn::Faces(
             (0..u16::from(FIRST_PLAYER_ATTEMPTS) * 6)
                 .map(|_| s.next_face(DieColor::Red))

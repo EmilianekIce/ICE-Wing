@@ -2805,6 +2805,7 @@ mod obstacle_tests;
 mod overlap_undo_tests;
 mod salvage_tests;
 mod tractor_tests;
+mod yavin_tests;
 
 // Krok 12b.2: przebieg ataku, porównanie, ogień jednoczesny.
 mod combat_tests;

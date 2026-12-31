@@ -127,10 +127,10 @@ def check_browser(browser, url, output, save, renderer="auto", expect_ships=Fals
         page.wait_for_timeout(1050)
         assert not page.evaluate("Object.keys(localStorage).some(k => k.endsWith('.icesave'))")
     page.screenshot(path=str(output / "launch.png"))
-    # First launch asks for a name only after the player selects a mode.
-    page.mouse.move(640, 353)
+    # Play Private (the second card) asks for a name on first launch.
+    page.mouse.move(505, 353)
     page.wait_for_timeout(480)
-    page.mouse.click(640, 353, delay=140)
+    page.mouse.click(505, 353, delay=140)
     page.wait_for_timeout(950)
     page.mouse.click(590, 350, delay=130)
     page.wait_for_timeout(600)

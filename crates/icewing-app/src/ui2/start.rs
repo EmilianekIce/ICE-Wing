@@ -32,6 +32,7 @@ use crate::squad_ui::ImportState;
 use crate::testships;
 use crate::text as t;
 
+mod campaign;
 mod history;
 mod home;
 mod matchmaking;
@@ -72,6 +73,8 @@ pub struct StartUi {
     cli_relay: Option<RelayChoice>,
     matchmaking: matchmaking::Menu,
     solo: solo::Menu,
+    campaign_level: icewing_ai::Level,
+    defer_welcome: bool,
     history: History,
     section: Option<Section>,
     artwork: Option<home::Artwork>,
@@ -479,16 +482,20 @@ pub fn start_screen(
             "public" => st.section = Some(Section::Public),
             "private" => st.section = Some(Section::Private),
             "bot" => st.section = Some(Section::Bot),
+            "campaign" => st.section = Some(Section::Campaign),
             "resume" => st.section = Some(Section::Resume),
             "history" => st.section = Some(Section::History),
             "settings" => st.section = Some(Section::Settings),
             "tutorial" => overlays.tutorial = Tutorial::Start,
             _ => {}
         }
+        // Go directly to the briefing or the saved game. Returning to the
+        // menu must not pop a tutorial over it or mark the tutorial as seen.
+        st.defer_welcome = matches!(st.section, Some(Section::Campaign | Section::Resume));
     }
     // W WWW zachowaj wybór z /play/ aż do powrotu z samouczka. Nie otwieraj
     // w tle pola nazwy, ustawień ani zapisu wybranego przez Continue.
-    if game.error.is_none() && !overlays.settings && !overlays.help {
+    if game.error.is_none() && !overlays.settings && !overlays.help && !st.defer_welcome {
         overlays.tutorial.offer(&settings);
     }
     if overlays.tutorial.is_open() {
@@ -550,7 +557,9 @@ pub fn start_screen(
             }
         } else if st.matchmaking.pending.is_some() {
             cmd = st.matchmaking.confirm(&ctx, search_blocked);
-        } else if section != Section::History && needs_name(&settings, &net) {
+        } else if !matches!(section, Section::History | Section::Campaign)
+            && needs_name(&settings, &net)
+        {
             match name_window(&ctx, th, &mut st.name) {
                 Some(true) => remember_name(&mut net, &mut settings, &st.name),
                 Some(false) => st.section = None,

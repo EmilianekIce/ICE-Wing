@@ -128,7 +128,7 @@ def stage_launcher(out, boot, sky):
     """Publish the launcher under play/ while keeping shared files at their build URLs."""
     # The HTML launcher and the in-game menu use the same browser image cache.
     menu = {}
-    for mode in ("public", "private", "bot"):
+    for mode in ("public", "private", "bot", "campaign"):
         image = ROOT / f"crates/icewing-app/assets/menu/{mode}.jpg"
         menu[image.name] = write_static(out, image.name, image.read_bytes())
     script = "const release = " + json.dumps({**boot, "menu": list(menu.values())}) + ";\n"

@@ -950,6 +950,12 @@ pub(super) fn salvos(
     let shots = std::mem::take(&mut game.shots);
     let Some(st) = game.state() else { return };
     let position = |id| {
+        if id == crate::game::EXHAUST_PORT
+            && st.mission.scenario == icewing_core::rules::mission::Scenario::Yavin
+        {
+            let port = icewing_core::rules::mission::yavin::PORT_Y;
+            return Some((Vec3::new(0., 1., -(port as f32) / 1000.), 10., None, None));
+        }
         ships
             .iter()
             .find(|(_, s, _, _)| s.game == Some(id))

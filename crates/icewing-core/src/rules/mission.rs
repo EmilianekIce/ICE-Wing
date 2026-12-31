@@ -12,6 +12,7 @@ use crate::state::{ActionKind, Counter, Phase, RollId, RollOutcome, RollSpec, Sh
 use crate::{Action, Event, GameState, PlayerId};
 
 mod caches;
+pub mod yavin;
 pub use caches::Caches;
 pub(crate) use caches::{
     cache_action, drop_cache, forget_knowledge, jettison, settle, spend_knowledge,
@@ -29,6 +30,8 @@ pub enum Scenario {
     Scramble,
     AncientKnowledge,
     Salvage,
+    /// Local campaign. Never included in the XWA mission draw.
+    Yavin,
 }
 
 /// Kolejność należy do protokołu, więc oba klienty i powtórka wybierają tak samo.
@@ -62,7 +65,7 @@ pub(crate) fn retire_draw(state: &mut GameState) -> Option<RollId> {
 impl Scenario {
     fn count(self) -> usize {
         match self {
-            Self::Manual => 0,
+            Self::Manual | Self::Yavin => 0,
             Self::ChanceEngagement => 1,
             Self::Assault | Self::Salvage => 5,
             Self::Scramble | Self::AncientKnowledge => 3,
@@ -101,7 +104,7 @@ impl Markers {
     pub(crate) fn valid(&self, scenario: Scenario, seq: u64) -> bool {
         let n = self.positions.len();
         if n > scenario.count()
-            || (scenario != Scenario::Manual && self.positions.first() != Some(&CENTER))
+            || (scenario.count() > 0 && self.positions.first() != Some(&CENTER))
             || self.placed.len() != n.saturating_sub(1)
             || (n > 1) != self.first.is_some()
             || self.placed.iter().any(|&(s, heading)| {
@@ -378,7 +381,7 @@ impl Mission {
     pub(crate) fn select(&mut self, scenario: Scenario) -> UndoOp {
         let markers = std::mem::take(&mut self.markers);
         let from = std::mem::replace(&mut self.scenario, scenario);
-        if scenario != Scenario::Manual {
+        if scenario.count() > 0 {
             self.markers.positions.push(CENTER);
         }
         UndoOp::Scenario { from, markers }
@@ -435,6 +438,7 @@ impl Mission {
     pub(crate) fn valid(&self, state: &GameState) -> bool {
         self.markers.valid(self.scenario, state.seq)
             && self.caches_valid(state)
+            && (self.scenario != Scenario::Yavin || state.obstacles.tokens.is_empty())
             && (state.phase == Phase::Setup || self.ready())
             && self.roster.iter().all(|(&id, p)| {
                 id > 0
@@ -585,6 +589,9 @@ pub(crate) fn take_point(state: &mut GameState, owner: PlayerId, fx: &mut Effect
 pub fn result(state: &GameState) -> Option<ResultOfGame> {
     use PlayerId::*;
     use ResultOfGame::*;
+    if state.mission.scenario == Scenario::Yavin {
+        return yavin::result(state);
+    }
     if state.phase != Phase::End || state.players.iter().any(|p| p.squad.is_none()) {
         return None;
     }
@@ -635,6 +642,15 @@ pub(super) fn validate(
     }
     caches::validate(state, actor, action)?;
     match action {
+        Action::RollCommit {
+            spec: RollSpec::ProtonShot { ship, focus },
+            ..
+        } => {
+            if actor != PlayerId::Host {
+                return Err(RuleError::HostOnly);
+            }
+            yavin::check_shot(state, *ship, *focus)
+        }
         Action::RollCommit {
             spec: RollSpec::Mission,
             ..
@@ -836,11 +852,14 @@ pub(crate) fn start_end(state: &mut GameState, fx: &mut Effects) {
     if !(2..=LAST_ROUND).contains(&state.round) || state.mission.scenario == Scenario::Manual {
         return;
     }
+    if state.mission.scenario == Scenario::Yavin {
+        return yavin::batteries(state, fx);
+    }
     let mut count = state.mission.cache_counts(state);
     for (i, p) in state.mission.satellites().iter().enumerate() {
         let pose = Pose::new(p.x, p.y, state.mission.heading(i));
         match state.mission.scenario {
-            Scenario::Manual => unreachable!(),
+            Scenario::Manual | Scenario::Yavin => unreachable!(),
             Scenario::Salvage | Scenario::AncientKnowledge => break,
             Scenario::ChanceEngagement => {
                 let target = objective_shape(pose);
@@ -955,14 +974,18 @@ pub(crate) fn update(state: &mut GameState, ops: &mut Vec<UndoOp>) {
 }
 
 pub(crate) fn end(state: &mut GameState, result: ResultOfGame, mut pre: Effects) -> Effects {
-    super::ability::equipment::restore(state, &mut pre);
-    state.mission.ended = Some(state.seq);
-    pre.ops.insert(0, UndoOp::GameEnded { seq: state.seq });
+    end_at(state, result, state.seq, &mut pre);
+    pre
+}
+
+fn end_at(state: &mut GameState, result: ResultOfGame, seq: u64, pre: &mut Effects) {
+    super::ability::equipment::restore(state, pre);
+    state.mission.ended = Some(seq);
+    pre.ops.insert(0, UndoOp::GameEnded { seq });
     pre.events.push(Event::GameEnded {
         winner: result.winner(),
         scores: PlayerId::ALL.map(|p| score(state, p).total()),
     });
-    pre
 }
 
 pub(crate) fn undo(state: &mut GameState, op: &UndoOp) -> Option<()> {

@@ -50,6 +50,7 @@ pub(super) fn show(
     let width = match section {
         Section::History => 680.,
         Section::Bot => 510.,
+        Section::Campaign => 760.,
         _ => 440.,
     };
     let response = game_menu::modal(Id::new(("start_mode", section as u8)), None).show(ctx, |ui| {
@@ -93,6 +94,7 @@ pub(super) fn show(
                         result
                     }
                     Section::Bot if !no_pack => st.solo.show(ui, pack, clipboard, pace, blocked),
+                    Section::Campaign if !no_pack => super::campaign::show(ui, st, blocked),
                     Section::History => history(ui, &st.history, observer, pack, blocked),
                     _ => None,
                 };

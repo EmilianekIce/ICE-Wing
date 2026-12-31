@@ -1000,6 +1000,8 @@ pub enum RollSpec {
     FriendlyOverlap { ship: ObjectId },
     /// Wspólne losowanie scenariusza podczas rozstawienia.
     Mission,
+    /// Campaign roll. The player chooses whether to spend Focus before rolling.
+    ProtonShot { ship: ObjectId, focus: bool },
 }
 
 /// Źródło modyfikacji kości w ataku (krok 12b.3, PLAN.md 12b R3): klik w żeton albo plakietkę
@@ -1074,6 +1076,12 @@ pub enum RollOutcome {
         draw: u32,
         /// Ręczny wybór lub następne losowanie pozostawia poprzedni wynik w historii.
         active: bool,
+    },
+    /// Keep the raw roll immutable, separate from mutable combat dice.
+    ProtonShot {
+        ship: ObjectId,
+        focus: bool,
+        faces: Vec<DieFace>,
     },
 }
 
@@ -1535,6 +1543,11 @@ impl GameState {
             if !outcome_ok(&r.outcome, self.next_id) {
                 return bad(format!("wynik rzutu {id}: zły wynik"));
             }
+            if matches!(r.outcome, RollOutcome::ProtonShot { .. })
+                && !crate::rules::mission::yavin::valid_shot(self, id, r)
+            {
+                return bad(format!("niespójny strzał w misji {id}"));
+            }
             if let RollOutcome::Mission {
                 scenario, active, ..
             } = r.outcome
@@ -1583,6 +1596,11 @@ impl GameState {
                 }
                 RollSpec::Index { n } => *n >= 1,
                 RollSpec::FirstPlayer => true,
+                RollSpec::ProtonShot { ship, focus } => {
+                    p.owner == PlayerId::Host
+                        && self.rolls.len() == 1
+                        && crate::rules::mission::yavin::check_shot(self, *ship, *focus).is_ok()
+                }
                 RollSpec::Mission => {
                     p.owner == PlayerId::Host
                         && self.phase == Phase::Setup
@@ -1803,6 +1821,11 @@ fn outcome_ok(outcome: &RollOutcome, next_id: ObjectId) -> bool {
             faces.len() <= usize::from(MAX_DICE) && faces.iter().all(|f| color.has_face(*f))
         }
         RollOutcome::Index { n, value } => *n != 0 && value < n,
+        RollOutcome::ProtonShot { ship, faces, .. } => {
+            ship_id_ok(*ship, next_id)
+                && faces.len() == crate::rules::mission::yavin::DICE
+                && faces.iter().all(|f| DieColor::Red.has_face(*f))
+        }
         RollOutcome::Mission { scenario, draw, .. } => {
             *draw > 0 && crate::rules::mission::XWA_MISSIONS.contains(scenario)
         }

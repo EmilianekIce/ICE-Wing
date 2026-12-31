@@ -1,5 +1,11 @@
 [
   {
+    "tag_name": "v0.8.14",
+    "name": "ICE-Wing v0.8.14",
+    "published_at": "2026-12-31",
+    "body": "## Browser update · Battle of Yavin\n\n[Open ICE-Wing](https://icewing.net/play/) and choose **Campaign**. In ICE-Wing’s first original solo mission, you have eight rounds to destroy the Death Star.\n\n- Pick one of five Imperial bot levels and select **Start mission**. Your four Rebel ships start in formation, ready for Planning.\n- Follow the blue arrows into the trench. From round 3, line up in the amber zone and choose **Attack → Proton shot**. Three hits or critical hits on four dice destroy the station. Spend a Focus before rolling to count focus results too.\n- Open **Yavin** during play to review the objective and your shots. Use **Campaign → Continue** to resume a mission or **History** to replay it.\n\nRefresh an open tab to get the update. Protocol 37, card data and save format 27 are unchanged. Campaign saves require version 0.8.14 or later."
+  },
+  {
     "tag_name": "v0.8.13",
     "name": "ICE-Wing v0.8.13",
     "published_at": "2026-12-31",
@@ -10,11 +16,5 @@
     "name": "ICE-Wing v0.8.12",
     "published_at": "2026-12-31",
     "body": "## Browser update · Card triggers and extra dice\n\n[Open ICE-Wing](https://icewing.net/play/). Both players should refresh the game before connecting. This release uses protocol 37 and save format 27. Replays with extra rolls need the new version.\n\n### Cards\n- Right-click a card to read it. Move the pointer away or right-click again to close the preview. On touchscreens, tap the card name.\n- Choose **+ Trigger** and select a card, or Ctrl-click the card. Up to three abilities can wait. Each activates at its first legal opportunity and leaves the queue, even if an earlier entry is still waiting. You choose targets and roll dice. Use **×** to cancel a waiting ability.\n\n### Combat\n- Forgot a card that adds dice? Click it during either player's modification window for your attack or defense roll. Pay the normal cost and select **Roll +1** or the number shown. Your previous results and reroll limits stay in place. Both players get another chance to modify the pool.\n- The bot decides whether to add dice before it sees the results.\n\n### On the table\n- In a solo game, use **Manual** to edit either squad once both are visible. The bot waits while you edit and confirms after you choose **Accept all**.\n- **Facing** turns the ship and base immediately during setup. Reinforce tokens show the protected half of the ship.\n- Leaving an obstacle completely avoids a second penalty from that obstacle. Ending the next move even partly on it applies its effects again."
-  },
-  {
-    "tag_name": "v0.8.11",
-    "name": "ICE-Wing v0.8.11",
-    "published_at": "2026-12-31",
-    "body": "## Browser update · Shared manual control and maneuver templates\n\n[Open ICE-Wing](https://icewing.net/play/). Both players should refresh the game before connecting. This release uses protocol 36. It keeps save format 27. Games with manual changes need the new version.\n\n### Correct a position together\n- In a two-player game, open **Manual** after both squads are visible. Select a ship from either squad and use the usual controls. For example, add a Focus in **Tokens**, adjust shields or charges, or choose a maneuver in **Fly**.\n- A maneuver goes on the list without revealing its destination. Both players can see a ship being dragged. Choose **Pass control** to let your opponent edit the same list.\n- **Next phase** keeps the list open. Apply costs, card effects and phase changes yourselves.\n- **Accept** shows the full list to both players. The game applies it and resumes normal play only after both choose **Accept all**. Use **Reverse** together before the next game action to undo the batch.\n\n### Set up and check a move\n- During **Setup**, drag a maneuver template or range ruler onto the mat. The pieces return to the sides when play starts. Use **Fly → Facing** for exact turns of 22.5°, 45° or 90° in either direction.\n- Align a sideways decloak like a barrel roll. After moving, use **Show template** to see the template used for the move, including a decloak.\n\n### Cards and clock\n- **Loose Stabilizer** now deals one damage after a non-straight maneuver and then repairs. **Kylo Ren** in the TIE Whisper can spend Force to turn a qualifying damage card faceup.\n- **Rotate** switches directly between front and rear on ships limited to those arcs.\n- Three short tones signal the end of the timer. Use **Settings → Audio** to adjust the interface volume."
   }
 ]

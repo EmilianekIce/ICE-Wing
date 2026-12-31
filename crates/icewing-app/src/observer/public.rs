@@ -376,6 +376,7 @@ pub fn cue(
     let pair = |kind, id, target, label: String| {
         Cue::new(kind, format!("{} → {}", name(id), name(target)), label).for_ship(id, Some(target))
     };
+    let campaign = after.mission.scenario == rules::mission::Scenario::Yavin;
     let score = || format!("{} – {}", after.players[0].score, after.players[1].score);
     let moved = |ship| match entry.action {
         Action::ExecuteManeuver {
@@ -407,6 +408,18 @@ pub fn cue(
     let mut rank = 0;
     for event in events {
         let (priority, note) = match *event {
+            Event::GameEnded { winner, .. } if campaign => (
+                100,
+                Cue::new(
+                    Kind::Score,
+                    "Battle of Yavin",
+                    if winner == Some(PlayerId::Host) {
+                        "Station destroyed"
+                    } else {
+                        "Station defended"
+                    },
+                ),
+            ),
             Event::GameEnded { .. } => (100, Cue::new(Kind::Score, "Final score", score())),
             Event::AttackFinished {
                 attacker,
@@ -530,6 +543,18 @@ pub fn cue(
                     format!("Rotate arc · {}", text::turret_name(to)),
                 ),
             ),
+            Event::DiceRolled { roll, .. }
+                if let Some(icewing_core::state::RollOutcome::ProtonShot {
+                    ship,
+                    focus,
+                    faces,
+                }) = after.roll_results.get(&roll).map(|r| &r.outcome) =>
+            {
+                (
+                    95,
+                    one(Kind::Roll, *ship, text::proton_result(faces, *focus)),
+                )
+            }
             Event::DiceRolled {
                 roll,
                 color,
@@ -672,8 +697,9 @@ pub fn cue(
             chosen = Some(note);
         }
     }
-    if before.players[0].score != after.players[0].score
-        || before.players[1].score != after.players[1].score
+    if !campaign
+        && (before.players[0].score != after.players[0].score
+            || before.players[1].score != after.players[1].score)
     {
         match &mut chosen {
             Some(cue) if cue.kind != Kind::Score => cue.detail.push_str(&format!(" · {}", score())),

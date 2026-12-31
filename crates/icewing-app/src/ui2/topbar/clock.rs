@@ -133,6 +133,16 @@ impl MatchClock {
 }
 
 pub(super) fn show(ui: &mut Ui, s: &Session) -> bool {
+    if s.state().mission.scenario == icewing_core::rules::mission::Scenario::Yavin {
+        // The mission has a round limit only. Retain the pause control for
+        // Solo and for sessions restored from a paused save.
+        if !s.can_pause_clock() {
+            return false;
+        }
+        let label = if s.clock_paused() { "Resume" } else { "Pause" };
+        use crate::ui2::widgets::{Kind, button};
+        return ui.add(button(Kind::Secondary, label).small()).clicked();
+    }
     MatchClock::from_session(s).show(ui, s.can_pause_clock())
 }
 

@@ -346,11 +346,13 @@ pub enum RuleError {
         ship: ObjectId,
     },
     TallonOverlap,
+    ProtonShot(mission::yavin::ShotError),
 }
 
 impl fmt::Display for RuleError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            RuleError::ProtonShot(reason) => reason.fmt(f),
             RuleError::ManualEdit => write!(f, "w partii zmiany rozlicza akcja lub efekt karty"),
             RuleError::RollResolved => write!(f, "nie można cofnąć ujawnionego rzutu"),
             RuleError::DialRequired => write!(f, "wykonaj manewr z odsłoniętej tarczy"),

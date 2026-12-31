@@ -2410,7 +2410,7 @@ fn sync_rolls(
     let mut turns = Vec::new();
     for r in table.rolls.iter_mut().filter(|r| r.fade.is_none()) {
         match state.roll_results.get(&r.roll).map(|x| &x.outcome) {
-            Some(RollOutcome::Dice { faces, .. })
+            Some(RollOutcome::Dice { faces, .. } | RollOutcome::ProtonShot { faces, .. })
                 if faces.len() == r.dice.len()
                     || (!faces.is_empty()
                         && faces.len() < r.dice.len()

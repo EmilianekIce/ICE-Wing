@@ -16,13 +16,20 @@ pub(super) enum Section {
     Public,
     Private,
     Bot,
+    Campaign,
     History,
     Settings,
     Tutorial,
     Resume,
 }
 
-const MODES: [Section; 3] = [Section::Public, Section::Private, Section::Bot];
+// Order matches the menu images supplied by web/build.py.
+const MODES: [Section; 4] = [
+    Section::Public,
+    Section::Private,
+    Section::Bot,
+    Section::Campaign,
+];
 
 impl Section {
     pub(super) fn title(self) -> &'static str {
@@ -30,6 +37,7 @@ impl Section {
             Self::Public => t::PLAY_PUBLIC,
             Self::Private => t::PLAY_PRIVATE,
             Self::Bot => t::PLAY_BOT,
+            Self::Campaign => "Campaign",
             Self::History => t::HISTORY,
             Self::Settings => t::SETTINGS,
             Self::Tutorial => t::TUTORIAL,
@@ -42,20 +50,27 @@ impl Section {
         match self {
             Self::Private => c.accent_hover,
             Self::Bot => c.force,
+            Self::Campaign => c.danger_hover,
             _ => c.shield,
         }
     }
 }
 
-pub(super) struct Artwork([Option<TextureHandle>; 3]);
+pub(super) struct Artwork([Option<TextureHandle>; MODES.len()]);
 
 impl Artwork {
+    pub(super) fn campaign(&self) -> Option<&TextureHandle> {
+        let index = MODES.iter().position(|m| *m == Section::Campaign)?;
+        self.0[index].as_ref()
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     fn load(ctx: &egui::Context) -> Self {
-        let images: [&[u8]; 3] = [
+        let images: [&[u8]; MODES.len()] = [
             include_bytes!("../../../assets/menu/public.jpg"),
             include_bytes!("../../../assets/menu/private.jpg"),
             include_bytes!("../../../assets/menu/bot.jpg"),
+            include_bytes!("../../../assets/menu/campaign.jpg"),
         ];
         Self(std::array::from_fn(|i| {
             let mut img = Image::from_buffer(
@@ -82,7 +97,7 @@ impl Artwork {
     // The browser has already fetched and decoded these images for /play/.
     // A slow or missing decoration must never block the menu controls.
     #[cfg(target_arch = "wasm32")]
-    fn refresh(&mut self, ctx: &egui::Context) {
+    fn refresh(&mut self, ctx: &egui::Context, campaign_only: bool) {
         let [w, h] = if crate::mobile::touch_ui()
             || ctx.content_rect().height() * ctx.pixels_per_point() <= 900.
         {
@@ -91,7 +106,7 @@ impl Artwork {
             [1200, 1520]
         };
         for (i, slot) in self.0.iter_mut().enumerate() {
-            if slot.is_some() {
+            if slot.is_some() || (campaign_only && MODES[i] != Section::Campaign) {
                 continue;
             }
             let Some(rgba) = crate::web::menu_image(i, w, h) else {
@@ -125,11 +140,12 @@ impl Card {
     }
 }
 
-fn cards(area: Rect, hot: [f32; 3]) -> [Card; 3] {
+fn cards(area: Rect, hot: [f32; MODES.len()]) -> [Card; MODES.len()] {
     let slant = (area.height() * 0.14).min(area.width() * 0.075);
     let gap = (area.width() * 0.013).clamp(5., 22.);
-    let total = area.width() - slant - 2. * gap;
-    let base = total / (3. + hot.iter().sum::<f32>() * 0.40);
+    let count = MODES.len() as f32;
+    let total = area.width() - slant - (count - 1.) * gap;
+    let base = total / (count + hot.iter().sum::<f32>() * 0.40);
     let mut x = area.left() + slant * 0.5;
     hot.map(|value| {
         let width = base * (1. + 0.40 * value);
@@ -190,13 +206,18 @@ fn paint_card(p: &Painter, card: Card, index: usize, texture: &Option<TextureHan
         points.to_vec(),
         Stroke::new(1. + hot, mix(color.gamma_multiply(0.40), color, hot)),
     ));
-    let hint = ["Find an opponent", "Invite a friend", "Choose a difficulty"][index];
+    let hint = [
+        "Find an opponent",
+        "Invite a friend",
+        "Choose a difficulty",
+        "Battle of Yavin",
+    ][index];
     let label = mode.title().to_uppercase();
-    if crate::mobile::touch_ui() {
+    if card.slant == 0. {
         let detail = r.height() >= 108.;
         let y = r.bottom() - if detail { 42. } else { 20. };
         let left = r.left() + 12.;
-        let font = th.font_strong((r.width() * 0.089).clamp(14., 22.).min(r.height() * 0.38));
+        let font = th.font_strong(((r.width() - 24.) / 9.).min(22.).min(r.height() * 0.38));
         p.text(
             pos2(left, y),
             Align2::LEFT_CENTER,
@@ -216,7 +237,7 @@ fn paint_card(p: &Painter, card: Card, index: usize, texture: &Option<TextureHan
         p.hline(r.x_range(), r.bottom() - 1.5, (3., color));
         return;
     }
-    let s = (r.width() / 330.).min(r.height() / 440.).clamp(0.48, 1.8);
+    let s = (r.width() / 330.).min(r.height() / 440.).min(1.8);
     let x = card.point(0.10, 0.78).x;
     let y = card.point(0., 0.815 - 0.022 * hot).y;
     let bar = pos2(x, y - 34. * s);
@@ -311,7 +332,9 @@ fn modes(ui: &mut Ui, area: Rect, art: &Artwork, active: bool) -> Option<Section
     );
     // Testujemy geometrię widoczną w chwili zdarzenia. Wspólny prostokąt
     // myszy zapobiega nakładaniu się stref kliknięć przy skośnych bokach.
-    let prev = ui.data(|d| d.get_temp::<[f32; 3]>(id)).unwrap_or_default();
+    let prev = ui
+        .data(|d| d.get_temp::<[f32; MODES.len()]>(id))
+        .unwrap_or_default();
     let visible = cards(area, prev);
     let pointer = response.hover_pos().filter(|_| active);
     let hovered = pointer.and_then(|pos| visible.iter().position(|c| c.contains(pos)));
@@ -319,7 +342,7 @@ fn modes(ui: &mut Ui, area: Rect, art: &Artwork, active: bool) -> Option<Section
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     let mut selected = None;
-    let mut hot = [0.; 3];
+    let mut hot = [0.; MODES.len()];
     for (i, card) in visible.iter().enumerate() {
         let key = ui.interact(card.rect, id.with(i), Sense::focusable_noninteractive());
         key.widget_info(|| {
@@ -352,21 +375,28 @@ fn modes(ui: &mut Ui, area: Rect, art: &Artwork, active: bool) -> Option<Section
     selected
 }
 
-// On touch the three hit targets stay still, including while a finger is down.
+// On touch the hit targets stay still, including while a finger is down.
 // Keep a row for each of the header, navigation and (when present) Continue.
-fn touch_rects(area: Rect, resume: bool) -> [Rect; 3] {
-    let rows = area.width() < 556. || area.height() > area.width() * 1.15;
+fn touch_rects(area: Rect, resume: bool) -> [Rect; MODES.len()] {
     let cards = Rect::from_min_max(
         area.min + vec2(0., 48.),
         area.max - vec2(0., if resume { 96. } else { 48. }),
     );
+    let columns = if cards.width() >= 640. && area.height() < 500.
+        || cards.width() >= 900. && area.height() < area.width()
+    {
+        MODES.len()
+    } else if cards.height() < 360. || cards.width() >= 500. {
+        2
+    } else {
+        1
+    };
+    let gap = vec2(8., 8.);
+    let cells = vec2(columns as f32, MODES.len().div_ceil(columns) as f32);
+    let stride = (cards.size() + gap) / cells;
     std::array::from_fn(|i| {
-        let mut size = cards.size();
-        let axis = usize::from(rows);
-        size[axis] = (size[axis] - 16.) / 3.;
-        let mut start = cards.min;
-        start[axis] += (size[axis] + 8.) * i as f32;
-        Rect::from_min_size(start, size)
+        let cell = vec2((i % columns) as f32, (i / columns) as f32);
+        Rect::from_min_size(cards.min + cell * stride, stride - gap)
     })
 }
 
@@ -464,9 +494,9 @@ pub(super) fn show(
     let th = theme::get();
     let screen = ctx.content_rect();
     let active = active && st.section.is_none();
-    if crate::mobile::touch_ui() && !active {
-        // Most first visits open a form directly from /play/. Don't decode
-        // or upload three desktop backgrounds until the menu is visible.
+    let hidden = crate::mobile::touch_ui() && !active;
+    if hidden && st.section != Some(Section::Campaign) {
+        // A direct visit from /play/ only needs the art in the visible form.
         return None;
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -476,9 +506,12 @@ pub(super) fn show(
         let art = st
             .artwork
             .get_or_insert_with(|| Artwork(Default::default()));
-        art.refresh(ctx);
+        art.refresh(ctx, hidden);
         art
     };
+    if hidden {
+        return None;
+    }
     let width = (screen.width() * 0.88).min(screen.height() * 1.64);
     let height = (screen.height() * 0.665).min(width * 0.63);
     let area = Rect::from_center_size(screen.center(), vec2(width, height));
@@ -492,7 +525,10 @@ pub(super) fn show(
             if !active {
                 ui.disable();
             }
-            if crate::mobile::touch_ui() {
+            if crate::mobile::touch_ui()
+                || screen.width() < 940.
+                || screen.width() <= screen.height()
+            {
                 choice = touch_home(ui, screen, art, st.history.latest(), blocked);
                 return;
             }
@@ -593,7 +629,7 @@ mod tests {
             for resume in [true, false] {
                 let cards = touch_rects(area, resume);
                 for (i, card) in cards.iter().enumerate() {
-                    assert!(card.height() >= 44. && card.width() > 160.);
+                    assert!(card.height() >= 44. && card.width() >= 148.);
                     assert!(card.top() > area.top() + 40.);
                     assert!(card.bottom() < area.bottom() - if resume { 88. } else { 40. });
                     assert!(cards[..i].iter().all(|other| !card.intersects(*other)));
@@ -604,7 +640,12 @@ mod tests {
     #[test]
     fn slanted_edges_match_painted_cards_even_mid_transition() {
         let area = Rect::from_min_size(Pos2::ZERO, vec2(1120., 476.));
-        for hot in [[0.; 3], [1., 0., 0.], [0.2, 0.8, 0.], [0., 0., 1.]] {
+        for hot in [
+            [0.; 4],
+            [1., 0., 0., 0.],
+            [0.2, 0.8, 0., 0.],
+            [0., 0., 0., 1.],
+        ] {
             let cards = cards(area, hot);
             for (i, card) in cards.iter().enumerate() {
                 for x in [0.002, 0.5, 0.998] {

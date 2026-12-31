@@ -24,6 +24,7 @@ mod catalog;
 mod pace;
 pub(crate) mod random;
 mod tournaments;
+mod yavin;
 
 pub use pace::Prompt;
 
@@ -75,6 +76,7 @@ pub struct Config {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Source {
     Patrol(Squadron),
+    Yavin,
     // The chosen squad, never an instruction to draw again. Once exchanged,
     // both complete squads are part of the shared save.
     Imported {
@@ -84,6 +86,13 @@ enum Source {
 }
 
 impl Config {
+    pub fn yavin(level: Level) -> Self {
+        Self {
+            level,
+            source: Source::Yavin,
+        }
+    }
+
     pub fn imported(level: Level, list: &SquadList, resolved: &Resolved) -> Self {
         Self {
             level,
@@ -99,7 +108,12 @@ impl Config {
     }
 
     pub fn name(&self) -> String {
-        format!("AI · {:?}", self.level)
+        let opponent = if self.source == Source::Yavin {
+            "Empire"
+        } else {
+            "AI"
+        };
+        format!("{opponent} · {:?}", self.level)
     }
 
     // Keep solo saves in Continue without changing the replay or wire formats.
@@ -109,6 +123,7 @@ impl Config {
         // can enter the filename. Never persist URLs, list names or indices.
         let squad = match &self.source {
             Source::Patrol(p) => format!("{p:?}"),
+            Source::Yavin => "yavin".into(),
             Source::Imported { obstacles, .. } if valid_selection(obstacles) => {
                 format!("custom_{}", obstacles.join("_"))
             }
@@ -133,6 +148,7 @@ impl Config {
         let source = match parts.next()? {
             "empire" => Source::Patrol(Squadron::Empire),
             "rebels" => Source::Patrol(Squadron::Rebels),
+            "yavin" => Source::Yavin,
             tag if tag == "custom" || tag.starts_with("custom_") => {
                 let obstacles: Vec<String> = tag.split('_').skip(1).map(String::from).collect();
                 if !obstacles.is_empty() && !valid_selection(&obstacles) {
@@ -180,13 +196,27 @@ pub(super) fn start(
 ) -> Result<(Session, PathBuf), String> {
     let data = pack.data().ok_or("AI play requires the card pack.")?;
     let (cfg, path) = host_config(settings, load, pack, Some(&config))?;
-    let (host, mut guest) = Session::local_pair(
+    let (mut host, mut guest) = Session::local_pair(
         cfg,
         &config.name(),
         Some(path.with_extension("ai.icesecret")),
     )
     .map_err(|e| e.to_string())?;
     let (selection, obstacles) = match config.source {
+        Source::Yavin => {
+            if host.state().phase == Phase::Setup {
+                yavin::setup(&mut host, &mut guest, data)
+                    .map_err(|e| format!("Battle of Yavin · {e}"))?;
+                // Setup consumed the local Connected and Synced events. Record
+                // both names before the caller rebuilds the journal from the log.
+                let name = config.name();
+                game.names.set(PlayerId::Host, &settings.name);
+                game.names.set(PlayerId::Guest, &name);
+                game.peer_name = Some(name);
+                crate::observer::record_names(&path, host.state(), &game.names);
+            }
+            (None, vec![])
+        }
         Source::Patrol(p) => {
             let (list, resolved) = icewing_data::squad::import(p.xws(), data, None)
                 .map_err(|e| format!("{} · {e}", p.label()))?;
@@ -727,6 +757,11 @@ mod tests {
         let game = GameId([23; 16]);
         assert_eq!(Config::from_path(&profile.host_save(game)), None);
         for level in LEVELS {
+            let campaign = Config::yavin(level);
+            assert_eq!(
+                Config::from_path(&campaign.save_path(&profile, game)),
+                Some(campaign)
+            );
             for squad in [Squadron::Empire, Squadron::Rebels] {
                 let config = Config {
                     level,

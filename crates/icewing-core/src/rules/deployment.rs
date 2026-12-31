@@ -10,9 +10,12 @@ use crate::{Action, GameState, PlayerId};
 /// W partii z misją i przeszkodami obowiązują strefy startowe.
 /// Na pustej macie oraz w trybie Manual można przygotować dowolne ćwiczenie.
 pub fn active(state: &GameState) -> bool {
-    state.phase == Phase::Setup
-        && state.mission.scenario != Scenario::Manual
-        && !state.obstacles.tokens.is_empty()
+    state.phase == Phase::Setup && standard_zones(state)
+}
+
+fn standard_zones(state: &GameState) -> bool {
+    state.mission.scenario == Scenario::Yavin
+        || (state.mission.scenario != Scenario::Manual && !state.obstacles.tokens.is_empty())
 }
 
 pub fn placed(state: &GameState, id: ObjectId) -> bool {
@@ -499,8 +502,7 @@ pub(crate) fn valid(state: &GameState) -> bool {
     // Po zakończeniu Setup polegamy na składzie misji. Zniszczone statki
     // znikają ze stołu, ale nadal liczą się do rozstawionej eskadry.
     if state.phase != Phase::Setup
-        && state.mission.scenario != Scenario::Manual
-        && !state.obstacles.tokens.is_empty()
+        && standard_zones(state)
         && (!both_squads(state)
             || ids.len() + state.reserve.initial.len() != state.mission.roster_size())
     {
@@ -510,8 +512,7 @@ pub(crate) fn valid(state: &GameState) -> bool {
         return true;
     }
     if !state.obstacles.ready()
-        || state.obstacles.tokens.is_empty()
-        || state.mission.scenario == Scenario::Manual
+        || !standard_zones(state)
         || !both_squads(state)
         || ids.len() > 2 * crate::squad::MAX_SQUAD_SHIPS
     {

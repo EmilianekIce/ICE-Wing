@@ -703,6 +703,9 @@ pub(super) fn validate_live(
             spec: RollSpec::Mission,
             ..
         } if !legacy_setup && !state.squads_ready() => Err(RuleError::SquadsRequired),
+        Action::SetScenario {
+            scenario: Scenario::Yavin,
+        } if state.obstacles.tokens.is_empty() && state.first_player.is_none() => Ok(()),
         Action::SetScenario { .. }
         | Action::RollCommit {
             spec: RollSpec::Mission,
@@ -746,7 +749,7 @@ pub(super) fn validate_live(
             if state.mission.scenario == Scenario::Manual {
                 return Err(RuleError::ChooseMission);
             }
-            if state.obstacles.tokens.len() != TOTAL {
+            if state.mission.scenario != Scenario::Yavin && state.obstacles.tokens.len() != TOTAL {
                 return Err(RuleError::ObstacleSelection);
             }
             if deploy && !state.mission.ready() {
@@ -766,9 +769,16 @@ pub(super) fn validate(
     actor: PlayerId,
     action: &Action,
 ) -> Result<(), RuleError> {
+    use super::mission::Scenario;
     use crate::action::ShipAction;
     use crate::state::Token as ShipToken;
     match action {
+        Action::SetScenario {
+            scenario: Scenario::Yavin,
+        } if !state.obstacles.tokens.is_empty() => Err(RuleError::ObstacleSelection),
+        Action::SelectObstacles { .. } if state.mission.scenario == Scenario::Yavin => {
+            Err(RuleError::ObstacleSelection)
+        }
         Action::SelectObstacles { xws } => {
             if state.phase != Phase::Setup {
                 return Err(RuleError::WrongPhase);

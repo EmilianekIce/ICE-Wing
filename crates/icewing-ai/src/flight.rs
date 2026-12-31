@@ -576,6 +576,16 @@ impl<'a> Board<'a> {
 
     fn mission(&self, id: ObjectId, ship: &Ship, p: &mut Path) {
         let m = &self.state.mission;
+        if m.scenario == Scenario::Yavin {
+            // Guard the approach to the port. Keep the rest of the planner
+            // responsible for blocking, firing arcs and collisions.
+            if ship.owner == PlayerId::Guest {
+                let dy = p.pose.y_mm() - mission::yavin::MIN_Y as f64 / 1000.;
+                let distance = libm::hypot(p.pose.x_mm(), dy);
+                p.score += 0.8 * (1. - distance / 350.).max(0.);
+            }
+            return;
+        }
         if m.towing(id).is_some() || m.knows(id) {
             return;
         }

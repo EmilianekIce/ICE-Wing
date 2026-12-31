@@ -36,7 +36,7 @@ use icewing_core::action::{Action, ActionError, Event};
 use icewing_core::fair::{Secrets, contribute};
 use icewing_core::geometry::{Maneuver, ObjectId};
 use icewing_core::log::{LogEntry, ReplayError, apply_entry, execute};
-use icewing_core::rules::{RuleError, validate_live};
+use icewing_core::rules::{RuleError, mission::Scenario, validate_live};
 use icewing_core::save::{SAVE_FORMAT, SaveFile};
 use icewing_core::signal::Signal;
 use icewing_core::squad::Squad;
@@ -51,6 +51,28 @@ mod local;
 mod manual;
 mod squads;
 pub use manual::{ManualCommand, ManualDraft, ManualMessage};
+
+// Keep the campaign-only enum extensions off protocol 37, including an
+// attempted online resume of a renamed Solo save.
+fn campaign_action(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::SetScenario {
+            scenario: Scenario::Yavin
+        } | Action::RollCommit {
+            spec: RollSpec::ProtonShot { .. },
+            ..
+        }
+    )
+}
+
+fn campaign_save(save: &SaveFile) -> bool {
+    save.snapshot.mission.scenario == Scenario::Yavin
+        || save
+            .log_since_snapshot
+            .iter()
+            .any(|e| campaign_action(&e.action))
+}
 
 use crate::frame::{Frame, Hello, PROTO_VERSION};
 use crate::{
@@ -509,6 +531,9 @@ impl Session {
         me: PlayerId,
         local: Option<local::Transport>,
     ) -> Result<Session, SessionError> {
+        if local.is_none() && config.load.as_ref().is_some_and(campaign_save) {
+            return Err(SessionError("Open this solo game from Campaign.".into()));
+        }
         let squad_nonce = config.load.as_ref().and_then(|save| save.squad_nonce);
         let legacy_setup_until = config
             .load
@@ -893,6 +918,9 @@ impl Session {
         actor: PlayerId,
         action: &Action,
     ) -> Result<(), ActionError> {
+        if matches!(self.net, local::Transport::Online(_)) && campaign_action(action) {
+            return Err(RuleError::ChooseMission.into());
+        }
         if self.is_live_game() {
             validate_live(state, actor, action)?;
             if let Some(check) = &self.squad_verifier {
@@ -1731,6 +1759,9 @@ impl Session {
         let checked = SaveFile::from_bytes(bytes)
             .map_err(|e| e.to_string())
             .and_then(|save| {
+                if matches!(self.net, local::Transport::Online(_)) && campaign_save(&save) {
+                    return Err("Campaign saves are local only.".into());
+                }
                 let state = if self.is_live_game() {
                     if let Some(check) = &self.squad_verifier {
                         check.history(&save.log_since_snapshot)?;
@@ -1856,6 +1887,16 @@ impl Session {
     // --- Wspólne --------------------------------------------------------------------------
 
     fn submit(&mut self, action: Action) {
+        if self.me == PlayerId::Guest
+            && matches!(self.net, local::Transport::Online(_))
+            && campaign_action(&action)
+        {
+            self.emit(SessionEvent::Rejected {
+                action,
+                error: RuleError::HostOnly.into(),
+            });
+            return;
+        }
         match self.me {
             PlayerId::Host => match self.sequence(PlayerId::Host, action.clone()) {
                 Ok((entry, events)) => self.host_commit(entry, events, None),

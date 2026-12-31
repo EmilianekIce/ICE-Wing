@@ -75,6 +75,10 @@ pub(crate) fn closes_with_rules(state: &GameState, action: &Action, legacy: bool
         | Action::Jettison { .. }
         | Action::SkipAction { .. }
         | Action::Pass { .. }
+        | Action::RollCommit {
+            spec: crate::state::RollSpec::ProtonShot { .. },
+            ..
+        }
         | Action::NextPhase
         | Action::SetPhase { .. } => true,
         // Zdolność "Action:" to akcja statku.

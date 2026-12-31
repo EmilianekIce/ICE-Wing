@@ -225,7 +225,17 @@ impl Wing {
         let w = self.width();
         let ctx = self.p.ctx();
         let key = Id::new(("broadcast_score", player));
-        let score = frame.state.player(player).score;
+        let (label, score) = if frame.state.mission.scenario == rules::mission::Scenario::Yavin {
+            let ships = frame
+                .state
+                .ships
+                .values()
+                .filter(|s| s.owner == player && !rules::destroyed(s))
+                .count();
+            ("SHIPS", ships as u16)
+        } else {
+            ("SCORE", frame.state.player(player).score)
+        };
         let pulse = anim::flash(ctx, key, i64::from(score)).strength;
         let level = anim::open(ctx, key.with("active"), active.is_some());
         let c = self.tone;
@@ -259,7 +269,7 @@ impl Wing {
                 Stroke::new(self.scale * 2., c.gamma_multiply(opacity)),
             );
         }
-        self.center(self.area(w - 92., 12., 86., 20.), "SCORE", 13., c);
+        self.center(self.area(w - 92., 12., 86., 20.), label, 13., c);
         self.center(
             self.area(w - 104., 29., 100., 77.),
             &score.to_string(),

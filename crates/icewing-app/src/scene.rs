@@ -53,6 +53,7 @@ use crate::game::{Game, GameSet};
 use crate::media::{MediaLoads, add_mipmaps};
 use crate::pack::{MatEntry, Pack};
 
+mod trench;
 #[cfg(target_arch = "wasm32")]
 mod web_mat;
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -279,7 +280,7 @@ impl Plugin for ScenePlugin {
             )
             .add_systems(
                 Update,
-                (select_mat, finish_mat, share_mat)
+                (select_mat, finish_mat, share_mat, trench::sync)
                     .chain()
                     .after(resolve_gfx)
                     .after(GameSet),
@@ -734,11 +735,14 @@ fn select_mat(
     mut loads: ResMut<MediaLoads>,
 ) {
     let Some(mut assets) = assets else { return };
-    let choice = game
-        .session
-        .as_ref()
-        .and_then(|s| s.remote_mat())
-        .unwrap_or(&settings.mat);
+    let choice = if trench::active(&game) {
+        "standard-15-death-star-surface"
+    } else {
+        game.session
+            .as_ref()
+            .and_then(|s| s.remote_mat())
+            .unwrap_or(&settings.mat)
+    };
     if assets.mat_shown.is_some() && last_choice.as_str() == choice && !gfx.is_changed() {
         return;
     }

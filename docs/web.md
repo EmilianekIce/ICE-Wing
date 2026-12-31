@@ -17,6 +17,7 @@ You can change graphics and touch controls during loading. The game starts the r
 - **Play Public** opens [matchmaking](#public-matchmaking).
 - **Play Private** lets you **Host a game** or **Join a game** by invitation.
 - [**Play with a bot**](solo.md) lets you choose the opponent's squad and difficulty. Click **Start game** to open the table.
+- [**Campaign**](campaign.md) opens the **Battle of Yavin** briefing. Choose the Imperial bot's difficulty and select **Start mission** to command the Rebels. Both squads start in formation. Return to **Campaign** and select **Continue** to resume your latest unfinished mission on this device.
 
 Choose **History** in the header to replay a local match as host or guest. **Continue** at the bottom of the main menu resumes your latest unfinished game as host or against a bot. For older games use **History → Continue**. Guests rejoin with the host's current invitation.
 
@@ -190,7 +191,7 @@ For the in-game keyboard, run `python web/test_keyboard.py --site dist/mobile-we
 ```sh
 cargo clippy --locked -p icewing-app --target wasm32-unknown-unknown --features webgpu --profile web -- -D warnings
 cargo clippy --locked -p icewing-app --target wasm32-unknown-unknown --features webgl2 --profile web -- -D warnings
-python -m pip install playwright
+python -m pip install playwright Pillow
 python -m playwright install chromium
 python web/test_graphics.py --site dist/web
 python web/test_menu.py
@@ -198,9 +199,13 @@ python web/test_observer.py
 python web/test_landing.py --site dist/web
 python web/test_preload_hulls.py --site dist/web --renderer webgl2
 python web/test_preload_hulls.py --site dist/web --renderer webgpu
+python web/test_campaign.py --site dist/web --renderer webgl2
+python web/test_campaign.py --site dist/web --renderer webgpu
 python web/smoke.py --site dist/web --renderer webgpu
 python web/smoke.py --site dist/web --renderer webgl2
 ```
+
+The Campaign checks launch a mission from a fresh touch profile and change the difficulty in a desktop profile. They check all eight pilots, the initial Undo boundary, bot progress and the saved game after resuming from the launcher and from the briefing.
 
 To compare launch times, install Pillow and use the same network limit, renderer and time in the launcher for both builds. Each run opens a fresh browser profile. The test records the request, compilation, instantiation, Enter key and first canvas draw submission after the launcher disappears. It reports medians from DOM readiness and from Enter. Use `--delay 0` for an immediate launch and omit `--mbps` for an unthrottled loopback connection. The optional rate limit also adds 30 ms of simulated latency. Run each measurement separately with other tests stopped.
 

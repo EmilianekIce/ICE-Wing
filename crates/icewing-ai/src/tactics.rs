@@ -40,8 +40,25 @@ fn priority(
         return 10.0 - f64::from(dice.range)
             + f64::from(matches!(dice.weapon, Weapon::Primary { .. })) * 4.0;
     }
+    // Concentrate fire on a runner that can still threaten the port.
+    // Only public positions, round status and tokens enter this estimate.
+    let threat = if state.mission.scenario == mission::Scenario::Yavin
+        && s.owner == PlayerId::Host
+        && !s.engaged
+        && mission::yavin::in_trench(s.pose)
+        && s.pose.y >= 0
+        && s.pose.y <= mission::yavin::MAX_Y
+    {
+        if s.token_count(Token::Focus) > 0 {
+            1.8
+        } else {
+            1.35
+        }
+    } else {
+        1.
+    };
     if level == Level::Master && state.phase == Phase::Engagement {
-        return volley::priority(state, ship, target, dice, weapon);
+        return threat * volley::priority(state, ship, target, dice, weapon);
     }
     let odds = odds::forecast(state, ship, target, dice, weapon.on_hit);
     let mut score = odds.damage
@@ -89,7 +106,7 @@ fn priority(
             score += 0.55 * support.min(1.0) * finish * (1.0 - odds.kill);
         }
     }
-    score
+    threat * score
 }
 
 fn follow_up(state: &GameState, shooter: ObjectId, target: ObjectId) -> f64 {

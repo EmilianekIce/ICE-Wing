@@ -180,7 +180,7 @@ impl Mission {
                     && c.knowledge.is_empty()
                     && c.forget.is_none()
             }
-            Scenario::Manual => false,
+            Scenario::Manual | Scenario::Yavin => false,
         }
     }
 

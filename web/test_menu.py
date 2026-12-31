@@ -80,7 +80,7 @@ def check(browser, url):
     width = idle.bounding_box()["width"]
     idle.hover()
     page.wait_for_function("w => document.querySelector('#play').offsetWidth > w * 1.15", arg=width)
-    for section in ("public", "private", "bot", "tutorial", "history", "settings"):
+    for section in ("public", "private", "bot", "campaign", "tutorial", "history", "settings"):
         if section == "settings":
             page.locator("#graphics").click()
         button = page.locator(f'button[data-section="{section}"]')
@@ -142,6 +142,13 @@ def check(browser, url):
     expect(page.locator("#launch")).to_be_hidden()
     assert page.evaluate("icewingLaunchSection()") == ""
     page.set_viewport_size({"width": 320, "height": 640})
+    page.reload()
+    campaign = page.get_by_role("button", name="Campaign Battle of Yavin")
+    expect(campaign).to_be_in_viewport(ratio=1)
+    page.wait_for_function("() => icewingMenuImage(3, 1, 1)?.length === 4")
+    campaign.press("Enter")
+    expect(page.locator("#launch")).to_be_hidden()
+    assert page.evaluate("icewingLaunchSection()") == "campaign"
     page.reload()
     tutorial = page.get_by_role("button", name="Tutorial")
     expect(tutorial).to_be_in_viewport(ratio=1)

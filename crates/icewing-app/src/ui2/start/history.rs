@@ -4,7 +4,11 @@
 use std::{collections::BTreeSet, path::PathBuf, time::Duration, vec::IntoIter};
 
 use bevy::platform::time::Instant;
-use icewing_core::{GameId, GameState, LogEntry, PlayerId, SaveFile, log::replay_saved_entry};
+use icewing_core::{
+    GameId, GameState, LogEntry, PlayerId, SaveFile,
+    log::replay_saved_entry,
+    rules::mission::{self, Scenario},
+};
 
 use crate::{
     game::solo::Config,
@@ -21,17 +25,34 @@ pub(super) struct SaveRow {
     pub(super) line: String,
     pub(super) age: String,
     pub(super) resumable: bool,
+    pub(super) yavin_round: Option<u16>,
 }
 
 impl SaveRow {
     fn new(entry: SaveEntry, state: &GameState) -> Self {
-        let factions =
-            PlayerId::ALL.map(|p| state.player(p).squad.as_ref().map(|q| q.faction.as_str()));
-        let mut line = t::save_line(state.round, state.phase, factions);
-        if state.mission.finished() {
-            let [a, b] = PlayerId::ALL.map(|p| state.player(p).score);
-            line = format!("Final · {a}–{b} · {line}");
-        }
+        let yavin_round = (state.mission.scenario == Scenario::Yavin).then_some(state.round);
+        let mut line = if let Some(round) = yavin_round {
+            let result = if state.mission.finished() {
+                match mission::result(state).and_then(|r| r.winner()) {
+                    Some(PlayerId::Host) => "Rebel victory · ",
+                    Some(PlayerId::Guest) => "Imperial victory · ",
+                    None => "Final · ",
+                }
+            } else {
+                ""
+            };
+            format!("Battle of Yavin · {result}Round {round}")
+        } else {
+            let factions =
+                PlayerId::ALL.map(|p| state.player(p).squad.as_ref().map(|q| q.faction.as_str()));
+            let line = t::save_line(state.round, state.phase, factions);
+            if state.mission.finished() {
+                let [a, b] = PlayerId::ALL.map(|p| state.player(p).score);
+                format!("Final · {a}–{b} · {line}")
+            } else {
+                line
+            }
+        };
         if entry.role == PlayerId::Guest {
             line = format!("{} · {line}", t::GUEST);
         } else if let Some(config) = Config::from_path(&entry.path) {
@@ -47,6 +68,7 @@ impl SaveRow {
             age,
             // End zamyka każdą rundę. Dopiero potwierdzenie wyniku kończy partię.
             resumable: entry.role == PlayerId::Host && !state.mission.finished(),
+            yavin_round,
         }
     }
 }

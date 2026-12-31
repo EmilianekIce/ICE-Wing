@@ -180,6 +180,13 @@ fn undo(st: &GameState, actor: PlayerId) -> Result<(), RuleError> {
     }
     for op in &entry.ops {
         match op {
+            // Campaign starts in Planning with both formations already in place.
+            UndoOp::Phase {
+                from: (Phase::Setup, _),
+                ..
+            } if st.mission.scenario == super::mission::Scenario::Yavin => {
+                return Err(RuleError::DeployTurn);
+            }
             UndoOp::Dial { .. } if st.phase != Phase::Planning || st.first_player.is_some() => {
                 return Err(RuleError::FirstPlayerDecided);
             }
@@ -314,6 +321,7 @@ fn roll_source(st: &GameState, actor: PlayerId, spec: &RollSpec) -> Result<(), R
         | RollSpec::Defense { .. }
         | RollSpec::ModReroll { .. }
         | RollSpec::Mission
+        | RollSpec::ProtonShot { .. }
         | RollSpec::FirstPlayer
         | RollSpec::Ability { .. }
         | RollSpec::FriendlyOverlap { .. } => true,

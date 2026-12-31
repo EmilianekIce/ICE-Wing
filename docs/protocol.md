@@ -2,6 +2,10 @@
 
 Obie strony używają protokołu 37 i formatu zapisu 27. Program otwiera też zapis 26 z protokołów 29 i 30 oraz zapis 25 z protokołu 28. Wersja 27 wymaga zapisu 24. Wersja 26 wymaga zapisu 23. Wersja 25 wymaga zapisu 22. Wersja 24 wymaga zapisu 21. Wersja 23 wymaga zapisu 20. Wersja 22 wymaga zapisu 19. Wersja 21 wymaga zapisu 18. Wersja 20 z przeszkodami używała zapisu 17, a wersja 19 z misjami zapisu 16. Do odtworzenia starszej partii zachowaj odpowiadający jej program.
 
+## Lokalna kampania Battle of Yavin
+
+Kampania korzysta z pary lokalnych sesji. Do końca odpowiednich wyliczeń dopisano `Scenario::Yavin`, `RollSpec::ProtonShot`, `RollOutcome::ProtonShot` i błąd reguł. Odczyt zapisu tej misji wymaga wersji z kampanią. Zapis 27, bez zmian pól. Sieciowe sesje graczy odrzucają wybór tego scenariusza, jego specjalny rzut i wczytanie takiej partii. Pula pięciu losowanych scenariuszy XWA i protokół 37 pozostają bez zmian. Do oglądania powtórki kampanii użyj klienta z obsługą Yavin.
+
 ## Dorzut kości z karty w protokole 37
 
 W trakcie modyfikacji bieżącej puli jej właściciel może użyć pominiętej zdolności z okna przed rzutem, jeśli zwiększa ona liczbę kości tej puli. Gracz wskazuje kartę. Zwykłe `UseCardAbility` sprawdza właściciela, warunki, koszt i limit. Do `AttackStep` dopisano `ExtraAttack(n)` i `ExtraDefense(n)`. Używają dotychczasowych trzech akcji rzutu z `RollSpec::Attack` albo `RollSpec::Defense` dla samych nowych kości. Silnik odrzuca złą liczbę kości i rzut drugiego gracza.

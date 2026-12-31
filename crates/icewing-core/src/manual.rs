@@ -690,7 +690,10 @@ fn advance(st: &mut GameState) -> Result<(), Problem> {
     {
         return Err(Problem::Waiting);
     }
-    if st.mission.finished() || (st.phase == Phase::End && st.round >= mission::LAST_ROUND) {
+    if st.mission.finished()
+        || (st.phase == Phase::End && st.round >= mission::LAST_ROUND)
+        || (st.mission.scenario == mission::Scenario::Yavin && mission::result(st).is_some())
+    {
         return Err(Problem::Phase);
     }
     let from = st.phase;

@@ -292,6 +292,10 @@ impl AnimRequest {
     }
 }
 
+/// Ship and remote IDs start at 1. This ID belongs only to the visual
+/// effects queue and never enters combat or the game state.
+pub(crate) const EXHAUST_PORT: ObjectId = 0;
+
 /// Dopiero potwierdzone zakończenie ataku wyzwala lokalną salwę na stole.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Shot {
@@ -395,6 +399,24 @@ impl ShieldLoss {
 
 impl Shot {
     pub const PENETRATION: f32 = 0.06;
+
+    pub(crate) fn proton(
+        attacker: ObjectId,
+        focus: bool,
+        faces: &[icewing_core::state::DieFace],
+    ) -> Self {
+        use icewing_core::rules::mission::yavin;
+        let hit = yavin::hits(faces, focus) >= yavin::REQUIRED_HITS;
+        Self {
+            weapon: "protontorpedoes".into(),
+            turret: false,
+            attacker,
+            defender: EXHAUST_PORT,
+            hit,
+            shield: Impact::None,
+            hull: if hit { Impact::Crit } else { Impact::None },
+        }
+    }
 
     pub(crate) fn resolved(
         attacker: ObjectId,
@@ -1676,6 +1698,23 @@ pub fn poll_sessions(
                         Event::PhaseChanged {
                             phase: icewing_core::state::Phase::Planning,
                             round,
+                        } if state.mission.scenario
+                            == icewing_core::rules::mission::Scenario::Yavin =>
+                        {
+                            use icewing_core::rules::mission::yavin;
+                            let text = match *round {
+                                yavin::FIRST_SHOT => "The exhaust port is open.",
+                                yavin::LAST_ROUND => "Final round before the Death Star fires.",
+                                _ => continue,
+                            };
+                            g.toasts.push(Toast {
+                                text: text.into(),
+                                left: TOAST_SECONDS,
+                            });
+                        }
+                        Event::PhaseChanged {
+                            phase: icewing_core::state::Phase::Planning,
+                            round,
                         } if *round > 1 => {
                             let previous = *round - 1;
                             let scores = PlayerId::ALL.map(|p| {
@@ -1738,6 +1777,20 @@ pub fn poll_sessions(
                             if let Some(tray) = g.rolling_to.take() {
                                 g.roll_routes.insert(*roll, tray);
                             }
+                        }
+                        Event::DiceRolled { roll, .. }
+                            if let Some(icewing_core::state::RollOutcome::ProtonShot {
+                                ship,
+                                focus,
+                                faces,
+                            }) = state.roll_results.get(roll).map(|r| &r.outcome) =>
+                        {
+                            g.shots.push(Shot::proton(*ship, *focus, faces));
+                            g.dice_events.push(e.clone());
+                            g.toasts.push(Toast {
+                                text: text::proton_result(faces, *focus),
+                                left: TOAST_SECONDS,
+                            });
                         }
                         Event::DiceRolled { .. }
                         | Event::DiceAdded { .. }

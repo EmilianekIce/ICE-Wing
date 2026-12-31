@@ -12,7 +12,7 @@ use icewing_core::signal::CardSlot;
 use icewing_core::squad::{Difficulty, ShipCard};
 use icewing_core::state::{
     ActionKind, Counter, DamageCard, Dial, DieColor, DieFace, GameState, ModSource, Phase,
-    PlayerId, RollSpec, Token, UndoEntry, UndoOp,
+    PlayerId, RollOutcome, RollSpec, Token, UndoEntry, UndoOp,
 };
 use icewing_net::LinkState;
 
@@ -1043,6 +1043,13 @@ pub fn roll_spec(s: &RollSpec) -> String {
         RollSpec::Index { n } => format!("a random index of {n}"),
         RollSpec::FirstPlayer => "for the first player".into(),
         RollSpec::Mission => "for a random mission".into(),
+        RollSpec::ProtonShot { focus, .. } => {
+            if *focus {
+                "a proton shot with Focus".into()
+            } else {
+                "a proton shot".into()
+            }
+        }
         RollSpec::Damage { hits, crits, .. } => format!("damage: {hits} hit, {crits} crit"),
         RollSpec::ExposeDamage { .. } => "to expose a damage card".into(),
         RollSpec::FriendlyOverlap { .. } => "1 attack die for friendly overlap".into(),
@@ -1299,6 +1306,11 @@ pub fn describe(
                 "Round {round} · {} scores {points} objective points",
                 names.get(*p)
             )),
+            Event::GameEnded { winner, .. }
+                if state.mission.scenario == icewing_core::rules::mission::Scenario::Yavin =>
+            {
+                Some(format!("Battle of Yavin · {}", names.result(*winner)))
+            }
             Event::GameEnded { winner, scores } => Some(format!(
                 "{} · {} {} – {} {}",
                 names.result(*winner),
@@ -1563,6 +1575,20 @@ pub fn describe(
                 roll_spec(spec)
             )),
             Event::RollContributed { .. } => None,
+            Event::DiceRolled { roll, .. }
+                if let Some(RollOutcome::ProtonShot {
+                    ship,
+                    focus,
+                    faces: dice,
+                }) = state.roll_results.get(roll).map(|r| &r.outcome) =>
+            {
+                Some(format!(
+                    "{} · {} · {}",
+                    ship_label(state, *ship),
+                    proton_result(dice, *focus),
+                    faces(dice)
+                ))
+            }
             Event::DiceRolled {
                 owner,
                 color: c,
@@ -2416,6 +2442,23 @@ pub fn mission_draw_title(draw: u32) -> &'static str {
     }
 }
 
+pub const YAVIN_RULES: &str = "Fly up the central trench. From round 2, batteries give each Rebel outside the trench on the Imperial half 1 stress at round end.\n\
+In rounds 3–8, center a ship in the amber zone facing up the trench, within 45° of its axis. In Engagement, use Attack → Proton shot instead of a normal attack.\n\
+Roll 4 red dice. Score 3 hits or crits to destroy the station. Spend a Focus before rolling to count focus results too.\n\
+If the Rebels are wiped out or the station survives round 8, the Empire wins.";
+
+pub fn proton_result(dice: &[DieFace], focus: bool) -> String {
+    use icewing_core::rules::mission::yavin;
+    let hits = yavin::hits(dice, focus);
+    let label = if hits >= yavin::REQUIRED_HITS {
+        "Direct hit"
+    } else {
+        "Shot missed"
+    };
+    let cost = if focus { " · Focus spent" } else { "" };
+    format!("{label} · {hits}/4{cost}")
+}
+
 pub fn scenario_name(scenario: icewing_core::rules::mission::Scenario) -> &'static str {
     use icewing_core::rules::mission::Scenario;
     match scenario {
@@ -2425,6 +2468,7 @@ pub fn scenario_name(scenario: icewing_core::rules::mission::Scenario) -> &'stat
         Scenario::Scramble => "Scramble the Transmissions",
         Scenario::AncientKnowledge => "Ancient Knowledge",
         Scenario::Salvage => "Salvage Mission",
+        Scenario::Yavin => "Battle of Yavin",
     }
 }
 
@@ -2700,6 +2744,7 @@ pub fn rule_reason(state: &GameState, e: &RuleError) -> String {
         }
         RuleError::CloserTargetRequired { .. } => "Closest valid attack range required".into(),
         RuleError::GameOver => "Game over".into(),
+        RuleError::ProtonShot(reason) => reason.to_string(),
         RuleError::HostOnly => "The host chooses the mission".into(),
         RuleError::ChooseMission => "The host must choose an XWA mission first".into(),
         RuleError::InvalidObjectives => "Invalid objective score for this mission or round".into(),

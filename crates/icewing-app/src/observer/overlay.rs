@@ -4,7 +4,7 @@ use bevy_egui::{
     EguiContexts,
     egui::{self, Align2, Color32 as C, Painter, Pos2, Rect as R, Stroke, StrokeKind, pos2, vec2},
 };
-use icewing_core::{geometry::ObjectId, state::DieFace};
+use icewing_core::{geometry::ObjectId, rules::mission, state::DieFace};
 use std::collections::BTreeMap;
 
 use super::{
@@ -120,15 +120,25 @@ fn header(p: &Painter, r: R, f: &Frame, view: &Director) {
     p.circle_filled(dot, 4.4 * u, accent);
     fit(p, band(status, 0.20, 1.), live, 17. * u, accent);
     let round = band(r, 0.17, 0.35);
+    let campaign = f.state.mission.scenario == mission::Scenario::Yavin;
+    let limit = if campaign {
+        mission::yavin::LAST_ROUND
+    } else {
+        mission::LAST_ROUND
+    };
     fit(
         p,
         round.translate(vec2(0., -5. * u)),
-        &format!("ROUND  {} / 12", f.state.round),
+        &format!("ROUND  {} / {limit}", f.state.round),
         18. * u,
         WHITE,
     );
-    for n in 0..12 {
-        let q = band(round, n as f32 / 12., (n + 1) as f32 / 12.);
+    for n in 0..limit {
+        let q = band(
+            round,
+            n as f32 / f32::from(limit),
+            (n + 1) as f32 / f32::from(limit),
+        );
         p.rect_filled(
             R::from_center_size(
                 q.center() + vec2(0., 15. * u),
@@ -139,27 +149,28 @@ fn header(p: &Painter, r: R, f: &Frame, view: &Director) {
         );
     }
     // Never mix the current wall clock with historical frames or saved games.
-    let (phase_start, scenario_start) = if let Some(clock) = view.clock.filter(|_| live == "LIVE") {
-        let area = band(r, 0.37, 0.49);
-        let color = clock.color(WHITE, GOLD, RED);
-        fit(
-            p,
-            area.translate(vec2(0., -12. * u)),
-            clock.caption(),
-            13. * u,
-            color,
-        );
-        fit(
-            p,
-            area.translate(vec2(0., 10. * u)),
-            &clock.digits(),
-            21. * u,
-            color,
-        );
-        (0.50, 0.71)
-    } else {
-        (0.36, 0.62)
-    };
+    let (phase_start, scenario_start) =
+        if let Some(clock) = view.clock.filter(|_| live == "LIVE" && !campaign) {
+            let area = band(r, 0.37, 0.49);
+            let color = clock.color(WHITE, GOLD, RED);
+            fit(
+                p,
+                area.translate(vec2(0., -12. * u)),
+                clock.caption(),
+                13. * u,
+                color,
+            );
+            fit(
+                p,
+                area.translate(vec2(0., 10. * u)),
+                &clock.digits(),
+                21. * u,
+                color,
+            );
+            (0.50, 0.71)
+        } else {
+            (0.36, 0.62)
+        };
     fit(
         p,
         band(r, phase_start + 0.01, scenario_start - 0.01),
@@ -334,7 +345,19 @@ fn lower(p: &Painter, r: R, f: &Frame, d: &Director) {
             .get(&id)
             .map_or_else(|| format!("#{id}"), |s| s.name.clone())
     };
-    let (tag, head, detail) = if let Some(result) = &f.result {
+    let (tag, head, detail) = if let Some(result) = &f.result
+        && f.state.mission.scenario == mission::Scenario::Yavin
+    {
+        (
+            "BATTLE OF YAVIN".into(),
+            result.clone(),
+            if f.state.phase == icewing_core::state::Phase::Engagement {
+                "Station destroyed".into()
+            } else {
+                "Station defended".into()
+            },
+        )
+    } else if let Some(result) = &f.result {
         (
             "FINAL SCORE".to_string(),
             result.clone(),
