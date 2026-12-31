@@ -275,3 +275,9 @@ footer { position: absolute; bottom: 1rem; width: 100%; padding: 0 3vw; display:
   .modes button:is(:hover,:focus-visible) { flex-grow: 1; height: 100% }
   .modes button:is(:hover,:focus-visible)::before { transform: none; inset: 2px }
 }
+
+.modes button:is([data-section=public], [data-section=private]) { filter: grayscale(1) brightness(.65) }
+#online { background: #101927; color: white; border: 1px solid #405068; border-radius: 12px; max-width: min(85vw, 26rem); padding: 1.3rem }
+#online::backdrop { background: #020712cc }
+#online a { color: #7ddcff; margin-right: 1em }
+#online button { padding: .6em 1em }

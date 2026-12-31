@@ -70,6 +70,19 @@ public final class GameActivity extends Activity {
         if (Update.PACKAGE.equals(getPackageName())) updates = new GameUpdates(this);
         game = newWindow();
         game.loadUrl(PLAY);
+        if (saved == null) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Play the latest ICE-Wing at icewing.net")
+                    .setMessage("We've moved to the browser. It's our best-optimized version, and releasing every fix separately for Windows, Linux and Android takes too much time right now. We may resume separate releases later. We also plan an offline app built on the web version.\n\nYou can still play against a bot here. Public and private games require the web version. Your saves stay in this app.")
+                    .setNegativeButton("Continue offline", null)
+                    .setPositiveButton("Play in browser", (dialog, which) -> {
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://icewing.net/play/")));
+                        } catch (ActivityNotFoundException ignored) {
+                            android.widget.Toast.makeText(this, "Open icewing.net in a browser", android.widget.Toast.LENGTH_LONG).show();
+                        }
+                    }).show();
+        }
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {

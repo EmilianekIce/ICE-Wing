@@ -72,7 +72,13 @@ impl Artwork {
             }
             let size = [img.width() as usize, img.height() as usize];
             let base = &img.data.as_deref().unwrap()[..size[0] * size[1] * 4];
-            let pixels = egui::ColorImage::from_rgba_premultiplied(size, base);
+            let mut pixels = egui::ColorImage::from_rgba_premultiplied(size, base);
+            if MODES[i] != Section::Bot {
+                for pixel in &mut pixels.pixels {
+                    let light = u16::from(pixel.r()) + u16::from(pixel.g()) + u16::from(pixel.b());
+                    *pixel = Color::from_gray((light / 6) as u8);
+                }
+            }
             ctx.load_texture(MODES[i].title(), pixels, egui::TextureOptions::LINEAR)
         }))
     }
@@ -118,7 +124,17 @@ fn cards(area: Rect, hot: [f32; 3]) -> [Card; 3] {
 fn paint_card(p: &Painter, card: Card, index: usize, texture: &TextureHandle, hot: f32) {
     let th = theme::get();
     let mode = MODES[index];
-    let color = mode.color();
+    let online = mode != Section::Bot;
+    let color = if online {
+        Color::from_gray(145)
+    } else {
+        mode.color()
+    };
+    let title_color = if online {
+        Color::from_gray(170)
+    } else {
+        Color::WHITE
+    };
     let r = card.rect;
     let points = [
         card.point(0., 0.),
@@ -159,20 +175,14 @@ fn paint_card(p: &Painter, card: Card, index: usize, texture: &TextureHandle, ho
         points.to_vec(),
         Stroke::new(1. + hot, mix(color.gamma_multiply(0.40), color, hot)),
     ));
-    let hint = ["Find an opponent", "Invite a friend", "Choose a difficulty"][index];
+    let hint = ["Web only", "Web only", "Choose a difficulty"][index];
     let label = mode.title().to_uppercase();
     if crate::mobile::touch_ui() {
         let detail = r.height() >= 108.;
         let y = r.bottom() - if detail { 42. } else { 20. };
         let left = r.left() + 12.;
         let font = th.font_strong((r.width() * 0.089).clamp(14., 22.).min(r.height() * 0.38));
-        p.text(
-            pos2(left, y),
-            Align2::LEFT_CENTER,
-            label,
-            font,
-            Color::WHITE,
-        );
+        p.text(pos2(left, y), Align2::LEFT_CENTER, label, font, title_color);
         if detail {
             p.text(
                 pos2(left, r.bottom() - 19.),
@@ -196,10 +206,10 @@ fn paint_card(p: &Painter, card: Card, index: usize, texture: &TextureHandle, ho
         p.line_segment([a, a + vec2(2. * s, -3. * s)], (2. * s, color));
     }
     let font = th.font_strong(28. * s);
-    let mut job = egui::text::LayoutJob::simple_singleline(label, font, Color::WHITE);
+    let mut job = egui::text::LayoutJob::simple_singleline(label, font, title_color);
     job.sections[0].format.italics = true;
     let text = p.layout_job(job);
-    p.galley(pos2(x, y - text.size().y * 0.5), text, Color::WHITE);
+    p.galley(pos2(x, y - text.size().y * 0.5), text, title_color);
     p.text(
         pos2(x, y + 33. * s),
         Align2::LEFT_CENTER,

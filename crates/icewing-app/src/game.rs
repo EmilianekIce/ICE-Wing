@@ -988,6 +988,16 @@ pub fn handle_inbox(
         }
     }
     for cmd in std::mem::take(&mut inbox.0) {
+        // The last installed release permits local bot saves only, including CLI launches.
+        let online = match &cmd {
+            GameCmd::Host { load } => load.as_deref().and_then(solo::Config::from_path).is_none(),
+            GameCmd::Join { .. } | GameCmd::Search(..) => true,
+            _ => false,
+        };
+        if online {
+            game.error = Some("To play online, use the web version at icewing.net.".into());
+            continue;
+        }
         match cmd {
             GameCmd::Search(kind, opponents) => {
                 if game.session.is_none() && game.search.is_none() {

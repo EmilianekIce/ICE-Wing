@@ -42,11 +42,12 @@ impl SaveRow {
             .and_then(|m| m.elapsed().ok())
             .map_or_else(String::new, |d| t::ago(d.as_secs()));
         Self {
+            resumable: entry.role == PlayerId::Host
+                && !state.mission.finished()
+                && Config::from_path(&entry.path).is_some(),
             path: entry.path,
             line,
             age,
-            // End zamyka każdą rundę. Dopiero potwierdzenie wyniku kończy partię.
-            resumable: entry.role == PlayerId::Host && !state.mission.finished(),
         }
     }
 }

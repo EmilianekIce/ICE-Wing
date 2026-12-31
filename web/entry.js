@@ -49,7 +49,7 @@ globalThis.icewingMarkResume = (path, active) => {
   } catch { /* Optional, including when a full profile cannot store the hint. */ }
 };
 function hasResume() {
-  return Object.keys(localStorage).some(k => k.startsWith(marker + "profile/saves/host-") &&
+  return Object.keys(localStorage).some(k => k.startsWith(marker + "profile/saves/host-ai-") &&
     localStorage.getItem("icewing:v1:" + k.slice(marker.length) + ".icesave"));
 }
 const progress = $("progress");
@@ -257,8 +257,8 @@ async function start(shared) {
   const selected = await selectClient();
   if (!selected) {
     return fail(compat
-      ? "This browser could not open a WebGL 2 context. Try automatic graphics selection or the desktop app."
-      : "This browser could not start WebGPU or WebGL 2. Try another browser with graphics acceleration or the desktop app.");
+      ? "This browser could not open a WebGL 2 context. Try automatic graphics selection."
+      : "This browser could not start WebGPU or WebGL 2. Try another browser with graphics acceleration.");
   }
   client = selected.client;
   configureResolution(!!selected.software);
@@ -585,6 +585,10 @@ if (remote) {
   for (const button of launch.querySelectorAll("button[data-section]")) {
     button.onclick = () => {
       if (starting || fatal) return;
+      if (["public", "private"].includes(button.dataset.section)) {
+        $("online").showModal();
+        return;
+      }
       section = button.dataset.section;
       start().catch(problem);
     };

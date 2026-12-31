@@ -61,6 +61,7 @@ pub enum StartKind {
 /// Stan ekranu startowego (lokalny).
 #[derive(Resource, Default)]
 pub struct StartUi {
+    migration_seen: bool,
     /// Pola wypełnione z ustawień przy tym pokazaniu ekranu.
     ready: bool,
     name: String,
@@ -462,6 +463,23 @@ pub fn start_screen(
             return Ok(());
         }
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if !st.migration_seen {
+        super::game_menu::modal(Id::new("web_migration"), None).show(&ctx, |ui| {
+            ui.set_width((ctx.content_rect().width() - 64.).clamp(180., 420.));
+            ui.heading("Play the latest ICE-Wing at icewing.net");
+            ui.add_space(10.);
+            ui.label("We've moved to the browser. It's our best-optimized version, and releasing every fix separately for Windows, Linux and Android takes too much time right now. We may resume separate releases later. We also plan an offline app built on the web version.");
+            ui.add_space(10.);
+            ui.label("You can still play against a bot here. Public and private games require the web version. Your saves stay in this app.");
+            ui.add_space(12.);
+            ui.hyperlink_to("Play in browser", "https://icewing.net/play/");
+            if ui.button("Continue offline").clicked() {
+                st.migration_seen = true;
+            }
+        });
+        return Ok(());
+    }
     if let Some(search) = &game.search {
         if let Some(cmd) = st.matchmaking.dialog(&ctx, search.kind, &search.view) {
             // A filter change closes the old contacts before re-announcing.
@@ -534,6 +552,17 @@ pub fn start_screen(
         });
         if response.inner || response.should_close() {
             game.error = None;
+        }
+    } else if matches!(st.section, Some(Section::Public | Section::Private)) {
+        let response = super::game_menu::modal(Id::new("web_only"), None).show(&ctx, |ui| {
+            ui.set_width((ctx.content_rect().width() - 64.).clamp(180., 360.));
+            ui.heading("Online play");
+            ui.label("To play online, you need the web version. You can still play against a bot in this app.");
+            ui.hyperlink_to("Play at icewing.net", "https://icewing.net/play/");
+            ui.button("Back").clicked()
+        });
+        if response.inner || response.should_close() {
+            st.section = None;
         }
     } else if let Some(section) = st.section {
         let search_blocked = matchmaking::disabled(st, no_pack, net.bind.is_some()).or(blocked);

@@ -15,6 +15,13 @@
     <canvas id="icewing" tabindex="0" aria-label="ICE-Wing game table"></canvas>
     <output id="paste-tip" role="status" hidden></output>
   </main>
+  <dialog id="online">
+    <form method="dialog">
+      <p>To play online, you need the web version. You can still play against a bot in this app.</p>
+      <a href="https://icewing.net/play/">Play at icewing.net</a>
+      <button>Back</button>
+    </form>
+  </dialog>
   <dialog id="editor" aria-label="Edit game text">
     <form method="dialog">
       <label id="copy-tip" for="game-text" hidden>Press and hold the text, then choose Copy.</label>
@@ -51,10 +58,10 @@
       <div id="key" hidden>
         <div class="modes">
           <button id="play" data-section="public">
-            <span class="copy"><strong>Play Public</strong><span>Find an opponent</span></span>
+            <span class="copy"><strong>Play Public</strong><span>Web only</span></span>
           </button>
           <button data-section="private">
-            <span class="copy"><strong>Play Private</strong><span>Invite a friend</span></span>
+            <span class="copy"><strong>Play Private</strong><span>Web only</span></span>
           </button>
           <button data-section="bot">
             <span class="copy"><strong>Play with a bot</strong><span>Choose a difficulty</span></span>
@@ -69,7 +76,7 @@
         <p id="software" hidden>Software rendering detected. Keep graphics on Auto for a simpler table and smoother play.</p>
         <button id="retry" hidden>Try again</button>
         <a id="renderer" href="?renderer=webgl2" hidden>Try WebGL 2 compatibility mode</a>
-        <a id="desktop" href="../#download" hidden>Download for Windows or Linux</a>
+        <a id="desktop" href="../#download" hidden>App news</a>
       </div>
       <div id="preferences" hidden>
         <label id="layout-option"><input id="touch" type="checkbox"> Touch layout</label>
@@ -89,7 +96,7 @@
     </div>
     <footer>
       <span id="controls">Keyboard &amp; mouse or trackpad</span>
-      <a href="../">About &amp; downloads</a>
+      <a href="../">About &amp; app news</a>
       <a href="../bugs" target="_blank" rel="noopener nofollow">Bugs</a>
       <a href="https://ko-fi.com/emilianice" target="_blank" rel="noopener noreferrer" title="Donate on Ko-fi (opens in a new tab)">Donate</a>
       <a href="../NOTICE" target="_blank" rel="noopener">Credits</a>
