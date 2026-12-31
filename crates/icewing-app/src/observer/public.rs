@@ -26,6 +26,9 @@ pub struct Frame {
     pub attack: Option<Combat>,
     pub dice: [Vec<DieFace>; 2],
     pub result: Option<String>,
+    // Solo replays are rebuilt locally. Leave the live observer protocol unchanged.
+    #[serde(skip)]
+    pub(crate) campaign: crate::game::CampaignView,
     pub cue: Option<Cue>,
 }
 
@@ -229,6 +232,7 @@ pub fn project(st: &GameState, names: &PlayerNames) -> Frame {
         attack,
         dice,
         result,
+        campaign: crate::game::CampaignView::project(st),
         cue: None,
     }
 }
@@ -376,7 +380,7 @@ pub fn cue(
     let pair = |kind, id, target, label: String| {
         Cue::new(kind, format!("{} → {}", name(id), name(target)), label).for_ship(id, Some(target))
     };
-    let campaign = after.mission.scenario == rules::mission::Scenario::Yavin;
+    let campaign = after.mission.scenario.is_campaign();
     let score = || format!("{} – {}", after.players[0].score, after.players[1].score);
     let moved = |ship| match entry.action {
         Action::ExecuteManeuver {
@@ -412,12 +416,8 @@ pub fn cue(
                 100,
                 Cue::new(
                     Kind::Score,
-                    "Battle of Yavin",
-                    if winner == Some(PlayerId::Host) {
-                        "Station destroyed"
-                    } else {
-                        "Station defended"
-                    },
+                    text::scenario_name(after.mission.scenario),
+                    text::campaign_outcome(after.mission.scenario, winner == Some(PlayerId::Host)),
                 ),
             ),
             Event::GameEnded { .. } => (100, Cue::new(Kind::Score, "Final score", score())),
@@ -544,15 +544,14 @@ pub fn cue(
                 ),
             ),
             Event::DiceRolled { roll, .. }
-                if let Some(icewing_core::state::RollOutcome::ProtonShot {
-                    ship,
-                    focus,
-                    faces,
-                }) = after.roll_results.get(&roll).map(|r| &r.outcome) =>
+                if let Some(roll) = after
+                    .roll_results
+                    .get(&roll)
+                    .and_then(|r| crate::game::MissionRoll::read(&r.outcome)) =>
             {
                 (
                     95,
-                    one(Kind::Roll, *ship, text::proton_result(faces, *focus)),
+                    one(Kind::Roll, roll.ship, text::mission_roll_result(roll)),
                 )
             }
             Event::DiceRolled {

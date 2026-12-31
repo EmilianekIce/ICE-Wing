@@ -735,14 +735,12 @@ fn select_mat(
     mut loads: ResMut<MediaLoads>,
 ) {
     let Some(mut assets) = assets else { return };
-    let choice = if trench::active(&game) {
-        "standard-15-death-star-surface"
-    } else {
+    let choice = trench::mat(&game).unwrap_or_else(|| {
         game.session
             .as_ref()
             .and_then(|s| s.remote_mat())
             .unwrap_or(&settings.mat)
-    };
+    });
     if assets.mat_shown.is_some() && last_choice.as_str() == choice && !gfx.is_changed() {
         return;
     }

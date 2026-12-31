@@ -8,6 +8,7 @@ use icewing_core::{
     state::{Phase, RollSpec},
 };
 
+mod campaign;
 mod choices;
 mod devices;
 mod flight;

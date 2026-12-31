@@ -294,7 +294,108 @@ impl AnimRequest {
 
 /// Ship and remote IDs start at 1. This ID belongs only to the visual
 /// effects queue and never enters combat or the game state.
-pub(crate) const EXHAUST_PORT: ObjectId = 0;
+pub(crate) const MISSION_OBJECTIVE: ObjectId = 0;
+
+/// One view of the confirmed roll for the live game, its log and the replay.
+/// Legacy Yavin saves use a dedicated outcome without a target field.
+#[derive(Clone, Copy)]
+pub(crate) struct MissionRoll<'a> {
+    pub ship: ObjectId,
+    pub target: Option<icewing_core::rules::mission::campaign::Target>,
+    pub focus: bool,
+    pub faces: &'a [icewing_core::state::DieFace],
+}
+
+impl<'a> MissionRoll<'a> {
+    pub fn read(outcome: &'a icewing_core::state::RollOutcome) -> Option<Self> {
+        use icewing_core::state::RollOutcome;
+        match outcome {
+            RollOutcome::ProtonShot { ship, focus, faces } => Some(Self {
+                ship: *ship,
+                focus: *focus,
+                faces,
+                target: None,
+            }),
+            RollOutcome::MissionStrike {
+                ship,
+                focus,
+                faces,
+                target,
+            } => Some(Self {
+                ship: *ship,
+                focus: *focus,
+                faces,
+                target: Some(*target),
+            }),
+            _ => None,
+        }
+    }
+
+    pub fn hits(self) -> u8 {
+        icewing_core::rules::mission::yavin::hits(self.faces, self.focus)
+    }
+
+    pub fn success(self) -> bool {
+        use icewing_core::rules::mission::{campaign::Target, yavin};
+        self.hits() >= self.target.map_or(yavin::REQUIRED_HITS, Target::required)
+    }
+
+    pub fn shot(self) -> Option<Shot> {
+        if self.target == Some(icewing_core::rules::mission::campaign::Target::Rescue) {
+            return None;
+        }
+        let hit = self.success();
+        Some(Shot {
+            weapon: "protontorpedoes".into(),
+            turret: false,
+            attacker: self.ship,
+            defender: MISSION_OBJECTIVE,
+            hit,
+            shield: Impact::None,
+            hull: if hit { Impact::Crit } else { Impact::None },
+        })
+    }
+}
+
+/// Public objective markers for a single point in the battle. The replay
+/// cannot infer these from its sanitized GameState, which has no roll history.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CampaignView {
+    pub carrier: Option<ObjectId>,
+    pub port: bool,
+    pub starboard: bool,
+    pub bridge: bool,
+    pub impact: Option<(i32, i32)>,
+    pub won: bool,
+}
+
+impl CampaignView {
+    pub(crate) fn project(st: &GameState) -> Self {
+        use icewing_core::rules::mission::{
+            self,
+            campaign::{self, Target},
+            yavin,
+        };
+        if !st.mission.scenario.is_campaign() {
+            return Self::default();
+        }
+        let impact = st
+            .roll_results
+            .values()
+            .rev()
+            .find_map(|r| MissionRoll::read(&r.outcome))
+            .map(|r| r.target.map_or((0, yavin::PORT_Y), Target::center));
+        Self {
+            carrier: campaign::carrier(st),
+            port: campaign::destroyed(st, Target::Port),
+            starboard: campaign::destroyed(st, Target::Starboard),
+            bridge: campaign::destroyed(st, Target::Bridge),
+            impact,
+            won: st.mission.finished()
+                && mission::result(st).and_then(|r| r.winner()) == Some(PlayerId::Host),
+        }
+    }
+}
 
 /// Dopiero potwierdzone zakończenie ataku wyzwala lokalną salwę na stole.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -399,24 +500,6 @@ impl ShieldLoss {
 
 impl Shot {
     pub const PENETRATION: f32 = 0.06;
-
-    pub(crate) fn proton(
-        attacker: ObjectId,
-        focus: bool,
-        faces: &[icewing_core::state::DieFace],
-    ) -> Self {
-        use icewing_core::rules::mission::yavin;
-        let hit = yavin::hits(faces, focus) >= yavin::REQUIRED_HITS;
-        Self {
-            weapon: "protontorpedoes".into(),
-            turret: false,
-            attacker,
-            defender: EXHAUST_PORT,
-            hit,
-            shield: Impact::None,
-            hull: if hit { Impact::Crit } else { Impact::None },
-        }
-    }
 
     pub(crate) fn resolved(
         attacker: ObjectId,
@@ -607,6 +690,12 @@ impl Game {
                 .as_ref()
                 .map(|s| s.manual().map_or_else(|| s.state(), |d| &d.preview))
         })
+    }
+
+    pub(crate) fn campaign_view(&self, st: &GameState) -> CampaignView {
+        self.observer
+            .as_ref()
+            .map_or_else(|| CampaignView::project(st), |p| p.frame.campaign)
     }
 
     /// Sesja już wyliczyła i sprawdziła skrót ostatniego zatwierdzonego wpisu.
@@ -1698,13 +1787,19 @@ pub fn poll_sessions(
                         Event::PhaseChanged {
                             phase: icewing_core::state::Phase::Planning,
                             round,
-                        } if state.mission.scenario
-                            == icewing_core::rules::mission::Scenario::Yavin =>
-                        {
-                            use icewing_core::rules::mission::yavin;
-                            let text = match *round {
-                                yavin::FIRST_SHOT => "The exhaust port is open.",
-                                yavin::LAST_ROUND => "Final round before the Death Star fires.",
+                        } if state.mission.scenario.is_campaign() => {
+                            use icewing_core::rules::mission::{Scenario, campaign, yavin};
+                            let text = match (state.mission.scenario, *round) {
+                                (Scenario::Yavin, yavin::FIRST_SHOT) => "The exhaust port is open.",
+                                (Scenario::Yavin, campaign::LAST_ROUND) => {
+                                    "Final round before the Death Star fires."
+                                }
+                                (Scenario::Coruscant, campaign::LAST_ROUND) => {
+                                    "Final round to extract the Chancellor."
+                                }
+                                (Scenario::Endor, campaign::LAST_ROUND) => {
+                                    "Final round to destroy the bridge."
+                                }
                                 _ => continue,
                             };
                             g.toasts.push(Toast {
@@ -1779,16 +1874,15 @@ pub fn poll_sessions(
                             }
                         }
                         Event::DiceRolled { roll, .. }
-                            if let Some(icewing_core::state::RollOutcome::ProtonShot {
-                                ship,
-                                focus,
-                                faces,
-                            }) = state.roll_results.get(roll).map(|r| &r.outcome) =>
+                            if let Some(roll) = state
+                                .roll_results
+                                .get(roll)
+                                .and_then(|r| MissionRoll::read(&r.outcome)) =>
                         {
-                            g.shots.push(Shot::proton(*ship, *focus, faces));
+                            g.shots.extend(roll.shot());
                             g.dice_events.push(e.clone());
                             g.toasts.push(Toast {
-                                text: text::proton_result(faces, *focus),
+                                text: text::mission_roll_result(roll),
                                 left: TOAST_SECONDS,
                             });
                         }

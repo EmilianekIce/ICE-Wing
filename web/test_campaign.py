@@ -1,4 +1,4 @@
-"""Exercise the Campaign briefing, fixed Yavin deployment and autosave on loopback.
+"""Exercise the three Campaign briefings, deployments and autosaves on loopback.
 
 Run on a built site with Playwright Chromium and Pillow. Each run uses isolated
 browser profiles, including a first visit with the touch layout.
@@ -17,10 +17,21 @@ from smoke import launch_browser
 from test_join import click, launch_section
 from test_pair import SAVE
 
-PILOTS = [
-    "lukeskywalker", "dutchvander", "wedgeantilles", "dextiree",
-    "darthvader", "maulermithel", "backstabber", "idenversio",
-]
+# Cover order, XWS suffix, distinctive hull and expected pilots.
+BATTLES = {
+    "yavin": ("battleofyavin", "btla4ywing", [
+        "lukeskywalker", "dutchvander", "wedgeantilles", "dextiree",
+        "darthvader", "maulermithel", "backstabber", "idenversio",
+    ]),
+    "coruscant": ("siegeofcoruscant", "sithinfiltrator", [
+        "anakinskywalker", "obiwankenobi", "jag", "kickback",
+        "countdooku", "dbs404", "dis347", "dist81",
+    ]),
+    "endor": ("battleoverendor", "asf01bwing", [
+        "wedgeantilles", "tychocelchu", "yendor", "adonfox",
+        "soontirfel", "captainyorr", "lieutenanthebsly", "mausmonare",
+    ]),
+}
 FILES = """() => performance.getEntriesByType('resource').map(e => e.name)
     .filter(url => url.includes('/media/ships/') && url.endsWith('.glb'))"""
 
@@ -85,7 +96,7 @@ def check(browser, url, renderer, out, touch=False):
         # Step through one AI dial per keypress to make saves comparable.
         page.add_init_script("""if (location.protocol === 'http:' && !localStorage.length) {
             localStorage.setItem('icewing:v1:profile/settings.ron',
-                '1:' + btoa('(bot_pace:(manual:true),graphics:(preset:Low))'));
+                '1:' + btoa('(seen_help:true,bot_pace:(manual:true),graphics:(preset:Low))'));
         }""")
 
     def launch(section):
@@ -99,35 +110,61 @@ def check(browser, url, renderer, out, touch=False):
         assert page.evaluate("icewingTouch()") == touch
         page.wait_for_timeout(1500)
 
-    def wait_table(name):
-        page.wait_for_function(f"() => ({FILES})().length >= 5", timeout=20000)
+    def select(battle, filename):
+        i = list(BATTLES).index(battle)
+        if touch:
+            page.touchscreen.tap(195, 205 + i * 230)
+        else:
+            click(page, 315 + i * 325, 380)
+        return action(page, out / f"{filename}.png")
+
+    def wait_table(name, battle="yavin"):
+        suffix, hull, pilots = BATTLES[battle]
+        page.wait_for_function(
+            f"""hull => ({FILES})().some(url => url.endsWith('/' + hull + '/model.glb'))""",
+            arg=hull, timeout=30000)
         page.wait_for_timeout(1300)
         page.screenshot(path=str(out / f"{name}.png"))
-        keys = page.evaluate("Object.keys(localStorage).filter(k => k.endsWith('.icesave'))")
+        keys = page.evaluate("""battle => Object.keys(localStorage)
+            .filter(k => k.endsWith('.icesave') && k.includes('-' + battle + '-'))""", battle)
         level = "pilot" if touch else "cadet"
-        assert len(keys) == 1 and f"host-ai-{level}-yavin-" in keys[0], keys
-        save = page.evaluate(SAVE)
+        assert len(keys) == 1 and f"host-ai-{level}-{battle}-" in keys[0], keys
+        save = page.evaluate("key => localStorage.getItem(key).split(':')[1]", keys[0])
         body = base64.b64decode(save)
-        assert all((pilot + "-battleofyavin").encode() in body for pilot in PILOTS), "Wrong squad"
+        assert all(f"{pilot}-{suffix}".encode() in body for pilot in pilots), "Wrong squad"
         print(f"{renderer} {name} has all eight pilots, {len(body)} bytes and one save", flush=True)
         return save
 
     try:
         launch("campaign")
+        page.wait_for_function("""() => ['campaign', 'coruscant', 'endor'].every(name =>
+            performance.getEntriesByType('resource').some(r => r.name.includes('/' + name + '-')
+            && r.name.endsWith('.jpg') && r.responseEnd > 0))""")
+        page.screenshot(path=str(out / ("touch-gallery.png" if touch else "gallery.png")))
         if touch:
-            page.touchscreen.tap(*action(page, out / "touch-briefing.png"))
+            for battle in ("coruscant", "endor"):
+                _, y = select(battle, f"touch-{battle}")
+                page.touchscreen.tap(60, size[1] - y)  # Back to battle selection
+                page.wait_for_timeout(500)
+            page.touchscreen.tap(*select("yavin", "touch-briefing"))
             wait_table("touch-deployed")
             assert not errors, errors[:2]
             return
         # Back must leave the briefing without committing either squad. Also
         # exercise the fourth card in the Rust menu independently of /play/.
-        action(page, out / "briefing.png")
+        select("yavin", "briefing")
+        key(page, "Escape")  # briefing → battle selection
+        _, y = select("coruscant", "coruscant-before")
+        click(page, 290, size[1] - y - 8)  # Back
+        page.wait_for_timeout(500)
+        select("endor", "endor-before")
+        key(page, "Escape")
         key(page, "Escape")
         page.wait_for_timeout(450)
         assert page.evaluate(SAVE) is None
         page.screenshot(path=str(out / "home.png"))
         click(page, 1045, 360)
-        x, y = action(page, out / "reopened.png")
+        x, y = select("yavin", "reopened")
         click(page, 610, y - 48)  # Cadet
         click(page, x, y)
         initial = wait_table("deployed")
@@ -142,7 +179,7 @@ def check(browser, url, renderer, out, touch=False):
         current = advance(page, resumed)
         print("Launch Continue preserved the save byte-for-byte, and the bot committed another dial", flush=True)
         launch("campaign")
-        x, y = action(page, out / "briefing-resume.png")
+        x, y = select("yavin", "briefing-resume")
         click(page, x, y - 51)
         resumed = wait_table("mission-continued")
         assert resumed == current, "Campaign Continue changed the save"
@@ -154,8 +191,27 @@ def check(browser, url, renderer, out, touch=False):
         launch("resume")
         restored = wait_table("after-undo")
         assert restored == rolled_back, "Undo could not be restored"
-        advance(page, restored)
+        saved = {"yavin": advance(page, restored)}
         print("Undo of an AI dial and resuming its private state succeeded", flush=True)
+
+        # Keep all three saves in one browser profile. Returning to the first
+        # mission must not load the most recently played battle by mistake.
+        for battle in ("coruscant", "endor"):
+            launch("campaign")
+            x, y = select(battle, f"{battle}-briefing")
+            click(page, 610, y - 48)
+            click(page, x, y)
+            saved[battle] = wait_table(f"{battle}-deployed", battle)
+        for i, battle in enumerate(BATTLES):
+            launch("campaign")
+            if not i:
+                page.screenshot(path=str(out / "gallery-saved.png"))
+            x, y = select(battle, f"{battle}-resume")
+            click(page, x, y - 51)
+            resumed = wait_table(f"{battle}-continued", battle)
+            assert resumed == saved[battle], f"Wrong save for {battle}"
+        launch("history")
+        page.screenshot(path=str(out / "history.png"))
         assert not errors, errors[:2]
     except Exception:
         print("Browser errors", errors[:5], flush=True)

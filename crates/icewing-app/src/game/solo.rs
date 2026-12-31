@@ -12,7 +12,7 @@ use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use icewing_ai::{Decision, Level, Pilot};
 use icewing_core::{
     Action, GameId, PlayerId,
-    rules::obstacle::valid_selection,
+    rules::{mission::Scenario, obstacle::valid_selection},
     squad::Squad,
     state::Phase,
     xws::{Resolved, SquadList},
@@ -20,6 +20,7 @@ use icewing_core::{
 use icewing_net::{ManualCommand, Session};
 use std::path::{Path, PathBuf};
 
+mod campaign;
 mod catalog;
 mod pace;
 pub(crate) mod random;
@@ -76,7 +77,7 @@ pub struct Config {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Source {
     Patrol(Squadron),
-    Yavin,
+    Campaign(Scenario),
     // The chosen squad, never an instruction to draw again. Once exchanged,
     // both complete squads are part of the shared save.
     Imported {
@@ -86,10 +87,11 @@ enum Source {
 }
 
 impl Config {
-    pub fn yavin(level: Level) -> Self {
+    pub fn campaign(level: Level, scenario: Scenario) -> Self {
+        debug_assert!(scenario.is_campaign());
         Self {
             level,
-            source: Source::Yavin,
+            source: Source::Campaign(scenario),
         }
     }
 
@@ -108,10 +110,10 @@ impl Config {
     }
 
     pub fn name(&self) -> String {
-        let opponent = if self.source == Source::Yavin {
-            "Empire"
-        } else {
-            "AI"
+        let opponent = match self.source {
+            Source::Campaign(Scenario::Coruscant) => "Separatists",
+            Source::Campaign(_) => "Empire",
+            _ => "AI",
         };
         format!("{opponent} · {:?}", self.level)
     }
@@ -123,7 +125,7 @@ impl Config {
         // can enter the filename. Never persist URLs, list names or indices.
         let squad = match &self.source {
             Source::Patrol(p) => format!("{p:?}"),
-            Source::Yavin => "yavin".into(),
+            Source::Campaign(scenario) => format!("{scenario:?}"),
             Source::Imported { obstacles, .. } if valid_selection(obstacles) => {
                 format!("custom_{}", obstacles.join("_"))
             }
@@ -148,7 +150,9 @@ impl Config {
         let source = match parts.next()? {
             "empire" => Source::Patrol(Squadron::Empire),
             "rebels" => Source::Patrol(Squadron::Rebels),
-            "yavin" => Source::Yavin,
+            "yavin" => Source::Campaign(Scenario::Yavin),
+            "coruscant" => Source::Campaign(Scenario::Coruscant),
+            "endor" => Source::Campaign(Scenario::Endor),
             tag if tag == "custom" || tag.starts_with("custom_") => {
                 let obstacles: Vec<String> = tag.split('_').skip(1).map(String::from).collect();
                 if !obstacles.is_empty() && !valid_selection(&obstacles) {
@@ -203,10 +207,16 @@ pub(super) fn start(
     )
     .map_err(|e| e.to_string())?;
     let (selection, obstacles) = match config.source {
-        Source::Yavin => {
+        Source::Campaign(scenario) => {
+            let saved = host.state().mission.scenario;
+            if saved != scenario
+                && !(host.state().phase == Phase::Setup && saved == Scenario::Manual)
+            {
+                return Err("The campaign does not match the saved mission.".into());
+            }
             if host.state().phase == Phase::Setup {
-                yavin::setup(&mut host, &mut guest, data)
-                    .map_err(|e| format!("Battle of Yavin · {e}"))?;
+                campaign::setup(&mut host, &mut guest, data, scenario)
+                    .map_err(|e| format!("{} · {e}", crate::text::scenario_name(scenario)))?;
                 // Setup consumed the local Connected and Synced events. Record
                 // both names before the caller rebuilds the journal from the log.
                 let name = config.name();
@@ -757,11 +767,13 @@ mod tests {
         let game = GameId([23; 16]);
         assert_eq!(Config::from_path(&profile.host_save(game)), None);
         for level in LEVELS {
-            let campaign = Config::yavin(level);
-            assert_eq!(
-                Config::from_path(&campaign.save_path(&profile, game)),
-                Some(campaign)
-            );
+            for scenario in [Scenario::Yavin, Scenario::Coruscant, Scenario::Endor] {
+                let campaign = Config::campaign(level, scenario);
+                assert_eq!(
+                    Config::from_path(&campaign.save_path(&profile, game)),
+                    Some(campaign)
+                );
+            }
             for squad in [Squadron::Empire, Squadron::Rebels] {
                 let config = Config {
                     level,

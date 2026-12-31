@@ -73,6 +73,7 @@ pub struct StartUi {
     cli_relay: Option<RelayChoice>,
     matchmaking: matchmaking::Menu,
     solo: solo::Menu,
+    battle: Option<usize>,
     campaign_level: icewing_ai::Level,
     defer_welcome: bool,
     history: History,
@@ -412,6 +413,7 @@ pub fn start_screen(
                 .any(|cmd| matches!(cmd, GameCmd::Practice(_)))
         {
             st.section = None;
+            st.battle = None;
         }
         st.artwork = None;
         st.matchmaking.pending = None;
@@ -489,7 +491,7 @@ pub fn start_screen(
             "tutorial" => overlays.tutorial = Tutorial::Start,
             _ => {}
         }
-        // Go directly to the briefing or the saved game. Returning to the
+        // Go directly to the battle list or the saved game. Returning to the
         // menu must not pop a tutorial over it or mark the tutorial as seen.
         st.defer_welcome = matches!(st.section, Some(Section::Campaign | Section::Resume));
     }

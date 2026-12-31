@@ -285,14 +285,14 @@ fn top_bar(
     {
         // Stół ćwiczeniowy nie ma misji. Zamiast jej podsumowania gracz kończy trening.
         overlays.mission =
-            !game.practice && st.phase == Phase::End && st.mission.scenario != Scenario::Yavin;
+            !game.practice && st.phase == Phase::End && !st.mission.scenario.is_campaign();
     }
     let forgetting = st.mission.must_forget() == Some(s.me());
     // Let the torpedo reach the port before its result covers the board.
-    let finished = if st.mission.scenario == Scenario::Yavin && st.phase == Phase::Engagement {
+    let finished = if st.mission.scenario.is_campaign() && st.phase == Phase::Engagement {
         anim::open_for(
             &ctx,
-            Id::new(("yavin_end", st.game_id)),
+            Id::new(("campaign_end", st.game_id)),
             st.mission.finished(),
             1.35,
         ) >= 1.
@@ -629,6 +629,27 @@ fn top_bar(
                         w::divider_v(ui, 20.0);
                         ui.add_space(th.sp.xs);
                         match phase_index(st.phase) {
+                            // Manual bot pace can leave little room before Undo.
+                            // Keep the round and phase together in that space.
+                            Some(_)
+                                if st.mission.scenario.is_campaign()
+                                    && ui.available_width() < 260. =>
+                            {
+                                let caption =
+                                    format!("{} · {}", round_label(st), t::phase_name(st.phase));
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&caption)
+                                            .font(th.body_strong())
+                                            .color(th.col.accent),
+                                    )
+                                    .truncate(),
+                                )
+                                .on_hover_text(format!("{caption}\n{text}"));
+                                if ui.available_width() < 65. {
+                                    return;
+                                }
+                            }
                             Some(i) => {
                                 ui.label(w::caption_text(ui, t::ROUND));
                                 ui.label(
@@ -692,8 +713,12 @@ fn top_bar(
         });
     } else if overlays.mission && !covered {
         let choosing = setup == Setup::Mission;
-        let window = egui::Window::new(if st.mission.scenario == Scenario::Yavin {
-            "Campaign · Battle of Yavin"
+        let window = egui::Window::new(if st.mission.scenario.is_campaign() {
+            match st.mission.scenario {
+                Scenario::Coruscant => "Campaign · Siege of Coruscant",
+                Scenario::Endor => "Campaign · Battle Over Endor",
+                _ => "Campaign · Battle of Yavin",
+            }
         } else if choosing && s.me() == PlayerId::Host {
             "Choose a mission · XWA 50P"
         } else {
@@ -715,7 +740,7 @@ fn top_bar(
         .collapsible(false);
         let window = if choosing {
             window.default_pos(ctx.content_rect().center() - vec2(180., 140.))
-        } else if st.mission.scenario == Scenario::Yavin {
+        } else if st.mission.scenario.is_campaign() {
             let height = if st.mission.finished() { 315. } else { 410. };
             window
                 .default_pos(ctx.content_rect().center() - vec2(183., height / 2. + 22.))
@@ -855,8 +880,12 @@ fn game_details(
         )
         .on_hover_ui(|ui| {
             ui.label(mission_title(st));
-            if st.mission.scenario == Scenario::Yavin {
-                ui.label("Destroy the exhaust port by the end of round 8.");
+            if st.mission.scenario.is_campaign() {
+                ui.label(match st.mission.scenario {
+                    Scenario::Coruscant => "Extract the Chancellor by the end of round 8.",
+                    Scenario::Endor => "Destroy the bridge by the end of round 8.",
+                    _ => "Destroy the exhaust port by the end of round 8.",
+                });
                 return;
             }
             ui.label(format!(
@@ -1140,16 +1169,21 @@ fn round_breakdown(ui: &mut Ui, st: &GameState, round: u16, me: PlayerId, names:
 }
 
 fn round_label(st: &GameState) -> String {
-    if st.mission.scenario == Scenario::Yavin {
-        format!("{}/{}", st.round, mission::yavin::LAST_ROUND)
+    if st.mission.scenario.is_campaign() {
+        format!("{}/{}", st.round, mission::campaign::LAST_ROUND)
     } else {
         st.round.to_string()
     }
 }
 
 fn mission_button_label(st: &GameState) -> String {
-    if st.mission.scenario == Scenario::Yavin {
-        return "Yavin".into();
+    if st.mission.scenario.is_campaign() {
+        return match st.mission.scenario {
+            Scenario::Coruscant => "Coruscant",
+            Scenario::Endor => "Endor",
+            _ => "Yavin",
+        }
+        .into();
     }
     if st.phase != Phase::Setup {
         return format!("{}  –  {}", st.players[0].score, st.players[1].score);
@@ -1176,49 +1210,107 @@ fn mission_title(st: &GameState) -> String {
     }
 }
 
-fn yavin_panel(ui: &mut Ui, st: &GameState, out: &mut Vec<GameCmd>) {
-    use icewing_core::state::RollOutcome;
-    use mission::yavin::{FIRST_SHOT, LAST_ROUND};
+fn campaign_panel(ui: &mut Ui, st: &GameState, out: &mut Vec<GameCmd>) {
+    use mission::campaign::{self, LAST_ROUND, Target};
 
     let th = theme::of(ui);
     let over = st.mission.finished();
+    let scenario = st.mission.scenario;
+    let republic = scenario == Scenario::Coruscant;
+    let carrier = campaign::carrier(st);
+    let generators = [Target::Port, Target::Starboard].map(|t| campaign::destroyed(st, t));
+    let (host, guest) = if republic {
+        ("Republic", "Separatists")
+    } else {
+        ("Rebels", "Empire")
+    };
     let (title, detail, color) = if over {
-        if mission::result(st).and_then(|r| r.winner()) == Some(PlayerId::Host) {
-            (
-                "Rebel victory",
-                "The Death Star is destroyed. Yavin is safe.",
-                th.col.success,
-            )
-        } else if mission::score(st, PlayerId::Host).remaining == 0 {
-            (
-                "Imperial victory",
-                "The last Rebel fighter is gone. The station survived.",
-                th.col.danger,
-            )
-        } else {
-            (
-                "Imperial victory",
-                "Time ran out. The Death Star fired on the Rebel base.",
-                th.col.danger,
-            )
-        }
-    } else if st.round < FIRST_SHOT {
+        let won = mission::result(st).and_then(|r| r.winner()) == Some(PlayerId::Host);
+        let title = match (republic, won) {
+            (true, true) => "Republic victory",
+            (true, false) => "Separatist victory",
+            (false, true) => "Rebel victory",
+            (false, false) => "Imperial victory",
+        };
+        let wiped = mission::score(st, PlayerId::Host).remaining == 0;
+        let detail = match (scenario, won, wiped) {
+            (Scenario::Yavin, true, _) => "The Death Star is destroyed. Yavin is safe.",
+            (Scenario::Yavin, false, true) => {
+                "The last Rebel fighter is gone. The station survived."
+            }
+            (Scenario::Yavin, false, false) => {
+                "Time ran out. The Death Star fired on the Rebel base."
+            }
+            (Scenario::Coruscant, true, _) => "The Chancellor has reached the Republic fleet.",
+            (Scenario::Coruscant, false, true) => {
+                "The last Republic ship is gone. The rescue failed."
+            }
+            (Scenario::Coruscant, false, false) => {
+                "Time ran out before the Chancellor reached safety."
+            }
+            (_, true, _) => "The bridge is destroyed. The Imperial flagship is out of the battle.",
+            (_, false, true) => "The last Rebel fighter is gone. The bridge survived.",
+            (_, false, false) => "The bridge survived the assault.",
+        };
         (
-            "Approach",
-            "The exhaust port opens in round 3.",
-            th.col.shield,
-        )
-    } else if st.round == LAST_ROUND {
-        (
-            "Final approach",
-            "This is the last round before the station fires.",
-            th.col.danger,
+            title,
+            detail,
+            if won { th.col.success } else { th.col.danger },
         )
     } else {
-        ("Trench run", "The exhaust port is open.", th.col.warning)
+        match scenario {
+            Scenario::Coruscant if carrier.is_some() => (
+                "Return to the fleet",
+                "End a round with the carrier inside the blue zone.",
+                th.col.shield,
+            ),
+            Scenario::Coruscant => (
+                "Rescue the Chancellor",
+                "The amber circle marks the pickup site.",
+                th.col.warning,
+            ),
+            Scenario::Endor if generators == [true, true] => (
+                "Bridge exposed",
+                "The red circle marks the final target.",
+                th.col.danger,
+            ),
+            Scenario::Endor => (
+                "Disable the shields",
+                "Destroy both generators in either order.",
+                th.col.warning,
+            ),
+            _ if st.round < mission::yavin::FIRST_SHOT => (
+                "Approach",
+                "The exhaust port opens in round 3.",
+                th.col.shield,
+            ),
+            _ if st.round == LAST_ROUND => (
+                "Final approach",
+                "This is the last round before the station fires.",
+                th.col.danger,
+            ),
+            _ => ("Trench run", "The exhaust port is open.", th.col.warning),
+        }
     };
     ui.label(RichText::new(title).font(th.heading()).color(color));
     ui.label(detail);
+    if let Some(id) = carrier {
+        ui.label(
+            RichText::new(format!("Carrier · {}", t::ship_label(st, id))).color(th.col.shield),
+        );
+    }
+    if scenario == Scenario::Endor {
+        ui.horizontal_wrapped(|ui| {
+            for (name, down) in ["Port", "Starboard"].into_iter().zip(generators) {
+                let (status, color) = if down {
+                    ("down", th.col.success)
+                } else {
+                    ("online", th.col.warning)
+                };
+                w::chip(ui, &format!("{name} · {status}"), Some(color));
+            }
+        });
+    }
     ui.add_space(th.sp.xs);
     let gap = 3.;
     let width = (ui.available_width() + gap) / f32::from(LAST_ROUND) - gap;
@@ -1239,7 +1331,15 @@ fn yavin_panel(ui: &mut Ui, st: &GameState, out: &mut Vec<GameCmd>) {
     });
     ui.label(w::caption_text(
         ui,
-        &format!("Round {} · Death Star countdown", round_label(st)),
+        &format!(
+            "Round {} · {}",
+            round_label(st),
+            match scenario {
+                Scenario::Coruscant => "Extraction window",
+                Scenario::Endor => "Assault window",
+                _ => "Death Star countdown",
+            }
+        ),
     ));
     let count = |player| {
         st.ships
@@ -1250,18 +1350,18 @@ fn yavin_panel(ui: &mut Ui, st: &GameState, out: &mut Vec<GameCmd>) {
     ui.horizontal(|ui| {
         w::chip(
             ui,
-            &format!("Rebels · {}", count(PlayerId::Host)),
+            &format!("{host} · {}", count(PlayerId::Host)),
             Some(th.col.danger),
         );
         w::chip(
             ui,
-            &format!("Empire · {}", count(PlayerId::Guest)),
+            &format!("{guest} · {}", count(PlayerId::Guest)),
             Some(th.col.shield),
         );
     });
     if !over {
         ui.separator();
-        for line in t::YAVIN_RULES.lines() {
+        for line in t::campaign_rules(scenario).lines() {
             ui.label(line);
         }
     }
@@ -1269,25 +1369,29 @@ fn yavin_panel(ui: &mut Ui, st: &GameState, out: &mut Vec<GameCmd>) {
         .roll_results
         .values()
         .rev()
-        .filter_map(|r| match &r.outcome {
-            RollOutcome::ProtonShot { ship, focus, faces } => Some((*ship, *focus, faces)),
-            _ => None,
-        })
+        .filter_map(|r| crate::game::MissionRoll::read(&r.outcome))
         .peekable();
     if shots.peek().is_some() {
         ui.separator();
-        w::caption(ui, "Proton shots");
-        for (ship, focus, faces) in shots {
-            ui.label(t::ship_label(st, ship));
+        w::caption(
+            ui,
+            match scenario {
+                Scenario::Coruscant => "Rescue attempts",
+                Scenario::Endor => "Strikes",
+                _ => "Proton shots",
+            },
+        );
+        for roll in shots {
+            ui.label(t::ship_label(st, roll.ship));
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = th.sp.xs;
-                for &face in faces {
+                for &face in roll.faces {
                     let (slot, response) =
                         ui.allocate_exact_size(vec2(24., 24.), egui::Sense::hover());
                     super::dice::face_icon(ui.painter(), slot, face, th.col.danger);
                     response.on_hover_text(t::face(face));
                 }
-                ui.label(t::proton_result(faces, focus));
+                ui.label(t::mission_roll_result(roll));
             });
         }
     }
@@ -1316,8 +1420,8 @@ fn mission_panel(
     let names = &game.names;
     let scenario = st.mission.scenario;
     ui.set_width((ui.ctx().content_rect().width() - 36.).clamp(1., 338.));
-    if scenario == Scenario::Yavin {
-        yavin_panel(ui, st, out);
+    if scenario.is_campaign() {
+        campaign_panel(ui, st, out);
         return;
     }
     if live && st.phase == Phase::Setup && !st.squads_ready() {
@@ -1418,7 +1522,9 @@ fn mission_panel(
         Scenario::Scramble => t::SCRAMBLE_SCORING,
         Scenario::AncientKnowledge => t::KNOWLEDGE_SCORING,
         Scenario::Salvage => t::SALVAGE_SCORING,
-        Scenario::Yavin => unreachable!("campaign has its own briefing"),
+        Scenario::Yavin | Scenario::Coruscant | Scenario::Endor => {
+            unreachable!("campaign has its own briefing")
+        }
     };
     if st.phase == Phase::Setup {
         ui.separator();

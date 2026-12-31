@@ -56,21 +56,33 @@ impl Section {
     }
 }
 
-pub(super) struct Artwork([Option<TextureHandle>; MODES.len()]);
+// The Campaign card also serves as the first cover in the battle list.
+const FIRST_COVER: usize = MODES.len() - 1;
+const IMAGE_COUNT: usize = FIRST_COVER + super::campaign::BATTLES.len();
+pub(super) struct Artwork([Option<TextureHandle>; IMAGE_COUNT]);
 
 impl Artwork {
-    pub(super) fn campaign(&self) -> Option<&TextureHandle> {
-        let index = MODES.iter().position(|m| *m == Section::Campaign)?;
-        self.0[index].as_ref()
+    pub(super) fn cover(&self, battle: usize) -> Option<&TextureHandle> {
+        self.0[FIRST_COVER + battle].as_ref()
+    }
+
+    fn title(index: usize) -> &'static str {
+        if index < FIRST_COVER {
+            MODES[index].title()
+        } else {
+            t::scenario_name(super::campaign::BATTLES[index - FIRST_COVER].scenario)
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     fn load(ctx: &egui::Context) -> Self {
-        let images: [&[u8]; MODES.len()] = [
+        let images: [&[u8]; IMAGE_COUNT] = [
             include_bytes!("../../../assets/menu/public.jpg"),
             include_bytes!("../../../assets/menu/private.jpg"),
             include_bytes!("../../../assets/menu/bot.jpg"),
             include_bytes!("../../../assets/menu/campaign.jpg"),
+            include_bytes!("../../../assets/menu/coruscant.jpg"),
+            include_bytes!("../../../assets/menu/endor.jpg"),
         ];
         Self(std::array::from_fn(|i| {
             let mut img = Image::from_buffer(
@@ -90,11 +102,11 @@ impl Artwork {
             let size = [img.width() as usize, img.height() as usize];
             let base = &img.data.as_deref().unwrap()[..size[0] * size[1] * 4];
             let pixels = egui::ColorImage::from_rgba_premultiplied(size, base);
-            Some(ctx.load_texture(MODES[i].title(), pixels, egui::TextureOptions::LINEAR))
+            Some(ctx.load_texture(Self::title(i), pixels, egui::TextureOptions::LINEAR))
         }))
     }
 
-    // The browser has already fetched and decoded these images for /play/.
+    // The browser has already fetched the four front-page images for /play/.
     // A slow or missing decoration must never block the menu controls.
     #[cfg(target_arch = "wasm32")]
     fn refresh(&mut self, ctx: &egui::Context, campaign_only: bool) {
@@ -106,7 +118,10 @@ impl Artwork {
             [1200, 1520]
         };
         for (i, slot) in self.0.iter_mut().enumerate() {
-            if slot.is_some() || (campaign_only && MODES[i] != Section::Campaign) {
+            if slot.is_some()
+                || (campaign_only && i < FIRST_COVER)
+                || (!campaign_only && i >= MODES.len())
+            {
                 continue;
             }
             let Some(rgba) = crate::web::menu_image(i, w, h) else {
@@ -117,7 +132,7 @@ impl Artwork {
             } else {
                 egui::ColorImage::filled([1, 1], Color::from_rgb(20, 40, 62))
             };
-            *slot = Some(ctx.load_texture(MODES[i].title(), pixels, egui::TextureOptions::LINEAR));
+            *slot = Some(ctx.load_texture(Self::title(i), pixels, egui::TextureOptions::LINEAR));
         }
     }
 }
@@ -210,7 +225,7 @@ fn paint_card(p: &Painter, card: Card, index: usize, texture: &Option<TextureHan
         "Find an opponent",
         "Invite a friend",
         "Choose a difficulty",
-        "Battle of Yavin",
+        "Choose a battle",
     ][index];
     let label = mode.title().to_uppercase();
     if card.slant == 0. {
@@ -494,7 +509,7 @@ pub(super) fn show(
     let th = theme::get();
     let screen = ctx.content_rect();
     let active = active && st.section.is_none();
-    let hidden = crate::mobile::touch_ui() && !active;
+    let hidden = st.section == Some(Section::Campaign) || (crate::mobile::touch_ui() && !active);
     if hidden && st.section != Some(Section::Campaign) {
         // A direct visit from /play/ only needs the art in the visible form.
         return None;

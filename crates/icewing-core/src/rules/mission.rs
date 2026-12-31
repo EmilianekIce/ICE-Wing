@@ -12,6 +12,7 @@ use crate::state::{ActionKind, Counter, Phase, RollId, RollOutcome, RollSpec, Sh
 use crate::{Action, Event, GameState, PlayerId};
 
 mod caches;
+pub mod campaign;
 pub mod yavin;
 pub use caches::Caches;
 pub(crate) use caches::{
@@ -32,6 +33,8 @@ pub enum Scenario {
     Salvage,
     /// Local campaign. Never included in the XWA mission draw.
     Yavin,
+    Coruscant,
+    Endor,
 }
 
 /// Kolejność należy do protokołu, więc oba klienty i powtórka wybierają tak samo.
@@ -63,9 +66,13 @@ pub(crate) fn retire_draw(state: &mut GameState) -> Option<RollId> {
 }
 
 impl Scenario {
+    pub const fn is_campaign(self) -> bool {
+        matches!(self, Self::Yavin | Self::Coruscant | Self::Endor)
+    }
+
     fn count(self) -> usize {
         match self {
-            Self::Manual | Self::Yavin => 0,
+            Self::Manual | Self::Yavin | Self::Coruscant | Self::Endor => 0,
             Self::ChanceEngagement => 1,
             Self::Assault | Self::Salvage => 5,
             Self::Scramble | Self::AncientKnowledge => 3,
@@ -438,7 +445,7 @@ impl Mission {
     pub(crate) fn valid(&self, state: &GameState) -> bool {
         self.markers.valid(self.scenario, state.seq)
             && self.caches_valid(state)
-            && (self.scenario != Scenario::Yavin || state.obstacles.tokens.is_empty())
+            && (!self.scenario.is_campaign() || state.obstacles.tokens.is_empty())
             && (state.phase == Phase::Setup || self.ready())
             && self.roster.iter().all(|(&id, p)| {
                 id > 0
@@ -589,8 +596,8 @@ pub(crate) fn take_point(state: &mut GameState, owner: PlayerId, fx: &mut Effect
 pub fn result(state: &GameState) -> Option<ResultOfGame> {
     use PlayerId::*;
     use ResultOfGame::*;
-    if state.mission.scenario == Scenario::Yavin {
-        return yavin::result(state);
+    if state.mission.scenario.is_campaign() {
+        return campaign::result(state);
     }
     if state.phase != Phase::End || state.players.iter().any(|p| p.squad.is_none()) {
         return None;
@@ -650,6 +657,15 @@ pub(super) fn validate(
                 return Err(RuleError::HostOnly);
             }
             yavin::check_shot(state, *ship, *focus)
+        }
+        Action::RollCommit {
+            spec: RollSpec::MissionStrike { ship, focus },
+            ..
+        } => {
+            if actor != PlayerId::Host {
+                return Err(RuleError::HostOnly);
+            }
+            campaign::check_strike(state, *ship, *focus).map(drop)
         }
         Action::RollCommit {
             spec: RollSpec::Mission,
@@ -852,14 +868,19 @@ pub(crate) fn start_end(state: &mut GameState, fx: &mut Effects) {
     if !(2..=LAST_ROUND).contains(&state.round) || state.mission.scenario == Scenario::Manual {
         return;
     }
-    if state.mission.scenario == Scenario::Yavin {
-        return yavin::batteries(state, fx);
+    if state.mission.scenario.is_campaign() {
+        if state.mission.scenario == Scenario::Yavin {
+            yavin::batteries(state, fx);
+        }
+        return;
     }
     let mut count = state.mission.cache_counts(state);
     for (i, p) in state.mission.satellites().iter().enumerate() {
         let pose = Pose::new(p.x, p.y, state.mission.heading(i));
         match state.mission.scenario {
-            Scenario::Manual | Scenario::Yavin => unreachable!(),
+            Scenario::Manual | Scenario::Yavin | Scenario::Endor | Scenario::Coruscant => {
+                unreachable!()
+            }
             Scenario::Salvage | Scenario::AncientKnowledge => break,
             Scenario::ChanceEngagement => {
                 let target = objective_shape(pose);

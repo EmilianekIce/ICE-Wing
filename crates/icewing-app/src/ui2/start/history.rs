@@ -25,23 +25,26 @@ pub(super) struct SaveRow {
     pub(super) line: String,
     pub(super) age: String,
     pub(super) resumable: bool,
-    pub(super) yavin_round: Option<u16>,
+    pub(super) campaign: Option<(Scenario, u16)>,
 }
 
 impl SaveRow {
     fn new(entry: SaveEntry, state: &GameState) -> Self {
-        let yavin_round = (state.mission.scenario == Scenario::Yavin).then_some(state.round);
-        let mut line = if let Some(round) = yavin_round {
+        let scenario = state.mission.scenario;
+        let campaign = scenario.is_campaign().then_some((scenario, state.round));
+        let mut line = if let Some((battle, round)) = campaign {
             let result = if state.mission.finished() {
-                match mission::result(state).and_then(|r| r.winner()) {
-                    Some(PlayerId::Host) => "Rebel victory · ",
-                    Some(PlayerId::Guest) => "Imperial victory · ",
-                    None => "Final · ",
+                match mission::result(state)
+                    .and_then(|r| r.winner())
+                    .and_then(|p| state.player(p).squad.as_ref())
+                {
+                    Some(squad) => format!("{} victory · ", t::faction(&squad.faction)),
+                    None => "Final · ".to_owned(),
                 }
             } else {
-                ""
+                String::new()
             };
-            format!("Battle of Yavin · {result}Round {round}")
+            format!("{} · {result}Round {round}", t::scenario_name(battle))
         } else {
             let factions =
                 PlayerId::ALL.map(|p| state.player(p).squad.as_ref().map(|q| q.faction.as_str()));
@@ -68,7 +71,7 @@ impl SaveRow {
             age,
             // End zamyka każdą rundę. Dopiero potwierdzenie wyniku kończy partię.
             resumable: entry.role == PlayerId::Host && !state.mission.finished(),
-            yavin_round,
+            campaign,
         }
     }
 }

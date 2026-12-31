@@ -143,12 +143,19 @@ def check(browser, url):
     assert page.evaluate("icewingLaunchSection()") == ""
     page.set_viewport_size({"width": 320, "height": 640})
     page.reload()
-    campaign = page.get_by_role("button", name="Campaign Battle of Yavin")
+    campaign = page.get_by_role("button", name="Campaign Choose a battle")
     expect(campaign).to_be_in_viewport(ratio=1)
     page.wait_for_function("() => icewingMenuImage(3, 1, 1)?.length === 4")
+    covers = """() => performance.getEntriesByType('resource')
+        .map(e => e.name.split('/').pop().split('-')[0])
+        .filter(prefix => ['coruscant', 'endor'].includes(prefix))"""
+    assert not page.evaluate(covers), "Extra mission covers should load only after opening Campaign"
     campaign.press("Enter")
     expect(page.locator("#launch")).to_be_hidden()
     assert page.evaluate("icewingLaunchSection()") == "campaign"
+    # Stand in for the Rust gallery in this launcher-only test.
+    page.wait_for_function("() => [3, 4, 5].every(i => icewingMenuImage(i, 2, 2)?.length === 16)")
+    assert sorted(page.evaluate(covers)) == ["coruscant", "endor"]
     page.reload()
     tutorial = page.get_by_role("button", name="Tutorial")
     expect(tutorial).to_be_in_viewport(ratio=1)

@@ -180,7 +180,7 @@ impl Mission {
                     && c.knowledge.is_empty()
                     && c.forget.is_none()
             }
-            Scenario::Manual | Scenario::Yavin => false,
+            Scenario::Manual | Scenario::Yavin | Scenario::Coruscant | Scenario::Endor => false,
         }
     }
 

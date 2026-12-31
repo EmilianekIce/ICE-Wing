@@ -121,15 +121,15 @@ fn reduce_action(
         _ => {}
     }
     // Podczas losowania nie zmieniamy puli scenariuszy ani warunków strzału.
-    if let Some((&roll, _)) = state
-        .rolls
-        .iter()
-        .find(|(_, r)| matches!(r.spec, RollSpec::Mission | RollSpec::ProtonShot { .. }))
-        && !matches!(
-            action,
-            Action::RollContribute { .. } | Action::RollReveal { .. } | Action::Chat { .. }
+    if let Some((&roll, _)) = state.rolls.iter().find(|(_, r)| {
+        matches!(
+            r.spec,
+            RollSpec::Mission | RollSpec::ProtonShot { .. } | RollSpec::MissionStrike { .. }
         )
-    {
+    }) && !matches!(
+        action,
+        Action::RollContribute { .. } | Action::RollReveal { .. } | Action::Chat { .. }
+    ) {
         return Err(ActionError::RollPending(roll));
     }
     // Po zakończeniu partii nie można już wnieść wkładu ani ujawnić wyniku.
@@ -1150,10 +1150,9 @@ fn reduce_action(
     // `Must` w tym samym wpisie, migawka stanu silnika (dla klików i wejść skutek główny).
     let phase_changed = matches!(action, Action::NextPhase | Action::SetPhase { .. })
         && (state.phase, state.round) != (phase_from, round_from);
-    // The port hit ends the mission immediately. Do not start mandatory
+    // A decisive hit ends the mission immediately. Do not start mandatory
     // before-engagement abilities for the next ship after a winning shot.
-    let campaign_over =
-        state.mission.scenario == mission::Scenario::Yavin && state.mission.finished();
+    let campaign_over = state.mission.scenario.is_campaign() && state.mission.finished();
     if !campaign_over
         && !matches!(action, Action::Undo | Action::Chat { .. })
         && rules::ability::active(state)
@@ -2698,7 +2697,7 @@ fn reveal_roll(
     let PendingRoll { owner, spec, .. } = state.rolls.remove(&roll).ok_or(missing)?;
     let game_id = state.game_id;
     Ok(match spec {
-        RollSpec::ProtonShot { ship, focus } => {
+        RollSpec::ProtonShot { ship, focus } | RollSpec::MissionStrike { ship, focus } => {
             let faces = faces_of(fair::draw(
                 game_id,
                 roll,
@@ -2707,7 +2706,7 @@ fn reveal_roll(
                 seed_a,
                 &seed_b,
             ));
-            mission::yavin::resolve(state, roll, ship, focus, faces, fx)?
+            mission::campaign::resolve(state, roll, ship, focus, faces, fx)?
         }
         RollSpec::Mission => {
             let mut stream = RollStream::for_roll(game_id, roll, seed_a, &seed_b);
@@ -3058,7 +3057,7 @@ fn faces_of(d: Drawn) -> Vec<DieFace> {
 /// Poprawność opisu rzutu. Przerzut: tylko własny, ujawniony rzut kośćmi, indeksy rosnąco.
 fn check_roll_spec(state: &GameState, actor: PlayerId, spec: &RollSpec) -> Result<(), ActionError> {
     match spec {
-        RollSpec::Mission | RollSpec::ProtonShot { .. } => {
+        RollSpec::Mission | RollSpec::ProtonShot { .. } | RollSpec::MissionStrike { .. } => {
             if let Some(&roll) = state.rolls.keys().next() {
                 return Err(ActionError::RollPending(roll));
             }

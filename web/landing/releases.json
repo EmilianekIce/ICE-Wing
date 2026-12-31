@@ -1,5 +1,11 @@
 [
   {
+    "tag_name": "v0.8.15",
+    "name": "ICE-Wing v0.8.15",
+    "published_at": "2026-12-31",
+    "body": "## Browser update · Three battles in Campaign\n\n[Open ICE-Wing](https://icewing.net/play/) and select **Campaign**. Pick a cover to read the briefing, set the bot difficulty or continue that battle. Each mission keeps its own progress.\n\n- **Battle of Yavin** — Fly through the trench and destroy the Death Star. You can continue your existing mission.\n- **Siege of Coruscant** — Rescue the Chancellor and bring the ship carrying him back to the blue zone. If you lose that ship, you can attempt another rescue.\n- **Battle Over Endor** — Disable the two shield generators in either order, then strike the exposed bridge.\n\nThese are original solo missions for ICE-Wing. Open the battle name during play to check your objectives. Replays in **History** show how the battle ended.\n\nRefresh any open game tabs to get the update. Protocol 37, card data and save format 27 are unchanged. Coruscant and Endor saves require version 0.8.15 or later."
+  },
+  {
     "tag_name": "v0.8.14",
     "name": "ICE-Wing v0.8.14",
     "published_at": "2026-12-31",
@@ -10,11 +16,5 @@
     "name": "ICE-Wing v0.8.13",
     "published_at": "2026-12-31",
     "body": "## Browser update · Faster startup\n\n[Open ICE-Wing](https://icewing.net/play/). Refresh an open tab to get the update. Protocol 37, card data and save format 27 are unchanged.\n\n### Choose a mode\n- ICE-Wing starts downloading the game and preparing cards while you choose how to play. You can click or press Enter right away. The game keeps the progress it has already made.\n- The initial download is about 1.25 MB smaller. Browsers that report Data Saver wait for you to start the game before downloading it.\n\n### Set up the table\n- The game prepares common table graphics in advance. It also starts loading ship models from your submitted squad while you wait for the other player. In Solo, the bot's ships can load while you pick your squad."
-  },
-  {
-    "tag_name": "v0.8.12",
-    "name": "ICE-Wing v0.8.12",
-    "published_at": "2026-12-31",
-    "body": "## Browser update · Card triggers and extra dice\n\n[Open ICE-Wing](https://icewing.net/play/). Both players should refresh the game before connecting. This release uses protocol 37 and save format 27. Replays with extra rolls need the new version.\n\n### Cards\n- Right-click a card to read it. Move the pointer away or right-click again to close the preview. On touchscreens, tap the card name.\n- Choose **+ Trigger** and select a card, or Ctrl-click the card. Up to three abilities can wait. Each activates at its first legal opportunity and leaves the queue, even if an earlier entry is still waiting. You choose targets and roll dice. Use **×** to cancel a waiting ability.\n\n### Combat\n- Forgot a card that adds dice? Click it during either player's modification window for your attack or defense roll. Pay the normal cost and select **Roll +1** or the number shown. Your previous results and reroll limits stay in place. Both players get another chance to modify the pool.\n- The bot decides whether to add dice before it sees the results.\n\n### On the table\n- In a solo game, use **Manual** to edit either squad once both are visible. The bot waits while you edit and confirms after you choose **Accept all**.\n- **Facing** turns the ship and base immediately during setup. Reinforce tokens show the protected half of the ship.\n- Leaving an obstacle completely avoids a second penalty from that obstacle. Ending the next move even partly on it applies its effects again."
   }
 ]

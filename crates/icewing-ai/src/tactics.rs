@@ -36,9 +36,11 @@ fn priority(
     let Some(s) = state.ship(target) else {
         return 0.1 * f64::from(dice.attack);
     };
+    let defense = crate::campaign::Defense::for_table(state);
     if level == Level::Cadet {
-        return 10.0 - f64::from(dice.range)
+        let simple = 10.0 - f64::from(dice.range)
             + f64::from(matches!(dice.weapon, Weapon::Primary { .. })) * 4.0;
+        return simple * defense.map_or(1., |goal| goal.threat(target, s));
     }
     // Concentrate fire on a runner that can still threaten the port.
     // Only public positions, round status and tokens enter this estimate.
@@ -54,6 +56,8 @@ fn priority(
         } else {
             1.35
         }
+    } else if let Some(goal) = defense {
+        goal.threat(target, s)
     } else {
         1.
     };

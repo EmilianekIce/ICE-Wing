@@ -692,7 +692,7 @@ fn advance(st: &mut GameState) -> Result<(), Problem> {
     }
     if st.mission.finished()
         || (st.phase == Phase::End && st.round >= mission::LAST_ROUND)
-        || (st.mission.scenario == mission::Scenario::Yavin && mission::result(st).is_some())
+        || (st.mission.scenario.is_campaign() && mission::result(st).is_some())
     {
         return Err(Problem::Phase);
     }

@@ -184,7 +184,7 @@ fn undo(st: &GameState, actor: PlayerId) -> Result<(), RuleError> {
             UndoOp::Phase {
                 from: (Phase::Setup, _),
                 ..
-            } if st.mission.scenario == super::mission::Scenario::Yavin => {
+            } if st.mission.scenario.is_campaign() => {
                 return Err(RuleError::DeployTurn);
             }
             UndoOp::Dial { .. } if st.phase != Phase::Planning || st.first_player.is_some() => {
@@ -322,6 +322,7 @@ fn roll_source(st: &GameState, actor: PlayerId, spec: &RollSpec) -> Result<(), R
         | RollSpec::ModReroll { .. }
         | RollSpec::Mission
         | RollSpec::ProtonShot { .. }
+        | RollSpec::MissionStrike { .. }
         | RollSpec::FirstPlayer
         | RollSpec::Ability { .. }
         | RollSpec::FriendlyOverlap { .. } => true,

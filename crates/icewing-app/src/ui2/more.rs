@@ -140,11 +140,11 @@ fn attack_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
             return;
         }
         if !bonus
-            && st.mission.scenario == rules::mission::Scenario::Yavin
+            && st.mission.scenario.is_campaign()
             && ship.owner == icewing_core::PlayerId::Host
             && !st.mission.finished()
         {
-            proton_shot(ui, cx, id);
+            mission_action(ui, cx, id);
         }
     }
     let mut weapons = rules::weapons(ship);
@@ -196,23 +196,46 @@ fn attack_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
 
 /// The player chooses to spend Focus before the shared roll. Never probe
 /// the ship's position to suggest a shot or reveal that a pose is legal.
-fn proton_shot(ui: &mut Ui, cx: &mut Ctx, ship: ObjectId) {
-    use icewing_core::state::RollSpec;
+fn mission_action(ui: &mut Ui, cx: &mut Ctx, ship: ObjectId) {
+    use icewing_core::{
+        rules::mission::{self, Scenario},
+        state::RollSpec,
+    };
 
-    ui.label(w::caption_text(ui, "Exhaust port · 3 hits on 4 dice"));
+    let scenario = cx.s.state().mission.scenario;
+    let (caption, normal, with_focus) = match scenario {
+        Scenario::Yavin => (
+            "Exhaust port · 3 hits on 4 dice",
+            "Proton shot",
+            "Proton shot + Focus",
+        ),
+        Scenario::Coruscant => ("Rescue · 2 hits on 4 dice", "Rescue", "Rescue + Focus"),
+        Scenario::Endor => (
+            "Generators · 2 hits    Bridge · 3 hits",
+            "Strike",
+            "Strike + Focus",
+        ),
+        _ => return,
+    };
+    ui.label(w::caption_text(ui, caption));
     ui.horizontal_wrapped(|ui| {
-        for (focus, label) in [(false, "Proton shot"), (true, "Proton shot + Focus")] {
-            let response = ui.add(w::button(Kind::Secondary, label).small());
-            if response.clicked() {
+        for (focus, label) in [(false, normal), (true, with_focus)] {
+            if ui.add(w::button(Kind::Secondary, label).small()).clicked() {
                 let st = cx.s.state();
-                if let Err(e) = rules::mission::yavin::check_shot(st, ship, focus) {
-                    cx.toast(t::rule_reason(st, &e));
-                } else if !st.rolls.is_empty() {
-                    cx.toast(t::DICE_BUSY);
+                let spec = if scenario == Scenario::Yavin {
+                    mission::yavin::check_shot(st, ship, focus)
+                        .map(|()| RollSpec::ProtonShot { ship, focus })
                 } else {
-                    cx.cs.pick = None;
-                    cx.out
-                        .push(GameCmd::Roll(vec![RollSpec::ProtonShot { ship, focus }]));
+                    mission::campaign::check_strike(st, ship, focus)
+                        .map(|_| RollSpec::MissionStrike { ship, focus })
+                };
+                match spec {
+                    Err(e) => cx.toast(t::rule_reason(st, &e)),
+                    Ok(_) if !st.rolls.is_empty() => cx.toast(t::DICE_BUSY),
+                    Ok(roll) => {
+                        cx.cs.pick = None;
+                        cx.out.push(GameCmd::Roll(vec![roll]));
+                    }
                 }
             }
         }

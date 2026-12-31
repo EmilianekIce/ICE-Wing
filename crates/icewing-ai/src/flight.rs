@@ -292,6 +292,7 @@ pub(crate) fn exit_penalty(ship: &Ship, pose: Pose, stressed: bool) -> f64 {
 impl<'a> Board<'a> {
     fn craft(&mut self, id: ObjectId, ship: &'a Ship) -> Craft<'a> {
         let st = self.state;
+        let defense = crate::campaign::Defense::for_table(st);
         let initiative = rules::initiative(st, id);
         let mut blockers = self.obstacles.clone();
         // Ships which have yet to activate when we move. Before ROAD the
@@ -305,7 +306,10 @@ impl<'a> Board<'a> {
         let mut paths = Vec::new();
         if let Some(card) = &ship.card {
             for entry in &card.dial {
-                if let Some(path) = self.path(id, ship, entry.maneuver, &blockers) {
+                if let Some(mut path) = self.path(id, ship, entry.maneuver, &blockers) {
+                    if let Some(goal) = defense {
+                        path.score += goal.route(id, ship.owner, path.pose);
+                    }
                     paths.push(path);
                 }
             }
@@ -353,6 +357,9 @@ impl<'a> Board<'a> {
         value += 0.7 / hp.max(1.);
         if st.mission.knows(id) || st.mission.towing(id).is_some() {
             value += 0.45;
+        }
+        if let Some(goal) = defense {
+            value *= goal.threat(id, ship);
         }
         Craft {
             id,

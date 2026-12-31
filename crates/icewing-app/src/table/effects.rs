@@ -950,11 +950,16 @@ pub(super) fn salvos(
     let shots = std::mem::take(&mut game.shots);
     let Some(st) = game.state() else { return };
     let position = |id| {
-        if id == crate::game::EXHAUST_PORT
-            && st.mission.scenario == icewing_core::rules::mission::Scenario::Yavin
-        {
-            let port = icewing_core::rules::mission::yavin::PORT_Y;
-            return Some((Vec3::new(0., 1., -(port as f32) / 1000.), 10., None, None));
+        if id == crate::game::MISSION_OBJECTIVE && st.mission.scenario.is_campaign() {
+            // An objective volley is emitted on reveal, before another roll
+            // can be resolved. Read the recorded target in replays as well.
+            let (x, y) = game.campaign_view(st).impact?;
+            return Some((
+                Vec3::new(x as f32 / 1000., 1., -(y as f32) / 1000.),
+                10.,
+                None,
+                None,
+            ));
         }
         ships
             .iter()

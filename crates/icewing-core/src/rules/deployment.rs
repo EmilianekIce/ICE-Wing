@@ -14,7 +14,7 @@ pub fn active(state: &GameState) -> bool {
 }
 
 fn standard_zones(state: &GameState) -> bool {
-    state.mission.scenario == Scenario::Yavin
+    state.mission.scenario.is_campaign()
         || (state.mission.scenario != Scenario::Manual && !state.obstacles.tokens.is_empty())
 }
 

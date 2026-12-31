@@ -275,14 +275,21 @@ function preloadTable(files) {
 // Use the very same URLs and image request mode as the CSS backgrounds.
 // The game can draw labels and buttons even when an image is unavailable.
 function menuArtwork() {
-  const images = release.menu.map(name => {
+  const images = [];
+  function load(index) {
+    if (images[index]) return images[index];
     const image = new Image();
     image.decoding = "async";
-    image.src = new URL(name, import.meta.url);
+    image.src = new URL(release.menu[index], import.meta.url);
+    images[index] = image;
     return image;
-  });
+  }
+  // Only the front-page cards are visible now. The game requests the other
+  // two covers on opening Campaign, including when entered from the Rust menu.
+  launch.querySelectorAll(".modes button").forEach((_, i) => load(i));
   globalThis.icewingMenuImage = (index, width, height) => {
-    const image = images[index];
+    if (!release.menu[index]) return;
+    const image = load(index);
     if (!image.complete) return;
     try {
       const buffer = document.createElement("canvas");

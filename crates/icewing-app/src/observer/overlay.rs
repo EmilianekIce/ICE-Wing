@@ -120,9 +120,9 @@ fn header(p: &Painter, r: R, f: &Frame, view: &Director) {
     p.circle_filled(dot, 4.4 * u, accent);
     fit(p, band(status, 0.20, 1.), live, 17. * u, accent);
     let round = band(r, 0.17, 0.35);
-    let campaign = f.state.mission.scenario == mission::Scenario::Yavin;
+    let campaign = f.state.mission.scenario.is_campaign();
     let limit = if campaign {
-        mission::yavin::LAST_ROUND
+        mission::campaign::LAST_ROUND
     } else {
         mission::LAST_ROUND
     };
@@ -346,16 +346,12 @@ fn lower(p: &Painter, r: R, f: &Frame, d: &Director) {
             .map_or_else(|| format!("#{id}"), |s| s.name.clone())
     };
     let (tag, head, detail) = if let Some(result) = &f.result
-        && f.state.mission.scenario == mission::Scenario::Yavin
+        && f.state.mission.scenario.is_campaign()
     {
         (
-            "BATTLE OF YAVIN".into(),
+            text::scenario_name(f.state.mission.scenario).to_uppercase(),
             result.clone(),
-            if f.state.phase == icewing_core::state::Phase::Engagement {
-                "Station destroyed".into()
-            } else {
-                "Station defended".into()
-            },
+            text::campaign_outcome(f.state.mission.scenario, f.campaign.won).into(),
         )
     } else if let Some(result) = &f.result {
         (

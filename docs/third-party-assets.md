@@ -12,6 +12,8 @@ The desktop and browser menus share [three 1200 × 1520 renders](../crates/icewi
 
 The browser's fourth menu render, [Campaign](../crates/icewing-app/assets/menu/campaign.jpg), uses two T-65s, two TIE/ln fighters and the Death Star Red Moon mat from the same local game pack. The mission table uses the Death Star Surface mat with markings drawn by ICE-Wing.
 
+The [Coruscant](../crates/icewing-app/assets/menu/coruscant.jpg) cover renders two Eta-2 Actis fighters and two droid tri-fighters over the Coruscant Night Side mat. The [Endor](../crates/icewing-app/assets/menu/endor.jpg) cover renders an RZ-1 A-wing, a B-wing, a TIE/in interceptor and a TIE Defender over the Death Star Over Endor mat. Both covers use Blender and the same game pack as the other menu renders. Their mission tables use those two mats with objectives drawn by ICE-Wing.
+
 ## Project website
 
 The [home page artwork](../web/landing/assets) includes five Blender renders. The three T-65 X-wings, the Vulture-class droid fighter and the TIE/in interceptor formation use models and textures from the X-Wing mod in the game pack. The interactive views of the Vulture and the interceptors load these models and textures directly from the pack. The same redistribution limitations apply to the interactive views, the renders and the link preview which uses the X-wings. The three skies were generated procedurally for this page. The mode screens, observer camera examples and final dice statistics come from local test sessions. The page uses [Inter](../web/landing/assets/OFL.txt).

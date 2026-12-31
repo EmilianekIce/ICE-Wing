@@ -19,6 +19,41 @@ use super::*;
 
 const STEP_TIMEOUT: Duration = Duration::from_secs(30);
 
+#[test]
+fn campaign_online_guard_covers_saved_games_and_rolls() {
+    let start = GameState::new(GameId([7; 16]));
+    for scenario in [Scenario::Yavin, Scenario::Coruscant, Scenario::Endor] {
+        let mut state = start.clone();
+        let action = Action::SetScenario { scenario };
+        assert!(campaign_action(&action));
+        let (entry, _) = execute(&mut state, PlayerId::Host, action).unwrap();
+        assert!(campaign_save(&SaveFile::new(start.clone(), vec![entry])));
+        assert!(campaign_save(&SaveFile::new(state, vec![])));
+    }
+    for spec in [
+        RollSpec::ProtonShot {
+            ship: 1,
+            focus: false,
+        },
+        RollSpec::MissionStrike {
+            ship: 1,
+            focus: true,
+        },
+    ] {
+        assert!(campaign_action(&Action::RollCommit {
+            spec,
+            commit: [1; 32]
+        }));
+    }
+    for scenario in mission::XWA_MISSIONS {
+        assert!(!campaign_action(&Action::SetScenario { scenario }));
+    }
+    assert!(!campaign_action(&Action::RollCommit {
+        spec: RollSpec::Mission,
+        commit: [2; 32]
+    }));
+}
+
 /// Katalog tymczasowy na pliki zapisu jednego testu (usuwany na końcu).
 struct TempDir(PathBuf);
 

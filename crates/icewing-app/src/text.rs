@@ -12,7 +12,7 @@ use icewing_core::signal::CardSlot;
 use icewing_core::squad::{Difficulty, ShipCard};
 use icewing_core::state::{
     ActionKind, Counter, DamageCard, Dial, DieColor, DieFace, GameState, ModSource, Phase,
-    PlayerId, RollOutcome, RollSpec, Token, UndoEntry, UndoOp,
+    PlayerId, RollSpec, Token, UndoEntry, UndoOp,
 };
 use icewing_net::LinkState;
 
@@ -1043,6 +1043,13 @@ pub fn roll_spec(s: &RollSpec) -> String {
         RollSpec::Index { n } => format!("a random index of {n}"),
         RollSpec::FirstPlayer => "for the first player".into(),
         RollSpec::Mission => "for a random mission".into(),
+        RollSpec::MissionStrike { focus, .. } => {
+            if *focus {
+                "a mission roll with Focus".into()
+            } else {
+                "a mission roll".into()
+            }
+        }
         RollSpec::ProtonShot { focus, .. } => {
             if *focus {
                 "a proton shot with Focus".into()
@@ -1306,10 +1313,12 @@ pub fn describe(
                 "Round {round} · {} scores {points} objective points",
                 names.get(*p)
             )),
-            Event::GameEnded { winner, .. }
-                if state.mission.scenario == icewing_core::rules::mission::Scenario::Yavin =>
-            {
-                Some(format!("Battle of Yavin · {}", names.result(*winner)))
+            Event::GameEnded { winner, .. } if state.mission.scenario.is_campaign() => {
+                Some(format!(
+                    "{} · {}",
+                    scenario_name(state.mission.scenario),
+                    names.result(*winner)
+                ))
             }
             Event::GameEnded { winner, scores } => Some(format!(
                 "{} · {} {} – {} {}",
@@ -1576,17 +1585,16 @@ pub fn describe(
             )),
             Event::RollContributed { .. } => None,
             Event::DiceRolled { roll, .. }
-                if let Some(RollOutcome::ProtonShot {
-                    ship,
-                    focus,
-                    faces: dice,
-                }) = state.roll_results.get(roll).map(|r| &r.outcome) =>
+                if let Some(roll) = state
+                    .roll_results
+                    .get(roll)
+                    .and_then(|r| crate::game::MissionRoll::read(&r.outcome)) =>
             {
                 Some(format!(
                     "{} · {} · {}",
-                    ship_label(state, *ship),
-                    proton_result(dice, *focus),
-                    faces(dice)
+                    ship_label(state, roll.ship),
+                    mission_roll_result(roll),
+                    faces(roll.faces)
                 ))
             }
             Event::DiceRolled {
@@ -2447,16 +2455,57 @@ In rounds 3–8, center a ship in the amber zone facing up the trench, within 45
 Roll 4 red dice. Score 3 hits or crits to destroy the station. Spend a Focus before rolling to count focus results too.\n\
 If the Rebels are wiped out or the station survives round 8, the Empire wins.";
 
-pub fn proton_result(dice: &[DieFace], focus: bool) -> String {
-    use icewing_core::rules::mission::yavin;
-    let hits = yavin::hits(dice, focus);
-    let label = if hits >= yavin::REQUIRED_HITS {
-        "Direct hit"
-    } else {
-        "Shot missed"
+pub fn campaign_rules(scenario: icewing_core::rules::mission::Scenario) -> &'static str {
+    use icewing_core::rules::mission::Scenario;
+    match scenario {
+        Scenario::Yavin => YAVIN_RULES,
+        Scenario::Coruscant => {
+            "Center a Republic ship in the amber rescue circle. During Engagement, use Attack → Rescue instead of a normal attack.\n\
+Roll 4 red dice. You need 2 hits or crits. Spend a Focus before rolling to count focus results too.\n\
+End a round with the carrier’s center inside the blue extraction zone. If the carrier is lost, rescue the Chancellor again.\n\
+You lose if your fleet is wiped out or you fail to extract by the end of round 8."
+        }
+        Scenario::Endor => {
+            "Center a Rebel ship in either amber circle. During Engagement, use Attack → Strike instead of a normal attack.\n\
+Roll 4 red dice. Each generator needs 2 hits or crits in one roll. Spend a Focus before rolling to count focus results too.\n\
+When both generators fall, strike the red bridge circle. A roll of 3 or more destroys the bridge.\n\
+You lose if your fleet is wiped out or the bridge survives round 8."
+        }
+        _ => "",
+    }
+}
+
+pub fn campaign_outcome(
+    scenario: icewing_core::rules::mission::Scenario,
+    won: bool,
+) -> &'static str {
+    use icewing_core::rules::mission::Scenario;
+    match (scenario, won) {
+        (Scenario::Coruscant, true) => "Chancellor extracted",
+        (Scenario::Coruscant, false) => "Rescue failed",
+        (Scenario::Endor, true) => "Bridge destroyed",
+        (Scenario::Endor, false) => "Bridge defended",
+        (_, true) => "Station destroyed",
+        (_, false) => "Station defended",
+    }
+}
+
+pub fn mission_roll_result(roll: crate::game::MissionRoll<'_>) -> String {
+    use icewing_core::rules::mission::campaign::Target;
+    let label = match (roll.target, roll.success()) {
+        (None, true) => "Direct hit",
+        (None, false) => "Shot missed",
+        (Some(Target::Rescue), true) => "Chancellor aboard",
+        (Some(Target::Rescue), false) => "Rescue failed",
+        (Some(Target::Port), true) => "Port generator down",
+        (Some(Target::Starboard), true) => "Starboard generator down",
+        (Some(Target::Port), false) => "Port generator missed",
+        (Some(Target::Starboard), false) => "Starboard generator missed",
+        (Some(Target::Bridge), true) => "Bridge destroyed",
+        (Some(Target::Bridge), false) => "Bridge missed",
     };
-    let cost = if focus { " · Focus spent" } else { "" };
-    format!("{label} · {hits}/4{cost}")
+    let cost = if roll.focus { " · Focus spent" } else { "" };
+    format!("{label} · {}/4{cost}", roll.hits())
 }
 
 pub fn scenario_name(scenario: icewing_core::rules::mission::Scenario) -> &'static str {
@@ -2469,6 +2518,8 @@ pub fn scenario_name(scenario: icewing_core::rules::mission::Scenario) -> &'stat
         Scenario::AncientKnowledge => "Ancient Knowledge",
         Scenario::Salvage => "Salvage Mission",
         Scenario::Yavin => "Battle of Yavin",
+        Scenario::Coruscant => "Siege of Coruscant",
+        Scenario::Endor => "Battle Over Endor",
     }
 }
 
@@ -2745,6 +2796,7 @@ pub fn rule_reason(state: &GameState, e: &RuleError) -> String {
         RuleError::CloserTargetRequired { .. } => "Closest valid attack range required".into(),
         RuleError::GameOver => "Game over".into(),
         RuleError::ProtonShot(reason) => reason.to_string(),
+        RuleError::MissionStrike(reason) => reason.to_string(),
         RuleError::HostOnly => "The host chooses the mission".into(),
         RuleError::ChooseMission => "The host must choose an XWA mission first".into(),
         RuleError::InvalidObjectives => "Invalid objective score for this mission or round".into(),

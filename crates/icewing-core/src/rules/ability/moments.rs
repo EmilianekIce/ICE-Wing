@@ -76,7 +76,8 @@ pub(crate) fn closes_with_rules(state: &GameState, action: &Action, legacy: bool
         | Action::SkipAction { .. }
         | Action::Pass { .. }
         | Action::RollCommit {
-            spec: crate::state::RollSpec::ProtonShot { .. },
+            spec:
+                crate::state::RollSpec::ProtonShot { .. } | crate::state::RollSpec::MissionStrike { .. },
             ..
         }
         | Action::NextPhase

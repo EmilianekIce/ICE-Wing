@@ -182,7 +182,7 @@ fn held(state: &GameState, me: PlayerId, exclude: Option<ObjectId>) -> [u16; 2] 
     };
     let mut count = [0; 2];
     match m.scenario {
-        Scenario::Manual | Scenario::Yavin => return count,
+        Scenario::Manual | Scenario::Yavin | Scenario::Coruscant | Scenario::Endor => return count,
         Scenario::Scramble => {
             for i in 0..m.satellites().len() {
                 if let Some(owner) = m.control(i) {

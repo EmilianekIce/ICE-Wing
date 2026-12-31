@@ -2794,6 +2794,7 @@ mod actions_tests;
 mod damage_tests;
 
 mod activation_tests;
+mod campaign_tests;
 mod deployment_tests;
 mod device_tests;
 mod dial_peek;

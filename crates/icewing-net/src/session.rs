@@ -36,7 +36,7 @@ use icewing_core::action::{Action, ActionError, Event};
 use icewing_core::fair::{Secrets, contribute};
 use icewing_core::geometry::{Maneuver, ObjectId};
 use icewing_core::log::{LogEntry, ReplayError, apply_entry, execute};
-use icewing_core::rules::{RuleError, mission::Scenario, validate_live};
+use icewing_core::rules::{RuleError, validate_live};
 use icewing_core::save::{SAVE_FORMAT, SaveFile};
 use icewing_core::signal::Signal;
 use icewing_core::squad::Squad;
@@ -55,19 +55,18 @@ pub use manual::{ManualCommand, ManualDraft, ManualMessage};
 // Keep the campaign-only enum extensions off protocol 37, including an
 // attempted online resume of a renamed Solo save.
 fn campaign_action(action: &Action) -> bool {
-    matches!(
-        action,
-        Action::SetScenario {
-            scenario: Scenario::Yavin
-        } | Action::RollCommit {
-            spec: RollSpec::ProtonShot { .. },
-            ..
-        }
-    )
+    match action {
+        Action::SetScenario { scenario } => scenario.is_campaign(),
+        Action::RollCommit { spec, .. } => matches!(
+            spec,
+            RollSpec::ProtonShot { .. } | RollSpec::MissionStrike { .. }
+        ),
+        _ => false,
+    }
 }
 
 fn campaign_save(save: &SaveFile) -> bool {
-    save.snapshot.mission.scenario == Scenario::Yavin
+    save.snapshot.mission.scenario.is_campaign()
         || save
             .log_since_snapshot
             .iter()

@@ -1,47 +1,127 @@
-//! A single mission opens straight into its briefing. Reuse the home artwork
-//! and the locally validated History entries, including after a browser restart.
-use super::{GameCmd, Kind, Section, StartUi, big_button, button, t, theme, w};
+//! Campaign selection and mission briefings. Only a validated, unfinished
+//! save for the chosen battle offers Continue, even after a browser restart.
+use super::{
+    GameCmd, Glyph, History, Kind, SaveRow, StartUi, anim, big_button, button, t, theme, w,
+};
 use crate::game::solo::{Config, LEVELS};
 use bevy_egui::egui::{
-    self, Align2, Color32, Rect, RichText, Sense, TextureHandle, Ui, pos2, vec2,
+    self, Align2, Color32, Rect, RichText, Sense, StrokeKind, TextureHandle, Ui, pos2, vec2,
 };
 use icewing_ai::Level;
 use icewing_core::rules::mission::Scenario;
 
-pub(super) fn show(ui: &mut Ui, st: &mut StartUi, blocked: Option<&str>) -> Option<GameCmd> {
+pub(super) struct Battle {
+    pub(super) scenario: Scenario,
+    sides: &'static str,
+    objective: &'static str,
+    lead: &'static str,
+    accent: Color32,
+}
+
+// Order also determines the cover in home::Artwork.
+pub(super) const BATTLES: [Battle; 3] = [
+    Battle {
+        scenario: Scenario::Yavin,
+        sides: "Rebels vs Empire",
+        objective: "Destroy the Death Star",
+        lead: "Lead the Rebels on an eight-round trench run.",
+        accent: Color32::from_rgb(255, 148, 135),
+    },
+    Battle {
+        scenario: Scenario::Coruscant,
+        sides: "Republic vs Separatists",
+        objective: "Rescue the Chancellor",
+        lead: "Lead the Republic strike force and bring the Chancellor home.",
+        accent: Color32::from_rgb(108, 210, 255),
+    },
+    Battle {
+        scenario: Scenario::Endor,
+        sides: "Rebels vs Empire",
+        objective: "Destroy the bridge",
+        lead: "Take down both shield generators, then strike the bridge.",
+        accent: Color32::from_rgb(112, 228, 172),
+    },
+];
+
+impl Battle {
+    fn save<'a>(&self, history: &'a History) -> Option<(u16, &'a SaveRow)> {
+        history.rows().iter().find_map(|row| {
+            let (scenario, round) = row.campaign?;
+            (row.resumable && scenario == self.scenario).then_some((round, row))
+        })
+    }
+}
+
+pub(super) fn heading(ui: &mut Ui, selected: Option<usize>) -> bool {
     let th = theme::of(ui);
-    let texture = st.artwork.as_ref().and_then(|a| a.campaign());
-    let save = st.history.rows().iter().find_map(|row| {
-        row.yavin_round
-            .filter(|_| row.resumable)
-            .map(|round| (round, row))
-    });
+    let accent = selected.map_or(th.col.text, |i| BATTLES[i].accent);
+    let title = if selected.is_some() {
+        "Mission briefing"
+    } else {
+        "Choose a battle"
+    };
+    let wide = ui.available_width() >= 500.;
+    let back = ui
+        .horizontal(|ui| {
+            let response = ui.add(button(Kind::Secondary, t::BACK).glyph(Glyph::ChevronLeft));
+            ui.add_space(th.sp.sm);
+            ui.label(
+                RichText::new(title)
+                    .font(th.font_strong(if wide { 21. } else { 17. }))
+                    .color(accent),
+            );
+            if wide {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    w::caption(ui, "Campaign   /   Solo");
+                });
+            }
+            response.clicked()
+        })
+        .inner;
+    ui.add_space(th.sp.sm);
+    back
+}
+
+pub(super) fn show(
+    ui: &mut Ui,
+    st: &mut StartUi,
+    blocked: Option<&str>,
+    max_h: f32,
+) -> Option<GameCmd> {
+    let Some(index) = st.battle else {
+        gallery(ui, st, max_h);
+        return None;
+    };
+    let battle = &BATTLES[index];
+    let th = theme::of(ui);
+    let texture = st.artwork.as_ref().and_then(|a| a.cover(index));
+    let save = battle.save(&st.history);
     let width = ui.available_width();
     let height = ui.ctx().content_rect().height();
     let stacked = width < 500.;
     let compact = height < if stacked { 780. } else { 580. };
     let mut briefing = |ui: &mut Ui| {
         ui.label(
-            RichText::new("Destroy the Death Star")
+            RichText::new(battle.objective)
                 .font(th.font_strong(21.))
                 .color(th.col.text),
         );
         if height >= 360. {
             ui.label(
-                RichText::new("Lead the Rebels on an eight-round trench run.")
+                RichText::new(battle.lead)
                     .font(th.body_strong())
-                    .color(th.col.shield),
+                    .color(battle.accent),
             );
         }
         let rules = |ui: &mut Ui| {
-            for line in t::YAVIN_RULES.lines() {
+            for line in t::campaign_rules(battle.scenario).lines() {
                 ui.label(RichText::new(line).font(th.body()).color(th.col.text_muted));
             }
         };
         if compact {
             w::section(
                 ui,
-                ui.id().with("yavin_rules"),
+                ui.id().with("mission_rules"),
                 "Mission rules",
                 false,
                 rules,
@@ -74,13 +154,13 @@ pub(super) fn show(ui: &mut Ui, st: &mut StartUi, blocked: Option<&str>) -> Opti
             "Start mission"
         };
         (big_button(ui, Kind::Primary, launch, width, blocked).clicked() && blocked.is_none())
-            .then(|| GameCmd::Solo(Config::yavin(st.campaign_level)))
+            .then(|| GameCmd::Solo(Config::campaign(st.campaign_level, battle.scenario)))
     };
 
     if stacked {
         let height = (height * 0.19).clamp(96., 168.);
         let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-        cover(ui, rect, texture);
+        cover(ui, rect, texture, battle, None);
         ui.add_space(th.sp.xs);
         return briefing(ui);
     }
@@ -93,7 +173,7 @@ pub(super) fn show(ui: &mut Ui, st: &mut StartUi, blocked: Option<&str>) -> Opti
             briefing(ui)
         });
         rect.max.y = details.response.rect.bottom();
-        cover(ui, rect, texture);
+        cover(ui, rect, texture, battle, None);
         details.inner
     })
     .inner
@@ -103,7 +183,7 @@ fn difficulty(ui: &mut Ui, level: &mut Level, has_save: bool) {
     let caption = if has_save {
         "Bot difficulty for new mission"
     } else {
-        "Imperial bot difficulty"
+        "Bot difficulty"
     };
     w::caption(ui, caption);
     ui.horizontal_wrapped(|ui| {
@@ -126,22 +206,77 @@ fn difficulty(ui: &mut Ui, level: &mut Level, has_save: bool) {
     });
 }
 
-fn cover(ui: &Ui, rect: Rect, texture: Option<&TextureHandle>) {
+fn gallery(ui: &mut Ui, st: &mut StartUi, max_h: f32) {
+    let width = ui.available_width();
+    let stacked = width < 500. || (width < 700. && max_h > width);
+    let gap = if stacked { 10. } else { 14. };
+    let height = max_h.min(if stacked { 690. } else { width * 0.46 });
+    let (area, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let axis = usize::from(stacked);
+    let mut size = area.size();
+    let stride = (size[axis] + gap) / BATTLES.len() as f32;
+    size[axis] = stride - gap;
+    for (index, battle) in BATTLES.iter().enumerate() {
+        let mut start = area.min;
+        start[axis] += index as f32 * stride;
+        let rect = Rect::from_min_size(start, size);
+        let id = ui.id().with(("battle", index));
+        let response = ui
+            .interact(rect, id, Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::WidgetType::Button,
+                true,
+                t::scenario_name(battle.scenario),
+            )
+        });
+        let hot = anim::open(
+            ui.ctx(),
+            id.with("hover"),
+            response.hovered() || response.has_focus(),
+        );
+        let texture = st.artwork.as_ref().and_then(|a| a.cover(index));
+        cover(ui, rect, texture, battle, Some(hot));
+        if let Some((round, _)) = battle.save(&st.history) {
+            let p = ui.painter();
+            let th = theme::of(ui);
+            let label =
+                p.layout_no_wrap(format!("Round {round}"), th.small_strong(), battle.accent);
+            let badge =
+                Rect::from_min_size(rect.min + vec2(10., 10.), label.size() + vec2(18., 10.));
+            p.rect_filled(badge, 4., th.col.sunken);
+            p.galley(badge.min + vec2(9., 5.), label, battle.accent);
+        }
+        if response.clicked() {
+            st.battle = Some(index);
+        }
+    }
+}
+
+fn cover(
+    ui: &Ui,
+    rect: Rect,
+    texture: Option<&TextureHandle>,
+    battle: &Battle,
+    hover: Option<f32>,
+) {
     let p = ui.painter();
     let th = theme::of(ui);
-    let accent = Section::Campaign.color();
+    let accent = battle.accent;
+    let hot = hover.unwrap_or_default();
     p.rect_filled(rect, 0., th.col.raised);
     if let Some(texture) = texture {
         let size = texture.size_vec2();
-        let scale = (rect.size() / size).max_elem();
+        let scale = (rect.size() / size).max_elem() * (1. + 0.045 * hot);
         let fraction = rect.size() / (size * scale);
         let crop = (egui::Vec2::splat(1.) - fraction) * vec2(0.5, 0.33);
         let uv = Rect::from_min_size(crop.to_pos2(), fraction);
         p.image(texture.id(), rect, uv, Color32::WHITE);
     }
     let mut shade = egui::Mesh::default();
-    let top = (rect.bottom() - 150.).max(rect.top());
-    for (y, alpha) in [(top, 0), (rect.bottom() - 57., 186), (rect.bottom(), 255)] {
+    let top = (rect.bottom() - 180.).max(rect.top());
+    for (y, alpha) in [(top, 0), (rect.bottom() - 68., 200), (rect.bottom(), 255)] {
         for x in [rect.left(), rect.right()] {
             shade.colored_vertex(
                 pos2(x, y),
@@ -154,21 +289,52 @@ fn cover(ui: &Ui, rect: Rect, texture: Option<&TextureHandle>) {
         shade.add_triangle(k + 1, k + 2, k + 3);
     }
     p.add(shade);
-    p.hline(rect.x_range(), rect.bottom() - 1., (2., accent));
-    let title = t::scenario_name(Scenario::Yavin).to_uppercase();
-    let size = ((rect.width() - 28.) / 8.8).min(29.);
-    let left = rect.left() + 14.;
+    let title = t::scenario_name(battle.scenario).to_uppercase();
+    let (caption, name) = title.rsplit_once(' ').unwrap_or(("", &title));
+    let pad = (rect.width() * 0.06).clamp(10., 20.);
+    let left = rect.left() + pad;
+    let bottom = rect.bottom() - 12.;
+    let size = ((rect.width() - 2. * pad) / 7.)
+        .min(35.)
+        .min(rect.height() * 0.23);
+    if hover.is_some() {
+        p.rect_stroke(
+            rect,
+            0.,
+            (1. + hot, accent.gamma_multiply(0.35 + hot * 0.65)),
+            StrokeKind::Inside,
+        );
+        let arrow = pos2(rect.right() - pad - 6., bottom - 8.);
+        w::paint_glyph(
+            p,
+            Rect::from_center_size(arrow, vec2(18., 18.)),
+            Glyph::ChevronRight,
+            accent,
+        );
+    }
+    p.hline(rect.x_range(), rect.bottom() - 1., (2. + hot, accent));
+    let details = rect.width() >= 220. && rect.height() >= 120.;
+    let y = if details { bottom - 21. } else { bottom };
+    if details {
+        p.text(
+            pos2(left, bottom),
+            Align2::LEFT_BOTTOM,
+            battle.sides,
+            th.body(),
+            th.col.text_muted,
+        );
+    }
     p.text(
-        pos2(left, rect.bottom() - 19. - size),
+        pos2(left, y - size * 1.18),
         Align2::LEFT_BOTTOM,
-        "MISSION 01   /   SOLO",
+        caption,
         th.small_strong(),
         accent,
     );
     p.text(
-        pos2(left, rect.bottom() - 12.),
+        pos2(left, y),
         Align2::LEFT_BOTTOM,
-        title,
+        name,
         th.font_strong(size),
         Color32::WHITE,
     );

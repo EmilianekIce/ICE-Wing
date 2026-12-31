@@ -77,7 +77,7 @@ fn approach(g: &mut G, speed: u8, focus: bool) {
     assert_eq!(g.s.phase, Phase::Engagement);
 }
 
-fn pass(g: &mut G) {
+pub(super) fn pass(g: &mut G) {
     while let Some(&ship) = g.current().first() {
         g.ok(g.owner(ship), Action::Pass { ship });
     }
@@ -85,7 +85,7 @@ fn pass(g: &mut G) {
     assert_eq!(g.s.phase, Phase::End);
 }
 
-fn restored(g: &G, live: bool) {
+pub(super) fn restored(g: &G, live: bool) {
     let save = SaveFile::new(GameState::new(GAME), g.log.clone());
     let save = SaveFile::from_bytes(&save.to_bytes()).unwrap();
     let restored = if live {

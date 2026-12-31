@@ -201,13 +201,13 @@ impl Projection {
                     }
                 }
                 Event::DiceRolled { roll, .. }
-                    if let Some(icewing_core::state::RollOutcome::ProtonShot {
-                        ship,
-                        focus,
-                        faces,
-                    }) = self.state.roll_results.get(roll).map(|r| &r.outcome) =>
+                    if let Some(roll) = self
+                        .state
+                        .roll_results
+                        .get(roll)
+                        .and_then(|r| game::MissionRoll::read(&r.outcome)) =>
                 {
-                    shots.push(Shot::proton(*ship, *focus, faces));
+                    shots.extend(roll.shot());
                 }
                 Event::AttackFinished {
                     attacker,

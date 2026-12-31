@@ -364,7 +364,9 @@ pub(crate) fn tray_result<'a>(
         RollOutcome::Dice { color: c, faces } if *c == color => {
             Some((id, r.owner, faces.as_slice()))
         }
-        RollOutcome::ProtonShot { faces, .. } if color == DieColor::Red => {
+        RollOutcome::ProtonShot { faces, .. } | RollOutcome::MissionStrike { faces, .. }
+            if color == DieColor::Red =>
+        {
             Some((id, r.owner, faces.as_slice()))
         }
         _ => None,

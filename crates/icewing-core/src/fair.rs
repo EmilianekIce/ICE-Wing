@@ -168,8 +168,8 @@ pub fn draw(
         }
         RollSpec::Index { n } => Drawn::Index(s.next_index(*n)),
         RollSpec::FriendlyOverlap { .. } => Drawn::Faces(vec![s.next_face(DieColor::Red)]),
-        RollSpec::ProtonShot { .. } => Drawn::Faces(
-            (0..crate::rules::mission::yavin::DICE)
+        RollSpec::ProtonShot { .. } | RollSpec::MissionStrike { .. } => Drawn::Faces(
+            (0..crate::rules::mission::campaign::DICE)
                 .map(|_| s.next_face(DieColor::Red))
                 .collect(),
         ),

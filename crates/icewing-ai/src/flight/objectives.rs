@@ -61,7 +61,9 @@ impl Scoring {
                 std::array::from_fn::<_, 2, _>(|i| self.carriers[i].saturating_sub(lost[i]));
             for (i, (us, them)) in control[0].into_iter().zip(control[1]).enumerate() {
                 match self.scenario {
-                    Scenario::Manual | Scenario::Yavin => return [0; 2],
+                    Scenario::Manual | Scenario::Yavin | Scenario::Coruscant | Scenario::Endor => {
+                        return [0; 2];
+                    }
                     Scenario::ChanceEngagement => {
                         n = [u8::from(us > 0), u8::from(them > 0)];
                         break;

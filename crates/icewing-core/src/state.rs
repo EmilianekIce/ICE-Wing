@@ -1002,6 +1002,8 @@ pub enum RollSpec {
     Mission,
     /// Campaign roll. The player chooses whether to spend Focus before rolling.
     ProtonShot { ship: ObjectId, focus: bool },
+    /// Coruscant and Endor resolve the target from ship position and prior rolls.
+    MissionStrike { ship: ObjectId, focus: bool },
 }
 
 /// Źródło modyfikacji kości w ataku (krok 12b.3, PLAN.md 12b R3): klik w żeton albo plakietkę
@@ -1081,6 +1083,12 @@ pub enum RollOutcome {
     ProtonShot {
         ship: ObjectId,
         focus: bool,
+        faces: Vec<DieFace>,
+    },
+    MissionStrike {
+        ship: ObjectId,
+        focus: bool,
+        target: crate::rules::mission::campaign::Target,
         faces: Vec<DieFace>,
     },
 }
@@ -1536,6 +1544,7 @@ impl GameState {
         }
         let id_ok = |id: RollId| id != 0 && id < self.next_roll;
         let mut active_mission = false;
+        let mut campaign_history = crate::rules::mission::campaign::History::default();
         for (&id, r) in &self.roll_results {
             if !id_ok(id) {
                 return bad(format!("wynik rzutu {id} poza zakresem"));
@@ -1547,6 +1556,11 @@ impl GameState {
                 && !crate::rules::mission::yavin::valid_shot(self, id, r)
             {
                 return bad(format!("niespójny strzał w misji {id}"));
+            }
+            if matches!(r.outcome, RollOutcome::MissionStrike { .. })
+                && !campaign_history.accept(self, id, r)
+            {
+                return bad(format!("niespójna akcja kampanii {id}"));
             }
             if let RollOutcome::Mission {
                 scenario, active, ..
@@ -1600,6 +1614,12 @@ impl GameState {
                     p.owner == PlayerId::Host
                         && self.rolls.len() == 1
                         && crate::rules::mission::yavin::check_shot(self, *ship, *focus).is_ok()
+                }
+                RollSpec::MissionStrike { ship, focus } => {
+                    p.owner == PlayerId::Host
+                        && self.rolls.len() == 1
+                        && crate::rules::mission::campaign::check_strike(self, *ship, *focus)
+                            .is_ok()
                 }
                 RollSpec::Mission => {
                     p.owner == PlayerId::Host
@@ -1821,9 +1841,10 @@ fn outcome_ok(outcome: &RollOutcome, next_id: ObjectId) -> bool {
             faces.len() <= usize::from(MAX_DICE) && faces.iter().all(|f| color.has_face(*f))
         }
         RollOutcome::Index { n, value } => *n != 0 && value < n,
-        RollOutcome::ProtonShot { ship, faces, .. } => {
+        RollOutcome::ProtonShot { ship, faces, .. }
+        | RollOutcome::MissionStrike { ship, faces, .. } => {
             ship_id_ok(*ship, next_id)
-                && faces.len() == crate::rules::mission::yavin::DICE
+                && faces.len() == crate::rules::mission::campaign::DICE
                 && faces.iter().all(|f| DieColor::Red.has_face(*f))
         }
         RollOutcome::Mission { scenario, draw, .. } => {

@@ -50,14 +50,20 @@ pub(super) fn show(
     let width = match section {
         Section::History => 680.,
         Section::Bot => 510.,
+        Section::Campaign if st.battle.is_none() => 960.,
         Section::Campaign => 760.,
         _ => 440.,
     };
-    let response = game_menu::modal(Id::new(("start_mode", section as u8)), None).show(ctx, |ui| {
+    let panel = Id::new(("start_mode", section as u8, st.battle));
+    let response = game_menu::modal(panel, None).show(ctx, |ui| {
         let touch = crate::mobile::touch_ui();
         let margin = if touch { 48. } else { 64. };
         ui.set_width((ctx.content_rect().width() - margin).clamp(210., width));
-        let close = heading(ui, section.title(), section.color());
+        let close = if section == Section::Campaign {
+            super::campaign::heading(ui, st.battle)
+        } else {
+            heading(ui, section.title(), section.color())
+        };
         let reserved = if touch { 108. } else { 138. };
         let max_h = (ctx.content_rect().height() - reserved).max(60.);
         egui::ScrollArea::vertical()
@@ -94,7 +100,7 @@ pub(super) fn show(
                         result
                     }
                     Section::Bot if !no_pack => st.solo.show(ui, pack, clipboard, pace, blocked),
-                    Section::Campaign if !no_pack => super::campaign::show(ui, st, blocked),
+                    Section::Campaign if !no_pack => super::campaign::show(ui, st, blocked, max_h),
                     Section::History => history(ui, &st.history, observer, pack, blocked),
                     _ => None,
                 };
@@ -102,7 +108,9 @@ pub(super) fn show(
         close
     });
     if response.inner || response.should_close() {
-        st.section = None;
+        if section != Section::Campaign || st.battle.take().is_none() {
+            st.section = None;
+        }
         st.code_error = None;
     }
     cmd

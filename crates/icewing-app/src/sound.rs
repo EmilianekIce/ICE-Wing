@@ -633,8 +633,7 @@ fn interface(
     if alarm.update(
         session.map(|s| s.state().game_id),
         session.is_some_and(|s| {
-            s.state().mission.scenario != icewing_core::rules::mission::Scenario::Yavin
-                && s.match_time_left().is_zero()
+            !s.state().mission.scenario.is_campaign() && s.match_time_left().is_zero()
         }),
     ) {
         game.sounds.extend(time_up());

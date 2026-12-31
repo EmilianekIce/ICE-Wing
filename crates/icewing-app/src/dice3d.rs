@@ -2410,11 +2410,14 @@ fn sync_rolls(
     let mut turns = Vec::new();
     for r in table.rolls.iter_mut().filter(|r| r.fade.is_none()) {
         match state.roll_results.get(&r.roll).map(|x| &x.outcome) {
-            Some(RollOutcome::Dice { faces, .. } | RollOutcome::ProtonShot { faces, .. })
-                if faces.len() == r.dice.len()
-                    || (!faces.is_empty()
-                        && faces.len() < r.dice.len()
-                        && r.dice.iter().zip(faces).all(|(d, face)| d.face == *face)) =>
+            Some(
+                RollOutcome::Dice { faces, .. }
+                | RollOutcome::ProtonShot { faces, .. }
+                | RollOutcome::MissionStrike { faces, .. },
+            ) if faces.len() == r.dice.len()
+                || (!faces.is_empty()
+                    && faces.len() < r.dice.len()
+                    && r.dice.iter().zip(faces).all(|(d, face)| d.face == *face)) =>
             {
                 if faces.len() < r.dice.len() {
                     // Cofnięcie dorzutu usuwa tylko końcówkę. Zachowaj

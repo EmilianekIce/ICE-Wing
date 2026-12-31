@@ -2,12 +2,12 @@
 //! A proton shot replaces an engagement. It is a mission roll, not a weapon
 //! attack on a ship, so there is no defender or combat modifiers.
 
-use super::{Effects, ResultOfGame, RuleError, Scenario};
-use crate::action::ActionError;
+pub use super::campaign::{DICE, LAST_ROUND};
+use super::{Effects, RuleError, Scenario, campaign};
 use crate::geometry::{FULL_TURN, ObjectId, Pose};
 use crate::rules::{self, tokens};
-use crate::state::{DieColor, DieFace, Phase, RollId, RollOutcome, RollResult, Token, UndoOp};
-use crate::{Event, GameState, PlayerId};
+use crate::state::{DieFace, Phase, RollId, RollOutcome, RollResult, Token};
+use crate::{GameState, PlayerId};
 use serde::{Deserialize, Serialize};
 
 pub const HALF_WIDTH: i32 = 85_000;
@@ -15,8 +15,6 @@ pub const PORT_Y: i32 = 385_000;
 pub const MIN_Y: i32 = PORT_Y - 300_000;
 pub const MAX_Y: i32 = PORT_Y - 50_000;
 pub const FIRST_SHOT: u16 = 3;
-pub const LAST_ROUND: u16 = 8;
-pub const DICE: usize = 4;
 pub const REQUIRED_HITS: u8 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,26 +42,10 @@ pub fn in_trench(pose: Pose) -> bool {
 
 pub fn check_shot(state: &GameState, ship: ObjectId, focus: bool) -> Result<(), RuleError> {
     use RuleError::ProtonShot;
-    if state.mission.finished() || state.round > LAST_ROUND {
-        return Err(RuleError::GameOver);
-    }
-    if state.mission.scenario != Scenario::Yavin || state.phase != Phase::Engagement {
+    if state.mission.scenario != Scenario::Yavin {
         return Err(RuleError::WrongPhase);
     }
-    if state.attack.is_some() {
-        return Err(RuleError::AttackInProgress);
-    }
-    if state.abilities.busy() || !state.pending.is_empty() {
-        return Err(RuleError::Pending { ship });
-    }
-    let s = state
-        .ship(ship)
-        .filter(|s| s.owner == PlayerId::Host && s.card.is_some())
-        .ok_or(RuleError::NotYourTurn { ship })?;
-    rules::queue_step(state, ship)?;
-    if rules::disarmed(s) {
-        return Err(RuleError::Disarmed { ship });
-    }
+    let s = campaign::engaging_ship(state, ship)?;
     if state.round < FIRST_SHOT {
         return Err(ProtonShot(ShotError::Approach));
     }
@@ -84,59 +66,6 @@ pub fn hits(faces: &[DieFace], focus: bool) -> u8 {
         .iter()
         .filter(|&&f| matches!(f, DieFace::Hit | DieFace::Crit) || (focus && f == DieFace::Focus))
         .count() as u8
-}
-
-pub(crate) fn resolve(
-    state: &mut GameState,
-    roll: RollId,
-    ship: ObjectId,
-    focus: bool,
-    faces: Vec<DieFace>,
-    fx: &mut Effects,
-) -> Result<Event, ActionError> {
-    // Nothing may change between commit and reveal. Attach every effect,
-    // including the end of the game, to the commit's single undo entry.
-    let owner = PlayerId::Host;
-    let seq = state
-        .player(owner)
-        .undo
-        .last()
-        .filter(|entry| matches!(entry.ops.first(), Some(UndoOp::Roll {roll: r, ..}) if *r == roll))
-        .ok_or(ActionError::InvalidRollSpec)?
-        .seq;
-    if focus {
-        let s = state
-            .ships
-            .get_mut(&ship)
-            .ok_or(ActionError::UnknownObject(ship))?;
-        tokens::lose(s, ship, Token::Focus, fx);
-        fx.events.push(Event::TokenSpent {
-            ship,
-            token: Token::Focus,
-        });
-    }
-    fx.ops
-        .extend(crate::reducer::set_round(state, ship, None, Some(true)));
-    state.roll_results.insert(
-        roll,
-        RollResult {
-            owner,
-            outcome: RollOutcome::ProtonShot {
-                ship,
-                focus,
-                faces: faces.clone(),
-            },
-        },
-    );
-    if hits(&faces, focus) >= REQUIRED_HITS {
-        super::end_at(state, ResultOfGame::Won(owner), seq, fx);
-    }
-    Ok(Event::DiceRolled {
-        roll,
-        owner,
-        color: DieColor::Red,
-        faces,
-    })
 }
 
 /// Entering the End phase from round two. Imperial batteries cover the
@@ -171,22 +100,4 @@ pub(crate) fn valid_shot(state: &GameState, id: RollId, shot: &RollResult) -> bo
                     .roll_results
                     .last_key_value()
                     .is_some_and(|(&last, _)| id == last)))
-}
-
-pub(super) fn result(state: &GameState) -> Option<ResultOfGame> {
-    if state.phase == Phase::Engagement
-        && state.roll_results.last_key_value().is_some_and(|(_, r)| {
-            matches!(&r.outcome, RollOutcome::ProtonShot { focus, faces, .. }
-                if hits(faces, *focus) >= REQUIRED_HITS)
-        })
-    {
-        return Some(ResultOfGame::Won(PlayerId::Host));
-    }
-    if state.phase == Phase::End
-        && state.squads_ready()
-        && (state.round >= LAST_ROUND || super::score(state, PlayerId::Host).remaining == 0)
-    {
-        return Some(ResultOfGame::Won(PlayerId::Guest));
-    }
-    None
 }

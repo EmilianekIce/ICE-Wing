@@ -133,7 +133,7 @@ impl MatchClock {
 }
 
 pub(super) fn show(ui: &mut Ui, s: &Session) -> bool {
-    if s.state().mission.scenario == icewing_core::rules::mission::Scenario::Yavin {
+    if s.state().mission.scenario.is_campaign() {
         // The mission has a round limit only. Retain the pause control for
         // Solo and for sessions restored from a paused save.
         if !s.can_pause_clock() {
