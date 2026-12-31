@@ -1,4 +1,4 @@
-//! ICE-Wing solo campaign. The trench is a fixed region in table coordinates.
+//! Campaign for solo and online play. The trench is a fixed region in table coordinates.
 //! A proton shot replaces an engagement. It is a mission roll, not a weapon
 //! attack on a ship, so there is no defender or combat modifiers.
 

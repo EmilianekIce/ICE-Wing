@@ -4,11 +4,12 @@
 use super::{GameCmd, Kind, RelayChoice, StartUi, button, card_body, card_title, t, theme, w};
 use crate::ui2::game_menu;
 use bevy_egui::egui::{self, Align, Id, RichText, Ui, vec2};
+use icewing_core::rules::mission::Scenario;
 use icewing_net::matchmaking::{Kind as Mode, Opponents, Stage, View};
 
 #[derive(Default)]
 pub(super) struct Menu {
-    pub(super) pending: Option<Mode>,
+    pub(super) pending: Option<(Mode, Option<Scenario>)>,
     opponents: Opponents,
     /// Zgoda dotyczy tylko tej instancji aplikacji.
     confirmed: bool,
@@ -98,6 +99,7 @@ impl Menu {
         ui: &mut Ui,
         nick: &str,
         disabled: Option<&str>,
+        campaign: Option<Scenario>,
     ) -> Option<GameCmd> {
         let th = theme::of(ui);
         let mut cmd = None;
@@ -120,12 +122,20 @@ impl Menu {
             };
             if super::big_button(ui, style, label(mode), width, disabled).clicked() {
                 if self.confirmed {
-                    cmd = Some(GameCmd::Search(mode, self.opponents));
+                    cmd = Some(GameCmd::Search(mode, self.opponents, campaign));
                 } else {
-                    self.pending = Some(mode);
+                    self.pending = Some((mode, campaign));
                 }
             }
-            card_body(ui, th, hint(mode));
+            let description = match (campaign, mode) {
+                (Some(_), Mode::Quick) => {
+                    "Find a player for this battle. Sides are assigned automatically."
+                }
+                (Some(_), Mode::Browse) => "Join as defender at a table for this battle.",
+                (Some(_), Mode::Host) => "Play as attacker. Choose which request to accept.",
+                _ => hint(mode),
+            };
+            card_body(ui, th, description);
             if mode != Mode::Host {
                 ui.add_space(th.sp.md);
             }
@@ -138,13 +148,16 @@ impl Menu {
         ctx: &egui::Context,
         disabled: Option<&str>,
     ) -> Option<GameCmd> {
-        let mode = self.pending?;
+        let (mode, campaign) = self.pending?;
         let th = theme::get();
         let id = Id::new("matchmaking_consent");
         let mut start = false;
         let response = game_menu::modal(id, None).show(ctx, |ui| {
             ui.set_width((ctx.content_rect().width() - 64.).clamp(240., 440.));
             card_title(ui, th, label(mode));
+            if let Some(battle) = campaign {
+                w::caption(ui, t::scenario_name(battle));
+            }
             egui::ScrollArea::vertical()
                 .max_height((ctx.content_rect().height() - 160.).max(60.))
                 .show(ui, |ui| {
@@ -159,7 +172,7 @@ impl Menu {
                     card_body(
                         ui,
                         th,
-                        "Players exchange display names, phone status and filters privately \
+                        "Players exchange display names, phone status, filters and the selected battle privately \
                         before checking for a match. Your opponent may see your IP address.",
                     );
                 });
@@ -181,7 +194,7 @@ impl Menu {
         } else if start {
             self.pending = None;
             self.confirmed = true;
-            return Some(GameCmd::Search(mode, self.opponents));
+            return Some(GameCmd::Search(mode, self.opponents, campaign));
         }
         None
     }
@@ -244,6 +257,7 @@ impl Menu {
         ctx: &egui::Context,
         mode: Mode,
         view: &View,
+        campaign: Option<Scenario>,
     ) -> Option<GameCmd> {
         let th = theme::get();
         let mut cmd = None;
@@ -256,6 +270,9 @@ impl Menu {
                     w::muted(ui, &format!("{}:{:02}", seconds / 60, seconds % 60));
                 });
             });
+            if let Some(battle) = campaign {
+                w::caption(ui, t::scenario_name(battle));
+            }
             w::divider_h(ui);
             ui.add_space(th.sp.xs);
             egui::ScrollArea::vertical()
@@ -269,7 +286,7 @@ impl Menu {
                 .show(ui, |ui| {
                     if matches!(view.stage, Stage::Connecting | Stage::Searching) && self.filter(ui)
                     {
-                        cmd = Some(GameCmd::Search(mode, self.opponents));
+                        cmd = Some(GameCmd::Search(mode, self.opponents, campaign));
                         return;
                     }
                     match &view.stage {
@@ -413,18 +430,18 @@ mod tests {
             assert!(
                 click(label(mode), |ui| {
                     ui.set_width(580.);
-                    menu.menu(ui, &nick, None)
+                    menu.menu(ui, &nick, None, None)
                 })
                 .is_none()
             );
-            assert_eq!(menu.pending, Some(mode));
+            assert_eq!(menu.pending, Some((mode, None)));
             assert!(click(t::BACK, |ui| menu.confirm(ui.ctx(), None)).is_none());
             assert!(menu.pending.is_none());
         }
-        menu.pending = Some(Mode::Quick);
+        menu.pending = Some((Mode::Quick, None));
         assert!(matches!(
             click("Find a match", |ui| menu.confirm(ui.ctx(), None)),
-            Some(GameCmd::Search(Mode::Quick, Opponents::All))
+            Some(GameCmd::Search(Mode::Quick, Opponents::All, None))
         ));
         let mut st = StartUi::default();
         assert!(disabled(&st, false, false).is_none());
@@ -433,7 +450,7 @@ mod tests {
         st.lan_only = true;
         let reason = disabled(&st, false, false);
         assert!(reason.is_some());
-        assert!(click(label(Mode::Host), |ui| menu.menu(ui, &nick, reason)).is_none());
+        assert!(click(label(Mode::Host), |ui| menu.menu(ui, &nick, reason, None)).is_none());
     }
 
     #[test]
@@ -447,30 +464,64 @@ mod tests {
         assert!(
             click("Exclude phones", |ui| {
                 ui.set_width(268.);
-                menu.menu(ui, "Aurora", None)
+                menu.menu(ui, "Aurora", None, None)
             })
             .is_none()
         );
         assert_eq!(menu.opponents, Opponents::ExcludePhones);
         assert!(menu.pending.is_none());
-        assert!(click("Public games", |ui| menu.menu(ui, "Aurora", None)).is_none());
+        assert!(click("Public games", |ui| menu.menu(ui, "Aurora", None, None)).is_none());
         assert!(matches!(
             click("Browse games", |ui| menu.confirm(ui.ctx(), None)),
-            Some(GameCmd::Search(Mode::Browse, Opponents::ExcludePhones))
+            Some(GameCmd::Search(
+                Mode::Browse,
+                Opponents::ExcludePhones,
+                None
+            ))
         ));
         for mode in [Mode::Browse, Mode::Host, Mode::Quick] {
             assert!(matches!(
-                click(label(mode), |ui| menu.menu(ui, "Aurora", None)),
-                Some(GameCmd::Search(kind, Opponents::ExcludePhones)) if kind == mode
+                click(label(mode), |ui| menu.menu(ui, "Aurora", None, None)),
+                Some(GameCmd::Search(kind, Opponents::ExcludePhones, None)) if kind == mode
             ));
             assert!(matches!(
-                click("All players", |ui| menu.dialog(ui.ctx(), mode, &view)),
-                Some(GameCmd::Search(kind, Opponents::All)) if kind == mode
+                click("All players", |ui| menu.dialog(ui.ctx(), mode, &view, None)),
+                Some(GameCmd::Search(kind, Opponents::All, None)) if kind == mode
             ));
-            assert!(click("All players", |ui| menu.dialog(ui.ctx(), mode, &view)).is_none());
+            assert!(click("All players", |ui| menu.dialog(ui.ctx(), mode, &view, None)).is_none());
             assert!(matches!(
-                click("Exclude phones", |ui| menu.dialog(ui.ctx(), mode, &view)),
-                Some(GameCmd::Search(kind, Opponents::ExcludePhones)) if kind == mode
+                click("Exclude phones", |ui| menu.dialog(ui.ctx(), mode, &view, None)),
+                Some(GameCmd::Search(kind, Opponents::ExcludePhones, None)) if kind == mode
+            ));
+        }
+    }
+
+    #[test]
+    fn matchmaking_keeps_the_chosen_battle_through_consent_and_filter_changes() {
+        let view = View {
+            stage: Stage::Searching,
+            ..Default::default()
+        };
+        for scenario in [Scenario::Yavin, Scenario::Coruscant, Scenario::Endor] {
+            let mut menu = Menu::default();
+            let battle = Some(scenario);
+            assert!(click("Quick match", |ui| menu.menu(ui, "Aurora", None, battle)).is_none());
+            assert_eq!(menu.pending, Some((Mode::Quick, battle)));
+            assert!(matches!(
+                click("Find a match", |ui| menu.confirm(ui.ctx(), None)),
+                Some(GameCmd::Search(Mode::Quick, Opponents::All, selected)) if selected == battle
+            ));
+            assert!(matches!(
+                click("Exclude phones", |ui| menu.dialog(ui.ctx(), Mode::Quick, &view, battle)),
+                Some(GameCmd::Search(Mode::Quick, Opponents::ExcludePhones, selected)) if selected == battle
+            ));
+            assert!(matches!(
+                click("Public games", |ui| menu.menu(ui, "Aurora", None, None)),
+                Some(GameCmd::Search(
+                    Mode::Browse,
+                    Opponents::ExcludePhones,
+                    None
+                ))
             ));
         }
     }
@@ -487,7 +538,7 @@ mod tests {
         view.stage = Stage::Searching;
         view.online = 2;
         assert!(matches!(
-            click("Request game", |ui| menu.dialog(ui.ctx(), Mode::Browse, &view)),
+            click("Request game", |ui| menu.dialog(ui.ctx(), Mode::Browse, &view, None)),
             Some(GameCmd::ChooseTable(id)) if id == "host-id"
         ));
         view.stage = Stage::Offer {
@@ -496,15 +547,30 @@ mod tests {
             accepted: false,
         };
         assert!(matches!(
-            click("Accept", |ui| menu.dialog(ui.ctx(), Mode::Quick, &view)),
+            click("Accept", |ui| menu.dialog(
+                ui.ctx(),
+                Mode::Quick,
+                &view,
+                None
+            )),
             Some(GameCmd::AnswerMatch(true))
         ));
         assert!(matches!(
-            click("Decline", |ui| menu.dialog(ui.ctx(), Mode::Host, &view)),
+            click("Decline", |ui| menu.dialog(
+                ui.ctx(),
+                Mode::Host,
+                &view,
+                None
+            )),
             Some(GameCmd::AnswerMatch(false))
         ));
         assert!(matches!(
-            click(t::CANCEL, |ui| menu.dialog(ui.ctx(), Mode::Quick, &view)),
+            click(t::CANCEL, |ui| menu.dialog(
+                ui.ctx(),
+                Mode::Quick,
+                &view,
+                None
+            )),
             Some(GameCmd::CancelSearch)
         ));
     }

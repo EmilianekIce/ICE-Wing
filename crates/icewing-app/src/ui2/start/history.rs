@@ -25,12 +25,19 @@ pub(super) struct SaveRow {
     pub(super) line: String,
     pub(super) age: String,
     pub(super) resumable: bool,
-    pub(super) campaign: Option<(Scenario, u16)>,
+    pub(super) solo_battle: Option<(Scenario, u16)>,
+    pub(super) online_battle: bool,
 }
 
 impl SaveRow {
     fn new(entry: SaveEntry, state: &GameState) -> Self {
-        let scenario = state.mission.scenario;
+        let scenario = if state.phase == icewing_core::state::Phase::Setup
+            && state.mission.scenario == Scenario::Manual
+        {
+            crate::game::online_battle(&entry.path).unwrap_or(Scenario::Manual)
+        } else {
+            state.mission.scenario
+        };
         let campaign = scenario.is_campaign().then_some((scenario, state.round));
         let mut line = if let Some((battle, round)) = campaign {
             let result = if state.mission.finished() {
@@ -56,10 +63,20 @@ impl SaveRow {
                 line
             }
         };
-        if entry.role == PlayerId::Guest {
+        let solo = Config::from_path(&entry.path);
+        let online_battle = campaign.is_some() && solo.is_none();
+        if online_battle {
+            let role = if entry.role == PlayerId::Host {
+                "Host"
+            } else {
+                t::GUEST
+            };
+            line = format!("Online · {role} · {line}");
+        } else if entry.role == PlayerId::Guest {
             line = format!("{} · {line}", t::GUEST);
-        } else if let Some(config) = Config::from_path(&entry.path) {
-            line = format!("{} · {line}", config.name());
+        } else if let Some(config) = &solo {
+            let prefix = if campaign.is_some() { "Solo · " } else { "" };
+            line = format!("{prefix}{} · {line}", config.name());
         }
         let age = entry
             .modified
@@ -71,7 +88,8 @@ impl SaveRow {
             age,
             // End zamyka każdą rundę. Dopiero potwierdzenie wyniku kończy partię.
             resumable: entry.role == PlayerId::Host && !state.mission.finished(),
-            campaign,
+            solo_battle: campaign.filter(|_| solo.is_some()),
+            online_battle,
         }
     }
 }

@@ -74,7 +74,9 @@ pub struct StartUi {
     matchmaking: matchmaking::Menu,
     solo: solo::Menu,
     battle: Option<usize>,
+    campaign_mode: campaign::Mode,
     campaign_level: icewing_ai::Level,
+    resume_after_name: Option<std::path::PathBuf>,
     defer_welcome: bool,
     history: History,
     section: Option<Section>,
@@ -100,10 +102,12 @@ impl StartUi {
 pub fn note_start(inbox: Res<GameInbox>, mut st: ResMut<StartUi>) {
     for c in &inbox.0 {
         match c {
-            GameCmd::Host { .. } | GameCmd::Solo(_) => st.last = Some(StartKind::Host),
+            GameCmd::Host { .. } | GameCmd::CampaignHost(_) | GameCmd::Solo(_) => {
+                st.last = Some(StartKind::Host)
+            }
             GameCmd::Practice(_) => st.last = Some(StartKind::Tutorial),
             GameCmd::Search(..) => st.last = Some(StartKind::Matchmaking),
-            GameCmd::Join { ticket } => {
+            GameCmd::Join { ticket } | GameCmd::CampaignJoin { ticket, .. } => {
                 st.last = Some(StartKind::Join {
                     bad_code: ticket.trim().parse::<Ticket>().is_err(),
                 })
@@ -414,6 +418,8 @@ pub fn start_screen(
         {
             st.section = None;
             st.battle = None;
+            st.campaign_mode = campaign::Mode::Solo;
+            st.resume_after_name = None;
         }
         st.artwork = None;
         st.matchmaking.pending = None;
@@ -468,7 +474,10 @@ pub fn start_screen(
         }
     }
     if let Some(search) = &game.search {
-        if let Some(cmd) = st.matchmaking.dialog(&ctx, search.kind, &search.view) {
+        if let Some(cmd) = st
+            .matchmaking
+            .dialog(&ctx, search.kind, &search.view, search.campaign)
+        {
             // A filter change closes the old contacts before re-announcing.
             if matches!(cmd, GameCmd::Search(..)) {
                 inbox.0.push(GameCmd::CancelSearch);
@@ -521,7 +530,10 @@ pub fn start_screen(
         &ctx,
         st,
         blocked,
-        !overlays.settings && !overlays.help && game.error.is_none(),
+        !overlays.settings
+            && !overlays.help
+            && game.error.is_none()
+            && st.resume_after_name.is_none(),
     );
     match selected {
         Some(Section::Tutorial) => overlays.tutorial = Tutorial::Start,
@@ -544,6 +556,14 @@ pub fn start_screen(
         if response.inner || response.should_close() {
             game.error = None;
         }
+    } else if st.resume_after_name.is_some() {
+        if let Some(confirmed) = name_window(&ctx, th, &mut st.name) {
+            let load = st.resume_after_name.take();
+            if confirmed {
+                remember_name(&mut net, &mut settings, &st.name);
+                cmd = Some(GameCmd::Host { load });
+            }
+        }
     } else if let Some(section) = st.section {
         let search_blocked = matchmaking::disabled(st, no_pack, net.bind.is_some()).or(blocked);
         if section == Section::Resume {
@@ -559,11 +579,15 @@ pub fn start_screen(
             }
         } else if st.matchmaking.pending.is_some() {
             cmd = st.matchmaking.confirm(&ctx, search_blocked);
-        } else if !matches!(section, Section::History | Section::Campaign)
+        } else if section != Section::History
+            && (section != Section::Campaign || st.campaign_mode != campaign::Mode::Solo)
             && needs_name(&settings, &net)
         {
             match name_window(&ctx, th, &mut st.name) {
                 Some(true) => remember_name(&mut net, &mut settings, &st.name),
+                Some(false) if section == Section::Campaign => {
+                    st.campaign_mode = campaign::Mode::Solo
+                }
                 Some(false) => st.section = None,
                 None => {}
             }
@@ -587,6 +611,17 @@ pub fn start_screen(
         }
     }
     if let Some(c) = cmd {
+        if let GameCmd::Host { load: Some(path) } = &c
+            && needs_name(&settings, &net)
+            && st
+                .history
+                .rows()
+                .iter()
+                .any(|row| row.online_battle && row.path == *path)
+        {
+            st.resume_after_name = Some(path.clone());
+            return Ok(());
+        }
         // Nazwa z ustawień (mogła się zmienić w oknie ustawień) idzie do `Hello`; `--name`
         // zostaje, gdy ustawienia są puste.
         let name = match settings.player_name.trim() {
@@ -945,11 +980,18 @@ pub fn empty_state_cards(
     let me = s.me();
     let waiting = waiting_for_peer(&game);
     let invite = me == PlayerId::Host && waiting;
-    let squad = !import.open
+    let campaign = s.campaign();
+    let preparing = campaign.is_some()
+        && st.phase == Phase::Setup
+        && !game.joining()
+        && (!invite || game.error.is_some());
+    let squad = campaign.is_none()
+        && !import.open
         && st.phase == Phase::Setup
         && st.player(me).squad.is_none()
         && !st.ships.values().any(|x| x.owner == me);
-    if !invite && !squad {
+    let setup = squad || preparing;
+    if !invite && !setup {
         return Ok(());
     }
     let ctx = contexts.ctx_mut()?.clone();
@@ -965,7 +1007,7 @@ pub fn empty_state_cards(
     let gap = th.sp.md;
     let h_inv = ctx.data(|d| d.get_temp::<f32>(Id::new("ui2_invite_h")).unwrap_or(150.0));
     let h_imp = ctx.data(|d| d.get_temp::<f32>(Id::new("ui2_import_h")).unwrap_or(150.0));
-    let total = match (invite, squad) {
+    let total = match (invite, setup) {
         (true, true) => h_inv + gap + h_imp,
         (true, false) => h_inv,
         _ => h_imp,
@@ -983,6 +1025,9 @@ pub fn empty_state_cards(
     let touch = crate::mobile::touch_ui();
     let compact = touch && layout.screen.height() < 500.;
     let mut show_invite = |ui: &mut Ui| {
+        if let Some(scenario) = campaign {
+            w::caption(ui, t::scenario_name(scenario));
+        }
         if game.matched {
             card_title(ui, th, "Match found");
             ui.add_space(th.sp.xs);
@@ -1032,7 +1077,30 @@ pub fn empty_state_cards(
             }
         }
     };
-    let mut show_squad = |ui: &mut Ui| {
+    let mut show_setup = |ui: &mut Ui| {
+        if let Some(scenario) = campaign {
+            card_title(ui, th, t::scenario_name(scenario));
+            if let Some(reason) = game.error.as_deref() {
+                ui.colored_label(th.col.danger, reason);
+            } else {
+                ui.horizontal(|ui| {
+                    w::busy(ui);
+                    card_body(
+                        ui,
+                        th,
+                        if waiting {
+                            t::WAITING_FOR_OPPONENT
+                        } else {
+                            "Preparing the battle…"
+                        },
+                    );
+                });
+            }
+            if ui.add(button(Kind::Secondary, t::BACK)).clicked() {
+                out.push(GameCmd::Leave);
+            }
+            return;
+        }
         if let Some(list) = s.pending_squad() {
             card_title(ui, th, "Squad ready");
             ui.add_space(th.sp.xs);
@@ -1129,11 +1197,11 @@ pub fn empty_state_cards(
                     if invite {
                         show_invite(ui);
                     }
-                    if invite && squad {
+                    if invite && setup {
                         w::divider_h(ui);
                     }
-                    if squad {
-                        show_squad(ui);
+                    if setup {
+                        show_setup(ui);
                     }
                 });
         });
@@ -1148,13 +1216,13 @@ pub fn empty_state_cards(
             );
             ctx.data_mut(|d| d.insert_temp(Id::new("ui2_invite_h"), r.height()));
         }
-        if squad {
+        if setup {
             let dy = if invite {
                 top + h_inv + gap + h_imp * 0.5
             } else {
                 0.
             };
-            let r = center_card(&ctx, "ui2_import_card", region, dy, show_squad);
+            let r = center_card(&ctx, "ui2_import_card", region, dy, show_setup);
             ctx.data_mut(|d| d.insert_temp(Id::new("ui2_import_h"), r.height()));
         }
     }

@@ -31,7 +31,7 @@ pub enum Scenario {
     Scramble,
     AncientKnowledge,
     Salvage,
-    /// Local campaign. Never included in the XWA mission draw.
+    /// Campaign for solo and online play. Never included in the XWA mission draw.
     Yavin,
     Coruscant,
     Endor,

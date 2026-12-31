@@ -1,4 +1,4 @@
-//! Solo campaign. Ship centers and all distances are in table coordinates.
+//! Campaign for solo and online play. Ship centers and all distances are in table coordinates.
 //! Persistent objectives are derived from immutable rolls, including on Undo.
 
 use super::{Effects, ResultOfGame, RuleError, Scenario, yavin};

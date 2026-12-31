@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::{StreamExt, stream::FuturesUnordered};
+use icewing_core::rules::mission::Scenario;
 use iroh::{Endpoint, EndpointId, SecretKey, endpoint::presets};
 use n0_future::time::{Instant, interval, timeout};
 use serde::{Deserialize, Serialize};
@@ -17,7 +18,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::{PROTO_VERSION, Ticket};
 
-const MATCH_ALPN: &[u8] = b"icewing-match/2";
+const MATCH_ALPN: &[u8] = b"icewing-match/3";
 const MAX_LINKS: usize = 24;
 const OFFLINE_LIMIT: Duration = Duration::from_secs(40);
 
@@ -49,11 +50,14 @@ pub enum Opponents {
 pub struct Preferences {
     pub is_phone: bool,
     pub opponents: Opponents,
+    /// None is an ordinary game. Never put this selection in the public advert.
+    pub campaign: Option<Scenario>,
 }
 
 impl Preferences {
     fn compatible(self, other: Self) -> bool {
-        (!other.is_phone || self.opponents == Opponents::All)
+        self.campaign == other.campaign
+            && (!other.is_phone || self.opponents == Opponents::All)
             && (!self.is_phone || other.opponents == Opponents::All)
     }
 }
@@ -149,6 +153,9 @@ impl Matchmaker {
         browser_data: Option<[u8; 32]>,
         guest_key: &[u8; 32],
     ) -> Result<Self, String> {
+        if preferences.campaign.is_some_and(|s| !s.is_campaign()) {
+            return Err("Choose a campaign battle or a standard game.".to_owned());
+        }
         let state = Shared::default();
         let (cancel, stopped) = oneshot::channel();
         let shared = state.clone();
@@ -252,7 +259,7 @@ struct Queue<'a> {
 impl Queue<'_> {
     fn topic(&self) -> String {
         format!(
-            "icewing-match-v2-{}-{}",
+            "icewing-match-v3-{}-{}",
             PROTO_VERSION,
             data_encoding::HEXLOWER.encode(&self.data)
         )

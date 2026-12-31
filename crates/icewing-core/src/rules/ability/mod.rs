@@ -1265,6 +1265,20 @@ fn uses_ev_token(v: &[Step]) -> bool {
 
 // --- Wejścia z reducera ----------------------------------------------------------------------
 
+/// Resolve the same timing and usage limit as a card click, without copying
+/// the table. The caller still needs a full rules check for targets and costs.
+pub fn click_context(state: &GameState, src: AbilityRef) -> Result<RunCtx, ActionError> {
+    let a = spec(state, src).ok_or(deny(AbilityDeny::NoAbility))?;
+    if run::click_blocked(state, src.ship, &a.when) {
+        return Err(deny(AbilityDeny::Busy));
+    }
+    let ctx = moments::open_ctx(state, src, a)?;
+    if !moments::limit_ok(state, src, a, ctx.moment) {
+        return Err(deny(AbilityDeny::Limit));
+    }
+    Ok(ctx)
+}
+
 /// Klik karty (`Action::UseCardAbility`): kontrola i założenie przebiegu (P-D14 pkt 4).
 pub(crate) fn use_card(
     state: &mut GameState,
@@ -1301,13 +1315,7 @@ pub(crate) fn use_card(
     if !supported(&a) {
         return Err(deny(AbilityDeny::NotImplemented));
     }
-    if run::click_blocked(state, ship, &a.when) {
-        return Err(deny(AbilityDeny::Busy));
-    }
-    let ctx = moments::open_ctx(state, src, &a)?;
-    if !moments::limit_ok(state, src, &a, ctx.moment) {
-        return Err(deny(AbilityDeny::Limit));
-    }
+    let ctx = click_context(state, src)?;
     let env = eval::Env {
         st: state,
         src,

@@ -1,10 +1,11 @@
-//! Ramki protokołu `icewing/37`: postcard z prefiksem długości `u32` (big-endian).
+//! Ramki protokołu `icewing/39`: postcard z prefiksem długości `u32` (big-endian).
 
 use std::io;
 use std::time::Duration;
 
 use icewing_core::action::{Action, ActionError};
 use icewing_core::log::LogEntry;
+use icewing_core::rules::mission::Scenario;
 use icewing_core::signal::Signal;
 use icewing_core::squad::Squad;
 use icewing_core::state::{Digest, GameId, Secret32};
@@ -60,14 +61,16 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 /// 35: zmiany rozliczania kart i akcji łączonych w stanie obu graczy.
 /// 36: wspólny szkic, zatwierdzenie i cofanie ręcznych zmian oraz cykl zgód na fazę.
 /// 37: dodatkowy rzut z karty w oknie modyfikacji bieżącej puli.
-pub const PROTO_VERSION: u32 = 37;
+/// 38: wybór kampanii 1v1 podczas wymiany Hello.
+/// 39: wspólny wybór wsparcia po ujawnieniu obu eskadr.
+pub const PROTO_VERSION: u32 = 39;
 
 /// Największa dozwolona długość ładunku ramki (bez prefiksu). Zapas na `Snapshot`.
 pub const MAX_FRAME_LEN: u32 = 16 * 1024 * 1024;
 
 /// Pierwsza ramka w każdą stronę po otwarciu strumienia.
 ///
-/// Warstwa transportu sprawdza tylko `proto`; wersję danych i stan gry porównuje sesja.
+/// Transport sprawdza protokół i wybór kampanii. Wersję danych i stan gry porównuje sesja.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
     pub proto: u32,
@@ -88,6 +91,10 @@ pub struct Hello {
     /// rozpoznaje, czy numery propozycji gościa (`pid`) zaczynają się od nowa.
     pub instance: u64,
     pub name: String,
+    /// Host podaje wybraną bitwę, gość oczekiwaną. None to zwykła gra.
+    pub campaign: Option<Scenario>,
+    /// Gość bez wybranej bitwy może dołączyć kodem także do kampanii.
+    pub accept_host_campaign: bool,
 }
 
 impl Hello {
@@ -104,6 +111,8 @@ impl Hello {
             state_hash: [0; 32],
             instance: 0,
             name: name.into(),
+            campaign: None,
+            accept_host_campaign: false,
         }
     }
 }
@@ -190,6 +199,8 @@ pub enum Frame {
     HostMat(String),
     /// Tymczasowy szkic, głosy i jawna pozycja przeciąganego statku.
     Manual(Box<crate::ManualMessage>),
+    /// Projekty i dwie zgody dotyczą tylko bieżących instancji klientów.
+    Support(Box<crate::SupportMessage>),
 }
 
 /// Koduje ramkę razem z prefiksem długości.
@@ -321,6 +332,8 @@ mod tests {
                     state_hash: [4; 32],
                     instance: u64::MAX,
                     name: "Wedge".into(),
+                    campaign: Some(Scenario::Yavin),
+                    accept_host_campaign: false,
                 }),
                 Frame::Ping(u64::MAX),
                 Frame::Pong(0),
@@ -538,10 +551,9 @@ mod tests {
             assert_eq!(bytes[4], *idx, "{f:?}");
             assert_eq!(postcard::from_bytes::<Frame>(&bytes[4..]).unwrap(), *f);
         }
-        // Hello (układ od protokołu 3, w 4 bez zmian): proto, wersja, data_hash, base_hash,
-        // yasb_sha (bajty wprost), ...
+        // W protokole 38 po nazwie dochodzi wybór bitwy i zgoda na wybór hosta.
         let h = Hello {
-            proto: 4,
+            proto: 39,
             app_version: "v".into(),
             data_hash: [1; 32],
             base_hash: [2; 32],
@@ -551,15 +563,17 @@ mod tests {
             state_hash: [6; 32],
             instance: 7,
             name: "n".into(),
+            campaign: Some(Scenario::Endor),
+            accept_host_campaign: false,
         };
-        let mut want = vec![0u8, 4, 1, b'v'];
+        let mut want = vec![0u8, 39, 1, b'v'];
         want.extend([1; 32]);
         want.extend([2; 32]);
         want.extend([3; 20]);
         want.extend([4; 16]);
         want.push(5);
         want.extend([6; 32]);
-        want.extend([7, 1, b'n']);
+        want.extend([7, 1, b'n', 1, 8, 0]);
         let got = encode(&Frame::Hello(h)).unwrap();
         assert_eq!(&got[4..], &want[..]);
     }

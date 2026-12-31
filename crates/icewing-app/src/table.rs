@@ -1344,6 +1344,15 @@ fn pick_and_drag(
     measure: Res<crate::measure::Measure>,
 ) {
     let touch = touch.as_deref_mut();
+    if game
+        .as_deref()
+        .and_then(|g| g.session.as_ref())
+        .is_some_and(crate::game::deploying_campaign)
+    {
+        drag.0 = None;
+        gesture.0 = None;
+        return;
+    }
     let manual = game.as_deref().is_some_and(crate::manual::active);
     let editing = game.as_deref().is_some_and(crate::manual::editing);
     if drag

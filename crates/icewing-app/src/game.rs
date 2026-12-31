@@ -14,6 +14,7 @@ use icewing_core::geometry::{
     Direction, FULL_TURN, Maneuver, Move, MoveKind, ObjectId, PART_MAX, Pose, pose_along,
 };
 use icewing_core::log::{LogEntry, replay_saved_entry};
+use icewing_core::rules::mission::Scenario;
 use icewing_core::save::SaveFile;
 use icewing_core::signal::Signal;
 use icewing_core::state::{
@@ -75,7 +76,12 @@ pub enum GameCmd {
         game_id: GameId,
         seq: u64,
     },
-    Search(Kind, Opponents),
+    Search(Kind, Opponents, Option<Scenario>),
+    CampaignHost(Scenario),
+    CampaignJoin {
+        ticket: String,
+        scenario: Scenario,
+    },
     ChooseTable(String),
     AnswerMatch(bool),
     CancelSearch,
@@ -87,7 +93,6 @@ pub enum GameCmd {
         ticket: String,
     },
     Propose(Action),
-    QueueTrigger(icewing_core::rules::ability::AbilityRef),
     CancelTrigger(icewing_core::rules::ability::AbilityRef),
     Manual(icewing_net::ManualCommand),
     ManualPlace(crate::manual::Placement),
@@ -359,7 +364,7 @@ impl<'a> MissionRoll<'a> {
 
 /// Public objective markers for a single point in the battle. The replay
 /// cannot infer these from its sanitized GameState, which has no roll history.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct CampaignView {
     pub carrier: Option<ObjectId>,
     pub port: bool,
@@ -594,6 +599,7 @@ impl DeviceFx {
 
 pub struct Search {
     pub kind: Kind,
+    pub campaign: Option<Scenario>,
     pub view: View,
     worker: Matchmaker,
     data: Digest,
@@ -671,6 +677,16 @@ pub struct Game {
 }
 
 impl Game {
+    pub(crate) fn choosing_support(&self) -> bool {
+        !self.joining()
+            && self.offer.is_none()
+            && self.error.is_none()
+            && self
+                .session
+                .as_ref()
+                .is_some_and(|s| s.is_live() && self.triggers.awaiting(s))
+    }
+
     pub fn joining(&self) -> bool {
         !self.user_offline
             && self.peer_name.is_none()
@@ -792,6 +808,7 @@ impl Plugin for GamePlugin {
                 (
                     handle_inbox,
                     poll_sessions,
+                    advance_campaign,
                     triggers::drive,
                     solo::think,
                     tick_toasts,
@@ -895,6 +912,46 @@ fn base_config(settings: &NetSettings, role: Role, data: DataVersion) -> Session
     cfg
 }
 
+/// The mission is needed before the first connection, including when a host
+/// resumes between squad exchange and SetScenario. Solo saves have a different prefix.
+pub(crate) fn online_battle(path: &Path) -> Option<Scenario> {
+    let (name, _) = path
+        .file_stem()?
+        .to_str()?
+        .strip_prefix("host-online-")?
+        .split_once('-')?;
+    match name {
+        "yavin" => Some(Scenario::Yavin),
+        "coruscant" => Some(Scenario::Coruscant),
+        "endor" => Some(Scenario::Endor),
+        _ => None,
+    }
+}
+
+pub(crate) fn deploying_campaign(s: &Session) -> bool {
+    s.campaign().is_some() && s.state().phase == icewing_core::state::Phase::Setup
+}
+
+fn advance_campaign(mut game: ResMut<Game>, pack: Res<Pack>) {
+    if game.error.is_some() || game.solo.is_some() || game.practice || game.choosing_support() {
+        return;
+    }
+    let Some(s) = game
+        .session
+        .as_mut()
+        .filter(|s| deploying_campaign(s) && s.is_live())
+    else {
+        return;
+    };
+    let result = pack
+        .data()
+        .ok_or_else(|| "Campaign requires card data.".to_owned())
+        .and_then(|data| solo::campaign::advance_online(s, data));
+    if let Err(error) = result {
+        game.error = Some(format!("Campaign setup failed. {error}"));
+    }
+}
+
 /// Host: nowa partia (zapis `host-<game_id>`) albo wznowienie z pliku, na wersji danych `data`.
 pub fn start_host(
     settings: &NetSettings,
@@ -902,8 +959,16 @@ pub fn start_host(
     pack: &Pack,
     scripted: bool,
     reserved_guest: Option<icewing_net::EndpointId>,
+    campaign: Option<Scenario>,
 ) -> Result<(Session, PathBuf), String> {
-    let (mut cfg, path) = host_config(settings, load, pack, None)?;
+    let campaign = campaign.or_else(|| load.and_then(online_battle));
+    if let Some(battle) = campaign
+        && (pack.data().is_none() || !battle.is_campaign())
+    {
+        return Err("Select a campaign battle with the card pack installed.".into());
+    }
+    let (mut cfg, path) = host_config(settings, load, pack, None, campaign)?;
+    cfg.campaign = campaign;
     cfg.reserved_guest = reserved_guest;
     cfg.scripted = scripted;
     cfg.secret_key = Some(settings.profile.key(KeyRole::Host)?);
@@ -916,6 +981,7 @@ fn host_config(
     load: Option<&Path>,
     pack: &Pack,
     solo: Option<&solo::Config>,
+    online: Option<Scenario>,
 ) -> Result<(SessionConfig, PathBuf), String> {
     let (save, path) = match load {
         Some(p) => (read_save(p, true)?, p.to_path_buf()),
@@ -924,9 +990,13 @@ fn host_config(
             let id = GameId(icewing_net::random_bytes());
             (
                 SaveFile::new(GameState::new(id), Vec::new()),
-                match solo {
-                    Some(config) => config.save_path(&settings.profile, id),
-                    None => settings.profile.host_save(id),
+                match (solo, online) {
+                    (Some(config), _) => config.save_path(&settings.profile, id),
+                    (None, Some(battle)) => {
+                        let name = format!("host-online-{battle:?}-{}.icesave", hex(&id.0[..8]));
+                        settings.profile.saves_dir().join(name.to_ascii_lowercase())
+                    }
+                    (None, None) => settings.profile.host_save(id),
                 },
             )
         }
@@ -943,13 +1013,21 @@ fn host_config(
     Ok((cfg, path))
 }
 
+enum GuestMode {
+    /// An ordinary private code can lead to any table.
+    Invite,
+    /// The player chose a specific battle, or explicitly searched for a standard game.
+    Selected(Option<Scenario>),
+}
+
 /// Gość: zapis zależy od hosta z ticketu, więc ponowne dołączenie po restarcie wczytuje
 /// własny stan i dostaje od hosta tylko brakujące wpisy.
-pub fn start_guest(
+fn start_guest(
     settings: &NetSettings,
     ticket: &str,
     pack: &Pack,
     scripted: bool,
+    mode: GuestMode,
 ) -> Result<(Session, PathBuf), String> {
     let ticket: Ticket = ticket.trim().parse().map_err(|e| format!("{e}"))?;
     let host_id = ticket.addr.id.to_string();
@@ -991,6 +1069,10 @@ pub fn start_guest(
         load
     };
     let mut cfg = base_config(settings, Role::Join(ticket), pack.data_version());
+    if let GuestMode::Selected(campaign) = mode {
+        cfg.campaign = campaign;
+        cfg.accept_host_campaign = false;
+    }
     cfg.squad_verifier = pack.squad_verifier();
     cfg.scripted = scripted;
     cfg.secret_key = Some(settings.profile.key(KeyRole::Guest)?);
@@ -1041,6 +1123,7 @@ impl Search {
     fn new(
         kind: Kind,
         opponents: Opponents,
+        campaign: Option<Scenario>,
         settings: &NetSettings,
         pack: &Pack,
     ) -> Result<Self, String> {
@@ -1055,9 +1138,11 @@ impl Search {
         let preferences = Preferences {
             is_phone: crate::mobile::is_phone(),
             opponents,
+            campaign,
         };
         Ok(Self {
             kind,
+            campaign,
             view: View::default(),
             worker: Matchmaker::start(
                 kind,
@@ -1094,7 +1179,14 @@ impl Search {
                     card.match_browser(pack, hash)?;
                     self.data = hash;
                 }
-                self.host = Some(start_host(settings, None, pack, false, Some(guest))?);
+                self.host = Some(start_host(
+                    settings,
+                    None,
+                    pack,
+                    false,
+                    Some(guest),
+                    self.campaign,
+                )?);
                 self.reply = Some(reply);
             }
             Some(matchmaking::Event::Hosted) => {
@@ -1105,7 +1197,14 @@ impl Search {
                     .ok_or_else(|| "No game to host.".into());
             }
             Some(matchmaking::Event::Join(ticket)) => {
-                return start_guest(settings, &ticket.to_string(), pack, false).map(Some);
+                return start_guest(
+                    settings,
+                    &ticket.to_string(),
+                    pack,
+                    false,
+                    GuestMode::Selected(self.campaign),
+                )
+                .map(Some);
             }
             Some(matchmaking::Event::Failed(error)) => return Err(error),
             None => {}
@@ -1157,10 +1256,10 @@ pub fn handle_inbox(
     }
     for cmd in std::mem::take(&mut inbox.0) {
         match cmd {
-            GameCmd::Search(kind, opponents) => {
+            GameCmd::Search(kind, opponents, campaign) => {
                 if game.session.is_none() && game.search.is_none() {
                     card.end_session(&mut pack);
-                    match Search::new(kind, opponents, &settings, &pack) {
+                    match Search::new(kind, opponents, campaign, &settings, &pack) {
                         Ok(search) => game.search = Some(search),
                         Err(error) => game.error = Some(error),
                     }
@@ -1190,9 +1289,10 @@ pub fn handle_inbox(
                     }
                 }
             }
-            GameCmd::Solo(_) | GameCmd::Host { .. } => {
-                let (load, solo) = match cmd {
-                    GameCmd::Solo(config) => (None, Some(config)),
+            GameCmd::Solo(_) | GameCmd::Host { .. } | GameCmd::CampaignHost(_) => {
+                let (load, solo, campaign) = match cmd {
+                    GameCmd::Solo(config) => (None, Some(config), None),
+                    GameCmd::CampaignHost(scenario) => (None, None, Some(scenario)),
                     GameCmd::Host { load } => {
                         let config = load.as_deref().and_then(solo::Config::from_path);
                         if config.is_none()
@@ -1205,7 +1305,7 @@ pub fn handle_inbox(
                             game.error = Some("Unrecognized solo save. Check the original filename and game version.".into());
                             continue;
                         }
-                        (load, config)
+                        (load, config, None)
                     }
                     _ => unreachable!(),
                 };
@@ -1220,7 +1320,7 @@ pub fn handle_inbox(
                     Some(config) => {
                         solo::start(&mut game, &settings, load.as_deref(), &pack, config)
                     }
-                    None => start_host(&settings, load.as_deref(), &pack, scripted, None),
+                    None => start_host(&settings, load.as_deref(), &pack, scripted, None, campaign),
                 };
                 match start {
                     Ok((s, path)) => {
@@ -1250,10 +1350,17 @@ pub fn handle_inbox(
                     }
                 }
             }
-            GameCmd::Join { ticket } => {
+            GameCmd::Join { .. } | GameCmd::CampaignJoin { .. } => {
+                let (ticket, mode) = match cmd {
+                    GameCmd::Join { ticket } => (ticket, GuestMode::Invite),
+                    GameCmd::CampaignJoin { ticket, scenario } => {
+                        (ticket, GuestMode::Selected(Some(scenario)))
+                    }
+                    _ => unreachable!(),
+                };
                 game.reset();
                 card.end_session(&mut pack);
-                match start_guest(&settings, &ticket, &pack, scripted) {
+                match start_guest(&settings, &ticket, &pack, scripted, mode) {
                     Ok((s, path)) => {
                         // Dziennik odbudujemy raz, po uzgodnieniu partii i nazw graczy.
                         game.names.set(s.me(), &settings.name);
@@ -1277,6 +1384,20 @@ pub fn handle_inbox(
                 let Some(s) = game.session.as_mut() else {
                     continue;
                 };
+                // No manual setup or queued dice can race the preset formation.
+                // Keep chat, reconnect and explicit history decisions available.
+                if (deploying_campaign(s) || game.triggers.awaiting(s))
+                    && !matches!(
+                        &other,
+                        GameCmd::Propose(Action::Chat { .. })
+                            | GameCmd::SetOnline(_)
+                            | GameCmd::AcceptSnapshot
+                            | GameCmd::DeclineSnapshot
+                            | GameCmd::Signal(_)
+                    )
+                {
+                    continue;
+                }
                 match other {
                     GameCmd::Manual(cmd) => {
                         if let Err(text) = s.manual_command(cmd) {
@@ -1289,17 +1410,6 @@ pub fn handle_inbox(
                     GameCmd::ManualPlace(object) => crate::manual::begin_placement(game, object),
                     GameCmd::CancelManualPlace => game.manual_place = None,
                     GameCmd::ShowTemplate(ship) => game.show_template(ship),
-                    GameCmd::QueueTrigger(src) => {
-                        if s.manual().is_none()
-                            && !s.manual_pending()
-                            && let Err(text) = game.triggers.add(s.state(), src)
-                        {
-                            game.toasts.push(Toast {
-                                text: text.into(),
-                                left: TOAST_SECONDS,
-                            });
-                        }
-                    }
                     GameCmd::CancelTrigger(src) => game.triggers.cancel(src),
                     // Pending clicks from regular menus must not enter the game or dice queue.
                     GameCmd::Propose(Action::Chat { text }) => s.propose(Action::Chat { text }),
@@ -1341,7 +1451,16 @@ pub fn handle_inbox(
                             s.propose(Action::Undo);
                         }
                     }
-                    GameCmd::Propose(a) => s.propose(a),
+                    GameCmd::Propose(a) => {
+                        if let Some(text) = game.triggers.defer(s, &a) {
+                            game.toasts.push(Toast {
+                                text,
+                                left: TOAST_SECONDS,
+                            });
+                        } else {
+                            s.propose(a);
+                        }
+                    }
                     GameCmd::PauseClock(paused) => s.pause_clock(paused),
                     GameCmd::CommitCondition(key) => {
                         if !s.commit_condition(&key) {
@@ -1389,6 +1508,8 @@ pub fn handle_inbox(
                     | GameCmd::Practice(_)
                     | GameCmd::Solo(_)
                     | GameCmd::Join { .. }
+                    | GameCmd::CampaignJoin { .. }
+                    | GameCmd::CampaignHost(_)
                     | GameCmd::Leave
                     | GameCmd::Search(..)
                     | GameCmd::ChooseTable(_)
@@ -1713,6 +1834,7 @@ pub fn poll_sessions(
             }
             SessionEvent::Applied { entry, events } => {
                 let state = session.state();
+                g.triggers.advanced(state, &entry.action);
                 // Po nadrobieniu długiego ogona logu stos cofania może już nie
                 // zawierać zdjętego statku. Odczytamy go przy odtwarzaniu dziennika.
                 if !need_rebuild && !g.lost.observe(state, &events) {
@@ -1778,7 +1900,9 @@ pub fn poll_sessions(
                                 left: TOAST_SECONDS,
                             });
                         }
-                        Event::ScenarioSet { scenario } if entry.actor == me => {
+                        Event::ScenarioSet { scenario }
+                            if entry.actor == me || scenario.is_campaign() =>
+                        {
                             g.toasts.push(Toast {
                                 text: format!("Mission · {}", text::scenario_name(*scenario)),
                                 left: TOAST_SECONDS,
@@ -1790,6 +1914,19 @@ pub fn poll_sessions(
                         } if state.mission.scenario.is_campaign() => {
                             use icewing_core::rules::mission::{Scenario, campaign, yavin};
                             let text = match (state.mission.scenario, *round) {
+                                (battle, 1) if me == PlayerId::Guest => {
+                                    text::campaign_defense(battle)
+                                }
+                                (Scenario::Coruscant, campaign::LAST_ROUND)
+                                    if me == PlayerId::Guest =>
+                                {
+                                    "Final round to prevent extraction."
+                                }
+                                (Scenario::Endor, campaign::LAST_ROUND)
+                                    if me == PlayerId::Guest =>
+                                {
+                                    "Final round to defend the bridge."
+                                }
                                 (Scenario::Yavin, yavin::FIRST_SHOT) => "The exhaust port is open.",
                                 (Scenario::Yavin, campaign::LAST_ROUND) => {
                                     "Final round before the Death Star fires."
@@ -1952,6 +2089,18 @@ pub fn poll_sessions(
                     g.rolling_to = None;
                 }
                 let t = text::rejected_action(session.state(), &action, &error);
+                if deploying_campaign(session)
+                    && matches!(
+                        action,
+                        Action::SpawnSquad { .. }
+                            | Action::SetScenario { .. }
+                            | Action::SetPose { .. }
+                            | Action::RollCommit { .. }
+                            | Action::NextPhase
+                    )
+                {
+                    g.error = Some(t.clone());
+                }
                 push_line(&mut g.journal, None, LineKind::Alert, t.clone());
                 g.toasts.push(Toast {
                     text: t,
@@ -2202,7 +2351,7 @@ mod tests {
             ticket_file: None,
         };
         let pack = Pack::default();
-        let (mut host, _) = start_host(&settings, None, &pack, false, None).unwrap();
+        let (mut host, _) = start_host(&settings, None, &pack, false, None, None).unwrap();
         let deadline = Instant::now() + Duration::from_secs(30);
         while host.ticket().is_none() {
             assert!(Instant::now() < deadline);
@@ -2222,7 +2371,14 @@ mod tests {
         .to_bytes();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, &invalid).unwrap();
-        let (mut guest, _) = start_guest(&settings, &ticket.to_string(), &pack, false).unwrap();
+        let (mut guest, _) = start_guest(
+            &settings,
+            &ticket.to_string(),
+            &pack,
+            false,
+            GuestMode::Invite,
+        )
+        .unwrap();
         while guest.state().game_id != host.state().game_id {
             assert!(Instant::now() < deadline);
             host.poll();

@@ -133,6 +133,11 @@ impl MatchClock {
 }
 
 pub(super) fn show(ui: &mut Ui, s: &Session) -> bool {
+    if s.campaign().is_some() && !s.clock_paused() {
+        // Online campaigns use the round limit. Pausing the match timer
+        // would not pause the other player.
+        return false;
+    }
     if s.state().mission.scenario.is_campaign() {
         // The mission has a round limit only. Retain the pause control for
         // Solo and for sessions restored from a paused save.

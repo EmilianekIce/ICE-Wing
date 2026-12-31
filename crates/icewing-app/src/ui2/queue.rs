@@ -151,7 +151,8 @@ pub(super) fn fit_queue(world: &mut World, layout: &mut Layout) {
     let touch = crate::mobile::touch_ui();
     let pad = th.sp.sm;
     let step = th.size.row_h + ROW_GAP;
-    let setup = st.phase == Phase::Setup && s.is_live_game() && items.is_empty();
+    let setup =
+        st.phase == Phase::Setup && s.campaign().is_none() && s.is_live_game() && items.is_empty();
     let body_h = if setup && !collapsed {
         140.
     } else if items.is_empty() {

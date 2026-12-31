@@ -305,7 +305,7 @@ pub(super) fn coach(
     mut overlays: ResMut<Overlays>,
     mut progress: Local<Progress>,
 ) -> Result {
-    if !game.practice {
+    if !game.practice || game.choosing_support() {
         *progress = Progress::default();
         return Ok(());
     }

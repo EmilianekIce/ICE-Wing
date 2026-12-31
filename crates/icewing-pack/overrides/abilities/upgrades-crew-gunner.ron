@@ -329,12 +329,13 @@
                 steps: [BonusAttack(who: This, weapon: Any, arc: Some(Turret), fresh: Arc)]),
         ])),
         // Migs Mayfeld. Follow a front attack with a rear or turret attack against
-        // a different target with at least one red or orange token.
+        // a different target with at least one red or orange token, including
+        // a lock on that target. The ship maintaining the lock has its blue half.
         "migsmayfeld": Program((abilities: [(
             label: "Bonus rear or turret attack", when: Event(AttackEnd, This),
             cond: Attack(arc: Some(Front)),
             targets: [(side: Enemy, cond: All([
-                Not(Is(Each, EvOther)), HasToken(Each, AnyOf([Color(Red), Color(Orange)]), Ge, 1),
+                Not(Is(Each, EvOther)), HasRedOrOrange(Each),
             ]))],
             steps: [BonusAttack(who: This, weapon: Any, target: Some(Target(0)), arc: Some(AnyOf([Rear, Turret])))],
         )])),

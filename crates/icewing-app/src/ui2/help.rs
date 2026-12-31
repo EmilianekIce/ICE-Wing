@@ -82,6 +82,29 @@ fn row(ui: &mut Ui, th: &Theme, key: &str, what: &str, key_w: f32) {
     });
 }
 
+fn ability_help(ui: &mut Ui) {
+    ui.add_space(theme::of(ui).sp.sm);
+    w::caption(ui, "Card abilities");
+    w::muted(
+        ui,
+        "Both players must confirm the same settings. In Solo, only you confirm.",
+    );
+    for (mode, description) in [
+        ("None", "Use each optional ability yourself."),
+        (
+            "May",
+            "Mark abilities to trigger whenever legal. Online, compare both squads and agree on one list. In Solo, choose your own abilities. The bot plays as usual. You still choose targets and roll dice.",
+        ),
+        (
+            "Queue",
+            "Agree on a limit. Using an ability too early queues it for its next legal opportunity. Use × to remove it.",
+        ),
+    ] {
+        ui.strong(mode);
+        w::muted(ui, description);
+    }
+}
+
 /// Okno ściągi.
 pub fn help_window(
     mut contexts: EguiContexts,
@@ -113,7 +136,7 @@ pub fn help_window(
                     ("Ships","Swipe either squad to see more ships. Tap a ship or its queue row to select it."),
                     ("Ship labels","Choose which details appear beside ships in Settings under Play."),
                     ("Pilot","Use the tabs and scroll down for the full console. Tap the active bottom tab again to return to the table."),
-                    ("Cards","Tap a name to read or Use to activate. Tap + Trigger first to queue an ability. Each of the 3 slots fires as soon as its ability is legal."),
+                    ("Cards","Tap a name to read the card or tap Use to activate it."),
                     ("Log","Check chat, your journal and the last dice rolls."),
                     ("Tools","Fit or tilt the camera, rotate pieces, toggle Shift or Point, cancel or undo."),
                     ("Round and phase","Tap the phase at the top for match details, clock, statistics, score and mission.")
@@ -121,6 +144,7 @@ pub fn help_window(
                     w::caption(ui,title);
                     ui.label(details);
                 }
+                ability_help(ui);
             });
             return;
         }
@@ -136,23 +160,28 @@ pub fn help_window(
             });
         });
         ui.add_space(th.sp.sm);
-        ui.columns(2, |cols| {
-            cols[0].spacing_mut().item_spacing.y = th.sp.xs;
-            w::caption(&mut cols[0], t::HELP_KEYS);
-            for (k, what) in key_rows(settings.camera_controls) {
-                row(&mut cols[0], th, &k, what, 96.0);
-            }
-            cols[1].spacing_mut().item_spacing.y = th.sp.xs;
-            w::caption(&mut cols[1], t::HELP_MOUSE);
-            for (k, what) in t::MOUSE_HELP {
-                row(&mut cols[1], th, k, what, 120.0);
-            }
-            if settings.camera_controls == CameraControls::Tts {
-                for (k, what) in t::TTS_HELP {
-                    row(&mut cols[1], th, k, what, 120.0);
-                }
-            }
-        });
+        egui::ScrollArea::vertical()
+            .max_height((ctx.content_rect().height() - 112.).max(90.))
+            .show(ui, |ui| {
+                ui.columns(2, |cols| {
+                    cols[0].spacing_mut().item_spacing.y = th.sp.xs;
+                    w::caption(&mut cols[0], t::HELP_KEYS);
+                    for (k, what) in key_rows(settings.camera_controls) {
+                        row(&mut cols[0], th, &k, what, 96.0);
+                    }
+                    cols[1].spacing_mut().item_spacing.y = th.sp.xs;
+                    w::caption(&mut cols[1], t::HELP_MOUSE);
+                    for (k, what) in t::MOUSE_HELP {
+                        row(&mut cols[1], th, k, what, 120.0);
+                    }
+                    if settings.camera_controls == CameraControls::Tts {
+                        for (k, what) in t::TTS_HELP {
+                            row(&mut cols[1], th, k, what, 120.0);
+                        }
+                    }
+                    ability_help(&mut cols[1]);
+                });
+            });
     });
     raise(&ctx, id);
     if close || resp.backdrop_response.clicked() {

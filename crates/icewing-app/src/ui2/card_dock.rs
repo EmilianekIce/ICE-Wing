@@ -93,7 +93,6 @@ pub struct CardsUi {
     /// Karta z otwartym menu zdolności (P-D7; klik w kartę z kilkoma zdolnościami albo krok
     /// skryptu `ClickCard` bez `pick`).
     pub menu: Option<CardKey>,
-    queue_for: Option<(icewing_core::GameId, ObjectId)>,
     /// Dotknięcie nazwy otwiera kartę bez wykonywania jej zdolności.
     reader: Option<(icewing_core::GameId, CardKey)>,
     reader_image: bool,
@@ -114,7 +113,6 @@ impl Default for CardsUi {
             last_dock: None,
             scroll_to: None,
             menu: None,
-            queue_for: None,
             reader: None,
             reader_image: false,
         }
@@ -131,11 +129,6 @@ impl CardsUi {
     /// plakietkę przeciwnika, UI.4); wołać co klatkę, póki trwa najechanie.
     pub fn request_peek(&mut self, ship: ObjectId) {
         self.requested_peek = Some(ship);
-    }
-
-    fn shortcut(&mut self, action: Action, ctrl: bool) -> Option<GameCmd> {
-        let queue = self.queue_for.take().is_some() || ctrl;
-        route_action(action, queue)
     }
 
     fn preview<'a>(&mut self, drawn: &'a [Drawn]) -> Option<&'a Drawn> {
@@ -554,43 +547,46 @@ fn dock_scroll(ui: &mut Ui, scroll_to: Option<f32>, draw: impl FnOnce(&mut Ui)) 
 fn trigger_bar(
     ui: &mut Ui,
     st: &GameState,
-    id: ObjectId,
     queue: &crate::game::triggers::Triggers,
-    cards: &mut CardsUi,
     out: &mut Vec<GameCmd>,
 ) {
-    let count = queue.items().len();
-    let armed = cards.queue_for == Some((st.game_id, id));
-    let label = if armed {
-        "Choose a card · Cancel"
-    } else {
-        "+ Trigger"
+    let Some(limit) = queue.limit() else {
+        return;
     };
-    ui.horizontal(|ui| {
-        if ui
-            .add(button(Kind::Secondary, label).small().selected(armed))
-            .on_hover_text(
-                "Choose an ability to use as soon as it is legal. You can also Ctrl-click a card.",
-            )
-            .clicked()
-        {
-            cards.queue_for = (!armed).then_some((st.game_id, id));
-            cards.menu = None;
+    let count = queue.items().len();
+    w::caption(ui, &format!("Queued abilities · {count} / {limit}"))
+        .on_hover_text("Use a card to queue its ability if it cannot trigger yet.");
+    if count == 0 {
+        return;
+    }
+    let mut rows = |ui: &mut Ui| {
+        for entry in queue.items() {
+            let src = entry.src;
+            ui.push_id(src, |ui| {
+                ui.horizontal(|ui| {
+                    if queue.pending(src) {
+                        w::busy(ui);
+                    } else if w::icon_button(ui, Glyph::Close, "Remove trigger").clicked() {
+                        out.push(GameCmd::CancelTrigger(src));
+                    }
+                    let name = format!("{} · {}", t::ship_label(st, src.ship), entry.spec.label);
+                    ui.add(egui::Label::new(&name).truncate())
+                        .on_hover_text(name);
+                });
+            });
         }
-        w::caption(ui, &format!("{count} / {}", crate::game::triggers::LIMIT));
-    });
-    for entry in queue.items() {
-        let src = entry.src;
-        ui.horizontal(|ui| {
-            if queue.pending(src) {
-                ui.spinner();
-            } else if w::icon_button(ui, Glyph::Close, "Remove trigger").clicked() {
-                out.push(GameCmd::CancelTrigger(src));
-            }
-            let name = format!("{} · {}", t::ship_label(st, src.ship), entry.spec.label);
-            ui.add(egui::Label::new(&name).truncate())
-                .on_hover_text(name);
-        });
+    };
+    if crate::mobile::touch_ui() {
+        // Na telefonie przewijamy całą zawartość doku jednym gestem.
+        rows(ui);
+    } else {
+        let row_height = theme::of(ui).size.control_h + ui.spacing().item_spacing.y;
+        egui::ScrollArea::vertical()
+            .id_salt("queued_abilities")
+            .max_height((3. * row_height).min(ui.available_height() * 0.4))
+            .min_scrolled_height(0.)
+            .auto_shrink([false, true])
+            .show(ui, rows);
     }
 }
 
@@ -653,14 +649,14 @@ fn dock_body(
         ui.add_space(th.sp.xs);
     }
     if !touch && !manual {
-        trigger_bar(ui, cx.state, id, triggers, ui_state, out);
+        trigger_bar(ui, cx.state, triggers, out);
     }
     dock_scroll(ui, ui_state.scroll_to, |ui| {
         if touch && ship_header(ui, cx, id, ship, mine, true) {
             ui_state.panel_open = false;
         }
         if touch && !manual {
-            trigger_bar(ui, cx.state, id, triggers, ui_state, out);
+            trigger_bar(ui, cx.state, triggers, out);
         }
         let full_w = ui.available_width();
         let half_w = ((full_w - GAP) * 0.5).clamp(1., UPGRADE_W);
@@ -710,20 +706,13 @@ fn dock_body(
                     ui.horizontal_wrapped(|ui| {
                         ui.colored_label(th.col.danger, kind.title());
                         if mine && let Some(ability) = icewing_core::rules::repair_action(kind) {
-                            let ctrl = ui.input(|i| i.modifiers.ctrl);
-                            let repair = ui
-                                .add_enabled(
-                                    ui_state.queue_for.is_none() && !ctrl,
-                                    button(Kind::Secondary, t::REPAIR_CARD).small(),
-                                )
-                                .on_disabled_hover_text("Damage card repairs cannot be queued.");
+                            let repair = ui.add(button(Kind::Secondary, t::REPAIR_CARD).small());
                             if plain_click(ui, &repair) {
-                                let action = Action::UseCardAbility {
+                                out.push(GameCmd::Propose(Action::UseCardAbility {
                                     ship: id,
                                     card: CardSlot::Damage(i as u8),
                                     ability,
-                                };
-                                out.extend(ui_state.shortcut(action, ctrl));
+                                }));
                             }
                         }
                     });
@@ -1267,17 +1256,12 @@ pub fn core_slot(slot: CardSlotLocal) -> CardSlot {
 /// `ClickCard`). Na karcie przeciwnika gracz może użyć wyłącznie opcji dla
 /// atakującego. Pokazujemy je niezależnie od stanu walki, jak dla własnych kart.
 pub fn card_click_for(st: &GameState, pack: &Pack, me: PlayerId, key: CardKey) -> CardClick {
-    card_intent(st, pack, me, key, false)
-}
-
-fn card_intent(st: &GameState, pack: &Pack, me: PlayerId, key: CardKey, queue: bool) -> CardClick {
     match st.ship(key.ship) {
         Some(ship) if ship.owner == me && ship.card.is_some() => {
             // W swojej kolejce lub po przyznaniu dodatkowego ataku klik uzbraja broń.
             // Pozostałe okna (m.in. przeładowanie, modyfikacja, po ataku) należą do
             // zdolności karty. Nie sprawdzamy tu celu, ładunków ani wymagań broni.
-            if !queue
-                && let CardSlotLocal::Upgrade(card) = key.slot
+            if let CardSlotLocal::Upgrade(card) = key.slot
                 && st.attack.is_none()
                 && (rules::ability::attack_grant(st, key.ship).is_some()
                     || (st.phase == Phase::Engagement
@@ -1317,41 +1301,13 @@ fn card_intent(st: &GameState, pack: &Pack, me: PlayerId, key: CardKey, queue: b
     }
 }
 
-/// Kolejkowanie nie może zastąpić nieobsługiwanej deklaracji natychmiastową akcją.
-fn route_action(action: Action, queue: bool) -> Option<GameCmd> {
-    if !queue {
-        return Some(GameCmd::Propose(action));
-    }
-    let Action::UseCardAbility {
-        ship,
-        card,
-        ability,
-    } = action
-    else {
-        return None;
-    };
-    // Po usunięciu uszkodzenia ten sam indeks może wskazywać inną kopię.
-    if matches!(card, CardSlot::Damage(_)) {
-        return None;
-    }
-    Some(GameCmd::QueueTrigger(rules::ability::AbilityRef {
-        ship,
-        card,
-        ability,
-    }))
+fn ability_command(key: CardKey, b: &abilities_ui::AbilityButton) -> GameCmd {
+    GameCmd::Propose(abilities_ui::use_action(key.ship, core_slot(key.slot), b))
 }
 
-fn ability_command(key: CardKey, b: &abilities_ui::AbilityButton, queue: bool) -> Option<GameCmd> {
-    route_action(
-        abilities_ui::use_action(key.ship, core_slot(key.slot), b),
-        queue,
-    )
-}
-
-/// Klik w kartę: zdolność do gry (odmowę zasad pokazuje gra jako toast) albo menu przy karcie.
+/// Obsługa poleceń gry rozstrzyga, czy użyć zdolności od razu, czy zapisać ją w kolejce.
 fn click_card(
     intent: CardClick,
-    queue: bool,
     key: CardKey,
     menu: &mut Option<CardKey>,
     console: &mut ConsoleState,
@@ -1365,7 +1321,7 @@ fn click_card(
         CardClick::Use(b) if b.program.is_some() => {
             info!("ui: card click {key:?} -> {}", b.label);
             *menu = None;
-            out.extend(ability_command(key, &b, queue));
+            out.push(ability_command(key, &b));
         }
         CardClick::Menu(items) if items.iter().any(|b| b.program.is_some()) => {
             // Drugi klik w tę samą kartę zamyka menu.
@@ -1384,7 +1340,6 @@ fn ability_menu(
     key: CardKey,
     card: Rect,
     items: &[abilities_ui::AbilityButton],
-    queue: bool,
     out: &mut Vec<GameCmd>,
 ) -> (Rect, bool) {
     let th = theme::get();
@@ -1404,7 +1359,7 @@ fn ability_menu(
                             );
                             cv::note_pointed(ui, &r, key);
                             if plain_click(ui, &r) {
-                                out.extend(ability_command(key, b, queue));
+                                out.push(ability_command(key, b));
                                 picked = true;
                             }
                         }
@@ -1433,11 +1388,7 @@ fn ability_menu(
                         cv::note_pointed(ui, &r, key);
                         if plain_click(ui, &r) {
                             info!("ui: card menu {key:?} -> {i} {}", b.label);
-                            out.extend(ability_command(
-                                key,
-                                b,
-                                queue || ui.input(|i| i.modifiers.ctrl),
-                            ));
+                            out.push(ability_command(key, b));
                             picked = true;
                         }
                     }
@@ -1496,9 +1447,6 @@ fn card_overlay(
     let mut edit = None;
     let me = s.me();
     let selected = selected.ship().filter(|id| st.ship(*id).is_some());
-    if manual || !ui_state.panel_open || ui_state.queue_for != selected.map(|id| (st.game_id, id)) {
-        ui_state.queue_for = None;
-    }
     let pulse = std::mem::take(&mut ui_state.pulse);
     let cx = CardCx {
         hover: settings.zoom_cards_on_hover,
@@ -1660,18 +1608,15 @@ fn card_overlay(
             }
         } else if let Some(action) = d.flip.take() {
             menu = None;
-            out.extend(ui_state.shortcut(*action, ctx.input(|i| i.modifiers.ctrl)));
+            out.push(GameCmd::Propose(*action));
         } else if !manual && d.resp.clicked() && !ctx.input(|i| i.modifiers.alt) {
-            let queue = ui_state.queue_for.is_some() || ctx.input(|i| i.modifiers.ctrl);
             click_card(
-                card_intent(st, &pack, me, d.key, queue),
-                queue,
+                card_click_for(st, &pack, me, d.key),
                 d.key,
                 &mut menu,
                 &mut console,
                 &mut out,
             );
-            ui_state.queue_for = (queue && menu.is_some()).then_some((st.game_id, d.key.ship));
         }
         if let Some(Pick::CardAttack { ship, card }) = console.pick
             && d.key.ship == ship
@@ -1694,29 +1639,24 @@ fn card_overlay(
             ui_state.reader = Some((game_id, key));
         }
         if activate {
-            let queue = ui_state.queue_for.is_some();
             click_card(
-                card_intent(st, &pack, me, key, queue),
-                queue,
+                card_click_for(st, &pack, me, key),
                 key,
                 &mut menu,
                 &mut console,
                 &mut out,
             );
-            ui_state.queue_for = (queue && menu.is_some()).then_some((st.game_id, key.ship));
         }
     }
     if let Some(key) = menu {
-        let queue = ui_state.queue_for.is_some();
-        let items = match card_intent(st, &pack, me, key, queue) {
+        let items = match card_click_for(st, &pack, me, key) {
             CardClick::Menu(items) => items,
             _ => Vec::new(),
         };
         match drawn.iter().find(|d| d.key == key) {
             Some(d) if !items.is_empty() => {
                 let card = d.resp.rect;
-                let (rect, picked) =
-                    ability_menu(&ctx, &layout, key, card, &items, queue, &mut out);
+                let (rect, picked) = ability_menu(&ctx, &layout, key, card, &items, &mut out);
                 // Wybór albo klik obok (poza menu i kartą) zamyka menu.
                 let outside = ctx.input(|i| {
                     i.pointer.any_click()
@@ -1729,9 +1669,6 @@ fn card_overlay(
                 }
             }
             _ => menu = None,
-        }
-        if menu.is_none() {
-            ui_state.queue_for = None;
         }
     }
     ui_state.menu = menu;
@@ -1955,6 +1892,19 @@ mod tests {
         let pack = Pack::default();
         let pilot_click = card_click_for(&st, &pack, Host, key);
         assert_eq!(card_click_for(&st, &pack, Guest, key), CardClick::Nothing);
+        // Ten sam klik przed i po manewrze. Dopiero gra ustala, czy zdolność może zadziałać.
+        let mut out = vec![];
+        click_card(
+            pilot_click.clone(),
+            key,
+            &mut None,
+            &mut ConsoleState::default(),
+            &mut out,
+        );
+        let [GameCmd::Propose(early)] = out.as_slice() else {
+            panic!()
+        };
+        assert!(rules::check(&st, Host, early).is_err());
         for action in [
             Action::DialCommit {
                 ship: 1,
@@ -1972,25 +1922,7 @@ mod tests {
         assert_eq!(card_click_for(&st, &pack, Host, key), pilot_click);
         let mut out = vec![];
         click_card(
-            card_intent(&st, &pack, Host, key, true),
-            true,
-            key,
-            &mut None,
-            &mut ConsoleState::default(),
-            &mut out,
-        );
-        assert!(matches!(
-            out.as_slice(),
-            [GameCmd::QueueTrigger(rules::ability::AbilityRef {
-                ship: 1,
-                card: CardSlot::ShipAbility,
-                ability: 0,
-            })]
-        ));
-        out.clear();
-        click_card(
             card_click_for(&st, &pack, Host, key),
-            false,
             key,
             &mut None,
             &mut ConsoleState::default(),
@@ -1999,6 +1931,7 @@ mod tests {
         let [GameCmd::Propose(use_ship)] = out.as_slice() else {
             panic!()
         };
+        assert_eq!(early, use_ship);
         assert_eq!(
             *use_ship,
             Action::UseCardAbility {
@@ -2259,7 +2192,6 @@ mod tests {
         let mut out = vec![];
         click_card(
             card_click_for(&st, &pack, Host, key),
-            false,
             key,
             &mut None,
             &mut ConsoleState::default(),
@@ -2556,36 +2488,26 @@ mod tests {
     }
 
     #[test]
-    fn flip_shortcut_queues_once_and_damage_repairs_stay_manual() {
-        let mut cards = CardsUi::default();
-        let armed = Some((icewing_core::GameId([5; 16]), 3));
-        let action = |card| Action::UseCardAbility {
-            ship: 3,
-            card,
-            ability: 1,
+    fn flip_shortcut_and_card_menu_propose_the_same_ability_before_its_window() {
+        let mut st = card_marker_fixture();
+        let card = st.ships.get_mut(&1).unwrap().card.as_mut().unwrap();
+        card.upgrades[3].program = ron::from_str(
+            r#"(abilities:[
+                (label:"Gain focus", when:Setup, steps:[Gain(This,Focus,N(1))]),
+                (label:"Flip", when:Phase(Planning,Start), steps:[Flip(This)]),
+            ])"#,
+        )
+        .unwrap();
+        let key = CardKey::upgrade(1, 3);
+        let CardClick::Menu(items) = card_click_for(&st, &Pack::default(), PlayerId::Host, key)
+        else {
+            panic!()
         };
-        let flip = action(CardSlot::Upgrade(2));
-        let repair = action(CardSlot::Damage(0));
-        for (intent, ctrl) in [(armed, false), (None, true), (armed, true)] {
-            cards.queue_for = intent;
-            assert!(matches!(
-                cards.shortcut(flip.clone(), ctrl),
-                Some(GameCmd::QueueTrigger(rules::ability::AbilityRef {
-                    ship: 3,
-                    card: CardSlot::Upgrade(2),
-                    ability: 1,
-                }))
-            ));
-            assert!(cards.queue_for.is_none());
-            cards.queue_for = intent;
-            assert!(cards.shortcut(repair.clone(), ctrl).is_none());
-            assert!(cards.queue_for.is_none());
-        }
-        for action in [flip, repair] {
-            assert!(
-                matches!(cards.shortcut(action.clone(), false), Some(GameCmd::Propose(a)) if a == action)
-            );
-        }
+        let GameCmd::Propose(action) = ability_command(key, &items[1]) else {
+            panic!()
+        };
+        assert!(rules::check(&st, PlayerId::Host, &action).is_err());
+        assert_eq!(flip_action(&st, 1, 3), Some(action));
     }
 
     #[test]

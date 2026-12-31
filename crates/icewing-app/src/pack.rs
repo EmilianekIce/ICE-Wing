@@ -192,13 +192,21 @@ impl Pack {
     /// Nie kopiujemy list kart i programów zdolności przy zakładaniu stołu.
     pub fn squad_verifier(&self) -> Option<icewing_net::SquadVerifier> {
         self.data()?;
+        let campaign = Arc::clone(&self.active);
         let active = Arc::clone(&self.active);
-        Some(icewing_net::SquadVerifier::new(move |squad| {
-            active
-                .data
-                .as_ref()
-                .is_some_and(|data| icewing_data::squad::matches_pack(squad, data))
-        }))
+        Some(
+            icewing_net::SquadVerifier::new(move |squad| {
+                active
+                    .data
+                    .as_ref()
+                    .is_some_and(|data| icewing_data::squad::matches_pack(squad, data))
+            })
+            .with_campaign(move |battle, player, squad| {
+                campaign.data.as_ref().is_some_and(|data| {
+                    crate::game::solo::campaign::matches_squad(data, battle, player, squad)
+                })
+            }),
+        )
     }
 
     /// Wersja danych do `Hello` sesji.

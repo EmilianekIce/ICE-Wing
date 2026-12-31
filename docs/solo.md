@@ -4,7 +4,7 @@ Solo play is available from ICE-Wing 0.7.0. Version 0.8.0 adds Master, the expan
 
 1. Select **Play with a bot**, choose the **opponent’s** squad and difficulty, set **Bot pace**, then click **Start game**.
 2. Open **Import squad**. Select **Random faction** or one of the seven factions and click **Random squad** for a 50-point list. You can also paste your own YASB link or XWS. Check the preview and place the squad.
-3. Choose or draw the mission. Select your three obstacles and roll for the first player. Place objectives, obstacles and ships when it is your turn.
+3. Confirm your [card support](web.md#card-support) settings. Choose or draw the mission. Select your three obstacles and roll for the first player. Place objectives, obstacles and ships when it is your turn.
 4. Set your dials and confirm Planning. The game rolls for initiative once both sides confirm. Reveal your maneuvers and take or skip actions as usual. In combat, use **Done** for your own windows.
 5. To pause the opponent, pause the match clock. To come back later, open the same profile and choose **History → Continue** for your game. If it is your latest unfinished game, you can also use **Continue** at the bottom of the main menu.
 

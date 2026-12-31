@@ -14,6 +14,7 @@ from playwright.sync_api import sync_playwright
 
 from serve import Preview, StaticSite
 from smoke import launch_browser
+from support import acknowledge
 from test_join import click, launch_section
 from test_pair import SAVE
 
@@ -34,6 +35,36 @@ BATTLES = {
 }
 FILES = """() => performance.getEntriesByType('resource').map(e => e.name)
     .filter(url => url.includes('/media/ships/') && url.endsWith('.glb'))"""
+
+
+def planning(save):
+    # Format 27 before the first System phase ends in NextPhase (variant 18),
+    # hash_after, three zero clock/legacy fields and the revealed squad nonce.
+    return (len(save) >= 70 and save[0] == 27 and save[-69] == 18
+            and save[-36:-32] == bytes([0, 0, 0, 1]))
+
+
+def wait_hull(page, battle):
+    page.wait_for_function(
+        f"""hull => ({FILES})().some(url => url.endsWith('/' + hull + '/model.glb'))""",
+        arg=BATTLES[battle][1], timeout=45000)
+
+
+def agree_online(pages, battle):
+    """Wait for both lists to be public before approving the shared mode."""
+    suffix, _, pilots = BATTLES[battle]
+    expected = [f"{pilot}-{suffix}" for pilot in pilots]
+    for page in pages:
+        page.wait_for_function(f"""pilots => {{
+            const bytes = atob(({SAVE})() || '');
+            return pilots.every(id => bytes.includes(id));
+        }}""", arg=expected, timeout=60000)
+    first, second = pages
+    before = [page.evaluate(SAVE) for page in pages]
+    acknowledge(first)
+    first.wait_for_timeout(500)
+    assert before == [page.evaluate(SAVE) for page in pages], "One vote advanced the game"
+    acknowledge(second)
 
 
 def action(page, output):
@@ -119,10 +150,11 @@ def check(browser, url, renderer, out, touch=False):
         return action(page, out / f"{filename}.png")
 
     def wait_table(name, battle="yavin"):
-        suffix, hull, pilots = BATTLES[battle]
-        page.wait_for_function(
-            f"""hull => ({FILES})().some(url => url.endsWith('/' + hull + '/model.glb'))""",
-            arg=hull, timeout=30000)
+        suffix, _, pilots = BATTLES[battle]
+        wait_hull(page, battle)
+        # Solo creates the formation before it asks about card abilities.
+        # Continue also asks because this choice belongs to the session.
+        acknowledge(page)
         page.wait_for_timeout(1300)
         page.screenshot(path=str(out / f"{name}.png"))
         keys = page.evaluate("""battle => Object.keys(localStorage)

@@ -21,37 +21,464 @@ const STEP_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[test]
 fn campaign_online_guard_covers_saved_games_and_rolls() {
+    use PlayerId::{Guest, Host};
     let start = GameState::new(GameId([7; 16]));
+    let battles = [Scenario::Yavin, Scenario::Coruscant, Scenario::Endor];
+    let roll = |spec| Action::RollCommit {
+        spec,
+        commit: [1; 32],
+    };
+    for battle in [None].into_iter().chain(battles.map(Some)) {
+        let guard = CampaignGuard {
+            battle,
+            verifier: None,
+        };
+        let empty = SaveFile::new(start.clone(), vec![]);
+        guard.save(&empty).unwrap();
+        for scenario in battles {
+            let mut state = start.clone();
+            let action = Action::SetScenario { scenario };
+            assert!(guard.action(Guest, &action).is_err());
+            let (entry, _) = execute(&mut state, Host, action).unwrap();
+            let save = SaveFile::new(start.clone(), vec![entry]);
+            assert_eq!(guard.save(&save).is_ok(), battle == Some(scenario));
+            assert!(guard.save(&SaveFile::new(state, vec![])).is_err());
+        }
+        for scenario in mission::XWA_MISSIONS {
+            assert_eq!(
+                guard
+                    .action(Host, &Action::SetScenario { scenario })
+                    .is_ok(),
+                battle.is_none()
+            );
+        }
+        for (spec, allowed) in [
+            (RollSpec::Mission, battle.is_none()),
+            (
+                RollSpec::ProtonShot {
+                    ship: 1,
+                    focus: false,
+                },
+                battle == Some(Scenario::Yavin),
+            ),
+            (
+                RollSpec::MissionStrike {
+                    ship: 1,
+                    focus: true,
+                },
+                matches!(battle, Some(Scenario::Coruscant | Scenario::Endor)),
+            ),
+        ] {
+            assert_eq!(guard.action(Host, &roll(spec)).is_ok(), allowed);
+        }
+        assert_eq!(
+            guard.action(Guest, &roll(RollSpec::FirstPlayer)).is_ok(),
+            battle.is_none()
+        );
+        assert_eq!(
+            guard
+                .action(Host, &Action::SelectObstacles { xws: vec![] })
+                .is_ok(),
+            battle.is_none()
+        );
+    }
+}
+
+#[test]
+fn campaign_pair_checks_fleets_reveals_and_resumes_setup() {
+    use PlayerId::{Guest, Host};
+    fn sync(host: &mut Session, guest: &mut Session) {
+        let poll = |s: &mut Session| {
+            for event in s.poll() {
+                assert!(
+                    !matches!(
+                        event,
+                        SessionEvent::Rejected { .. }
+                            | SessionEvent::Desync { .. }
+                            | SessionEvent::HistoryRejected(_)
+                    ),
+                    "{event:?}"
+                );
+            }
+            assert!(s.is_live());
+        };
+        poll(guest);
+        poll(host);
+        poll(guest);
+        assert_eq!(guest.pending_proposals(), 0);
+        assert_eq!(host.confirmed_hash(), guest.confirmed_hash());
+        assert_eq!(host.state(), guest.state());
+    }
+
     for scenario in [Scenario::Yavin, Scenario::Coruscant, Scenario::Endor] {
-        let mut state = start.clone();
-        let action = Action::SetScenario { scenario };
-        assert!(campaign_action(&action));
-        let (entry, _) = execute(&mut state, PlayerId::Host, action).unwrap();
-        assert!(campaign_save(&SaveFile::new(start.clone(), vec![entry])));
-        assert!(campaign_save(&SaveFile::new(state, vec![])));
+        let mut cfg = SessionConfig::new(Role::Host, "host");
+        cfg.campaign = Some(scenario);
+        cfg.squad_verifier = Some(SquadVerifier::new(|_| true).with_campaign(
+            move |battle, owner, squad| {
+                battle == scenario && *squad == duelist(1 + owner.index(), 4, 2)
+            },
+        ));
+        let (mut h, mut g) = Session::local_pair(cfg.clone(), "guest", None).unwrap();
+        assert_eq!(h.campaign(), Some(scenario));
+        assert_eq!(g.campaign(), Some(scenario));
+        assert_eq!(g.hello().campaign, None);
+        sync(&mut h, &mut g);
+        let spawn = |player, initiative| Action::SpawnSquad {
+            player,
+            squad: duelist(initiative, 4, 2),
+        };
+        h.propose(spawn(Host, 1));
+        g.propose(spawn(Guest, 2));
+        assert!(h.state().ships.is_empty() && g.state().ships.is_empty());
+        sync(&mut h, &mut g);
+        assert!(h.state().squads_ready());
+        let guard = CampaignGuard {
+            battle: Some(scenario),
+            verifier: cfg.squad_verifier.as_ref(),
+        };
+        assert!(guard.action(Guest, &spawn(Guest, 1)).is_err());
+        let mut wrong = h.save_file();
+        wrong.log_since_snapshot[0].action = spawn(Host, 2);
+        assert!(guard.save(&wrong).is_err());
+        let mut partial = h.save_file();
+        partial.log_since_snapshot.pop();
+        assert!(guard.save(&partial).is_err());
+        guard.save(&h.save_file()).unwrap();
+        h.propose(Action::SetScenario { scenario });
+        sync(&mut h, &mut g);
+        h.roll(RollSpec::FirstPlayer);
+        sync(&mut h, &mut g);
+        assert!(h.state().first_player.is_some());
+        // Restart in the middle of deployment. A fresh guest gets a full snapshot.
+        h.propose(Action::SetPose {
+            object: 1,
+            pose: Pose::new(0, -380_000, 0),
+        });
+        sync(&mut h, &mut g);
+        cfg.load = Some(h.save_file());
+        let (mut h, mut g) = Session::local_pair(cfg, "guest", None).unwrap();
+        sync(&mut h, &mut g);
+        g.propose(Action::SetPose {
+            object: 2,
+            pose: Pose::new(0, 380_000, 180_000),
+        });
+        assert_eq!(g.pending_proposals(), 1);
+        sync(&mut h, &mut g);
+        h.propose(Action::NextPhase);
+        g.propose(Action::NextPhase);
+        sync(&mut h, &mut g);
+        assert_eq!(h.state().phase, Phase::Planning);
+        assert_eq!(h.save_file().checked_live_restore().unwrap(), *g.state());
+        campaign_guest_reconnect(&h);
     }
-    for spec in [
-        RollSpec::ProtonShot {
-            ship: 1,
-            focus: false,
+}
+
+// Zachowaj prawdziwe ścieżki walidacji Online, dostarczając Hello i odpowiedzi
+// bezpośrednio do sesji. Pod tym samym kodem może już czekać inna partia.
+fn campaign_guest_reconnect(host: &Session) {
+    let (cmd_tx, _) = tokio::sync::mpsc::unbounded_channel();
+    let net = NetHandle {
+        cmd_tx,
+        ev_rx: std::sync::Mutex::new(std::sync::mpsc::channel().1),
+        #[cfg(not(target_arch = "wasm32"))]
+        thread: None,
+    };
+    let mut cfg = SessionConfig::new(Role::Host, "guest");
+    cfg.load = Some(host.save_file());
+    cfg.squad_verifier = host.squad_verifier.clone();
+    cfg.auto_accept_snapshot = true;
+    let mut guest =
+        Session::open(cfg, PlayerId::Guest, Some(local::Transport::Online(net))).unwrap();
+    let connect = |g: &mut Session, hello: Hello| {
+        g.on_net(NetEvent::Connected {
+            conn: 1,
+            peer: PeerInfo {
+                id: "host".into(),
+                name: hello.name.clone(),
+                app_version: hello.app_version.clone(),
+                hello,
+            },
+        });
+    };
+    assert_eq!(guest.campaign(), None);
+    connect(&mut guest, host.hello());
+    guest.guest_tail(host.state().seq + 1, vec![], 0);
+    assert!(guest.is_live());
+    assert_eq!(guest.campaign(), host.campaign());
+    assert_eq!(guest.hello().campaign, None);
+    assert!(guest.hello().accept_host_campaign);
+    let original = host.save_file();
+    let other = SaveFile::new(GameState::new(GameId([42; 16])), vec![]);
+    let mut ordinary = Hello::bare("host");
+    ordinary.game_id = other.snapshot.game_id;
+    for (hello, save) in [(ordinary, &other), (host.hello(), &original)] {
+        guest.propose(Action::Chat { text: "a".into() });
+        assert_eq!(guest.pending_proposals(), 1);
+        let battle = hello.campaign;
+        connect(&mut guest, hello);
+        guest.guest_snapshot(&save.to_bytes(), 0);
+        assert!(guest.is_live());
+        assert_eq!(guest.pending_proposals(), 0);
+        assert_eq!(guest.campaign(), battle);
+        assert_eq!(guest.secrets().game_id, save.snapshot.game_id);
+    }
+    // Nawet zgodny hash nie przenosi historii z kampanii do zwykłej gry.
+    let mut wrong = host.hello();
+    wrong.campaign = None;
+    connect(&mut guest, wrong.clone());
+    guest.guest_tail(host.state().seq + 1, vec![], 0);
+    assert_eq!(guest.link_state(), LinkState::Offline);
+    connect(&mut guest, wrong);
+    guest.guest_snapshot(&original.to_bytes(), 0);
+    assert_eq!(guest.link_state(), LinkState::Offline);
+    assert_eq!(guest.confirmed_hash(), host.confirmed_hash());
+}
+
+#[test]
+fn support_negotiation_in_memory() {
+    use PlayerId::{Guest, Host};
+    use icewing_core::ability::{AbilitySpec, Mode, When};
+    use icewing_core::signal::CardSlot;
+    use icewing_core::squad::UpgradeCard;
+    use tokio::sync::mpsc::UnboundedReceiver;
+
+    // Testujemy pełną ścieżkę Online, z kontrolą kolejności dostarczania ramek.
+    fn online(s: &mut Session) -> UnboundedReceiver<NetCommand> {
+        let (cmd_tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        s.net = local::Transport::Online(NetHandle {
+            cmd_tx,
+            ev_rx: std::sync::Mutex::new(std::sync::mpsc::channel().1),
+            #[cfg(not(target_arch = "wasm32"))]
+            thread: None,
+        });
+        rx
+    }
+    fn one(rx: &mut UnboundedReceiver<NetCommand>) -> Frame {
+        while let Ok(cmd) = rx.try_recv() {
+            if let NetCommand::SendOn { frame, .. } = cmd {
+                let bytes = crate::frame::encode(&frame).unwrap();
+                if matches!(frame, Frame::Support(_)) {
+                    assert_eq!(bytes[4], 21);
+                }
+                return postcard::from_bytes(&bytes[4..]).unwrap();
+            }
+        }
+        panic!("missing frame");
+    }
+    fn relay(rx: &mut UnboundedReceiver<NetCommand>, to: &mut Session) {
+        while let Ok(cmd) = rx.try_recv() {
+            if let NetCommand::SendOn { frame, .. } = cmd {
+                to.on_net(NetEvent::Frame(frame));
+            }
+        }
+    }
+    let ability = |name: &str, mode| AbilitySpec {
+        label: name.into(),
+        mode,
+        when: When::Setup,
+        limit: Default::default(),
+        cond: Default::default(),
+        targets: vec![],
+        cost: vec![],
+        steps: vec![icewing_core::ability::Step::Gain(
+            icewing_core::ability::ShipRef::This,
+            icewing_core::ability::TokenType::Stress,
+            icewing_core::ability::Num::N(1),
+        )],
+    };
+    let mut squad = duelist(2, 4, 2);
+    squad.ships[0].program.abilities = vec![
+        ability("First", Mode::May),
+        ability("Mandatory", Mode::Must),
+        ability("Third", Mode::May),
+    ];
+    let mut other = duelist(3, 4, 2);
+    let program = |name| icewing_core::ability::CardProgram {
+        abilities: vec![ability(name, Mode::May)],
+        ..Default::default()
+    };
+    other.ships[0].upgrades.push(UpgradeCard {
+        card: CardRef {
+            xws: "dual".into(),
+            name: "Dual".into(),
         },
-        RollSpec::MissionStrike {
-            ship: 1,
-            focus: true,
-        },
-    ] {
-        assert!(campaign_action(&Action::RollCommit {
-            spec,
-            commit: [1; 32]
-        }));
+        illicit_options: vec![],
+        slot: "Configuration".into(),
+        points: 0,
+        charges: 0,
+        dual: true,
+        charge_recover: 0,
+        charges_b: 0,
+        charge_recover_b: 0,
+        attack: None,
+        program: program("A"),
+        program_b: program("B"),
+        bar: Default::default(),
+    });
+    let (mut h, mut g) =
+        Session::local_pair(SessionConfig::new(Role::Host, "A"), "B", None).unwrap();
+    h.poll();
+    g.poll();
+    assert!(!h.support_required() && !g.support_required());
+    let mut from_h = online(&mut h);
+    let mut from_g = online(&mut g);
+    assert!(h.support_required() && g.support_required());
+    g.set_scripted(true);
+    assert!(!g.support_required());
+    g.set_scripted(false);
+    h.set_support(SupportPlan::Queue(3), true);
+    assert_eq!(h.support_plan(Host), None);
+    h.propose(Action::SpawnSquad {
+        player: Host,
+        squad,
+    });
+    g.propose(Action::SpawnSquad {
+        player: Guest,
+        squad: other,
+    });
+    relay(&mut from_h, &mut g);
+    relay(&mut from_g, &mut h);
+    relay(&mut from_h, &mut g);
+    assert!(h.state().squads_ready());
+    assert_eq!(h.state(), g.state());
+    let choices = support_choices(h.state());
+    assert_eq!(choices, support_choices(g.state()));
+    assert_eq!(choices.len(), 4);
+    assert_eq!(choices[0].src.card, CardSlot::Pilot);
+    assert_eq!(choices[1].src.ability, 2);
+    assert_eq!(choices[2].src, choices[3].src);
+    assert!(!choices[2].side_b && choices[3].side_b);
+    assert_eq!(choices[3].spec(g.state()).unwrap().label, "B");
+    let mut bad = choices[0];
+    bad.src.ability = 1;
+    let mut wrong_side = choices[0];
+    wrong_side.side_b = true;
+    for session in [&mut h, &mut g] {
+        for invalid in [
+            SupportPlan::Queue(0),
+            SupportPlan::Queue(100),
+            SupportPlan::May(vec![bad]),
+            SupportPlan::May(vec![wrong_side]),
+        ] {
+            session.set_support(invalid, true);
+            assert_eq!(session.support_plan(session.me()), None);
+        }
+        assert!(session.manual_command(ManualCommand::Start).is_err());
+        assert_eq!(session.can_confirm_phase(), Err(RuleError::SupportRequired));
+        session.propose(Action::NextPhase);
+        session.on_frame(Frame::PhaseReady {
+            seq: session.position_seq(),
+            cycle: [0; 16],
+        });
+        assert_eq!(session.phase_ready, [false; 2]);
     }
-    for scenario in mission::XWA_MISSIONS {
-        assert!(!campaign_action(&Action::SetScenario { scenario }));
+    let select = Action::SelectObstacles {
+        xws: ["coreasteroid5", "gascloud1", "yt2400debris2"]
+            .map(String::from)
+            .to_vec(),
+    };
+    let seq = h.state().seq;
+    h.propose(select.clone());
+    g.propose(select.clone());
+    assert_eq!(g.pending_proposals(), 0);
+    assert_eq!(h.state().seq, seq);
+    assert_eq!(
+        h.validate_intent(Guest, &select),
+        Err(RuleError::SupportRequired.into())
+    );
+    g.propose(Action::Chat { text: "ok".into() });
+    relay(&mut from_g, &mut h);
+    relay(&mut from_h, &mut g);
+    assert_eq!(h.state().seq, seq + 1);
+    let before = h.save_file();
+    h.set_support(SupportPlan::Queue(99), true);
+    g.on_frame(one(&mut from_h));
+    assert!(g.support_accepted(Host));
+    g.set_support(SupportPlan::Queue(1), true);
+    assert_eq!(g.support_plan(Guest), Some(&SupportPlan::Queue(1)));
+    h.on_frame(one(&mut from_g));
+    assert!(!h.support_accepted(Guest) && !h.support_accepted(Host));
+    assert_eq!(h.agreed_support(), None);
+    g.set_support(SupportPlan::None, false);
+    let plan = SupportPlan::May(choices.clone());
+    g.set_support(SupportPlan::May(choices.into_iter().rev().collect()), false);
+    g.on_frame(one(&mut from_h));
+    assert_eq!(g.support_plan(Guest), Some(&plan));
+    relay(&mut from_g, &mut h);
+    relay(&mut from_h, &mut g);
+    assert_eq!(h.support_plan(Guest), Some(&plan));
+    h.set_support(plan.clone(), true);
+    g.on_frame(one(&mut from_h));
+    g.set_support(plan.clone(), true);
+    // Głos gościa wysłany przed zmianą i powrotem do tego samego zestawu.
+    let late = one(&mut from_g);
+    h.set_support(SupportPlan::Queue(4), false);
+    h.set_support(plan.clone(), true);
+    h.on_frame(late);
+    relay(&mut from_h, &mut g);
+    for session in [&h, &g] {
+        assert!(session.support_accepted(Host));
+        assert!(!session.support_accepted(Guest));
+        assert_eq!(session.agreed_support(), None);
     }
-    assert!(!campaign_action(&Action::RollCommit {
-        spec: RollSpec::Mission,
-        commit: [2; 32]
-    }));
+    g.set_support(plan.clone(), true);
+    h.on_frame(one(&mut from_g));
+    g.on_frame(one(&mut from_h));
+    let old = one(&mut from_g);
+    h.set_support(plan.clone(), false);
+    h.on_frame(old.clone());
+    assert_eq!(h.agreed_support(), None);
+    relay(&mut from_h, &mut g);
+    h.set_support(plan.clone(), true);
+    h.on_frame(old.clone());
+    assert_eq!(h.agreed_support(), None);
+    relay(&mut from_h, &mut g);
+    relay(&mut from_g, &mut h);
+    assert_eq!(h.agreed_support(), Some(&plan));
+    assert_eq!(g.agreed_support(), None);
+    // Ostatnia ramka zaginęła. Ten sam klient odzyskuje umowę po resync.
+    assert!(matches!(one(&mut from_h), Frame::Support(_)));
+    g.request_sync(1);
+    relay(&mut from_g, &mut h);
+    relay(&mut from_h, &mut g);
+    assert_eq!(g.agreed_support(), Some(&plan));
+    assert_eq!(before, h.save_file());
+    assert_eq!(before, g.save_file());
+    g.set_support(SupportPlan::None, true);
+    assert_eq!(g.agreed_support(), Some(&plan));
+    h.propose(select);
+    relay(&mut from_h, &mut g);
+    assert_eq!(h.state().seq, seq + 2);
+    assert_eq!(h.state(), g.state());
+    // Restart jednego klienta wymaga obu zgód mimo tego samego identyfikatora gry.
+    for (conn, plan) in [(2, SupportPlan::Queue(99)), (3, SupportPlan::None)] {
+        let (_, mut fresh) =
+            Session::local_pair(SessionConfig::new(Role::Host, "A"), "B", None).unwrap();
+        fresh.poll();
+        let mut from_fresh = online(&mut fresh);
+        let mut peer = h.peer().unwrap().clone();
+        peer.hello = fresh.hello();
+        h.on_net(NetEvent::Connected { conn, peer });
+        h.on_frame(old.clone());
+        assert_eq!(h.agreed_support(), None);
+        assert!(h.awaiting_support());
+        assert!(!h.support_accepted(Guest) && !h.support_accepted(Host));
+        let mut peer = g.peer().unwrap().clone();
+        peer.hello = h.hello();
+        fresh.on_net(NetEvent::Connected { conn, peer });
+        relay(&mut from_h, &mut fresh);
+        assert_eq!(h.state(), fresh.state());
+        // Równoczesne zgody, zanim którykolwiek klient otrzymał głos drugiego.
+        h.set_support(plan.clone(), true);
+        fresh.set_support(plan.clone(), true);
+        relay(&mut from_fresh, &mut h);
+        relay(&mut from_h, &mut fresh);
+        relay(&mut from_fresh, &mut h);
+        relay(&mut from_h, &mut fresh);
+        assert_eq!(h.agreed_support(), Some(&plan));
+        assert_eq!(fresh.agreed_support(), Some(&plan));
+        assert_eq!(h.save_file(), fresh.save_file());
+    }
 }
 
 /// Katalog tymczasowy na pliki zapisu jednego testu (usuwany na końcu).
@@ -1445,6 +1872,17 @@ fn duelist(initiative: u8, hull: u16, shields: u16) -> Squad {
 }
 
 impl Duo {
+    fn agree_no_support(&mut self) {
+        if self.host.support_required() {
+            self.host.set_support(SupportPlan::None, true);
+            self.guest.set_support(SupportPlan::None, true);
+            self.pump_until("zgoda na grę bez wsparcia", |h, g| {
+                h.agreed_support() == Some(&SupportPlan::None)
+                    && g.agreed_support() == h.agreed_support()
+            });
+        }
+    }
+
     fn act(&mut self, who: PlayerId, a: Action) {
         self.session(who).propose(a.clone());
         if a == Action::NextPhase && self.session(who).phase_ready(who) {
@@ -1527,6 +1965,7 @@ fn mission_deploy(duo: &mut Duo, scenario: Scenario) {
 
 fn choose_obstacles(duo: &mut Duo) {
     use PlayerId::{Guest, Host};
+    duo.agree_no_support();
     for (who, keys) in [
         (Host, ["coreasteroid5", "gascloud1", "yt2400debris2"]),
         (Guest, ["coreasteroid2", "gascloud2", "core2asteroid0"]),
@@ -1682,6 +2121,7 @@ fn session_squads_stay_private_in_both_orders_even_across_reconnect() {
         duo.pump_until("wspólne odkrycie", |h, g| {
             h.state().squads_ready() && settled(h, g)
         });
+        duo.agree_no_support();
         assert_eq!(duo.host.state().seq, 2);
         for (i, player) in [Host, Guest].into_iter().enumerate() {
             assert!(duo.session(player).pending_squad().is_none());
@@ -1865,6 +2305,7 @@ fn session_live_rejects_illegal_history_without_repeated_resync() {
     duo.pump_until("obie eskadry", |h, g| {
         h.state().squads_ready() && settled(h, g)
     });
+    duo.agree_no_support();
     let before = duo.guest.save_file();
     assert_eq!(before.checked_live_restore().unwrap(), *duo.guest.state());
 
@@ -2172,6 +2613,7 @@ fn session_live_mission_draw_twice_and_resume() {
     duo.pump_until("wspólne odkrycie eskadr", |h, g| {
         h.state().squads_ready() && settled(h, g)
     });
+    duo.agree_no_support();
     reject(&mut duo, Host, commit.clone());
     choose_obstacles(&mut duo);
     reject(&mut duo, Guest, commit.clone());
@@ -2238,6 +2680,7 @@ fn session_live_mission_draw_twice_and_resume() {
     let (host, ticket) = start_host(resume(Role::Host, "host"));
     assert!(host.state().mission_rolling());
     let mut duo = Duo::new(host, resume(Role::Join(ticket), "guest"));
+    duo.agree_no_support();
     duo.settle("dokończenie drugiego losowania po wznowieniu");
     assert!(has_sync(&duo.gev, SyncKind::LogTail { entries: 1 }));
     assert_eq!(duo.host.state().seq, before + 3);
@@ -2582,6 +3025,7 @@ fn session_mission_guest_restarts_during_mandatory_salvage_drop() {
     cfg.auto_accept_snapshot = false;
     let mut duo = Duo::new(duo.host, cfg);
     duo.settle("wznowienie zrzutu");
+    duo.agree_no_support();
     assert!(has_sync(&duo.gev, SyncKind::LogTail { entries: 1 }));
     assert_eq!(duo.guest.state().mission.dropping(), obligation);
     assert_eq!(

@@ -22,6 +22,7 @@ from playwright.sync_api import sync_playwright
 from bench import PROBE, report, wait_ready
 from serve import Preview, StaticSite
 from smoke import launch_browser
+from support import acknowledge
 from test_join import INVITE_FIELD, JOIN_BUTTON, click, launch_section
 
 
@@ -212,6 +213,8 @@ def check(browser, url, args):
             const data = atob(({SAVE})());
             return data.includes('Rebel patrol') && data.includes('Imperial patrol');
         }}""")
+    for page in players.values():
+        acknowledge(page)
     host.bring_to_front()
     host.wait_for_timeout(1800)
     mission = time_action(host, lambda: click(host, 640, 332))  # Chance Engagement

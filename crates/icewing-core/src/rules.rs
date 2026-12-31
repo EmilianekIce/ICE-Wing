@@ -348,6 +348,7 @@ pub enum RuleError {
     TallonOverlap,
     ProtonShot(mission::yavin::ShotError),
     MissionStrike(mission::campaign::StrikeError),
+    SupportRequired,
 }
 
 impl fmt::Display for RuleError {
@@ -370,6 +371,10 @@ impl fmt::Display for RuleError {
                 "statek {ship} nie ma tej akcji w tym kolorze lub brakuje pierwszej akcji łączonej"
             ),
             RuleError::SquadsRequired => write!(f, "obaj gracze muszą najpierw wczytać eskadry"),
+            RuleError::SupportRequired => write!(
+                f,
+                "obaj gracze muszą zatwierdzić te same ustawienia wsparcia"
+            ),
             RuleError::SquadsRevealed => write!(f, "nie można wycofać ujawnionej eskadry"),
             RuleError::WrongPhase => write!(f, "niedozwolone w tej fazie"),
             RuleError::NotYourTurn { ship } => write!(f, "statek {ship} nie jest teraz na kolejce"),

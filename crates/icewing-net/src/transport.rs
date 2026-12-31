@@ -1,7 +1,7 @@
 //! Warstwa transportu: endpoint iroh, jedno aktywne połączenie, ponowne
 //! łączenie gościa, puls `Ping/Pong` i wykrywanie zerwania bez zamknięcia.
 //!
-//! Transport nie zna gry: przenosi ramki, sprawdza w `Hello` tylko `proto` i pilnuje, żeby
+//! Transport przenosi ramki, sprawdza w `Hello` protokół i wybór kampanii oraz pilnuje, żeby
 //! host rozmawiał z jednym gościem (pierwszym, który przeszedł `Hello`). Różny `data_hash`
 //! nie zamyka połączenia (od protokołu 3): wersję danych uzgadnia sesja.
 
@@ -53,6 +53,8 @@ const CLOSE_BUSY: u32 = 3;
 /// Zarezerwowany (do protokołu 2: inna paczka danych). Od protokołu 3 nikt go nie wysyła;
 /// gość, który go dostanie, kończy jak przy kodzie 2.
 const CLOSE_DATA_RESERVED: u32 = 4;
+/// Gość wybrał inną bitwę albo kolejkę zwykłej gry.
+const CLOSE_CAMPAIGN: u32 = 5;
 
 /// Odstęp przed próbą numer `attempt` (od 0): 250 ms, 500 ms, 1 s, ... maks. 8 s.
 pub(crate) fn backoff(attempt: u32) -> Duration {
@@ -430,9 +432,9 @@ async fn host_addr(endpoint: &Endpoint, relay: &RelayChoice) -> EndpointAddr {
     }
 }
 
-/// Czy peer może z nami rozmawiać: ta sama wersja protokołu. Inna wersja danych nie jest
-/// powodem odmowy (gość pobiera wersję hosta i łączy się ponownie).
-fn incompatibility(mine: &Hello, peer: &Hello) -> Option<(u32, String)> {
+/// Wybór bitwy musi pasować jeszcze przed rezerwacją miejsca dla gościa.
+/// Różne wersje kart można uzgodnić później, już w sesji.
+fn incompatibility(mine: &Hello, peer: &Hello, hosting: bool) -> Option<(u32, String)> {
     if peer.proto != mine.proto {
         return Some((
             CLOSE_PROTO,
@@ -441,6 +443,13 @@ fn incompatibility(mine: &Hello, peer: &Hello) -> Option<(u32, String)> {
                 peer.proto, peer.app_version, mine.proto
             ),
         ));
+    }
+    let (host, guest) = if hosting { (mine, peer) } else { (peer, mine) };
+    if host.campaign.is_some_and(|s| !s.is_campaign())
+        || (guest.campaign != host.campaign
+            && !(guest.campaign.is_none() && guest.accept_host_campaign))
+    {
+        return Some((CLOSE_CAMPAIGN, "niezgodny wybór kampanii".into()));
     }
     None
 }
@@ -455,6 +464,7 @@ fn refused_by_peer(conn: &Connection) -> Option<String> {
         CLOSE_PROTO => Some("host ma niezgodną wersję protokołu".into()),
         CLOSE_BUSY => Some("host ma już innego gościa w tej grze".into()),
         CLOSE_DATA_RESERVED => Some("host ma niezgodną wersję protokołu (kod 4)".into()),
+        CLOSE_CAMPAIGN => Some("niezgodny wybór kampanii".into()),
         _ => None,
     }
 }
@@ -470,7 +480,7 @@ async fn handshake_guest(
         let conn = endpoint.connect(addr, ALPN).await?;
         match guest_exchange(&conn, &hello).await {
             Ok((send, recv, peer)) => {
-                if let Some((code, why)) = incompatibility(&hello, &peer) {
+                if let Some((code, why)) = incompatibility(&hello, &peer, false) {
                     conn.close(VarInt::from_u32(code), b"incompatible");
                     return Err(HandshakeError {
                         error: why,
@@ -530,7 +540,7 @@ async fn handshake_host(
         let peer = expect_hello(&mut recv).await?;
         // Host odpowiada swoim `Hello` zawsze, żeby gość mógł podać czytelny powód odmowy.
         write_frame(&mut send, &Frame::Hello(hello.clone())).await?;
-        if let Some((code, why)) = incompatibility(&hello, &peer) {
+        if let Some((code, why)) = incompatibility(&hello, &peer, true) {
             let _ = send.finish();
             // Gość zamyka sam po odczycie naszego `Hello`; nie czekamy dłużej niż chwilę.
             let _ = timeout(Duration::from_secs(2), conn.closed()).await;
@@ -663,6 +673,39 @@ async fn writer(
 mod tests {
     use super::*;
     use crate::frame::write_frame;
+
+    #[test]
+    fn campaign_hello_agrees_before_accepting_a_guest() {
+        use icewing_core::rules::mission::Scenario;
+        let battles = [
+            None,
+            Some(Scenario::Yavin),
+            Some(Scenario::Coruscant),
+            Some(Scenario::Endor),
+        ];
+        for selected in battles {
+            let mut host = Hello::bare("host");
+            host.campaign = selected;
+            for requested in battles {
+                for accept in [false, true] {
+                    let mut guest = Hello::bare("guest");
+                    guest.campaign = requested;
+                    guest.accept_host_campaign = accept;
+                    let ok = requested == selected || (requested.is_none() && accept);
+                    assert_eq!(incompatibility(&host, &guest, true).is_none(), ok);
+                    assert_eq!(incompatibility(&guest, &host, false).is_none(), ok);
+                }
+            }
+        }
+        let mut host = Hello::bare("host");
+        host.campaign = Some(Scenario::Assault);
+        let mut guest = Hello::bare("guest");
+        guest.accept_host_campaign = true;
+        assert_eq!(
+            incompatibility(&guest, &host, false).unwrap().0,
+            CLOSE_CAMPAIGN
+        );
+    }
 
     #[test]
     fn browser_requires_online_relay_and_accepts_desktop_and_browser_tickets() {

@@ -225,7 +225,7 @@ fn paint_card(p: &Painter, card: Card, index: usize, texture: &Option<TextureHan
         "Find an opponent",
         "Invite a friend",
         "Choose a difficulty",
-        "Choose a battle",
+        "Solo or online 1v1",
     ][index];
     let label = mode.title().to_uppercase();
     if card.slant == 0. {

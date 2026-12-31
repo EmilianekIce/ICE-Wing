@@ -32,6 +32,26 @@ fn client<'a>(ep: &'a Endpoint, state: &'a Shared, kind: Kind, name: &str) -> Qu
 }
 
 #[test]
+fn campaigns_only_match_the_same_battle() {
+    use icewing_core::rules::mission::Scenario;
+    let battles = [
+        None,
+        Some(Scenario::Yavin),
+        Some(Scenario::Coruscant),
+        Some(Scenario::Endor),
+    ];
+    for a in battles {
+        for b in battles {
+            let prefs = |campaign| Preferences {
+                campaign,
+                ..Preferences::default()
+            };
+            assert_eq!(prefs(a).compatible(prefs(b)), a == b);
+        }
+    }
+}
+
+#[test]
 fn both_players_must_accept_the_other_device() {
     let desktop = Preferences::default();
     let desktop_only = Preferences {

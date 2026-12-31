@@ -36,6 +36,7 @@ use icewing_core::action::{Action, ActionError, Event};
 use icewing_core::fair::{Secrets, contribute};
 use icewing_core::geometry::{Maneuver, ObjectId};
 use icewing_core::log::{LogEntry, ReplayError, apply_entry, execute};
+use icewing_core::rules::mission::Scenario;
 use icewing_core::rules::{RuleError, validate_live};
 use icewing_core::save::{SAVE_FORMAT, SaveFile};
 use icewing_core::signal::Signal;
@@ -47,31 +48,14 @@ use icewing_web_io::{read, write as write_atomic};
 use n0_future::time::{Duration, Instant};
 use tracing::debug;
 
+mod campaign;
 mod local;
 mod manual;
 mod squads;
+mod support;
+use campaign::CampaignGuard;
 pub use manual::{ManualCommand, ManualDraft, ManualMessage};
-
-// Keep the campaign-only enum extensions off protocol 37, including an
-// attempted online resume of a renamed Solo save.
-fn campaign_action(action: &Action) -> bool {
-    match action {
-        Action::SetScenario { scenario } => scenario.is_campaign(),
-        Action::RollCommit { spec, .. } => matches!(
-            spec,
-            RollSpec::ProtonShot { .. } | RollSpec::MissionStrike { .. }
-        ),
-        _ => false,
-    }
-}
-
-fn campaign_save(save: &SaveFile) -> bool {
-    save.snapshot.mission.scenario.is_campaign()
-        || save
-            .log_since_snapshot
-            .iter()
-            .any(|e| campaign_action(&e.action))
-}
+pub use support::{SupportMay, SupportMessage, SupportPlan, support_choices};
 
 use crate::frame::{Frame, Hello, PROTO_VERSION};
 use crate::{
@@ -141,7 +125,12 @@ pub struct DataVersion {
 /// Lokalna kontrola kart. Transport nie wczytuje paczki ani nie ufa
 /// statystykom i programom dostarczonym przez drugi komputer.
 #[derive(Clone)]
-pub struct SquadVerifier(std::sync::Arc<dyn Fn(&Squad) -> bool + Send + Sync>);
+pub struct SquadVerifier {
+    cards: std::sync::Arc<dyn Fn(&Squad) -> bool + Send + Sync>,
+    campaign: Option<std::sync::Arc<CampaignCheck>>,
+}
+
+type CampaignCheck = dyn Fn(Scenario, PlayerId, &Squad) -> bool + Send + Sync;
 
 impl fmt::Debug for SquadVerifier {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -151,12 +140,24 @@ impl fmt::Debug for SquadVerifier {
 
 impl SquadVerifier {
     pub fn new(check: impl Fn(&Squad) -> bool + Send + Sync + 'static) -> Self {
-        Self(std::sync::Arc::new(check))
+        Self {
+            cards: std::sync::Arc::new(check),
+            campaign: None,
+        }
+    }
+
+    /// Dodatkowa kontrola gotowej listy właściwej strony w danej bitwie.
+    pub fn with_campaign(
+        mut self,
+        check: impl Fn(Scenario, PlayerId, &Squad) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        self.campaign = Some(std::sync::Arc::new(check));
+        self
     }
 
     fn check(&self, action: &Action) -> Result<(), ActionError> {
         if let Action::SpawnSquad { squad, .. } = action
-            && !(self.0)(squad)
+            && !(self.cards)(squad)
         {
             return Err(ActionError::InvalidSquad);
         }
@@ -176,6 +177,11 @@ impl SquadVerifier {
 #[derive(Debug, Clone)]
 pub struct SessionConfig {
     pub role: Role,
+    /// Wybrana przez hosta lub wymagana przez gościa bitwa kampanii.
+    pub campaign: Option<Scenario>,
+    /// Tylko przy campaign == None. Dołączanie kodem przyjmuje wybór hosta,
+    /// kolejka zwykłej gry ustawia false.
+    pub accept_host_campaign: bool,
     pub reserved_guest: Option<crate::EndpointId>,
     pub relay: RelayChoice,
     pub bind: Option<SocketAddr>,
@@ -213,6 +219,8 @@ impl SessionConfig {
     pub fn new(role: Role, name: impl Into<String>) -> Self {
         Self {
             role,
+            campaign: None,
+            accept_host_campaign: true,
             reserved_guest: None,
             relay: RelayChoice::Default,
             bind: None,
@@ -377,6 +385,10 @@ struct Offer {
 pub struct Session {
     net: local::Transport,
     me: PlayerId,
+    /// Własne wymagania pozostają takie same przy każdym połączeniu,
+    /// również gdy za tym samym kodem host rozpocznie nową partię.
+    requested_campaign: Option<Scenario>,
+    accept_host_campaign: bool,
     name: String,
     /// Własna wersja danych (w `Hello` i w zapisie).
     data: DataVersion,
@@ -399,6 +411,7 @@ pub struct Session {
     host_mat: Option<String>,
     squad_verifier: Option<SquadVerifier>,
     squads: squads::Exchange,
+    support: support::Exchange,
     squad_nonce: Option<icewing_core::state::Secret32>,
     legacy_setup_until: u64,
 
@@ -530,8 +543,21 @@ impl Session {
         me: PlayerId,
         local: Option<local::Transport>,
     ) -> Result<Session, SessionError> {
-        if local.is_none() && config.load.as_ref().is_some_and(campaign_save) {
-            return Err(SessionError("Open this solo game from Campaign.".into()));
+        if config.campaign.is_some_and(|battle| !battle.is_campaign()) {
+            return Err(SessionError("Unknown campaign battle.".into()));
+        }
+        // Plik gościa należy do zaproszenia i może jeszcze dotyczyć poprzedniej
+        // partii. Dopiero Hello i odpowiedź na resync wskażą właściwą historię.
+        if local.is_none()
+            && me == PlayerId::Host
+            && let Some(save) = &config.load
+        {
+            CampaignGuard {
+                battle: config.campaign,
+                verifier: config.squad_verifier.as_ref(),
+            }
+            .save(save)
+            .map_err(SessionError)?;
         }
         let squad_nonce = config.load.as_ref().and_then(|save| save.squad_nonce);
         let legacy_setup_until = config
@@ -605,7 +631,17 @@ impl Session {
         };
         let base_hash = state_hash(&base);
         let current_hash = log.last().map_or(base_hash, |e| e.hash_after);
-        let hello = make_hello(&config.name, &data, &state, current_hash, instance);
+        let accept_host_campaign =
+            me == PlayerId::Guest && config.campaign.is_none() && config.accept_host_campaign;
+        let hello = make_hello(
+            &config.name,
+            &data,
+            &state,
+            current_hash,
+            instance,
+            config.campaign,
+            accept_host_campaign,
+        );
         let net = match local {
             Some(net) => net,
             None => local::Transport::Online(
@@ -624,6 +660,8 @@ impl Session {
         let mut s = Session {
             net,
             me,
+            requested_campaign: config.campaign,
+            accept_host_campaign,
             name: config.name,
             data,
             needed: None,
@@ -640,6 +678,7 @@ impl Session {
             host_mat: None,
             squad_verifier: config.squad_verifier,
             squads: squads::Exchange::default(),
+            support: support::Exchange::default(),
             squad_nonce,
             legacy_setup_until,
             base_hash,
@@ -684,6 +723,21 @@ impl Session {
     /// Kim jesteśmy w partii (host = 0, gość = 1).
     pub fn me(&self) -> PlayerId {
         self.me
+    }
+
+    /// Bitwa online, u hosta od startu, u gościa od zgodnego Hello hosta.
+    pub fn campaign(&self) -> Option<Scenario> {
+        match self.me {
+            PlayerId::Host => self.requested_campaign,
+            PlayerId::Guest => self.peer.as_ref()?.hello.campaign,
+        }
+    }
+
+    fn campaign_guard(&self) -> Option<CampaignGuard<'_>> {
+        matches!(self.net, local::Transport::Online(_)).then(|| CampaignGuard {
+            battle: self.campaign(),
+            verifier: self.squad_verifier.as_ref(),
+        })
     }
 
     /// Log od migawki `base` (wpisy `base.seq + 1 ..= state.seq`).
@@ -738,6 +792,7 @@ impl Session {
 
     pub fn can_pause_clock(&self) -> bool {
         self.is_live()
+            && !self.awaiting_support()
             && self.clock_started()
             && !self.state.mission.finished()
             && !self.match_time_left().is_zero()
@@ -766,6 +821,7 @@ impl Session {
 
     fn tick_clock(&mut self) {
         let running = self.is_live()
+            && !self.awaiting_support()
             && self.clock_started()
             && !self.clock.paused
             && !self.state.mission.finished();
@@ -883,6 +939,7 @@ impl Session {
     pub fn set_scripted(&mut self, scripted: bool) {
         if self.scripted != scripted {
             self.reset_manual_connection();
+            self.support = support::Exchange::default();
         }
         self.scripted = scripted;
     }
@@ -894,6 +951,9 @@ impl Session {
 
     fn validate_intent(&self, actor: PlayerId, action: &Action) -> Result<(), ActionError> {
         // Zgody są przejściowe. Podczas odtwarzania LogTail nie są już dostępne.
+        if !matches!(self.link, Link::Syncing { .. }) && self.blocked_by_support(action) {
+            return Err(RuleError::SupportRequired.into());
+        }
         if self.is_live_game()
             && !matches!(self.link, Link::Syncing { .. })
             && self.state.phase == icewing_core::state::Phase::Planning
@@ -917,8 +977,8 @@ impl Session {
         actor: PlayerId,
         action: &Action,
     ) -> Result<(), ActionError> {
-        if matches!(self.net, local::Transport::Online(_)) && campaign_action(action) {
-            return Err(RuleError::ChooseMission.into());
+        if let Some(guard) = self.campaign_guard() {
+            guard.action(actor, action)?;
         }
         if self.is_live_game() {
             validate_live(state, actor, action)?;
@@ -950,6 +1010,13 @@ impl Session {
     /// Proponuje akcję. Host stosuje ją od razu, gość wysyła do hosta (albo kolejkuje do
     /// połączenia). Wynik przychodzi jako `Applied` albo `Rejected` z [`Session::poll`].
     pub fn propose(&mut self, action: Action) {
+        if self.blocked_by_support(&action) {
+            self.emit(SessionEvent::Rejected {
+                action,
+                error: RuleError::SupportRequired.into(),
+            });
+            return;
+        }
         if self.blocked_by_manual(&action) {
             self.emit(SessionEvent::Rejected {
                 action,
@@ -984,6 +1051,9 @@ impl Session {
 
     /// Obie zgody w Planning uruchamiają rzut, dopiero po nim do logu trafia NextPhase.
     pub fn can_confirm_phase(&self) -> Result<(), RuleError> {
+        if self.awaiting_support() {
+            return Err(RuleError::SupportRequired);
+        }
         if self.manual().is_some() {
             return Err(RuleError::ManualEdit);
         }
@@ -1067,7 +1137,7 @@ impl Session {
     /// Rzut: losuje `seed_a`, zapisuje go w `*.icesecret` (przed wysłaniem) i proponuje
     /// `RollCommit`. Wkład przeciwnika i ujawnienie idą automatycznie (`auto_rolls`).
     pub fn roll(&mut self, spec: RollSpec) {
-        if self.manual().is_some() {
+        if self.manual().is_some() || self.awaiting_support() {
             return;
         }
         let action = self.secrets.commit_roll(spec, random_bytes());
@@ -1120,7 +1190,7 @@ impl Session {
 
     /// Tożsamość zakrytej karty zostaje lokalnie aż do odkrycia.
     pub fn commit_condition(&mut self, xws: &str) -> bool {
-        if self.manual().is_some() {
+        if self.manual().is_some() || self.awaiting_support() {
             return false;
         }
         use icewing_core::rules::{
@@ -1165,7 +1235,7 @@ impl Session {
 
     /// Zakrycie tarczy: losuje nonce, zapisuje sekret i proponuje `DialCommit`.
     pub fn commit_dial(&mut self, ship: ObjectId, maneuver: Maneuver) {
-        if self.manual().is_some() {
+        if self.manual().is_some() || self.awaiting_support() {
             return;
         }
         let action = self.secrets.commit_dial(ship, maneuver, random_bytes());
@@ -1175,7 +1245,7 @@ impl Session {
 
     /// Odsłonięcie tarczy z własnego sekretu. `false`: brak zakrytej tarczy albo sekretu.
     pub fn reveal_dial(&mut self, ship: ObjectId) -> bool {
-        if self.manual().is_some() {
+        if self.manual().is_some() || self.awaiting_support() {
             return false;
         }
         match self.secrets.reveal_dial(&self.state, ship) {
@@ -1323,6 +1393,13 @@ impl Session {
                 if self.link == Link::Stopped {
                     return;
                 }
+                if self
+                    .peer()
+                    .is_some_and(|p| p.hello.instance != peer.hello.instance)
+                {
+                    self.support = support::Exchange::default();
+                    self.auto_done.clear();
+                }
                 self.peer = Some(peer.clone());
                 self.emit(SessionEvent::Connected { peer: peer.clone() });
                 let h = &peer.hello;
@@ -1404,6 +1481,7 @@ impl Session {
     fn on_frame(&mut self, frame: Frame) {
         match (self.me, frame) {
             (_, Frame::Manual(msg)) => self.receive_manual(*msg),
+            (_, Frame::Support(msg)) => self.receive_support(*msg),
             (PlayerId::Guest, Frame::SquadReady { commitment }) => self.squad_ready(commitment),
             (PlayerId::Host, Frame::SubmitSquad { commitment, squad }) => {
                 self.host_squads(commitment, *squad)
@@ -1426,6 +1504,7 @@ impl Session {
             (_, Frame::PhaseReady { seq, cycle }) => {
                 if self.is_live_game()
                     && self.is_live()
+                    && !self.awaiting_support()
                     && self.manual().is_none()
                     && cycle == self.manual.cycle
                     && seq == self.position_seq()
@@ -1545,6 +1624,7 @@ impl Session {
         self.link = Link::Live { conn };
         self.send_host_mat();
         self.send_squad_offer();
+        self.sync_support();
         self.emit(SessionEvent::Synced {
             seq: self.state.seq,
             how,
@@ -1635,6 +1715,10 @@ impl Session {
             }
             return;
         }
+        if self.blocked_by_support(&entry.action) {
+            self.reject_history("akcja przed uzgodnieniem wsparcia".into());
+            return;
+        }
         if !self.manual_commit_allowed(&entry, ack) {
             self.reject_history("wpis poza uzgodnioną listą zmian ręcznych".into());
             return;
@@ -1672,6 +1756,24 @@ impl Session {
         let Link::Syncing { conn } = self.link else {
             return;
         };
+        if let Some(guard) = self.campaign_guard() {
+            if self
+                .peer()
+                .is_none_or(|p| p.hello.game_id != self.state.game_id)
+            {
+                self.reject_history("ogon logu innej partii".into());
+                return;
+            }
+            // Także nakładające się wpisy i historia z ręcznymi poprawkami
+            // muszą spełniać warunki bieżącego Hello przed ich przyjęciem.
+            if let Err(e) = guard
+                .history(&self.base, self.legacy_setup_until, &self.log)
+                .and_then(|()| guard.entries(&entries))
+            {
+                self.reject_history(format!("niezgodna historia partii: {e}"));
+                return;
+            }
+        }
         if self.private_setup()
             && entries
                 .iter()
@@ -1758,8 +1860,14 @@ impl Session {
         let checked = SaveFile::from_bytes(bytes)
             .map_err(|e| e.to_string())
             .and_then(|save| {
-                if matches!(self.net, local::Transport::Online(_)) && campaign_save(&save) {
-                    return Err("Campaign saves are local only.".into());
+                if let Some(guard) = self.campaign_guard() {
+                    if self
+                        .peer()
+                        .is_none_or(|p| p.hello.game_id != save.snapshot.game_id)
+                    {
+                        return Err("migawka innej partii".into());
+                    }
+                    guard.save(&save)?;
                 }
                 let state = if self.is_live_game() {
                     if let Some(check) = &self.squad_verifier {
@@ -1816,12 +1924,13 @@ impl Session {
     fn adopt(&mut self, save: SaveFile, state: GameState) {
         if self.state.game_id != state.game_id {
             self.squads = squads::Exchange::default();
-        }
-        // Propozycje z innej, rozpoczętej partii nie mają sensu w nowej (a ich sekrety
-        // znikną razem z `Secrets` starej partii). Gość bez stanu zachowuje kolejkę: to
-        // akcje dla partii, do której właśnie dołącza.
-        if self.state.seq > 0 && self.state.game_id != state.game_id {
-            self.outbox.clear();
+            self.support = support::Exchange::default();
+            self.host_mat = None;
+            // Kolejkę zachowuje tylko gość przed pierwszą migawką. Nawet przy
+            // seq == 0 poprzedni stół mógł mieć już własny identyfikator.
+            if self.state.game_id != GameId::default() || self.state.seq > 0 {
+                self.outbox.clear();
+            }
         }
         self.clock.set(save.elapsed_ms);
         self.clock.paused = save.clock_paused;
@@ -1845,6 +1954,7 @@ impl Session {
     fn go_live(&mut self, conn: u64, last_pid: u64, how: SyncKind) {
         self.link = Link::Live { conn };
         self.ack_until(last_pid);
+        self.sync_support();
         for (pid, action) in &self.outbox {
             let frame = Frame::Propose {
                 pid: *pid,
@@ -1887,13 +1997,10 @@ impl Session {
 
     fn submit(&mut self, action: Action) {
         if self.me == PlayerId::Guest
-            && matches!(self.net, local::Transport::Online(_))
-            && campaign_action(&action)
+            && let Some(guard) = self.campaign_guard()
+            && let Err(error) = guard.action(self.me, &action)
         {
-            self.emit(SessionEvent::Rejected {
-                action,
-                error: RuleError::HostOnly.into(),
-            });
+            self.emit(SessionEvent::Rejected { action, error });
             return;
         }
         match self.me {
@@ -1919,7 +2026,7 @@ impl Session {
     /// Automatyczne kroki rzutów. U hosta krok działa od razu i może odblokować następny,
     /// stąd pętla; u gościa kroki idą do kolejki propozycji.
     fn automate(&mut self) {
-        if !self.auto_rolls || self.manual().is_some() {
+        if !self.auto_rolls || self.manual().is_some() || self.awaiting_support() {
             return;
         }
         for _ in 0..8 {
@@ -1967,6 +2074,8 @@ impl Session {
             &self.state,
             self.confirmed_hash(),
             self.instance,
+            self.requested_campaign,
+            self.accept_host_campaign,
         )
     }
 
@@ -2031,6 +2140,8 @@ fn make_hello(
     state: &GameState,
     state_hash: Digest,
     instance: u64,
+    campaign: Option<Scenario>,
+    accept_host_campaign: bool,
 ) -> Hello {
     Hello {
         proto: PROTO_VERSION,
@@ -2043,6 +2154,8 @@ fn make_hello(
         state_hash,
         instance,
         name: name.to_string(),
+        campaign,
+        accept_host_campaign,
     }
 }
 
@@ -2079,6 +2192,7 @@ fn frame_name(f: &Frame) -> &'static str {
         Frame::PauseClock { .. } => "PauseClock",
         Frame::HostMat(_) => "HostMat",
         Frame::Manual(_) => "Manual",
+        Frame::Support(_) => "Support",
     }
 }
 

@@ -314,8 +314,8 @@ pub const MOUSE_HELP: [(&str, &str); 11] = [
     ),
     ("Right click", "Read a card in the card panel"),
     (
-        "Ctrl + left click",
-        "Queue a card ability. Up to 3 can wait for their own timing.",
+        "Left click a card",
+        "Use an ability. In Queue mode, an ability that cannot fire yet will wait.",
     ),
     ("Right drag", "Orbit the camera"),
     ("Middle drag", "Pan the camera"),
@@ -2455,6 +2455,15 @@ In rounds 3–8, center a ship in the amber zone facing up the trench, within 45
 Roll 4 red dice. Score 3 hits or crits to destroy the station. Spend a Focus before rolling to count focus results too.\n\
 If the Rebels are wiped out or the station survives round 8, the Empire wins.";
 
+pub fn campaign_defense(scenario: icewing_core::rules::mission::Scenario) -> &'static str {
+    use icewing_core::rules::mission::Scenario;
+    match scenario {
+        Scenario::Coruscant => "Prevent the Republic from extracting the Chancellor.",
+        Scenario::Endor => "Protect the bridge until the end of round 8.",
+        _ => "Defend the exhaust port until the end of round 8.",
+    }
+}
+
 pub fn campaign_rules(scenario: icewing_core::rules::mission::Scenario) -> &'static str {
     use icewing_core::rules::mission::Scenario;
     match scenario {
@@ -2463,13 +2472,13 @@ pub fn campaign_rules(scenario: icewing_core::rules::mission::Scenario) -> &'sta
             "Center a Republic ship in the amber rescue circle. During Engagement, use Attack → Rescue instead of a normal attack.\n\
 Roll 4 red dice. You need 2 hits or crits. Spend a Focus before rolling to count focus results too.\n\
 End a round with the carrier’s center inside the blue extraction zone. If the carrier is lost, rescue the Chancellor again.\n\
-You lose if your fleet is wiped out or you fail to extract by the end of round 8."
+The Separatists win if the Republic is wiped out or fails to extract by the end of round 8."
         }
         Scenario::Endor => {
             "Center a Rebel ship in either amber circle. During Engagement, use Attack → Strike instead of a normal attack.\n\
 Roll 4 red dice. Each generator needs 2 hits or crits in one roll. Spend a Focus before rolling to count focus results too.\n\
 When both generators fall, strike the red bridge circle. A roll of 3 or more destroys the bridge.\n\
-You lose if your fleet is wiped out or the bridge survives round 8."
+The Empire wins if the Rebels are wiped out or the bridge survives round 8."
         }
         _ => "",
     }
@@ -2861,6 +2870,7 @@ pub fn rule_reason(state: &GameState, e: &RuleError) -> String {
             n(ship)
         ),
         RuleError::SquadsRequired => SQUADS_REQUIRED.into(),
+        RuleError::SupportRequired => "Both players must confirm the same card support settings.".into(),
         RuleError::SquadsRevealed => "A revealed squad cannot be withdrawn".into(),
         RuleError::CacheDenied => {
             "this cache action requires your action step from round 2 and a valid target".into()
@@ -3631,6 +3641,7 @@ mod tests {
             RuleError::DialRequired,
             RuleError::ActionSource { ship: 1 },
             RuleError::SquadsRequired,
+            RuleError::SupportRequired,
             RuleError::SquadsRevealed,
             RuleError::CacheDenied,
             RuleError::ChooseKnowledge,
@@ -3727,6 +3738,7 @@ mod tests {
                 | RuleError::DialRequired
                 | RuleError::ActionSource { .. }
                 | RuleError::SquadsRequired
+                | RuleError::SupportRequired
                 | RuleError::SquadsRevealed
                 | RuleError::CacheDenied
                 | RuleError::ChooseKnowledge

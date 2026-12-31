@@ -1,16 +1,28 @@
 # Campaign
 
-Open **Campaign** and select a cover to read its briefing. **Back** returns to the list. You can play the three battles in any order. These are ICE-Wing's own solo missions using the pilots from the game pack. Their rules differ from the tabletop scenarios.
+Open **Campaign** and select a cover to read its briefing. **Back** returns to the list. You can play the three battles in any order. These are ICE-Wing's own missions using the pilots from the game pack. Their rules differ from the tabletop scenarios.
 
-| Battle | Your force | Objective |
+| Battle | Attacker | Objective |
 | --- | --- | --- |
 | [Battle of Yavin](#battle-of-yavin) | Rebels | Fly the trench and destroy the Death Star. |
 | [Siege of Coruscant](#siege-of-coruscant) | Republic | Pick up the Chancellor and bring the carrier back. |
 | [Battle Over Endor](#battle-over-endor) | Rebels | Disable two shield generators and destroy the bridge. |
 
-Choose a bot difficulty and select **Start mission**. Each side starts in formation with four ships. **Continue** in a briefing resumes the latest unfinished game for that battle. **New mission** starts a separate game at the selected difficulty. Both choices keep earlier saves in **History**.
+## Choose how to play
 
-Set your four dials, confirm Planning and play the usual ICE-Wing phases. You control your actions, optional cards and combat decisions. If the bot is on manual pace, click **Next** or press **N** for each bot decision. See [Solo play](solo.md) for difficulty and pace settings.
+Each side starts with four ships. The game places both formations and rolls for the first player. Both online players need matching versions of the game and card data.
+
+Choose [card support](web.md#card-support) once the squads are visible. Online, each player must confirm the same mode and settings before deployment. Solo asks you to confirm your own settings before the first dial.
+
+- **Solo** lets you choose the bot difficulty and start as the attacker. **Continue** in the briefing resumes the latest unfinished solo game for that battle. **New mission** keeps the previous save in **History**. For manual bot pace, click **Next** or press **N** for each bot decision. See [Solo play](solo.md).
+- **Private** lets you invite a friend. Choose **Host a game** and send the code privately. Your friend selects the same battle, opens **Private**, pastes the code and chooses **Join a game**. They can also paste the code directly in **Play Private** on the main menu.
+- **Matchmaking** pairs players who have chosen the same battle. **Quick match** assigns the roles automatically. Choose **Host public game** to attack or **Public games** to join as defender. Both players must accept the match. See [public search and privacy](web.md#public-matchmaking).
+
+The host attacks with the Rebels or Republic. The guest defends with the Empire or Separatists. To swap sides in a new private game, have the other player host. Both players set dials, confirm phases and control their own actions, optional cards and combat decisions. Keep confirming phases even if the defense loses all its ships.
+
+To resume an online game, the host opens **History** and resumes the battle, or uses **Continue** for the most recent game. Send the invite code to the original guest. Both players should return with their original browser profiles.
+
+## Attacker objectives
 
 ## Mission rolls
 
@@ -22,11 +34,11 @@ In Engagement, select a ship whose turn it is and open **Attack**. Use the missi
 
 Mission rolls require no weapon card, lock or charge. There is no defense roll or further dice modification. Normal attacks against ships keep their usual combat windows.
 
-Open the battle name on the top bar to see progress and roll history. On narrow screens, open the round and phase menu first. The mission ends in defeat if you lose all your ships at round end or fail to achieve the objective by the end of round 8. Eliminating the enemy fleet alone does not win. Confirm **Finish game** when prompted.
+Open the battle name on the top bar to see progress and roll history. On narrow screens, open the round and phase menu first. The defense wins if the attacker has no ships left at round end or fails to complete the objective by the end of round 8. Destroying all defending ships alone does not win the mission. Confirm **Finish game** when prompted.
 
 ## Battle of Yavin
 
-| Your strike force | Imperial defense |
+| Rebel strike force | Imperial defense |
 | --- | --- |
 | Luke Skywalker and Wedge Antilles in T-65 X-wings | Darth Vader in a TIE Advanced x1 and Iden Versio in a TIE/in Interceptor |
 | “Dutch” Vander and Dex Tiree in Y-wings | “Mauler” Mithel and “Backstabber” in TIE/ln fighters |

@@ -20,7 +20,7 @@ use icewing_core::{
 use icewing_net::{ManualCommand, Session};
 use std::path::{Path, PathBuf};
 
-mod campaign;
+pub(crate) mod campaign;
 mod catalog;
 mod pace;
 pub(crate) mod random;
@@ -199,7 +199,7 @@ pub(super) fn start(
     config: Config,
 ) -> Result<(Session, PathBuf), String> {
     let data = pack.data().ok_or("AI play requires the card pack.")?;
-    let (cfg, path) = host_config(settings, load, pack, Some(&config))?;
+    let (cfg, path) = host_config(settings, load, pack, Some(&config), None)?;
     let (mut host, mut guest) = Session::local_pair(
         cfg,
         &config.name(),
@@ -286,7 +286,7 @@ pub(super) fn think(
     net: Res<NetSettings>,
     pointers: ResMut<Pointers>,
 ) {
-    if game.solo.is_none() {
+    if game.solo.is_none() || game.choosing_support() {
         return;
     }
     let practice = game.practice;

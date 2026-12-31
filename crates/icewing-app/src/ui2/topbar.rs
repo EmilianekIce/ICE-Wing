@@ -323,7 +323,11 @@ fn top_bar(
     let awaiting_squads = matches!(setup, Setup::Import | Setup::WaitingForSquad);
     // Rozpatrz listę przeszkód po zakończeniu losowania. W trakcie rzutu
     // silnik nie przyjmie automatycznego wyboru z importu.
-    if manual.is_none() && st.phase == Phase::Setup && !st.mission_rolling() {
+    if manual.is_none()
+        && st.phase == Phase::Setup
+        && !crate::game::deploying_campaign(s)
+        && !st.mission_rolling()
+    {
         if let Some(action) = choices.sync(st, s.me(), &import, s.is_live_game()) {
             out.push(GameCmd::Propose(action));
         }
@@ -338,6 +342,20 @@ fn top_bar(
         }
     }
     let (kind, text) = match measure.tool {
+        _ if crate::game::deploying_campaign(s)
+            && game.error.is_none()
+            && card.guest_note.is_none() =>
+        {
+            (
+                StatusKind::Info,
+                if s.is_live() {
+                    "Preparing formations"
+                } else {
+                    "Waiting for opponent"
+                }
+                .to_owned(),
+            )
+        }
         _ if let Some(d) = manual => (StatusKind::Info, crate::manual::status(d, &game)),
         _ if measure.templates.held() => (
             StatusKind::Info,
@@ -812,6 +830,12 @@ fn game_details(
         crate::manual::score(ui, game, d, out);
         return;
     }
+    if crate::game::deploying_campaign(s) {
+        if let Some(battle) = s.campaign() {
+            ui.label(t::scenario_name(battle));
+        }
+        return;
+    }
     reserve_menu(ui, st, s.me(), measure, out);
     let mut carriers = crate::measure::buoy_carriers(st, s.me()).peekable();
     if carriers.peek().is_some() || st.devices.tokens.iter().any(|d| d.kind.is_remote()) {
@@ -881,6 +905,10 @@ fn game_details(
         .on_hover_ui(|ui| {
             ui.label(mission_title(st));
             if st.mission.scenario.is_campaign() {
+                if s.me() == PlayerId::Guest {
+                    ui.label(t::campaign_defense(st.mission.scenario));
+                    return;
+                }
                 ui.label(match st.mission.scenario {
                     Scenario::Coruscant => "Extract the Chancellor by the end of round 8.",
                     Scenario::Endor => "Destroy the bridge by the end of round 8.",
@@ -1210,7 +1238,7 @@ fn mission_title(st: &GameState) -> String {
     }
 }
 
-fn campaign_panel(ui: &mut Ui, st: &GameState, out: &mut Vec<GameCmd>) {
+fn campaign_panel(ui: &mut Ui, st: &GameState, me: PlayerId, out: &mut Vec<GameCmd>) {
     use mission::campaign::{self, LAST_ROUND, Target};
 
     let th = theme::of(ui);
@@ -1255,8 +1283,22 @@ fn campaign_panel(ui: &mut Ui, st: &GameState, out: &mut Vec<GameCmd>) {
         (
             title,
             detail,
-            if won { th.col.success } else { th.col.danger },
+            if won == (me == PlayerId::Host) {
+                th.col.success
+            } else {
+                th.col.danger
+            },
         )
+    } else if me == PlayerId::Guest {
+        let title = match scenario {
+            Scenario::Coruscant if carrier.is_some() => "Intercept the carrier",
+            Scenario::Coruscant => "Defend the rescue site",
+            Scenario::Endor if generators == [true, true] => "Bridge exposed",
+            Scenario::Endor => "Defend the generators",
+            _ if st.round < mission::yavin::FIRST_SHOT => "Guard the trench",
+            _ => "Exhaust port exposed",
+        };
+        (title, t::campaign_defense(scenario), th.col.shield)
     } else {
         match scenario {
             Scenario::Coruscant if carrier.is_some() => (
@@ -1303,9 +1345,23 @@ fn campaign_panel(ui: &mut Ui, st: &GameState, out: &mut Vec<GameCmd>) {
         ui.horizontal_wrapped(|ui| {
             for (name, down) in ["Port", "Starboard"].into_iter().zip(generators) {
                 let (status, color) = if down {
-                    ("down", th.col.success)
+                    (
+                        "down",
+                        if me == PlayerId::Host {
+                            th.col.success
+                        } else {
+                            th.col.danger
+                        },
+                    )
                 } else {
-                    ("online", th.col.warning)
+                    (
+                        "online",
+                        if me == PlayerId::Host {
+                            th.col.warning
+                        } else {
+                            th.col.success
+                        },
+                    )
                 };
                 w::chip(ui, &format!("{name} · {status}"), Some(color));
             }
@@ -1361,9 +1417,27 @@ fn campaign_panel(ui: &mut Ui, st: &GameState, out: &mut Vec<GameCmd>) {
     });
     if !over {
         ui.separator();
-        for line in t::campaign_rules(scenario).lines() {
+        let rules = if me == PlayerId::Host {
+            t::campaign_rules(scenario)
+        } else {
+            match scenario {
+                Scenario::Coruscant => {
+                    "Republic ships can rescue the Chancellor in the amber circle with 2 successes. The blue ring marks the carrier.\nThe Republic wins if the carrier ends a round inside the blue zone. If you destroy the carrier, another rescue is possible."
+                }
+                Scenario::Endor => {
+                    "The Rebels need 2 successes per generator. Once both fall, 3 successes against the bridge win the battle immediately.\nThe green checks on the table mark destroyed targets."
+                }
+                _ => {
+                    "From round 3, Rebels can fire a proton shot from the amber zone facing the port. Three successes destroy the station.\nFrom round 2, Rebels outside the trench on your half gain stress at round end."
+                }
+            }
+        };
+        for line in rules.lines() {
             ui.label(line);
         }
+    }
+    if !over && me == PlayerId::Guest {
+        ui.label("The attacker rolls four dice and can spend Focus before rolling. You win if the attacking fleet is eliminated at round end or the objective remains incomplete after round 8.");
     }
     let mut shots = st
         .roll_results
@@ -1421,7 +1495,7 @@ fn mission_panel(
     let scenario = st.mission.scenario;
     ui.set_width((ui.ctx().content_rect().width() - 36.).clamp(1., 338.));
     if scenario.is_campaign() {
-        campaign_panel(ui, st, out);
+        campaign_panel(ui, st, me, out);
         return;
     }
     if live && st.phase == Phase::Setup && !st.squads_ready() {
@@ -1915,6 +1989,9 @@ fn right_group(
 ) -> bool {
     let st = s.state();
     let me = s.me();
+    if crate::game::deploying_campaign(s) {
+        return false;
+    }
     let waiting = s.pending_proposals() > 0;
     if let Some(d) = s.manual() {
         crate::manual::controls(ui, s, d, game, out);

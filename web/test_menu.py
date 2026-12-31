@@ -143,7 +143,7 @@ def check(browser, url):
     assert page.evaluate("icewingLaunchSection()") == ""
     page.set_viewport_size({"width": 320, "height": 640})
     page.reload()
-    campaign = page.get_by_role("button", name="Campaign Choose a battle")
+    campaign = page.get_by_role("button", name="Campaign Solo or online 1v1")
     expect(campaign).to_be_in_viewport(ratio=1)
     page.wait_for_function("() => icewingMenuImage(3, 1, 1)?.length === 4")
     covers = """() => performance.getEntriesByType('resource')

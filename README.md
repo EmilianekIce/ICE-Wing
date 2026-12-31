@@ -24,7 +24,13 @@ Ships bank into turns, turrets track their firing arcs and wingtip cannons fire 
 
 **Arrange your table.** Open **Settings → Layout** on desktop. Layout 1 starts with cards on the right, Layout 2 puts them on the left and Layout 3 leaves more room for the table. Drag a panel in the preview to move it. Drag its lower right corner to resize it. Right-click two panels to swap them. Switch during play with **Shift+1**, **Shift+2** or **Shift+3**. The game remembers changes and the last layout you used in your local profile. **Reset layout** restores only the selected layout. Turn on **Last rolls** to see dice above the queue. Combat rolls remain visible during attacks.
 
-**Queue a card ability.** Choose **+ Trigger** and click a card, or Ctrl-click it. On a phone, choose **+ Trigger** and tap **Use**. Pick the ability if the card has several. Up to three abilities can wait across your squad. Each starts as soon as its own conditions are met, even if an earlier one is still waiting. You still pick targets, make choices and roll dice. Use **×** to cancel a waiting ability. Your queue is private and lasts for the current session. Damage card repairs remain manual.
+**Choose card support.** Once both squads are revealed, agree on one mode for the table. Both players can edit the proposal. Compare the highlighted differences or use **Copy opponent**, then each press **Confirm**. Changing the proposal clears approval of the previous version. Solo and the tutorial need only your confirmation.
+
+1. **None** leaves optional card abilities manual.
+2. **May** automatically uses the checked abilities whenever their timing and conditions allow. Agree on the same list for both squads, including the side of a double-sided upgrade. In Solo, select abilities for your own squad.
+3. **Queue** sets the same limit for both players (1–99, initially 3). Click a card or tap **Use**. Pick an ability if the card has several. A legal ability starts immediately. Otherwise it waits in your private queue until its first legal opportunity. Each entry fires once, independently of the others. Click **×** in Cards to remove it.
+
+You still pick targets, make choices, roll dice and finish each modification window. Damage card repairs remain manual. Support choices and waiting entries belong to the session. Reopening a save starts a new agreement.
 
 **Card previews.** Right-click a card to read it. Move the pointer off the card or right-click again to close the preview. On touchscreens, tap the card name. In **Settings → Play**, turn off **Card previews** to disable both card enlargement and ship previews on desktop. **Show cards on ship hover** controls ship previews separately. The Settings header shows your running game version.
 
@@ -69,7 +75,7 @@ Public search uses community relays. [Read what gets shared](docs/web.md#public-
 
 **Practicing solo?** Choose [**Play with a bot**](docs/solo.md). In **Random**, pick a faction or leave **Random faction** selected. Click **Draw again** for a new 50-point opponent. Choose the difficulty and click **Start game**. At the table, open **Import squad** to draw your own **Random squad** or paste a list.
 
-[**Campaign**](docs/campaign.md) lets you choose **Battle of Yavin**, **Siege of Coruscant** or **Battle Over Endor**. Each solo mission has its own objective, starting formations and saves. Choose a battle to see its briefing and set the bot's difficulty.
+[**Campaign**](docs/campaign.md) lets you choose **Battle of Yavin**, **Siege of Coruscant** or **Battle Over Endor**. Each mission has its own objective, starting formations and saves. The development build adds **Private** and **Matchmaking** alongside **Solo** in each briefing. The host attacks and the guest defends.
 
 ICE-Wing reads YASB links offline using the card data selected for the match. If an ID is missing or the matching card sources are unavailable, paste the XWS export instead.
 
@@ -154,7 +160,7 @@ The **FIRST** marker identifies the first player. At equal initiative, that play
 
 ### Changes in 0.8.12 (browser)
 
-- Right-click to read a card. Use **+ Trigger** or Ctrl-click to queue up to three abilities. Each fires independently at its first legal opportunity.
+- Right-click to read a card. In **Queue** mode, clicking an ability too early adds it to your queue.
 - During dice modification, use a missed card to roll extra attack or defense dice while keeping the original results.
 - **Manual** now works against the bot. **Facing** turns the ship immediately during setup, and Reinforce shows the protected half.
 
@@ -355,7 +361,7 @@ Manual control supports solo and two-player games with rules enabled. Some docki
 
 [All releases](https://github.com/EmilianekIce/ICE-Wing/releases) · [Latest release notes](https://icewing.net/#updates)
 
-Both players need the same protocol and card data. Browser releases 0.8.12 through 0.8.15 use protocol 37 for additional combat dice. Browser release 0.8.11 uses protocol 36 for shared manual control. Refresh both tabs before connecting. Versions 0.8.6 through 0.8.10 use protocol 35 for the revised card and linked action rules. Save format 27 is unchanged. When the game checks an older replay, a linked action or another change in the rules can produce a different game state. Keep a backup of your saves and use the original version with its card data to finish those matches.
+Both players need the same protocol and card data. The development build uses protocol 39 for online campaigns and card support. Browser releases 0.8.12 through 0.8.15 use protocol 37 for additional combat dice. Browser release 0.8.11 uses protocol 36 for shared manual control. Refresh both tabs before connecting. Versions 0.8.6 through 0.8.10 use protocol 35 for the revised card and linked action rules. Save format 27 is unchanged. When the game checks an older replay, a linked action or another change in the rules can produce a different game state. Keep a backup of your saves and use the original version with its card data to finish those matches.
 
 Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement on Windows, Linux and the web. Players on these versions can play together. Versions 0.8.1, 0.8.0, 0.7.1, 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Update both clients to 0.8.0 or later to use the Salvage fix. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.8.5 writes save format 27 and also reads formats 25 and 26. Use 0.8.2 or later for saves with the new Tallon Roll choice. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
@@ -392,7 +398,7 @@ Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement on Window
 | [Portable release 0.2.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.1) | `icewing/27` | 24 | Yes |
 | [Portable release 0.2.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.0) | `icewing/27` | 24 | Yes |
 | [Portable release 0.1.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.1.0) | `icewing/26` | 23 | No |
-| [Build from source](#build-from-source) | `icewing/37` | 27, reads 25 and 26. Saves with extra rolls require the new build. | Yes |
+| [Build from source](#build-from-source) | `icewing/39`, public queue v3 | 27, reads 25 and 26. Both players need the new build for online campaigns. | Yes |
 
 For earlier saves and replays, open the matching version with `--offline`. Multiplayer still works with that flag. The updater keeps the old executable next to the new one in a folder ending in the previous version number.
 

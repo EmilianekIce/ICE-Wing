@@ -34,6 +34,7 @@ use crate::testships;
 use crate::text as t;
 
 mod report;
+mod support;
 
 /// Szerokość menu.
 const MENU_W: f32 = 280.0;
@@ -93,7 +94,7 @@ impl Plugin for GameMenuPlugin {
             // udostępnieniem paneli gry.
             .add_systems(
                 EguiPrimaryContextPass,
-                (super::start::join_card, snapshot_modal)
+                (super::start::join_card, support::window, snapshot_modal)
                     .chain()
                     .after(UiPanels),
             );
@@ -130,8 +131,8 @@ pub struct Overlays {
 }
 
 /// Również narzędzia stołu i kamera czytają fizyczne klawisze poza tabelą skrótów.
-pub(crate) fn table_input(overlays: Res<Overlays>) -> bool {
-    !overlays.tutorial.is_open()
+pub(crate) fn table_input(overlays: Res<Overlays>, game: Res<Game>) -> bool {
+    !overlays.tutorial.is_open() && !game.choosing_support()
 }
 
 impl Overlays {
@@ -275,7 +276,7 @@ pub fn overlay_keys(
     mut import: ResMut<ImportState>,
 ) {
     // Nawigacja należy do okna egui. Enter i Ctrl+Z nie mogą trafić do rozgrywki.
-    if overlays.tutorial.is_open() {
+    if overlays.tutorial.is_open() || game.choosing_support() {
         cmds.0.clear();
         return;
     }
@@ -505,7 +506,7 @@ pub fn game_menu(
                                 overlays.watch = true;
                                 overlays.menu = false;
                             }
-                            if st.player(me).squad.is_none()
+                            if s.campaign().is_none() && st.player(me).squad.is_none()
                                 && s.pending_squad().is_none()
                                 && pack.data().is_some()
                             {

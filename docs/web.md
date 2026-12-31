@@ -2,7 +2,7 @@
 
 The browser runs the same Rust client as Windows and Linux. It uses WebAssembly, WebGPU or WebGL 2, Web Audio and the usual ICE-Wing invite codes.
 
-The [public game](https://icewing.net/play/) uses protocol 35 with the card and linked action rules from 0.8.6. Both players should reload the game before connecting. Finish older games in the original version if the replay check fails. Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement. Releases 0.6.0 through 0.8.1 use protocol 33. Both players need matching protocols and card data. Versions 0.5.0 and 0.5.1 use protocol 32. Save format 27 is unchanged. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
+Online campaigns and shared card support require protocol 39 on both sides. [Browser releases](https://icewing.net/) 0.8.12 through 0.8.15 use protocol 37. Version 0.8.11 uses protocol 36. Versions 0.8.6 through 0.8.10 use protocol 35. Both players should reload the game before connecting. Finish older games in the original version if the replay check fails. Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement. Releases 0.6.0 through 0.8.1 use protocol 33. Both players need matching protocols and card data. Versions 0.5.0 and 0.5.1 use protocol 32. Save format 27 is unchanged. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
 Reload the game to get the 0.7.1 tutorial. Choose **Tutorial** on the launch page to start a practice round. At a live table, **Tutorial** opens a separate window. Allow pop-ups for the site if the browser blocks it. A long transfer can keep going as long as data arrives within the connection limits. During play, the status bar shows how long you have been waiting if the host takes more than half a second to confirm an action.
 
@@ -17,9 +17,15 @@ You can change graphics and touch controls during loading. The game starts the r
 - **Play Public** opens [matchmaking](#public-matchmaking).
 - **Play Private** lets you **Host a game** or **Join a game** by invitation.
 - [**Play with a bot**](solo.md) lets you choose the opponent's squad and difficulty. Click **Start game** to open the table.
-- [**Campaign**](campaign.md) opens a choice of three solo missions. Pick **Battle of Yavin**, **Siege of Coruscant** or **Battle Over Endor** to see its briefing. Choose a difficulty and select **Start mission**. Use **Back** to switch battles or **Continue** to resume the selected battle on this device.
+- [**Campaign**](campaign.md) opens a choice of **Battle of Yavin**, **Siege of Coruscant** or **Battle Over Endor**. Choose a battle and select **Solo**, **Private** or **Matchmaking**. The host attacks and the guest defends. Use **Back** to switch battles. The briefing resumes solo missions. Hosts can resume online battles from **History**.
 
 Choose **History** in the header to replay a local match as host or guest. **Continue** at the bottom of the main menu resumes your latest unfinished game as host or against a bot. For older games use **History → Continue**. Guests rejoin with the host's current invitation.
+
+### Card support
+
+When both squads are visible, choose **None** for manual play, **May** to always trigger selected abilities, or **Queue** to set a limit of 1–99 waiting abilities per player. In Queue mode, click an ability normally. If it cannot fire yet, it waits in Cards until it can fire once. Use **×** to cancel it. A full queue still allows immediate use of a legal ability.
+
+Online, both players must agree on the mode, including the limit or every checked ability in both squads. Compare the highlighted rows. **Copy opponent** replaces your proposal without confirming it. Each player presses **Confirm** separately. If either proposal changes, confirm the matching settings again. Reopening a save requires fresh confirmations. In Solo and the tutorial, choose your own settings and press **Confirm** once.
 
 ### Touch controls
 
@@ -82,11 +88,11 @@ The development server binds only to 127.0.0.1. Another player needs their own c
 
 ## Public matchmaking
 
-Windows, Linux and the browser share a pool of compatible players. Open **Play Public**. **Quick match** pairs two people using that button. **Public games** lists players who chose **Host public game**. Pick a host and click **Request game**. Both players must click **Accept** within 30 seconds. Declining a match returns you to the search. **Cancel** stops it. To resume a match, the host selects **Continue** and sends a fresh invite code. The guest uses **Play Private → Join a game**.
+Open **Play Public** for a standard game. For a campaign, select a battle in **Campaign** and open **Matchmaking**. Only people looking for the same battle can be paired. Standard searches stay separate. **Quick match** pairs two people using that button. **Public games** lists players who chose **Host public game**. Pick a host and click **Request game**. Both players must click **Accept** within 30 seconds. Declining a match returns you to the search. **Cancel** stops it. To resume a match, the host selects **Continue** and sends a fresh invite code. The guest uses **Play Private → Join a game**.
 
 The first public search in each launch asks for confirmation. No account, password or additional service configuration is required. Search needs the default online connection and a card pack. Public discovery requires the same protocol and base card pack. The guest still needs the host’s effective card data before play can start. Check for updates and refresh the browser if necessary.
 
-The client sends a temporary identifier, search mode and compatibility information to [nos.lol](https://nos.lol/) and [offchain.pub](https://offchain.pub/) over WebSocket. The announcements use the ephemeral event type in [NIP-01](https://github.com/nostr-protocol/nips/blob/master/01.md). They contain no player name, IP address, invite code or game data. They are public and could be recorded. Relay operators can see the IP connecting to their service. Other clients can learn your display name over iroh. When a game connects directly your opponent may see your IP address. Display names are not verified.
+The client sends a temporary identifier, search mode and compatibility information to [nos.lol](https://nos.lol/) and [offchain.pub](https://offchain.pub/) over WebSocket. The announcements use the ephemeral event type in [NIP-01](https://github.com/nostr-protocol/nips/blob/master/01.md). They contain no player name, IP address, invite code or game data. They are public and could be recorded. Relay operators can see the IP connecting to their service. Other clients can learn your display name and selected battle over iroh during pairing, even if the pairing fails. The public announcement omits the battle. When a game connects directly your opponent may see your IP address. Display names are not verified.
 
 Availability and delays depend on the public relays. Keep the tab active while searching. If matchmaking fails, **Play Private** still works by code independently of Nostr. The browser always needs an iroh relay for the game connection.
 
@@ -201,11 +207,17 @@ python web/test_preload_hulls.py --site dist/web --renderer webgl2
 python web/test_preload_hulls.py --site dist/web --renderer webgpu
 python web/test_campaign.py --site dist/web --renderer webgl2
 python web/test_campaign.py --site dist/web --renderer webgpu
+python web/test_campaign_private.py --site dist/web --battle yavin --resume
+python web/test_campaign_private.py --site dist/web --battle coruscant --regular
+python web/test_campaign_private.py --site dist/web --battle endor --guest webgpu
+python web/test_card_support.py --site dist/web
 python web/smoke.py --site dist/web --renderer webgpu
 python web/smoke.py --site dist/web --renderer webgl2
 ```
 
-The Campaign checks cover mission selection on touch and desktop, Back and Escape, a difficulty change, the pilots in each formation and the initial Undo boundary. They check bot progress, launcher resume and the separate saves for all three missions in one profile.
+The solo Campaign checks cover mission selection on touch and desktop, Back and Escape, a difficulty change, the pilots in each formation and the initial Undo boundary. They check bot progress, launcher resume and the separate saves for all three missions in one profile. The private checks use two isolated browser profiles and a real iroh connection. They verify the two formations and identical saves in Planning. The resume check reconnects both browsers and confirms a new chat entry on both sides.
+
+The card support check compares the same tutorial activation in None and May. It verifies that the selected S-foils open automatically only in May and stay closed after Undo. It also fills a two-slot queue and removes a waiting ability. Two private players then propose different modes, limits and May choices. The test checks the highlights, copying in both directions, revocation after an edit and the two separate confirmations. No native game client is needed.
 
 To compare launch times, install Pillow and use the same network limit, renderer and time in the launcher for both builds. Each run opens a fresh browser profile. The test records the request, compilation, instantiation, Enter key and first canvas draw submission after the launcher disappears. It reports medians from DOM readiness and from Enter. Use `--delay 0` for an immediate launch and omit `--mbps` for an unthrottled loopback connection. The optional rate limit also adds 30 ms of simulated latency. Run each measurement separately with other tests stopped.
 
@@ -228,7 +240,14 @@ For a network test, use separate browser profiles, or use one browser and an onl
 
 Run `python web/test_manual.py --site dist/web --cli target/debug/icewing-cli.exe` to test **Manual** in a private game. Two isolated Chromium profiles run WebGL 2 and WebGPU with software rendering. The host gives Biggs a Focus, passes control and the guest gives the same ship an Evade. The test replays both saves after each vote. It requires two approvals for the batch and two more to reverse it. It uses the iroh relay and does not enter public matchmaking.
 
-To test **Quick match**, run `python web/test_matchmaking.py --cli target/debug/icewing-cli.exe` with Playwright, Chromium and Pillow installed. This pairs isolated WebGL 2 and WebGPU profiles through iroh. Playwright simulates the discovery relays, including one refusal, so the test stays out of the public queue. It checks consent, mutual acceptance, matching replays and disconnection from discovery.
+Run the following checks with Playwright, Chromium and Pillow. They pair WebGL 2 and WebGPU profiles through iroh. Playwright simulates the discovery relays, including one refusal, so the tests stay out of the public queue. They check consent, mutual acceptance, matching saves, isolation of different battles and disconnection from discovery.
+
+```text
+python web/test_matchmaking.py --site dist/web
+python web/test_matchmaking.py --site dist/web --battle endor
+python web/test_matchmaking.py --site dist/web --battle coruscant --host-browse
+python web/test_matchmaking.py --site dist/web --battle endor --opponent-battle coruscant
+```
 
 To time a browser guest, build the CLI and use a pack matching the site's card data. The test starts a local CLI host and an isolated Chromium profile. It uses public iroh relays, so use only a synthetic save. Omit `--save` for a new lobby.
 

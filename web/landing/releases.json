@@ -1,5 +1,11 @@
 [
   {
+    "tag_name": "v0.8.16",
+    "name": "ICE-Wing v0.8.16",
+    "published_at": "2026-12-31",
+    "body": "## Browser update · Card support and online Campaign\n\n[Open ICE-Wing](https://icewing.net/play/) and refresh any open tabs. Both players and spectators need the new version.\n\nChoose **Card support** once the squads are visible.\n\n- **None** — Activate optional abilities yourself.\n- **May** — Select abilities to trigger automatically when legal. You still choose targets and roll dice.\n- **Queue** — Set a limit of 1–99 waiting abilities per player. Click a card as usual. If it cannot activate yet, it waits for the first legal opportunity. Use **×** to remove it.\n\nOnline, both players must confirm the same settings, including the selected abilities for both squads. The game highlights differences. **Copy opponent** copies the proposal, then you can confirm it.\n\n- **Campaign** — Play Yavin, Coruscant and Endor against another player in Private or Matchmaking, or keep playing Solo.\n- **Migs Mayfeld** — After a front attack with Barrage Rockets, a lock on a different target counts as a red token for his bonus rear or turret attack. An ally’s lock counts too.\n\nGame protocol 39, matchmaking 3 and spectator protocol 2. Save format remains 27. Card data has changed, so older saves may require the previous version."
+  },
+  {
     "tag_name": "v0.8.15",
     "name": "ICE-Wing v0.8.15",
     "published_at": "2026-12-31",
@@ -10,11 +16,5 @@
     "name": "ICE-Wing v0.8.14",
     "published_at": "2026-12-31",
     "body": "## Browser update · Battle of Yavin\n\n[Open ICE-Wing](https://icewing.net/play/) and choose **Campaign**. In ICE-Wing’s first original solo mission, you have eight rounds to destroy the Death Star.\n\n- Pick one of five Imperial bot levels and select **Start mission**. Your four Rebel ships start in formation, ready for Planning.\n- Follow the blue arrows into the trench. From round 3, line up in the amber zone and choose **Attack → Proton shot**. Three hits or critical hits on four dice destroy the station. Spend a Focus before rolling to count focus results too.\n- Open **Yavin** during play to review the objective and your shots. Use **Campaign → Continue** to resume a mission or **History** to replay it.\n\nRefresh an open tab to get the update. Protocol 37, card data and save format 27 are unchanged. Campaign saves require version 0.8.14 or later."
-  },
-  {
-    "tag_name": "v0.8.13",
-    "name": "ICE-Wing v0.8.13",
-    "published_at": "2026-12-31",
-    "body": "## Browser update · Faster startup\n\n[Open ICE-Wing](https://icewing.net/play/). Refresh an open tab to get the update. Protocol 37, card data and save format 27 are unchanged.\n\n### Choose a mode\n- ICE-Wing starts downloading the game and preparing cards while you choose how to play. You can click or press Enter right away. The game keeps the progress it has already made.\n- The initial download is about 1.25 MB smaller. Browsers that report Data Saver wait for you to start the game before downloading it.\n\n### Set up the table\n- The game prepares common table graphics in advance. It also starts loading ship models from your submitted squad while you wait for the other player. In Solo, the bot's ships can load while you pick your squad."
   }
 ]

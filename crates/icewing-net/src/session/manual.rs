@@ -460,6 +460,9 @@ impl Session {
         if !self.state.squads_ready() {
             return Err("Wait for both squads to be revealed.".into());
         }
+        if self.awaiting_support() {
+            return Err("Agree on card support with the other player first.".into());
+        }
         if !self.state.rolls.is_empty() {
             return Err("Finish the pending roll first.".into());
         }

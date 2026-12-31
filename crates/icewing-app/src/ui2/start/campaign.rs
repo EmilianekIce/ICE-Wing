@@ -1,5 +1,6 @@
 //! Campaign selection and mission briefings. Only a validated, unfinished
-//! save for the chosen battle offers Continue, even after a browser restart.
+//! solo save for the chosen battle offers Continue here. Hosts resume online
+//! battles from History.
 use super::{
     GameCmd, Glyph, History, Kind, SaveRow, StartUi, anim, big_button, button, t, theme, w,
 };
@@ -10,9 +11,18 @@ use bevy_egui::egui::{
 use icewing_ai::Level;
 use icewing_core::rules::mission::Scenario;
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub(super) enum Mode {
+    #[default]
+    Solo,
+    Private,
+    Matchmaking,
+}
+
 pub(super) struct Battle {
     pub(super) scenario: Scenario,
     sides: &'static str,
+    roles: &'static str,
     objective: &'static str,
     lead: &'static str,
     accent: Color32,
@@ -23,6 +33,7 @@ pub(super) const BATTLES: [Battle; 3] = [
     Battle {
         scenario: Scenario::Yavin,
         sides: "Rebels vs Empire",
+        roles: "Host attacks with the Rebels. Guest defends with the Empire.",
         objective: "Destroy the Death Star",
         lead: "Lead the Rebels on an eight-round trench run.",
         accent: Color32::from_rgb(255, 148, 135),
@@ -30,6 +41,7 @@ pub(super) const BATTLES: [Battle; 3] = [
     Battle {
         scenario: Scenario::Coruscant,
         sides: "Republic vs Separatists",
+        roles: "Host attacks with the Republic. Guest defends with the Separatists.",
         objective: "Rescue the Chancellor",
         lead: "Lead the Republic strike force and bring the Chancellor home.",
         accent: Color32::from_rgb(108, 210, 255),
@@ -37,6 +49,7 @@ pub(super) const BATTLES: [Battle; 3] = [
     Battle {
         scenario: Scenario::Endor,
         sides: "Rebels vs Empire",
+        roles: "Host attacks with the Rebels. Guest defends with the Empire.",
         objective: "Destroy the bridge",
         lead: "Take down both shield generators, then strike the bridge.",
         accent: Color32::from_rgb(112, 228, 172),
@@ -46,13 +59,36 @@ pub(super) const BATTLES: [Battle; 3] = [
 impl Battle {
     fn save<'a>(&self, history: &'a History) -> Option<(u16, &'a SaveRow)> {
         history.rows().iter().find_map(|row| {
-            let (scenario, round) = row.campaign?;
+            let (scenario, round) = row.solo_battle?;
             (row.resumable && scenario == self.scenario).then_some((round, row))
         })
     }
 }
 
-pub(super) fn heading(ui: &mut Ui, selected: Option<usize>) -> bool {
+fn modes(ui: &mut Ui, current: &mut Mode, width: f32, reverse: bool) {
+    let mut choices = [
+        (Mode::Solo, "Solo", 0.26),
+        (Mode::Private, "Private", 0.31),
+        (Mode::Matchmaking, "Matchmaking", 0.43),
+    ];
+    if reverse {
+        choices.reverse();
+    }
+    ui.spacing_mut().item_spacing.x = 5.;
+    for (mode, label, share) in choices {
+        let option = button(Kind::Secondary, label)
+            .min_width((width - 11.) * share)
+            .selected(mode == *current);
+        if ui
+            .add(if width < 300. { option.small() } else { option })
+            .clicked()
+        {
+            *current = mode;
+        }
+    }
+}
+
+pub(super) fn heading(ui: &mut Ui, selected: Option<usize>, mode: &mut Mode) -> bool {
     let th = theme::of(ui);
     let accent = selected.map_or(th.col.text, |i| BATTLES[i].accent);
     let title = if selected.is_some() {
@@ -60,7 +96,8 @@ pub(super) fn heading(ui: &mut Ui, selected: Option<usize>) -> bool {
     } else {
         "Choose a battle"
     };
-    let wide = ui.available_width() >= 500.;
+    let width = ui.available_width();
+    let wide = width >= 600.;
     let back = ui
         .horizontal(|ui| {
             let response = ui.add(button(Kind::Secondary, t::BACK).glyph(Glyph::ChevronLeft));
@@ -72,12 +109,19 @@ pub(super) fn heading(ui: &mut Ui, selected: Option<usize>) -> bool {
             );
             if wide {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    w::caption(ui, "Campaign   /   Solo");
+                    if selected.is_some() {
+                        modes(ui, mode, 340., true);
+                    } else {
+                        w::caption(ui, "Campaign   /   Solo or online 1v1");
+                    }
                 });
             }
             response.clicked()
         })
         .inner;
+    if !wide && selected.is_some() {
+        ui.horizontal(|ui| modes(ui, mode, width, false));
+    }
     ui.add_space(th.sp.sm);
     back
 }
@@ -87,6 +131,7 @@ pub(super) fn show(
     st: &mut StartUi,
     blocked: Option<&str>,
     max_h: f32,
+    online: impl FnOnce(&mut Ui, &mut StartUi, Scenario) -> Option<GameCmd>,
 ) -> Option<GameCmd> {
     let Some(index) = st.battle else {
         gallery(ui, st, max_h);
@@ -94,21 +139,25 @@ pub(super) fn show(
     };
     let battle = &BATTLES[index];
     let th = theme::of(ui);
-    let texture = st.artwork.as_ref().and_then(|a| a.cover(index));
-    let save = battle.save(&st.history);
+    let texture = st.artwork.as_ref().and_then(|a| a.cover(index)).cloned();
     let width = ui.available_width();
     let height = ui.ctx().content_rect().height();
     let stacked = width < 500.;
-    let compact = height < if stacked { 780. } else { 580. };
-    let mut briefing = |ui: &mut Ui| {
+    let solo = st.campaign_mode == Mode::Solo;
+    let compact = !solo || height < if stacked { 820. } else { 580. };
+    let briefing = |ui: &mut Ui| {
         ui.label(
-            RichText::new(battle.objective)
-                .font(th.font_strong(21.))
-                .color(th.col.text),
+            RichText::new(if solo {
+                battle.objective
+            } else {
+                t::scenario_name(battle.scenario)
+            })
+            .font(th.font_strong(21.))
+            .color(th.col.text),
         );
-        if height >= 360. {
+        if height >= 360. || !solo {
             ui.label(
-                RichText::new(battle.lead)
+                RichText::new(if solo { battle.lead } else { battle.roles })
                     .font(th.body_strong())
                     .color(battle.accent),
             );
@@ -122,7 +171,11 @@ pub(super) fn show(
             w::section(
                 ui,
                 ui.id().with("mission_rules"),
-                "Mission rules",
+                if solo {
+                    "Mission rules"
+                } else {
+                    "Attacker objectives"
+                },
                 false,
                 rules,
             );
@@ -133,6 +186,10 @@ pub(super) fn show(
             w::divider_h(ui);
             ui.add_space(th.sp.xs);
         }
+        if !solo {
+            return online(ui, st, battle.scenario);
+        }
+        let save = battle.save(&st.history);
         difficulty(ui, &mut st.campaign_level, save.is_some());
         ui.add_space(th.sp.sm);
         let width = ui.available_width();
@@ -160,7 +217,7 @@ pub(super) fn show(
     if stacked {
         let height = (height * 0.19).clamp(96., 168.);
         let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-        cover(ui, rect, texture, battle, None);
+        cover(ui, rect, texture.as_ref(), battle, None);
         ui.add_space(th.sp.xs);
         return briefing(ui);
     }
@@ -173,7 +230,7 @@ pub(super) fn show(
             briefing(ui)
         });
         rect.max.y = details.response.rect.bottom();
-        cover(ui, rect, texture, battle, None);
+        cover(ui, rect, texture.as_ref(), battle, None);
         details.inner
     })
     .inner
@@ -241,8 +298,11 @@ fn gallery(ui: &mut Ui, st: &mut StartUi, max_h: f32) {
         if let Some((round, _)) = battle.save(&st.history) {
             let p = ui.painter();
             let th = theme::of(ui);
-            let label =
-                p.layout_no_wrap(format!("Round {round}"), th.small_strong(), battle.accent);
+            let label = p.layout_no_wrap(
+                format!("Solo · Round {round}"),
+                th.small_strong(),
+                battle.accent,
+            );
             let badge =
                 Rect::from_min_size(rect.min + vec2(10., 10.), label.size() + vec2(18., 10.));
             p.rect_filled(badge, 4., th.col.sunken);
@@ -250,6 +310,7 @@ fn gallery(ui: &mut Ui, st: &mut StartUi, max_h: f32) {
         }
         if response.clicked() {
             st.battle = Some(index);
+            st.campaign_mode = Mode::Solo;
         }
     }
 }

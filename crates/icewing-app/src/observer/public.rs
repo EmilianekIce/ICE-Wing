@@ -26,8 +26,7 @@ pub struct Frame {
     pub attack: Option<Combat>,
     pub dice: [Vec<DieFace>; 2],
     pub result: Option<String>,
-    // Solo replays are rebuilt locally. Leave the live observer protocol unchanged.
-    #[serde(skip)]
+    // Only public mission markers, never the underlying roll log or private dials.
     pub(crate) campaign: crate::game::CampaignView,
     pub cue: Option<Cue>,
 }

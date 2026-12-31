@@ -16,6 +16,7 @@ from playwright.sync_api import sync_playwright
 
 from serve import Preview, StaticSite
 from smoke import launch_browser
+from support import acknowledge
 from test_join import click
 from test_pair import SAVE, connect, place_squad, player
 
@@ -36,6 +37,8 @@ def verify(pw, url, cli, tmp):
             const data = atob(({SAVE})());
             return data.includes('Rebel patrol') && data.includes('Imperial patrol');
         }}""", timeout=45000)
+    for page in players.values():
+        acknowledge(page)
 
     def replay(role):
         path = tmp / f"{role}.icesave"

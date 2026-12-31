@@ -8,6 +8,7 @@ use crate::{
     ui2::{game_menu, settings},
 };
 use bevy_egui::egui::{self, Align, Color32, Id, RichText, Ui, vec2};
+use icewing_core::rules::mission::Scenario;
 
 pub(super) fn heading(ui: &mut Ui, title: &str, color: Color32) -> bool {
     let th = theme::of(ui);
@@ -54,17 +55,25 @@ pub(super) fn show(
         Section::Campaign => 760.,
         _ => 440.,
     };
-    let panel = Id::new(("start_mode", section as u8, st.battle));
+    let panel = Id::new((
+        "start_mode",
+        section as u8,
+        st.battle,
+        st.battle.map(|_| st.campaign_mode),
+    ));
     let response = game_menu::modal(panel, None).show(ctx, |ui| {
         let touch = crate::mobile::touch_ui();
         let margin = if touch { 48. } else { 64. };
         ui.set_width((ctx.content_rect().width() - margin).clamp(210., width));
+        let mut reserved = if touch { 108. } else { 138. };
         let close = if section == Section::Campaign {
-            super::campaign::heading(ui, st.battle)
+            if st.battle.is_some() && ui.available_width() < 600. {
+                reserved += th.size.control_h + ui.spacing().item_spacing.y;
+            }
+            super::campaign::heading(ui, st.battle, &mut st.campaign_mode)
         } else {
             heading(ui, section.title(), section.color())
         };
-        let reserved = if touch { 108. } else { 138. };
         let max_h = (ctx.content_rect().height() - reserved).max(60.);
         egui::ScrollArea::vertical()
             .auto_shrink([false, true])
@@ -77,19 +86,9 @@ pub(super) fn show(
                     ui.add_space(th.sp.md);
                 }
                 cmd = match section {
-                    Section::Public => {
-                        let nick = if settings.player_name.trim().is_empty() {
-                            &st.name
-                        } else {
-                            &settings.player_name
-                        };
-                        if let Some(reason) = search_blocked {
-                            ui.colored_label(th.col.warning, reason);
-                        }
-                        st.matchmaking.menu(ui, nick, search_blocked)
-                    }
+                    Section::Public => public(ui, st, settings, search_blocked, None),
                     Section::Private => {
-                        let result = private(ui, st, clipboard, blocked);
+                        let result = private(ui, st, clipboard, blocked, None);
                         if settings.advanced && !cfg!(target_arch = "wasm32") {
                             ui.add_space(th.sp.md);
                             ui.horizontal(|ui| {
@@ -100,7 +99,15 @@ pub(super) fn show(
                         result
                     }
                     Section::Bot if !no_pack => st.solo.show(ui, pack, clipboard, pace, blocked),
-                    Section::Campaign if !no_pack => super::campaign::show(ui, st, blocked, max_h),
+                    Section::Campaign if !no_pack => {
+                        super::campaign::show(ui, st, blocked, max_h, |ui, st, battle| {
+                            if st.campaign_mode == super::campaign::Mode::Private {
+                                private(ui, st, clipboard, blocked, Some(battle))
+                            } else {
+                                public(ui, st, settings, search_blocked, Some(battle))
+                            }
+                        })
+                    }
                     Section::History => history(ui, &st.history, observer, pack, blocked),
                     _ => None,
                 };
@@ -110,10 +117,31 @@ pub(super) fn show(
     if response.inner || response.should_close() {
         if section != Section::Campaign || st.battle.take().is_none() {
             st.section = None;
+        } else {
+            st.campaign_mode = super::campaign::Mode::Solo;
+            st.code.clear();
         }
         st.code_error = None;
     }
     cmd
+}
+
+fn public(
+    ui: &mut Ui,
+    st: &mut StartUi,
+    settings: &AppSettings,
+    blocked: Option<&str>,
+    campaign: Option<Scenario>,
+) -> Option<GameCmd> {
+    let nick = if settings.player_name.trim().is_empty() {
+        &st.name
+    } else {
+        &settings.player_name
+    };
+    if let Some(reason) = blocked {
+        ui.colored_label(theme::of(ui).col.warning, reason);
+    }
+    st.matchmaking.menu(ui, nick, blocked, campaign)
 }
 
 fn private(
@@ -121,6 +149,7 @@ fn private(
     st: &mut StartUi,
     clipboard: &mut EguiClipboard,
     blocked: Option<&str>,
+    campaign: Option<Scenario>,
 ) -> Option<GameCmd> {
     let th = theme::of(ui);
     let width = ui.available_width();
@@ -138,7 +167,7 @@ fn private(
         Kind::Primary
     };
     if big_button(ui, kind, t::HOST_GAME, width, blocked).clicked() {
-        cmd = Some(GameCmd::Host { load: None });
+        cmd = Some(campaign.map_or(GameCmd::Host { load: None }, GameCmd::CampaignHost));
     }
     ui.add_space(th.sp.lg);
     w::divider_h(ui);
@@ -191,12 +220,18 @@ fn private(
     if (big_button(ui, kind, t::JOIN_GAME, width, reason).clicked() || enter) && reason.is_none() {
         let ticket = st.code.trim();
         if ticket.parse::<Ticket>().is_ok() {
-            cmd = Some(GameCmd::Join {
-                ticket: ticket.to_owned(),
+            let ticket = ticket.to_owned();
+            cmd = Some(match campaign {
+                Some(scenario) => GameCmd::CampaignJoin { ticket, scenario },
+                None => GameCmd::Join { ticket },
             });
         } else {
             st.code_error = Some(t::BAD_INVITE);
         }
+    }
+    if campaign.is_some() {
+        ui.add_space(th.sp.xs);
+        w::muted(ui, "To resume an online battle, the host opens History.");
     }
     cmd
 }

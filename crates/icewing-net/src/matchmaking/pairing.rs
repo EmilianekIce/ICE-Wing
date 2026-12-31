@@ -317,6 +317,7 @@ mod tests {
         let preferences = Preferences {
             is_phone: true,
             opponents: crate::matchmaking::Opponents::ExcludePhones,
+            campaign: Some(icewing_core::rules::mission::Scenario::Endor),
         };
         let mut new = postcard::to_stdvec(&(hello, preferences)).unwrap();
         // The old decoder must still see the same hello and display name.
