@@ -110,6 +110,16 @@ fn reduce_action(
     source: Source,
 ) -> Result<Vec<Event>, ActionError> {
     let legacy = matches!(source, Source::Log { legacy: true });
+    // Ręczne korekty nie są kliknięciami kart. Nie zamykają okien, nie
+    // wywołują automatów i w całości odpowiadają za swoje stosy oraz seq.
+    match action {
+        Action::ManualBatch { rows } => return crate::manual::apply(state, actor, rows),
+        Action::ManualRevert { of_seq } => return crate::manual::revert(state, *of_seq),
+        Action::Undo if crate::manual::blocked(state, actor) => {
+            return Err(crate::manual::blocked_error());
+        }
+        _ => {}
+    }
     // W trakcie uzgadniania wyniku nie może się zmienić pula scenariuszy.
     if let Some((&roll, _)) = state
         .rolls
@@ -374,6 +384,7 @@ fn reduce_action(
             let (ev, op) = mission::award(state, actor, *points);
             (vec![ev], Stack::one(op))
         }
+        Action::ManualBatch { .. } | Action::ManualRevert { .. } => unreachable!(),
         Action::Chat { text } => {
             check_text(text, MAX_CHAT_LEN, false)?;
             state.chat.push(ChatLine {
@@ -385,6 +396,14 @@ fn reduce_action(
                 from: actor,
                 seq: state.seq,
             };
+            // Wpis ręczny nie może dopiero przy następnej wiadomości wykonać
+            // dodatkowych skutków. Starsze logi nie zawierają tej granicy.
+            if PlayerId::ALL
+                .into_iter()
+                .any(|p| crate::manual::blocked(state, p))
+            {
+                return Ok(vec![ev]);
+            }
             (vec![ev], Stack::Keep)
         }
         Action::SpawnTestShip {
@@ -2027,7 +2046,7 @@ fn revert(
             state.abilities = (**before).clone();
             Some(None)
         }
-        UndoOp::Sealed => None,
+        UndoOp::Sealed | UndoOp::ManualBatch { .. } | UndoOp::ManualBoundary => None,
         UndoOp::AttackHistory {
             ship,
             before,
@@ -2185,12 +2204,17 @@ pub fn squad_pose(player: PlayerId, slot: usize, count: usize) -> Pose {
     }
 }
 
-pub(crate) fn new_object_id(state: &mut GameState) -> Result<ObjectId, ActionError> {
+pub(crate) fn next_object_id(state: &GameState) -> Option<ObjectId> {
     let mut id = state.next_id;
     while obstacle::reserved(id) {
-        id += 1;
+        id = id.checked_add(1)?;
     }
-    state.next_id = id.checked_add(1).ok_or(ActionError::IdsExhausted)?;
+    id.checked_add(1).map(|_| id)
+}
+
+pub(crate) fn new_object_id(state: &mut GameState) -> Result<ObjectId, ActionError> {
+    let id = next_object_id(state).ok_or(ActionError::IdsExhausted)?;
+    state.next_id = id + 1;
     Ok(id)
 }
 
@@ -2441,8 +2465,8 @@ fn use_ability(
 
 /// Manewr (`ExecuteManeuver`, a z kolorem z akcji `ExecuteManeuverAs`): kolor z tarczy karty,
 /// zamiana na "stress maneuver" (bez zamiany czerwonego przy `keep_red`), ruch, krok "Check
-/// Difficulty" (`rules::maneuver`), skutki kart uszkodzeń po manewrze (Loose Stabilizer, krok
-/// 12b.5), a statek nieaktywowany w fazie aktywacji zostaje aktywowany.
+/// Difficulty" (`rules::maneuver`), naprawa po manewrze jonowym, a statek nieaktywowany
+/// w fazie aktywacji zostaje aktywowany.
 fn execute_maneuver(
     state: &mut GameState,
     id: ObjectId,
@@ -2514,6 +2538,7 @@ pub(crate) fn execute_move(
                 from: start,
                 to: start,
                 kind: crate::geometry::MoveKind::Blocked,
+                movement: m,
                 bumped: Vec::new(),
                 crossed: Vec::new(),
                 touched: Vec::new(),
@@ -2547,6 +2572,7 @@ pub(crate) fn execute_move(
         from: start,
         to: result.pose,
         kind: result.kind,
+        movement: m,
         bumped: result.bumped,
         crossed: result.crossed,
         touched: result.touched,
@@ -2862,6 +2888,19 @@ fn reveal_roll(
             }
         }
         RollSpec::Index { n } => {
+            if let Some((
+                _,
+                rules::ability::Wait::DealFaceup {
+                    ship,
+                    roll: Some(r),
+                    ..
+                },
+            )) = state.abilities.runs.last().and_then(|f| f.wait.as_ref())
+                && *r == roll
+            {
+                let key = fair::roll_key(game_id, roll, seed_a, &seed_b);
+                rules::review::faceup(state, *ship, roll, key, fx);
+            }
             if let Some((
                 _,
                 rules::ability::Wait::Inspect {

@@ -328,7 +328,13 @@ pub fn click(cx: &mut Ctx, ship: ObjectId, it: BarItem, groups: &[MoveGroup]) {
             Err(message) => cx.toast(message),
         },
         Item::Act(ActionKind::RotateArc) => {
-            toggle_detail(cx, ship, Detail::RotateArc(it.difficulty))
+            if let Some(facing) = rules::TurretFacing::only_rotation(x) {
+                if cx.propose(act(ShipAction::RotateArc(facing))) {
+                    cx.cs.detail = None;
+                }
+            } else {
+                toggle_detail(cx, ship, Detail::RotateArc(it.difficulty));
+            }
         }
         Item::Act(ActionKind::Reinforce) => {
             if cx.allowed(&act(ShipAction::Reinforce { aft: false })) {
@@ -449,10 +455,11 @@ pub fn visible(world: &World, sc: &SectionCx) -> bool {
     let Some(s) = world.resource::<Game>().session.as_ref() else {
         return false;
     };
-    let previewing = world
-        .resource::<AlignPreview>()
-        .0
-        .is_some_and(|(id, ..)| id == sc.ship);
+    let previewing = rules::ability::pending_decloak(s.state()).is_none()
+        && world
+            .resource::<AlignPreview>()
+            .0
+            .is_some_and(|(id, ..)| id == sc.ship);
     let picking = matches!(
         world.resource::<ConsoleState>().pick,
         Some(Pick::Action { ship, .. }) if ship == sc.ship
@@ -839,7 +846,7 @@ pub fn detail_ui(ui: &mut Ui, cx: &mut Ctx, id: ObjectId, groups: &[MoveGroup]) 
             detail_header(ui, cx, Sym::RotateArc, t::TURRET, d);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(th.sp.xs, th.sp.xs);
-                for facing in rules::TurretFacing::ALL {
+                for &facing in rules::TurretFacing::for_ship(ship) {
                     if ui
                         .add(
                             w::button(Kind::Secondary, t::turret_name(facing))
@@ -920,32 +927,106 @@ pub(super) const ALIGNMENTS: [(RollOffset, w::Glyph, &str); 3] = [
 /// `Forward / Center / Back`, `Execute` i `Cancel`. `label`: nazwa grupy przed przyciskami
 /// (lista `All moves`).
 pub fn group_row(ui: &mut Ui, cx: &mut Ctx, id: ObjectId, g: &MoveGroup, label: bool) {
-    let th = theme::of(ui);
     let s = cx.s;
     let st = s.state();
+    if rules::ability::pending_decloak(st).is_some() {
+        return;
+    }
     let color = match cx.cs.detail {
         Some((ship, Detail::Move(set, d))) if !label && ship == id && set == g.set => d,
         _ => None,
     };
-    let active = cx.preview.0.filter(|(ship, m, _)| {
+    let click = group_buttons(
+        ui,
+        st,
+        id,
+        cx.preview,
+        &g.moves,
+        label.then_some(g.label),
+        t::CANCEL,
+    );
+    match click {
+        Some(MoveClick::Align(aligned)) => {
+            let command = move_command(id, aligned.with_offset(RollOffset::Center), color);
+            if matches!(g.set, MoveSet::Decloak | MoveSet::EchoDecloak)
+                && let Err(e) = rules::validate(st, s.me(), &command)
+            {
+                cx.toast(t::rejected_action(st, &command, &ActionError::Rule(e)));
+            } else {
+                cx.preview.0 = Some((id, aligned, RollOffset::Center));
+            }
+        }
+        Some(MoveClick::Execute(mv)) if cx.propose(move_command(id, mv, color)) => {
+            cx.preview.0 = None;
+            cx.cs.detail = None;
+        }
+        _ => {}
+    }
+}
+
+enum MoveClick {
+    Align(AlignedMove),
+    Execute(ActionMove),
+}
+
+/// Karta oczekuje indeksu opcji. Wyrównanie jest lokalne do kliknięcia
+/// Execute, zaś ruch do przodu pozostaje bez podglądu.
+pub(super) fn card_decloak(
+    ui: &mut Ui,
+    st: &GameState,
+    id: ObjectId,
+    preview: &mut AlignPreview,
+    options: &[ActionMove],
+) -> Option<u8> {
+    let set = if rules::ability::bank_decloak(st, id) {
+        MoveSet::EchoDecloak
+    } else {
+        MoveSet::Decloak
+    };
+    let moves = crate::ship_moves::set_moves(set);
+    match group_buttons(ui, st, id, preview, &moves, None, t::BACK)? {
+        MoveClick::Align(m) => {
+            preview.0 = Some((id, m, RollOffset::Center));
+            None
+        }
+        MoveClick::Execute(mv) => {
+            let index = options.iter().position(|&m| m == mv)?;
+            preview.0 = None;
+            u8::try_from(index).ok()
+        }
+    }
+}
+
+fn group_buttons(
+    ui: &mut Ui,
+    st: &GameState,
+    id: ObjectId,
+    preview: &mut AlignPreview,
+    moves: &[(String, ActionMove)],
+    label: Option<&str>,
+    cancel: &str,
+) -> Option<MoveClick> {
+    let th = theme::of(ui);
+    let mut click = None;
+    let active = preview.0.filter(|(ship, m, _)| {
         *ship == id
-            && g.moves
+            && moves
                 .iter()
                 .any(|(_, mv)| AlignedMove::from_action(*mv).map(|(a, _)| a) == Some(*m))
     });
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(th.sp.xs, th.sp.xs);
-        if label {
+        if let Some(label) = label {
             ui.add_sized(
                 vec2(96.0, th.size.control_h_small),
                 egui::Label::new(
-                    RichText::new(g.label)
+                    RichText::new(label)
                         .font(th.small_strong())
                         .color(th.col.text_muted),
                 ),
             );
         }
-        for (text, mv) in &g.moves {
+        for (text, mv) in moves {
             match AlignedMove::from_action(*mv) {
                 Some((aligned, _)) => {
                     let on = active.is_some_and(|(_, m, _)| m == aligned);
@@ -954,32 +1035,22 @@ pub fn group_row(ui: &mut Ui, cx: &mut Ctx, id: ObjectId, g: &MoveGroup, label: 
                         .clicked()
                     {
                         if on {
-                            cx.preview.0 = None;
+                            preview.0 = None;
                         } else {
-                            let command = move_command(id, *mv, color);
-                            if matches!(g.set, MoveSet::Decloak | MoveSet::EchoDecloak)
-                                && let Err(e) = rules::validate(st, s.me(), &command)
-                            {
-                                cx.toast(t::rejected_action(st, &command, &ActionError::Rule(e)));
-                            } else {
-                                cx.preview.0 = Some((id, aligned, RollOffset::Center));
-                            }
+                            click = Some(MoveClick::Align(aligned));
                         }
                     }
                 }
                 None => {
-                    if ui.add(w::button(Kind::Secondary, text).small()).clicked()
-                        && cx.propose(move_command(id, *mv, color))
-                    {
-                        cx.preview.0 = None;
-                        cx.cs.detail = None;
+                    if ui.add(w::button(Kind::Secondary, text).small()).clicked() {
+                        click = Some(MoveClick::Execute(*mv));
                     }
                 }
             }
         }
     });
     let Some((_, aligned, offset)) = active else {
-        return;
+        return click;
     };
     // Wyrównanie glifami (nazwa w podpowiedzi), obok krótkie "Blocked" (pełny powód w
     // podpowiedzi), `Execute` i `Cancel` w osobnym wierszu: w wąskiej prawej kolumnie konsoli
@@ -1003,7 +1074,7 @@ pub fn group_row(ui: &mut Ui, cx: &mut Ctx, id: ObjectId, g: &MoveGroup, label: 
                 .on_hover_text(text)
                 .clicked()
             {
-                cx.preview.0 = Some((id, aligned, o));
+                preview.0 = Some((id, aligned, o));
             }
         }
         if let Some(why) = &blocked {
@@ -1024,15 +1095,14 @@ pub fn group_row(ui: &mut Ui, cx: &mut Ctx, id: ObjectId, g: &MoveGroup, label: 
         if ui
             .add(w::button(Kind::Secondary, t::EXECUTE).small())
             .clicked()
-            && cx.propose(move_command(id, aligned.with_offset(offset), color))
         {
-            cx.preview.0 = None;
-            cx.cs.detail = None;
+            click = Some(MoveClick::Execute(aligned.with_offset(offset)));
         }
-        if ui.add(w::button(Kind::Ghost, t::CANCEL).small()).clicked() {
-            cx.preview.0 = None;
+        if ui.add(w::button(Kind::Ghost, cancel).small()).clicked() {
+            preview.0 = None;
         }
     });
+    click
 }
 
 #[cfg(test)]
@@ -1217,6 +1287,121 @@ mod tests {
         }
     }
 
+    #[test]
+    fn card_decloak_aligns_only_sideways_and_executes_the_selected_option() {
+        use icewing_core::action::AbilityInput;
+        use icewing_core::signal::CardSlot;
+        use icewing_core::state::Counter;
+
+        for (set, extra, count) in [
+            (MoveSet::Decloak, "", 7),
+            (
+                MoveSet::EchoDecloak,
+                "Timed(hook:BankDecloak,value:1,who:This,until:EndOfPhase),",
+                14,
+            ),
+        ] {
+            let mut st = two_ships();
+            st.phase = Phase::System;
+            let mut card = crate::testships::test_card("Phantom", 3, &["Front Arc"]);
+            card.ship_program = ron::from_str(&format!(
+                r#"(abilities:[(label:"Decloak",when:Phase(System,During),
+                    steps:[{extra}Reposition(Cloak)])])"#
+            ))
+            .unwrap();
+            let s = st.ships.get_mut(&1).unwrap();
+            s.counters.insert(Counter::Hull, 3);
+            s.card = Some(card);
+            run(
+                &mut st,
+                Action::AddToken {
+                    ship: 1,
+                    token: Token::Cloak,
+                },
+            );
+            let pack = crate::pack::Pack::default();
+            let buttons =
+                crate::abilities_ui::dock_buttons(&st, &pack, &st.ships[&1], CardSlot::Pilot);
+            let action = crate::abilities_ui::use_action(1, CardSlot::Pilot, &buttons[0]);
+            run(&mut st, action);
+            let options = rules::ability::decloak_options(&st).unwrap();
+            assert_eq!(options.len(), count);
+
+            let ctx = egui::Context::default();
+            theme::apply(&ctx, true, None);
+            let frame = |preview: &mut AlignPreview, events| {
+                let mut answer = None;
+                let mut out = ctx.run_ui(
+                    egui::RawInput {
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        ui.set_width(250.);
+                        answer = card_decloak(ui, &st, 1, preview, &options);
+                    },
+                );
+                out.textures_delta.clear();
+                (answer, out.shapes)
+            };
+            let click = |preview: &mut AlignPreview, label: &str| {
+                let pos = frame(preview, vec![])
+                    .1
+                    .into_iter()
+                    .find_map(|s| match s.shape {
+                        egui::Shape::Text(t) if t.galley.text() == label => {
+                            Some(t.pos + t.galley.size() * 0.5)
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("missing button {label}"));
+                let event = |pressed| egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                };
+                frame(preview, vec![egui::Event::PointerMoved(pos), event(true)]);
+                frame(preview, vec![event(false)]).0
+            };
+            let mut preview = AlignPreview::default();
+            let mut seen = Vec::new();
+            for (name, mv) in crate::ship_moves::set_moves(set) {
+                let Some((aligned, _)) = AlignedMove::from_action(mv) else {
+                    let index = click(&mut preview, &name).unwrap();
+                    assert_eq!(options[usize::from(index)], mv);
+                    assert_eq!(preview.0, None);
+                    seen.push(index);
+                    continue;
+                };
+                assert_eq!(click(&mut preview, &name), None);
+                assert_eq!(preview.0, Some((1, aligned, RollOffset::Center)));
+                assert_eq!(click(&mut preview, t::BACK), None);
+                assert_eq!(preview.0, None);
+                for (offset, ..) in ALIGNMENTS {
+                    assert_eq!(click(&mut preview, &name), None);
+                    preview.0 = Some((1, aligned, offset));
+                    let pose = preview_result(&st, 1, aligned, offset).unwrap().pose;
+                    let index = click(&mut preview, t::EXECUTE).unwrap();
+                    assert_eq!(preview.0, None);
+                    assert_eq!(options[usize::from(index)], aligned.with_offset(offset));
+                    let mut after = st.clone();
+                    run(
+                        &mut after,
+                        Action::AbilityInput {
+                            input: AbilityInput::Option(index),
+                        },
+                    );
+                    assert_eq!(after.ships[&1].pose, pose);
+                    assert_eq!(rules::ability::pending_decloak(&after), None);
+                    seen.push(index);
+                }
+            }
+            seen.sort_unstable();
+            assert_eq!(seen, (0..count as u8).collect::<Vec<_>>());
+        }
+    }
+
     fn opened_bar(bar: &str) -> GameState {
         let mut st = two_ships();
         commit(&mut st, 1);
@@ -1371,6 +1556,53 @@ mod tests {
             }
         });
         output.textures_delta.clear();
+    }
+
+    #[test]
+    fn front_rear_turret_rotates_directly_in_both_directions_including_a_red_link() {
+        use rules::TurretFacing::{self, Front, Rear};
+
+        for (start, end, linked) in [(Front, Rear, false), (Rear, Front, true)] {
+            let mut st = opened_bar(if linked {
+                "[(kind:Standard(Focus),color:White),(kind:RotateArc,color:Red,linked:true)]"
+            } else {
+                "[(kind:RotateArc,color:White)]"
+            });
+            let ship = st.ships.get_mut(&1).unwrap();
+            assert_eq!(TurretFacing::only_rotation(ship), None);
+            assert_eq!(TurretFacing::for_ship(ship), &TurretFacing::ALL);
+            ship.card.as_mut().unwrap().turret_front_rear = true;
+            ship.turret = start;
+            if linked {
+                run(
+                    &mut st,
+                    Action::PerformAction {
+                        ship: 1,
+                        action: ShipAction::Focus,
+                        difficulty: Difficulty::White,
+                    },
+                );
+            }
+            let items = active_items(&st);
+            let [item] = items.as_slice() else {
+                panic!("expected only Rotate Arc, got {items:?}");
+            };
+            assert_eq!(item.item, Item::Act(ActionKind::RotateArc));
+            let facing = TurretFacing::only_rotation(&st.ships[&1]).unwrap();
+            assert_eq!(facing, end);
+            let turn = Action::PerformAction {
+                ship: 1,
+                action: ShipAction::RotateArc(facing),
+                difficulty: item.difficulty,
+            };
+            rules::validate_live(&st, PlayerId::Host, &turn).unwrap();
+            run(&mut st, turn);
+            assert_eq!(st.ships[&1].turret, end);
+            assert_eq!(st.ships[&1].token_count(Token::Stress), u16::from(linked));
+            run(&mut st, Action::Undo);
+            assert_eq!(st.ships[&1].turret, start);
+            assert_eq!(st.ships[&1].token_count(Token::Stress), 0);
+        }
     }
 
     #[test]

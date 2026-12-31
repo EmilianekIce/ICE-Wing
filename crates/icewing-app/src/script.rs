@@ -189,6 +189,8 @@ pub enum Step {
     Select(usize),
     /// Dowolna akcja rdzenia w zapisie RON (`icewing_core::action::Action`).
     Act(Action),
+    /// Send through the same shared editor as a UI click. Guest(...) uses the other peer.
+    Manual(icewing_net::ManualCommand),
     /// Manewr albo ruch z akcji z kodu modu (`s3`, `bl2`, `k4`, `r1l2`, `s1b` ...).
     Move {
         ship: ObjectId,
@@ -359,6 +361,14 @@ pub enum Step {
     },
     /// Linijka 1-3 przy krawędzi maty najbliższej punktowi (mm rdzenia).
     EdgeRuler((f32, f32)),
+    /// Physical setup template, anchored at the middle of its starting edge (mm).
+    SetupTemplate {
+        kind: String,
+        at: (f32, f32),
+        degrees: i32,
+    },
+    /// Show the selected ship's last executed template, or hide it.
+    ShowTemplate(Option<ObjectId>),
     /// "Show opponent": linie pomiarów jako `Signal::Segment` (czeka na połączenie z peerem).
     ShowMeasure,
     /// Czyści miarki i nakładkę.
@@ -1154,6 +1164,12 @@ fn exec(
         Step::Act(Action::SelectObstacles { .. }) if s.pending_squad().is_some() => {
             return Ok(Outcome::Wait);
         }
+        Step::Manual(cmd) => {
+            if s.manual_pending() || !s.is_live() {
+                return Ok(Outcome::Wait);
+            }
+            s.manual_command(*cmd)?;
+        }
         Step::Act(a) => s.propose(a.clone()),
         Step::PlaceIfTurn(action) => {
             let actor = match action {
@@ -1701,6 +1717,8 @@ fn run_game_steps(
                 | Step::Measure { .. }
                 | Step::Ruler { .. }
                 | Step::EdgeRuler(_)
+                | Step::SetupTemplate { .. }
+                | Step::ShowTemplate(_)
                 | Step::ClearMeasure
                 | Step::Setting(..)
                 | Step::UiOpen(_)
@@ -1733,6 +1751,20 @@ fn run_game_steps(
         // Kroki samego interfejsu gracza (UI.6) nie potrzebują sesji: ekran startowy.
         if !guest && !expect {
             let ui_step = match &inner {
+                Step::SetupTemplate { kind, at, degrees } => Some(measure.templates.script_place(
+                    g,
+                    kind,
+                    Vec2::new(at.0, at.1),
+                    *degrees,
+                )),
+                Step::ShowTemplate(ship) => {
+                    g.show_template(*ship);
+                    Some(if ship.is_some() && g.shown_template().is_none() {
+                        Err("No executed template for this ship".into())
+                    } else {
+                        Ok(())
+                    })
+                }
                 Step::Setting(name, value) => Some(
                     settings::set(&mut app_settings, name, value)
                         .map_err(|e| format!("Setting: {e}")),
@@ -1826,7 +1858,12 @@ fn run_game_steps(
             .session
             .as_ref()
             .zip(g.bot.as_ref())
-            .is_some_and(|(host, bot)| host.state().seq != bot.state().seq);
+            .is_some_and(|(host, bot)| {
+                host.state().seq != bot.state().seq
+                    || host.manual_pending()
+                    || bot.manual_pending()
+                    || host.manual().map(|d| d.revision) != bot.manual().map(|d| d.revision)
+            });
         if let Step::LiveRules(on) = inner {
             if other_busy || syncing || g.session.as_ref().is_none_or(|s| !idle(s)) {
                 return;

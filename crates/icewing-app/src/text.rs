@@ -837,7 +837,7 @@ pub fn maneuver_name(m: &Maneuver) -> String {
     format!("{} {shape}{side}{offset}", m.speed)
 }
 
-fn action_move(a: &ActionMove) -> String {
+pub(crate) fn action_move(a: &ActionMove) -> String {
     match a {
         ActionMove::BarrelRoll { .. } => format!("barrel roll ({a})"),
         ActionMove::Boost { .. } => format!("boost ({a})"),
@@ -921,7 +921,7 @@ pub fn card_name(state: &GameState, ship: ObjectId, slot: CardSlot) -> String {
         CardSlot::Upgrade(i) => card
             .and_then(|c| c.upgrades.get(usize::from(i)))
             .map_or_else(
-                || format!("card {}", i + 1),
+                || format!("card {}", usize::from(i) + 1),
                 |u| {
                     let fuses = state
                         .ship(ship)
@@ -1120,6 +1120,26 @@ pub fn describe(
     let mut events = events.iter().peekable();
     while let Some(ev) = events.next() {
         let line = match ev {
+            Event::ManualApplied { rows, reversed, .. } => {
+                let heading = reversed.map_or_else(
+                    || format!("Manual · {} changes accepted by both players", rows.len()),
+                    |seq| format!("Manual · Both players reversed entry #{seq}"),
+                );
+                out.push((LineKind::Action, heading));
+                for (i, row) in rows.iter().enumerate() {
+                    let prefix = if reversed.is_some() { "Undone · " } else { "" };
+                    out.push((
+                        LineKind::Action,
+                        format!(
+                            "{prefix}{}. {} · {}",
+                            i + 1,
+                            names.get(row.player),
+                            crate::manual::describe(names, state, row.op)
+                        ),
+                    ));
+                }
+                continue;
+            }
             Event::ScenarioSet { scenario } => {
                 Some(format!("Mission · {}", scenario_name(*scenario)))
             }
@@ -1677,6 +1697,13 @@ pub fn describe(
                 "{} received a facedown damage card",
                 ship_label(state, *ship)
             )),
+            Event::FaceupDealt { ship, kind } => {
+                out.push((
+                    LineKind::Crit,
+                    format!("Crit · {} → {}", kind.title(), ship_label(state, *ship)),
+                ));
+                None
+            }
             Event::DamageCardExposed {
                 ship, card, kind, ..
             } => match (card, kind) {
@@ -1861,6 +1888,9 @@ fn undo_ops(names: &PlayerNames, state: &GameState, seq: u64, ops: &[UndoOp]) ->
 
 fn undo_op(names: &PlayerNames, state: &GameState, seq: u64, op: &UndoOp) -> String {
     let what = match op {
+        UndoOp::ManualBatch { .. } | UndoOp::ManualBoundary => {
+            "manual changes · both players must approve reversal".into()
+        }
         UndoOp::Reserve { .. } => "reserve".into(),
         UndoOp::BoardChange { ship, .. } => format!("docking of {}", ship_label(state, *ship)),
         UndoOp::Deployed { ship, .. } => format!("deployment of {}", ship_label(state, *ship)),
@@ -2087,6 +2117,9 @@ pub fn collision_toast(state: &GameState, ship: ObjectId, bumped: &[ObjectId]) -
 // --- Menu statku i pasek cofania (krok 10b.4) ------------------------------------------------
 
 pub const NO_DIAL_DATA: &str = "(no dial data for this ship)";
+pub const SHOW_TEMPLATE: &str = "Show template";
+pub const HIDE_TEMPLATE: &str = "Hide template";
+pub const TEMPLATE_HINT: &str = "Template used for this ship's last move";
 pub const ALL_MOVES: &str = "All moves";
 pub const ALL_MOVES_HINT: &str =
     "Moves not on this ship's action bar or cards (card text can still grant them).";
@@ -2509,7 +2542,25 @@ fn action_plural(a: &Action) -> Option<&'static str> {
 
 /// Toast i dziennik po odrzuceniu własnej akcji: przy złej fazie mówi, czego nie wolno.
 pub fn rejected_action(state: &GameState, action: &Action, error: &ActionError) -> String {
+    use icewing_core::ability::{DamageChange, When, Window};
     match (error, action) {
+        (
+            ActionError::AbilityDenied {
+                reason: icewing_core::action::AbilityDeny::NotNow,
+            },
+            Action::UseCardAbility {
+                ship,
+                card,
+                ability,
+            },
+        ) if state
+            .ship(*ship)
+            .and_then(|s| icewing_core::rules::ability::program(state, s, *card))
+            .and_then(|p| p.abilities.get(usize::from(*ability)))
+            .is_some_and(|a| a.when == When::Window(Window::Damage(DamageChange::DealFaceup))) =>
+        {
+            "Use this card during Resolve damage when an enemy in your bullseye would receive a facedown card. In combat, wait for the defender to apply damage.".into()
+        }
         (ActionError::Rule(RuleError::WrongPhase), Action::SetPose { .. }) => {
             "Rules: ships are moved by hand only during setup (use Undo)".into()
         }
@@ -3260,6 +3311,7 @@ mod tests {
             from: Pose::default(),
             to: Pose::new(0, 10_000, 0),
             kind: MoveKind::Partial { part: 154 },
+            movement: Maneuver::straight(2).into(),
             bumped: vec![10],
             crossed: Vec::new(),
             touched: vec![10001],
@@ -3294,6 +3346,7 @@ mod tests {
             from: Pose::new(0, 0, 0),
             to: Pose::new(0, 80_000, 0),
             kind: MoveKind::Full,
+            movement: STRESS_MANEUVER.into(),
             bumped: Vec::new(),
             crossed: Vec::new(),
             touched: Vec::new(),

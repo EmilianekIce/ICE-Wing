@@ -109,6 +109,25 @@ impl TurretFacing {
         TurretFacing::Left,
     ];
 
+    /// Kierunki wskaźnika wynikające z karty, także po zmianie konfiguracji.
+    /// Ograniczenia konkretnej akcji nadal sprawdza `check_rotate`.
+    pub fn for_ship(ship: &Ship) -> &'static [Self] {
+        if ship.card.as_ref().is_some_and(|c| c.turret_front_rear) {
+            &[Self::Front, Self::Rear]
+        } else {
+            &Self::ALL
+        }
+    }
+
+    /// Jeśli wskaźnik ma tylko drugą pozycję, sam klik obrotu ją wybiera.
+    pub fn only_rotation(ship: &Ship) -> Option<Self> {
+        match Self::for_ship(ship) {
+            [a, b] if *a == ship.turret => Some(*b),
+            [a, b] if *b == ship.turret => Some(*a),
+            _ => None,
+        }
+    }
+
     pub fn sector(self) -> Sector {
         match self {
             TurretFacing::Front => Sector::Front,
@@ -1729,11 +1748,7 @@ pub fn check_rotate(
         {
             Err(RuleError::TurretRestricted { ship })
         }
-        Some(s)
-            if s.owner == actor
-                && s.card.as_ref().is_some_and(|c| c.turret_front_rear)
-                && !matches!(facing, TurretFacing::Front | TurretFacing::Rear) =>
-        {
+        Some(s) if s.owner == actor && !TurretFacing::for_ship(s).contains(&facing) => {
             Err(RuleError::TurretRestricted { ship })
         }
         _ => Ok(()),

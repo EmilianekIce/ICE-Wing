@@ -228,7 +228,7 @@ pub fn copy_save_set(source: &Path, target: &Path) -> std::io::Result<()> {
     // Wykryj konflikt przed dodaniem sekretów do cudzego zapisu. Po przerwaniu
     // migracji można podjąć ją od pierwszego brakującego pliku.
     let mut missing = Vec::new();
-    for extension in ["icesecret", "iceplayers", "icesave"] {
+    for extension in ["icesecret", "iceplayers", "icemanual", "icesave"] {
         let from = source.with_extension(extension);
         if extension != "icesave" && !exists(&from)? {
             continue;
@@ -312,13 +312,13 @@ mod tests {
         assert_eq!(p.previous_guest_save("a1b2c3").unwrap(), Some(oldest));
         let old = p.guest_save_for("a1b2c3", 26);
         let new = p.guest_save("a1b2c3");
-        for ext in ["icesave", "icesecret", "iceplayers"] {
+        for ext in ["icesave", "icesecret", "iceplayers", "icemanual"] {
             std::fs::write(old.with_extension(ext), ext).unwrap();
         }
         let source = p.previous_guest_save("a1b2c3").unwrap().unwrap();
         assert_eq!(source, old);
         copy_save_set(&source, &new).unwrap();
-        for ext in ["icesave", "icesecret", "iceplayers"] {
+        for ext in ["icesave", "icesecret", "iceplayers", "icemanual"] {
             assert_eq!(
                 std::fs::read(new.with_extension(ext)).unwrap(),
                 ext.as_bytes()
@@ -342,7 +342,7 @@ mod tests {
         std::fs::create_dir_all(p.saves_dir()).unwrap();
         let old = p.saves_dir().join("guest-a1b2c3.icesave");
         let current = p.guest_save("a1b2c3");
-        for extension in ["icesave", "icesecret", "iceplayers"] {
+        for extension in ["icesave", "icesecret", "iceplayers", "icemanual"] {
             let previous = old.with_extension(extension);
             std::fs::write(&previous, b"old").unwrap();
             std::fs::write(current.with_extension(extension), b"new").unwrap();

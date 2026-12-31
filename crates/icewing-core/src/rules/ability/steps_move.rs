@@ -282,6 +282,27 @@ pub fn bank_decloak(state: &GameState, id: ObjectId) -> bool {
     })
 }
 
+/// Odsłonięcie wykonywane jako odpowiedź na kartę, a nie zwykły ruch w System.
+pub fn pending_decloak(state: &GameState) -> Option<ObjectId> {
+    let f = state.abilities.runs.last()?;
+    let (_, Wait::Option(_)) = f.wait.as_ref()? else {
+        return None;
+    };
+    matches!(f.current_step(), Some(Step::Reposition(ActionKind::Cloak))).then_some(f.src.ship)
+}
+
+/// Indeksy dokładnie jak w `reposition`. Kierunki i wyrównania wynikają
+/// z ruchów, bez odczytywania etykiet opcji ani badania kolizji.
+pub fn decloak_options(state: &GameState) -> Option<Vec<ActionMove>> {
+    let id = pending_decloak(state)?;
+    Some(
+        templates(state, id, ActionKind::Cloak)
+            .into_iter()
+            .map(|(_, mv)| mv)
+            .collect(),
+    )
+}
+
 fn templates(state: &GameState, id: ObjectId, kind: ActionKind) -> Vec<(String, ActionMove)> {
     let mut list = Vec::new();
     if kind == ActionKind::Cloak {

@@ -235,7 +235,7 @@ pub(crate) fn boosts(speed: u8) -> Vec<(String, ActionMove)> {
 }
 
 /// Ruchy grupy (dla ruchów z wyrównaniem: wyrównanie środkowe).
-fn set_moves(s: MoveSet) -> Vec<(String, ActionMove)> {
+pub(crate) fn set_moves(s: MoveSet) -> Vec<(String, ActionMove)> {
     let c = RollOffset::Center;
     match s {
         MoveSet::BarrelRoll | MoveSet::BarrelRoll2 => {

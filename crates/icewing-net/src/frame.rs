@@ -1,4 +1,4 @@
-//! Ramki protokołu `icewing/35`: postcard z prefiksem długości `u32` (big-endian).
+//! Ramki protokołu `icewing/36`: postcard z prefiksem długości `u32` (big-endian).
 
 use std::io;
 use std::time::Duration;
@@ -58,7 +58,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 /// 33: podgląd łuku ataku i nieudana koordynacja bez celu.
 /// 34: wybór ustawienia po Tallon Roll.
 /// 35: zmiany rozliczania kart i akcji łączonych w stanie obu graczy.
-pub const PROTO_VERSION: u32 = 35;
+/// 36: wspólny szkic, zatwierdzenie i cofanie ręcznych zmian oraz cykl zgód na fazę.
+pub const PROTO_VERSION: u32 = 36;
 
 /// Największa dozwolona długość ładunku ramki (bez prefiksu). Zapas na `Snapshot`.
 pub const MAX_FRAME_LEN: u32 = 16 * 1024 * 1024;
@@ -156,6 +157,7 @@ pub enum Frame {
     /// Zgoda na przejście fazy dla bieżącej pozycji. Nie trafia do kolejki po rozłączeniu.
     PhaseReady {
         seq: u64,
+        cycle: [u8; 16],
     },
     /// Host nie mógł wykonać wspólnie potwierdzonego przejścia.
     PhaseRejected(ActionError),
@@ -185,6 +187,8 @@ pub enum Frame {
     },
     /// Host -> gość: nazwa maty z lokalnego katalogu, poza stanem gry.
     HostMat(String),
+    /// Tymczasowy szkic, głosy i jawna pozycja przeciąganego statku.
+    Manual(Box<crate::ManualMessage>),
 }
 
 /// Koduje ramkę razem z prefiksem długości.
@@ -482,7 +486,13 @@ mod tests {
                 9,
             ),
             (Frame::Signal(Signal::Ship { ship: 0 }), 10),
-            (Frame::PhaseReady { seq: 42 }, 11),
+            (
+                Frame::PhaseReady {
+                    seq: 42,
+                    cycle: [7; 16],
+                },
+                11,
+            ),
             (Frame::PhaseRejected(ActionError::EmptyText), 12),
             (
                 Frame::MatchClock {

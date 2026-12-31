@@ -17,7 +17,7 @@ use crate::{Action, ActionError, Event, GameState, PlayerId};
 use serde::{Deserialize, Serialize};
 
 pub(crate) mod equipment;
-const MAX_DEVICES: usize = 128;
+pub(crate) const MAX_DEVICES: usize = 128;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Device {
@@ -90,6 +90,36 @@ impl Device {
 }
 
 impl Devices {
+    pub(crate) fn manual_remove(&mut self, id: ObjectId) -> bool {
+        if self.token(id).is_none() || self.pending.iter().any(|t| t.device == id) {
+            return false;
+        }
+        self.tokens.retain(|d| d.id != id);
+        self.relocated.retain(|&n| n != id);
+        self.destroyed_remotes.retain(|&n| n != id);
+        true
+    }
+
+    /// Porządkuje wyłącznie znaczniki ograniczone do opuszczanej fazy.
+    /// Nie detonuje, nie zdejmuje ani nie odnawia żadnego obiektu.
+    pub(crate) fn manual_transition(&mut self, from: Phase) {
+        self.clear_adjustments();
+        match from {
+            Phase::System => self.end_system(),
+            Phase::Engagement => {
+                self.end_engagement();
+                for d in &mut self.tokens {
+                    d.engaged = false;
+                }
+            }
+            Phase::End => {
+                self.dropped.clear();
+                self.deployed.clear();
+            }
+            _ => {}
+        }
+    }
+
     pub(super) fn dropped(&self, ship: ObjectId) -> bool {
         self.dropped.contains(&ship)
     }
@@ -466,7 +496,7 @@ pub(super) fn lock_distance(st: &GameState, target: ObjectId, ship: &Ship) -> Op
     Some(plate(ship).distance_um(&st.obstacles.token(target)?.shape()?))
 }
 
-fn program(st: &GameState, player: PlayerId, kind: DeviceKind) -> Option<&[Step]> {
+pub(crate) fn program(st: &GameState, player: PlayerId, kind: DeviceKind) -> Option<&[Step]> {
     let card = st.player(player).extras.iter().find(|x| {
         x.kind
             == if kind.is_remote() {

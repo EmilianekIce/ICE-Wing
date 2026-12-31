@@ -242,6 +242,19 @@ fn configurations_replace_the_ship_program_exactly_once() {
 fn xwa_22_turrets_follow_pilot_ship_and_configuration() {
     let data = effective();
     let catalog = PackCatalog::new(&data, None);
+    for pilot in &data.pilots {
+        if matches!(
+            pilot.ship.as_str(),
+            "tiewiwhispermodifiedinterceptor"
+                | "tiesffighter"
+                | "tierbheavy"
+                | "firstordertierbheavy"
+                | "rz2awing"
+        ) {
+            let card = catalog.pilot(&pilot.xws).unwrap().unwrap();
+            assert!(card.turret_front_rear, "{}", pilot.xws);
+        }
+    }
     for key in [
         "iotasquadronpilot-specialoperatives",
         "pulse-specialoperatives",

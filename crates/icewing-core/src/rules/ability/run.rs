@@ -262,7 +262,7 @@ pub(crate) fn abort(state: &mut GameState, fx: &mut Effects) {
     }
 }
 
-fn set_wait(state: &mut GameState, fx: &mut Effects, i: usize, who: PlayerId, w: Wait) {
+pub(crate) fn set_wait(state: &mut GameState, fx: &mut Effects, i: usize, who: PlayerId, w: Wait) {
     let f = &mut state.abilities.runs[i];
     f.wait = Some((who, w));
     fx.events.push(Event::AbilityWaiting {
@@ -861,6 +861,17 @@ pub(crate) fn roll_allowed(
     actor: PlayerId,
     spec: &crate::state::RollSpec,
 ) -> Result<(), ActionError> {
+    if let Some((who, Wait::DealFaceup { ship, n, roll })) = top_wait(state) {
+        return if matches!(spec, crate::state::RollSpec::Index { n: count } if count == n)
+            && *who == actor
+            && roll.is_none()
+            && super::super::damage::draw_count(state, *ship) == Some(*n)
+        {
+            Ok(())
+        } else {
+            Err(deny(AbilityDeny::NotNow))
+        };
+    }
     if let Some((who, Wait::Inspect { ship, n, roll })) = top_wait(state) {
         return if matches!(spec, crate::state::RollSpec::Index{n:count} if count==n)
             && *who == actor
@@ -954,7 +965,9 @@ pub(crate) fn roll_committed(
     }
     match (w, spec) {
         (
-            Wait::Inspect { roll: r @ None, .. } | Wait::Repair { roll: r @ None, .. },
+            Wait::Inspect { roll: r @ None, .. }
+            | Wait::Repair { roll: r @ None, .. }
+            | Wait::DealFaceup { roll: r @ None, .. },
             RollSpec::Index { .. },
         ) => *r = Some(id),
         (
@@ -1089,6 +1102,10 @@ pub(crate) fn roll_revealed(
         Wait::Inspect { roll: Some(r), .. } if *r == id => {
             f.wait = None;
             f.pc += 1;
+        }
+        Wait::DealFaceup { roll: Some(r), .. } if *r == id => {
+            // DealFacedown przesunął już licznik przed decyzją gracza.
+            f.wait = None;
         }
         Wait::Repair {
             ship,

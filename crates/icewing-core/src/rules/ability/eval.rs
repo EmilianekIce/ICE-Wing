@@ -170,7 +170,9 @@ impl Env<'_> {
     /// Sam żeton nie spełnia warunków dotyczących wrogiego statku.
     pub(super) fn object(&self, r: ShipRef) -> Option<ObjectId> {
         if matches!(r, ShipRef::Target(_) | ShipRef::Each) {
-            return self.referenced_id(r).filter(|id| self.st.lock_target(*id));
+            return self
+                .referenced_id(r)
+                .filter(|&id| self.st.ships.contains_key(&id) || self.non_ship_object(id));
         }
         if r == ShipRef::EvOther
             && let Some(Token::Lock { target }) = self.ctx.ev_token
@@ -582,6 +584,12 @@ impl Env<'_> {
         }
     }
 
+    // R2 i Target Assist Algorithm widzą również bomby i miny. Samą
+    // możliwość namierzenia sprawdzają Lockable i czynność namierzania.
+    fn non_ship_object(&self, id: ObjectId) -> bool {
+        self.st.obstacles.on_table(id) || self.st.devices.on_table(id)
+    }
+
     /// Powód, dla którego statek nie należy do zbioru (`None` = należy). Kolejność: strona,
     /// zasięg i łuk, reszta.
     pub fn why_not(&self, s: &ShipSet, id: ObjectId) -> Option<SetMiss> {
@@ -589,7 +597,7 @@ impl Env<'_> {
             if !self.side_ok(id, s.side) {
                 return Some(SetMiss::Side);
             }
-        } else if !s.objects || !self.st.lock_target(id) {
+        } else if !s.objects || !self.non_ship_object(id) {
             return Some(SetMiss::Other);
         } else if s.side != Side::Any
             && !self

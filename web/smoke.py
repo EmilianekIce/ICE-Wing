@@ -187,11 +187,12 @@ def check_browser(browser, url, output, save, renderer="auto", expect_ships=Fals
         encoded = page.evaluate("localStorage.getItem('icewing:v1:profile/settings.ron')")
         return base64.b64decode(encoded.split(":", 1)[1])
 
-    click(1150, 60)
-    click(1040, 176)
-    assert b"preset: High," in graphics()
-    click(875, 205)
-    assert b"resolution: P720," in graphics()
+    click(1150, 60)  # Settings opens on Play.
+    click(968, 120)  # Graphics
+    click(598, 212)  # High
+    wait_for_setting("preset: High,")
+    click(431, 242)  # 720p
+    wait_for_setting("resolution: P720,")
     page.screenshot(path=str(output / "graphics.png"))
     page.reload()
     page.locator("#key").wait_for()

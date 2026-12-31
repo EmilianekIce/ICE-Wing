@@ -594,6 +594,19 @@ pub(crate) fn undo_state(
         .map(|e| t::undo_label(names, st, e));
     let block = if last.is_none() {
         Some(t::UNDO_NOTHING.to_owned())
+    } else if st.player(s.me()).undo.last().is_some_and(|e| {
+        matches!(
+            e.ops.first(),
+            Some(
+                icewing_core::state::UndoOp::ManualBatch { .. }
+                    | icewing_core::state::UndoOp::ManualBoundary
+            )
+        )
+    }) {
+        Some(
+            "Manual changes require both players. Use Reverse or start a new correction."
+                .to_owned(),
+        )
     } else if st.mission.finished()
         && icewing_core::rules::validate(st, s.me(), &icewing_core::Action::Undo).is_err()
     {

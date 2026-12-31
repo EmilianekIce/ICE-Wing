@@ -106,9 +106,9 @@ python -c "from pathlib import Path; from web.build import stage_landing, stage_
 python web/serve.py --site dist/web
 ```
 
-Open [the local presentation](http://127.0.0.1:8765/). Each download button shows the version and size from GitHub’s `releases/latest` API. The page checks again every five minutes while visible and on return after at least a minute. The buttons use [permanent download URLs](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) so GitHub selects the release marked Latest when clicked. If the API is unavailable the buttons show “Latest”. A missing platform build links to the release page.
+Open [the local presentation](http://127.0.0.1:8765/). The **App news** section explains the pause in downloadable builds. Publish browser releases without attachments and leave GitHub Latest on v0.8.9 for existing app updaters.
 
-The changelog independently requests up to three stable releases in their original language. If GitHub is unavailable or rate-limited, the page uses `about/releases.json` for the notes and labels the last verified version “Last checked”. Refresh the fallback at release time with the public `tag_name`, `name`, `published_at` and `body` fields of the latest three stable releases. Mark only the entry verified against GitHub’s `releases/latest` endpoint with `"latest": true`. Check both file names against `web/landing/releases.js` and the HTML links.
+The changelog independently requests up to three stable releases in their original language. If GitHub is unavailable or rate-limited, the page uses `about/releases.json` and tells players it is showing saved notes. Refresh the fallback at release time with the public `tag_name`, `name`, `published_at` and `body` fields of the latest three stable releases. Mark only the entry verified against GitHub’s `releases/latest` endpoint with `"latest": true`. Bump the query parameter on `about/releases.js` in the landing page to refresh the snapshot too.
 
 The 20-second clip uses game demonstrations and a local test match. Playback starts with sound on request. The game effects follow visible maneuvers, shots and impacts. Keep static views of the controls quiet when editing the clip. The ship renders use models and textures from the game pack. See the [third-party credits](third-party-assets.md) and the [Inter license](../web/landing/assets/OFL.txt). Keep invitation codes, profiles and private player names out of replacement footage.
 
@@ -206,6 +206,8 @@ python web/bench.py --save path/to/synthetic.icesave --renderer webgpu
 ```
 
 For a network test, use separate browser profiles, or use one browser and an online desktop client. Choose **Play Private** on both sides. Host a game, copy the invitation, join, and paste [Rebels](scripts/yasb-rebels.txt) and [Empire](scripts/yasb-empire.txt) in the two import windows. Both squads should appear together. Check the [mission, reroll and obstacle steps](playtest.md#set-up-a-mission-with-obstacles). Reload the guest and join again with the same code. Verify that the guest catches up to the host.
+
+Run `python web/test_manual.py --site dist/web --cli target/debug/icewing-cli.exe` to test **Manual** in a private game. Two isolated Chromium profiles run WebGL 2 and WebGPU with software rendering. The host gives Biggs a Focus, passes control and the guest gives the same ship an Evade. The test replays both saves after each vote. It requires two approvals for the batch and two more to reverse it. It uses the iroh relay and does not enter public matchmaking.
 
 To test **Quick match**, run `python web/test_matchmaking.py --cli target/debug/icewing-cli.exe` with Playwright, Chromium and Pillow installed. This pairs isolated WebGL 2 and WebGPU profiles through iroh. Playwright simulates the discovery relays, including one refusal, so the test stays out of the public queue. It checks consent, mutual acceptance, matching replays and disconnection from discovery.
 

@@ -134,6 +134,7 @@ pub(super) fn compute(world: &mut World, ctx: &egui::Context, selected: Option<u
         *world.resource_mut::<Controls>() = Controls::default();
         return layout(size, Page::Table, false);
     };
+    let selected = selected.or_else(|| console::manual::attack_ship(game));
     let unread = game.unread_chat;
     let combat = world
         .resource::<console::ConsoleTakeovers>()
@@ -143,7 +144,15 @@ pub(super) fn compute(world: &mut World, ctx: &egui::Context, selected: Option<u
     let own =
         selected.is_some_and(|id| s.state().ship(id).is_some_and(|ship| ship.owner == s.me()));
     let has_ships = s.state().ships.values().any(|ship| ship.owner == s.me());
-    let targeting = world.resource::<console::ConsoleState>().pick.is_some();
+    let manual = crate::manual::active(game);
+    let targeting = if manual {
+        console::manual::targeting(game) || game.manual_place.is_some()
+    } else {
+        world.resource::<console::ConsoleState>().pick.is_some()
+    };
+    let draggable = game.state().is_some_and(|st| {
+        crate::mobile::drag_ships(st.phase, crate::manual::editing(game), targeting)
+    });
     let measuring = world.resource::<Measure>().captures_clicks();
     let held = world
         .resource::<ButtonInput<MouseButton>>()
@@ -162,7 +171,7 @@ pub(super) fn compute(world: &mut World, ctx: &egui::Context, selected: Option<u
             && selected != controls.selected
             && !combat
             && controls.page != Page::Cards
-            && (!deployment || !held))
+            && (!draggable || !held))
     {
         controls.page = Page::Pilot;
     }
@@ -253,7 +262,7 @@ pub(super) fn compute(world: &mut World, ctx: &egui::Context, selected: Option<u
         );
     }
     let page = controls.page;
-    let can_place = deployment && own && !targeting && !measuring && !controls.point;
+    let can_place = !manual && deployment && own && !targeting && !measuring && !controls.point;
     if !can_place || controls.place != selected || page != Page::Table {
         controls.place = None;
     }
@@ -421,19 +430,37 @@ fn shortcuts(
 fn tools(world: &mut World, ctx: &egui::Context, sheet: Rect) {
     let mut cmd = None;
     let tool = world.resource::<Measure>().tool;
-    let placing = matches!(
-        tool,
-        Tool::Obstacle(_) | Tool::Satellite { .. } | Tool::Buoy { .. } | Tool::Reinforcement { .. }
-    );
+    let placing = world.resource::<Measure>().templates.held()
+        || matches!(
+            tool,
+            Tool::Obstacle(_)
+                | Tool::Satellite { .. }
+                | Tool::Buoy { .. }
+                | Tool::Reinforcement { .. }
+        );
     let selected = world.resource::<super::Selected>().ship();
-    let setup_pose = world.resource::<Game>().session.as_ref().and_then(|s| {
+    let game = world.resource::<Game>();
+    let manual = crate::manual::active(game);
+    let setup_pose = game.session.as_ref().and_then(|s| {
         let id = selected?;
+        if manual {
+            let ship = game.state()?.ship(id)?;
+            return crate::manual::editing(game).then_some((id, ship.pose));
+        }
         let ship = s.state().ship(id)?;
+        let mut pose = ship.pose;
+        if let Some(angle) = world
+            .resource::<console::ConsoleState>()
+            .setup_heading(s.state(), id)
+        {
+            pose.heading = angle;
+        }
         (ship.owner == s.me() && s.state().phase == icewing_core::state::Phase::Setup)
-            .then_some((id, ship.pose))
+            .then_some((id, pose))
     });
     let mut rotate_ship = None;
-    let mut c = world.resource_mut::<Controls>();
+    let mut commands = Vec::new();
+    world.resource_scope(|world, mut c: Mut<Controls>| {
     w::panel_at(
         ctx,
         Id::new("touch_tools"),
@@ -474,6 +501,11 @@ fn tools(world: &mut World, ctx: &egui::Context, sheet: Rect) {
                 ui.separator();
                 w::caption(ui, "Table controls");
                 ui.horizontal_wrapped(|ui| {
+                    if crate::manual::start_button(ui, world.resource::<Game>(), &mut commands) {
+                        c.page = Page::Table;
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
                     for (label, action) in [
                         ("Cancel", UiCmd::Cancel),
                         ("Next ship", UiCmd::CycleOwn(1)),
@@ -509,17 +541,29 @@ fn tools(world: &mut World, ctx: &egui::Context, sheet: Rect) {
                 }
                 w::muted(
                     ui,
-                    "Pan and zoom with two fingers. After setup, swipe to pan. Point marks the table. \
+                    "Pan and zoom with two fingers. Drag ships during setup or Manual editing. Point marks the table. \
                     Shift turns off snap and selects the alternate attack line.",
                 );
             });
         },
     );
-    if let Some(action) = rotate_ship {
-        world
-            .resource_mut::<crate::game::GameInbox>()
-            .0
-            .push(crate::game::GameCmd::Propose(action));
+    });
+    world
+        .resource_mut::<crate::game::GameInbox>()
+        .0
+        .extend(commands);
+    if let Some(icewing_core::Action::SetPose { object, pose }) = rotate_ship.as_ref()
+        && manual
+    {
+        crate::manual::add(
+            &mut world.resource_mut::<Game>(),
+            icewing_core::manual::ManualOp::SetPose {
+                ship: *object,
+                pose: *pose,
+            },
+        );
+    } else if let Some(icewing_core::Action::SetPose { object, pose }) = rotate_ship {
+        console::with_ctx(world, |cx| console::setup::select(cx, object, pose.heading));
     }
     if let Some(cmd) = cmd {
         world.resource_mut::<Controls>().page = Page::Table;

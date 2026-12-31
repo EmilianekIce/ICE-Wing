@@ -66,17 +66,19 @@ fn payable(state: &GameState, offer: Offer) -> bool {
 }
 
 impl Review {
-    /// Karta przydzielona bezpośrednio nie jest obrażeniem. Nie ma rzutu
-    /// (prawdziwe identyfikatory zaczynają się od 1), zdjęcia osłony ani
-    /// zdarzenia DamageSuffered. Po odpowiedzi wznawiamy krok na stosie.
+    /// Karta przydzielona bezpośrednio nie jest obrażeniem. Rzut jest
+    /// potrzebny tylko wtedy, gdy zamiast zakrytej rozdajemy odkrytą.
     pub(crate) fn facedown(state: &GameState, ship: ObjectId) -> Option<Self> {
-        let mut r = Self::new(state, ship, 0, 0, 0, [0; 32])?;
-        r.ask(state, &[DamageChange::DiscardForStrain], vec![]);
+        let mut r = Self::collect(state, ship, 0, 0, 0, [0; 32])?;
+        if r.asks(DamageChange::DiscardForStrain) {
+            r.ask(state, &[DamageChange::DiscardForStrain], vec![]);
+        }
+        r.ask(state, &[DamageChange::DealFaceup], vec![]);
         r.player.map(|_| r)
     }
 
     pub(crate) fn direct(&self) -> bool {
-        self.roll == 0
+        self.hits == 0 && self.crits == 0
     }
 
     pub(crate) fn new(
@@ -87,9 +89,20 @@ impl Review {
         crits: u8,
         key: Secret32,
     ) -> Option<Self> {
-        if roll != 0 && hits + crits == 0 {
+        if hits == 0 && crits == 0 {
             return None;
         }
+        Self::collect(state, ship, roll, hits, crits, key)
+    }
+
+    fn collect(
+        state: &GameState,
+        ship: ObjectId,
+        roll: RollId,
+        hits: u8,
+        crits: u8,
+        key: Secret32,
+    ) -> Option<Self> {
         let victim = state.ship(ship)?;
         let hazard = state.abilities.runs.last().is_some_and(|f| {
             matches!(f.wait, Some((_,ability::Wait::Damage{roll:Some(r),..})) if r==roll)
@@ -110,7 +123,14 @@ impl Review {
                     let When::Window(Window::Damage(effect)) = a.when else {
                         continue;
                     };
-                    if (roll == 0 && effect != DamageChange::DiscardForStrain)
+                    if (roll == 0
+                        && match effect {
+                            DamageChange::DiscardForStrain => false,
+                            DamageChange::DealFaceup => {
+                                super::damage::draw_count(state, ship).is_none()
+                            }
+                            _ => true,
+                        })
                         || !ability::supported(a)
                         || (effect == DamageChange::PreventObstacleOrBomb && !hazard)
                     {
@@ -203,15 +223,15 @@ impl Review {
                 .and_then(|i| frame.steps.get(i));
             if frame.wait.is_some()
                 || !matches!(step, Some(crate::ability::Step::DealFacedown(_)))
-                || self.hits != 0
-                || self.crits != 0
-                || self.key != [0; 32]
-                || !self.answers.is_empty()
-                || self.cursor != 1
-                || self
-                    .offers
-                    .iter()
-                    .any(|o| o.src.ship != self.ship || o.effect != DamageChange::DiscardForStrain)
+                || (self.roll == 0
+                    && (self.key != [0; 32]
+                        || !self.answers.is_empty()
+                        || !(1..=2).contains(&self.cursor)
+                        || self.offers.iter().any(|o| match o.effect {
+                            DamageChange::DiscardForStrain => o.src.ship != self.ship,
+                            DamageChange::DealFaceup => o.src.ship == self.ship,
+                            _ => true,
+                        })))
             {
                 return false;
             }
@@ -328,7 +348,7 @@ pub(crate) fn pending(st: &mut GameState) -> bool {
     let Some(r) = &st.abilities.damage_review else {
         return false;
     };
-    if r.direct() {
+    if r.roll == 0 {
         return r.player.is_some();
     }
     let mut trial = st.clone();
@@ -336,14 +356,24 @@ pub(crate) fn pending(st: &mut GameState) -> bool {
         events: vec![],
         ops: vec![],
     };
-    super::damage::suffer(
-        &mut trial,
-        r.ship,
-        u16::from(r.hits),
-        u16::from(r.crits),
-        &mut RollStream::new(r.key),
-        &mut fx,
-    );
+    if r.direct() {
+        super::damage::direct_faceup(
+            &mut trial,
+            r.ship,
+            r.roll,
+            &mut RollStream::new(r.key),
+            &mut fx,
+        );
+    } else {
+        super::damage::suffer(
+            &mut trial,
+            r.ship,
+            u16::from(r.hits),
+            u16::from(r.crits),
+            &mut RollStream::new(r.key),
+            &mut fx,
+        );
+    }
     if trial
         .abilities
         .damage_review
@@ -354,6 +384,21 @@ pub(crate) fn pending(st: &mut GameState) -> bool {
         true
     } else {
         false
+    }
+}
+
+/// Ziarno obu graczy jest już ustalone. Pozostałe zastąpienia odkrytej
+/// karty korzystają z tej samej kolejki co przy zwykłych obrażeniach.
+pub(crate) fn faceup(
+    st: &mut GameState,
+    ship: ObjectId,
+    roll: RollId,
+    key: Secret32,
+    fx: &mut Effects,
+) {
+    st.abilities.damage_review = Review::collect(st, ship, roll, 0, 0, key);
+    if !pending(st) {
+        super::damage::direct_faceup(st, ship, roll, &mut RollStream::new(key), fx);
     }
 }
 
@@ -431,9 +476,42 @@ pub(crate) fn answer(
         } => Answer::Done,
         _ => return Err(err),
     };
-    if r.direct() {
-        if choice == Answer::Done {
-            super::damage::deal_facedown(st, r.ship, fx);
+    if r.roll == 0 {
+        match choice {
+            Answer::Card(DamageChange::DealFaceup) => {
+                let i = st.abilities.runs.len().checked_sub(1).ok_or(err)?;
+                let ship = r.ship;
+                let owner = st.ship(ship).ok_or(err)?.owner;
+                let n = super::damage::draw_count(st, ship).ok_or(err)?;
+                ability::run::set_wait(
+                    st,
+                    fx,
+                    i,
+                    owner,
+                    ability::Wait::DealFaceup {
+                        ship,
+                        n,
+                        roll: None,
+                    },
+                );
+                return Ok(());
+            }
+            Answer::Done => {
+                if r.choices
+                    .iter()
+                    .any(|o| o.effect == DamageChange::DiscardForStrain)
+                {
+                    r.player = None;
+                    r.ask(st, &[DamageChange::DealFaceup], vec![]);
+                    if r.player.is_some() {
+                        st.abilities.damage_review = Some(r);
+                        return Ok(());
+                    }
+                }
+                super::damage::deal_facedown(st, r.ship, fx);
+            }
+            Answer::Card(DamageChange::DiscardForStrain) => {}
+            _ => return Err(err),
         }
         ability::run::drive(st, fx);
         return Ok(());
@@ -443,6 +521,11 @@ pub(crate) fn answer(
     r.reset();
     st.abilities.damage_review = Some(r);
     if pending(st) {
+        return Ok(());
+    }
+    if hits == 0 && crits == 0 {
+        super::damage::direct_faceup(st, ship, roll, &mut RollStream::new(key), fx);
+        ability::run::drive(st, fx);
         return Ok(());
     }
     let spec = RollSpec::Damage { ship, hits, crits };

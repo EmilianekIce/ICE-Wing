@@ -394,6 +394,7 @@ fn tallon_controls(ui: &mut Ui, choice: &mut TallonChoice) -> (bool, bool) {
 
 /// Sekcja `Fly` (lewa kolumna): siatka tarczy, obok stan i przycisk główny.
 pub fn fly_section(world: &mut World, ui: &mut Ui, sc: &SectionCx) {
+    super::more::template_button(world, ui, sc.ship);
     console::with_ctx(world, |cx| fly_ui(ui, cx, sc));
 }
 

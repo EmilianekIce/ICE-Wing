@@ -319,11 +319,14 @@ impl Secrets {
         if self.dials.is_empty() {
             return;
         }
-        let restorable: BTreeSet<_> = state
-            .players
-            .iter()
-            .flat_map(|p| &p.undo)
-            .flat_map(|e| &e.ops)
+        let ops = || {
+            state
+                .players
+                .iter()
+                .flat_map(|p| &p.undo)
+                .flat_map(|e| &e.ops)
+        };
+        let mut restorable: BTreeSet<_> = ops()
             .filter_map(|op| match op {
                 UndoOp::Dial {
                     ship,
@@ -342,6 +345,11 @@ impl Secrets {
                 _ => None,
             })
             .collect();
+        for op in ops() {
+            if let UndoOp::ManualBatch { before, .. } = op {
+                restorable.extend(before.saved_dials());
+            }
+        }
         self.dials.retain(|c, s| {
             state.dials.get(&s.ship).is_some_and(|d| d.commit == *c)
                 || restorable.contains(&(s.ship, *c))

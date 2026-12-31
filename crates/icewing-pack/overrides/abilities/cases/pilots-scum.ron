@@ -3083,7 +3083,7 @@
     ],
     "pilots.padric": [
         (
-            name: "An enemy near a locked friendly device receives strain as well as ion",
+            name: "Padric cannot lock an ion bomb, so the enemy receives ion without strain",
             ships: [
                 (owner: Host, at: (0, 0), pilot: Some("pilots.padric"), upgrades: [(key: "upgrades.ionbombs", slot: "Device", charges: 2)]),
                 (owner: Guest, at: (0, -140)),
@@ -3091,13 +3091,13 @@
             phase: Some(System),
             steps: [
                 Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 0)),
-                Do(Host, PerformAction(ship: 1, action: Lock(target: 3), difficulty: White)),
+                Fail(Host, PerformAction(ship: 1, action: Lock(target: 3), difficulty: White)),
                 Do(Host, NextPhase),
                 Do(Host, Pass(ship: 1)),
                 Do(Guest, Pass(ship: 2)),
                 Do(Host, NextPhase),
             ],
-            expect: [Tokens(1, Strain, 0), Tokens(2, Strain, 1), Tokens(2, Ion, 3), Tokens(1, Lock(target: 3), 0), Devices([]), Waiting(None)],
+            expect: [Tokens(1, Strain, 0), Tokens(2, Strain, 0), Tokens(2, Ion, 3), Tokens(1, Lock(target: 3), 0), Devices([]), Waiting(None)],
         ),
     ],
     "pilots.dashrendar-swz103-sl-scumandvillainy": [

@@ -64,7 +64,7 @@ impl Caches {
             .collect::<BTreeSet<_>>();
         let mut pending = BTreeSet::new();
         self.seq <= st.seq
-            && matches!(self.positions.len(), 0 | 5)
+            && matches!(self.positions.len(), 0 | 1 | 3 | 5)
             && self
                 .positions
                 .iter()
@@ -84,6 +84,27 @@ impl Caches {
 }
 
 impl Mission {
+    /// Położenia uzgodnione już po rozstawieniu zachowują geometrię
+    /// rozstawienia z chwili postawienia przeszkód.
+    pub(crate) fn manual_position(&mut self, index: usize, pose: Pose, seq: u64) -> bool {
+        if !self.ready()
+            || !self.on_table(index)
+            || !objective_shape(pose).on_mat()
+            || pose.heading != self.heading(index)
+        {
+            return false;
+        }
+        if self.caches.positions.is_empty() {
+            self.caches.positions.clone_from(&self.markers.positions);
+        }
+        self.caches.positions[index] = Point {
+            x: pose.x,
+            y: pose.y,
+        };
+        self.caches.seq = seq;
+        true
+    }
+
     pub fn knows(&self, ship: ObjectId) -> bool {
         self.caches.knowledge.contains(&ship)
     }
@@ -120,7 +141,12 @@ impl Mission {
         if *c == Caches::default() {
             return true;
         }
-        if !c.bounded(st) || st.phase == Phase::Setup || !self.ready() {
+        if !c.bounded(st)
+            || st.phase == Phase::Setup
+            || !self.ready()
+            || (!c.positions.is_empty()
+                && (c.positions.len() != self.markers.positions.len() || c.seq == 0))
+        {
             return false;
         }
         match self.scenario {
@@ -135,7 +161,6 @@ impl Mission {
                                 .iter()
                                 .any(|&id| st.ship(id).is_some_and(|s| s.owner == p))
                     })
-                    && c.positions.is_empty()
                     && c.drops.is_empty()
                     && c.carriers == [None; 5]
             }
@@ -147,7 +172,15 @@ impl Mission {
                     && c.forget.is_none()
                     && c.spent == [false; 3]
             }
-            _ => false,
+            Scenario::ChanceEngagement | Scenario::Assault | Scenario::Scramble => {
+                !c.positions.is_empty()
+                    && c.drops.is_empty()
+                    && c.carriers == [None; 5]
+                    && c.spent == [false; 3]
+                    && c.knowledge.is_empty()
+                    && c.forget.is_none()
+            }
+            Scenario::Manual => false,
         }
     }
 

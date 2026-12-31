@@ -91,12 +91,15 @@ impl Plugin for UiPlugin {
             .add_systems(
                 Update,
                 (
-                    selection::arm_auto_next.before(GameSet),
+                    selection::arm_auto_next
+                        .before(GameSet)
+                        .run_if(|g: Res<Game>| !crate::manual::active(&g)),
                     (
                         hotkeys::read_keys.run_if(|game: Res<Game>| !game.joining()),
                         hotkeys::apply_cmds,
-                        selection::auto_next_dial,
-                        selection::follow_coordinate,
+                        selection::auto_next_dial.run_if(|g: Res<Game>| !crate::manual::active(&g)),
+                        selection::follow_coordinate
+                            .run_if(|g: Res<Game>| !crate::manual::active(&g)),
                     )
                         .chain()
                         .after(GameSet),

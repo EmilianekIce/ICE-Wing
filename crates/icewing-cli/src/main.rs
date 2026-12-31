@@ -407,8 +407,17 @@ impl Runner {
                             .map_err(|e| format!("{}: {e}", p.display()))?;
                     }
                 }
-                // CLI przyjmuje migawkę hosta bez pytania.
-                SessionEvent::SnapshotOffered { .. } => self.session.accept_snapshot(),
+                // Brak przeglądu w CLI nie może zastępować zgody gracza.
+                SessionEvent::SnapshotOffered { .. } => {
+                    if let Some(first) = self.session.manual_history_offer().first() {
+                        let seq = first.seq;
+                        self.session.decline_snapshot();
+                        return Err(format!(
+                            "Historia od wpisu #{seq} zawiera niepotwierdzone zmiany ręczne. Sprawdź listę w aplikacji ICE-Wing. Zachowano lokalną partię."
+                        ));
+                    }
+                    self.session.accept_snapshot();
+                }
                 // Wersja hosta: magazyn, potem YASB po SHA (wątek tła), inaczej koniec.
                 SessionEvent::DataNeeded {
                     data_hash,

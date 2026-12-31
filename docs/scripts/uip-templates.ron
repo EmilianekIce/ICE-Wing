@@ -1,0 +1,24 @@
+// Setup pieces return to the sides at System. Only the completed decloak
+// has a template on the mat at the end. Local tools leave both hashes equal.
+(host: true, bot: true, steps: [
+    Camera(focus: (55.0, -136.0), heading: 0.0, pitch: 75.0, distance: 370.0),
+    Squad("uip-phantom.json"), Guest(Squad("uip-nym-gunner.json")), WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: -120000, heading: 22500))),
+    Guest(Act(SetPose(object: 2, pose: (x: 120000, y: 120000, heading: 135000)))),
+    WaitSeq(4),
+    SetupTemplate(kind: "b2", at: (-40.0, -200.0), degrees: 90),
+    SetupTemplate(kind: "s3", at: (0.0, -180.0), degrees: 45),
+    SetupTemplate(kind: "t1", at: (70.0, -190.0), degrees: 0),
+    SetupTemplate(kind: "range", at: (135.0, -230.0), degrees: 0),
+    Sleep(800),
+    Act(SetPhase(phase: System, round: 1)),
+    Act(AddToken(ship: 1, token: Cloak)), WaitSeq(6), LiveRules(true),
+    OpenMenu(1), Sleep(200), ExpandMenu(all_moves: true, other: false),
+    Move(ship: 1, code: "cr2"), WaitSeq(7),
+    ExpectToken(ship: 1, token: Cloak, count: 0),
+    // Let the client collect the movement event and render each toggle.
+    Sleep(200), ShowTemplate(Some(1)), Sleep(300),
+    ShowTemplate(None), Sleep(200), ShowTemplate(Some(1)),
+    UiOpen("console.expand"), ConsoleTab("More"), Sleep(3200),
+    PrintHash, Guest(PrintHash),
+])

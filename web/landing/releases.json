@@ -1,5 +1,11 @@
 [
   {
+    "tag_name": "v0.8.11",
+    "name": "ICE-Wing v0.8.11",
+    "published_at": "2026-12-31",
+    "body": "## Browser update · Shared manual control and maneuver templates\n\n[Open ICE-Wing](https://icewing.net/play/). Both players should refresh the game before connecting. This release uses protocol 36. It keeps save format 27. Games with manual changes need the new version.\n\n### Correct a position together\n- In a two-player game, open **Manual** after both squads are visible. Select a ship from either squad and use the usual controls. For example, add a Focus in **Tokens**, adjust shields or charges, or choose a maneuver in **Fly**.\n- A maneuver goes on the list without revealing its destination. Both players can see a ship being dragged. Choose **Pass control** to let your opponent edit the same list.\n- **Next phase** keeps the list open. Apply costs, card effects and phase changes yourselves.\n- **Accept** shows the full list to both players. The game applies it and resumes normal play only after both choose **Accept all**. Use **Reverse** together before the next game action to undo the batch.\n\n### Set up and check a move\n- During **Setup**, drag a maneuver template or range ruler onto the mat. The pieces return to the sides when play starts. Use **Fly → Facing** for exact turns of 22.5°, 45° or 90° in either direction.\n- Align a sideways decloak like a barrel roll. After moving, use **Show template** to see the template used for the move, including a decloak.\n\n### Cards and clock\n- **Loose Stabilizer** now deals one damage after a non-straight maneuver and then repairs. **Kylo Ren** in the TIE Whisper can spend Force to turn a qualifying damage card faceup.\n- **Rotate** switches directly between front and rear on ships limited to those arcs.\n- Three short tones signal the end of the timer. Use **Settings → Audio** to adjust the interface volume."
+  },
+  {
     "tag_name": "v0.8.10",
     "name": "ICE-Wing v0.8.10",
     "published_at": "2026-12-31",
@@ -11,11 +17,5 @@
     "published_at": "2026-12-31",
     "body": "## Windows, Linux and Android release notice\n\nWe've moved to the browser. It's our best-optimized version, and releasing every fix separately for Windows, Linux and Android takes too much time right now. We may resume separate releases later. We also plan an offline app built on the web version.\n\nThis last update keeps bot games and local saves. Public and private matches now require the [web version](https://icewing.net/play/). Tap either greyed-out mode for the link. Existing online saves stay in your app history and cannot be resumed there. Your browser uses separate storage.",
     "latest": true
-  },
-  {
-    "tag_name": "v0.8.8",
-    "name": "ICE-Wing v0.8.8",
-    "published_at": "2026-12-30T15:36:23Z",
-    "body": "## Three saved table layouts and card preview controls\n\n[Android 11+ APK](https://github.com/EmilianekIce/ICE-Wing/releases/download/v0.8.8/ICE-Wing-0.8.8-android.apk) · [Play in your browser](https://icewing.net/play/) · [Windows x64](https://github.com/EmilianekIce/ICE-Wing/releases/download/v0.8.8/ICE-Wing-windows-x86_64.exe) · [Linux x86-64](https://github.com/EmilianekIce/ICE-Wing/releases/download/v0.8.8/ICE-Wing-linux-x86_64)\n\n**Use 0.8.8 on both sides.** This release keeps protocol 35, save format 27 and the card data from 0.8.7.\n\n- Switch between three desktop layouts with **Shift+1**, **Shift+2** and **Shift+3**. Start with cards on the right, cards on the left or a compact table. Customize them in **Settings → Layout**. Each layout saves on this device.\n- The queue now starts at the top. Enable **Last rolls** to bring back the side dice. Combat dice stay visible during attacks.\n- Turn off **Enlarge cards on hover** under **Settings → Play** to keep the board clear while reading your cards. Ship previews have their own switch.\n- Find the running game version in the Settings header. Touch devices keep their existing navigation.\n"
   }
 ]

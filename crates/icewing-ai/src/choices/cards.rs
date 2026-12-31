@@ -309,7 +309,9 @@ pub(super) fn respond(
         Wait::Expose {
             ship, roll: None, ..
         } => Some(Decision::Roll(RollSpec::ExposeDamage { ship })),
-        Wait::Inspect { n, roll: None, .. } => Some(Decision::Roll(RollSpec::Index { n })),
+        Wait::Inspect { n, roll: None, .. } | Wait::DealFaceup { n, roll: None, .. } => {
+            Some(Decision::Roll(RollSpec::Index { n }))
+        }
         Wait::ShowDial { ship } => Some(Decision::RevealDial(ship)),
         Wait::GuessDial { ship } => guess(st, ship),
         Wait::Repair {
@@ -460,6 +462,7 @@ pub(super) fn respond(
         | Wait::Damage { .. }
         | Wait::Reroll { .. }
         | Wait::Inspect { .. }
+        | Wait::DealFaceup { .. }
         | Wait::Roll { .. }
         | Wait::Expose { .. }
         | Wait::Repair { .. }

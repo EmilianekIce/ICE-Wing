@@ -52,6 +52,7 @@ pub mod devices;
 pub mod obstacles;
 mod placement;
 mod preview;
+mod templates;
 pub(crate) use preview::display_overlay;
 
 /// Wysokość rysunku nad matą (mm), pod znacznikami wskazań.
@@ -111,6 +112,7 @@ pub enum Tool {
 /// Stan miarek (lokalny).
 #[derive(Resource, Debug, Default)]
 pub struct Measure {
+    pub(crate) templates: templates::Layout,
     /// Nakładka łuku statku; `ArcKind::Full` = pasma zasięgu dookoła.
     pub arc: Option<(ObjectId, ArcKind)>,
     pub tool: Tool,
@@ -163,7 +165,7 @@ impl Measure {
 
     /// Narzędzie bierze kliknięcia stołu (stół ich wtedy nie używa do wyboru statków).
     pub fn captures_clicks(&self) -> bool {
-        self.tool != Tool::None
+        self.tool != Tool::None || self.templates.held()
     }
 
     /// Kliknięcie w stół w punkcie `p` (µm) przy aktywnym narzędziu.
@@ -201,7 +203,7 @@ impl Measure {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.arc.is_none() && self.ruler.is_none() && self.edge.is_none()
+        self.arc.is_none() && self.ruler.is_none() && self.edge.is_none() && self.templates.empty()
     }
 }
 
@@ -696,6 +698,9 @@ pub fn pick_window(st: &GameState, me: PlayerId, pick: Pick) -> bool {
 }
 
 pub fn session_overlay(session: &icewing_net::Session, cs: &ConsoleState) -> Option<AutoOverlay> {
+    if session.manual().is_some() {
+        return None;
+    }
     let st = session.state();
     if session.is_live_game()
         && !cs.ability.active
@@ -1005,14 +1010,16 @@ pub fn measure_section(
 /// z `Measure`). Klik w inny kierunek proponuje `RotateTurret`; odmowa zasad = toast.
 fn turret_section(world: &mut World, ui: &mut egui::Ui, sc: &SectionCx) {
     console::with_ctx(world, |cx| {
-        let Some(facing) = cx.s.state().ship(sc.ship).map(|s| s.turret) else {
+        let Some(ship) = cx.s.state().ship(sc.ship) else {
             return;
         };
+        let facing = ship.turret;
+        let directions = TurretFacing::for_ship(ship);
         let th = theme::of(ui);
         ui.label(w::caption_text(ui, t::TURRET));
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(th.sp.xs, th.sp.xs);
-            for f in TurretFacing::ALL {
+            for &f in directions {
                 let b = w::button(Kind::Secondary, t::turret_name(f))
                     .small()
                     .selected(facing == f);
@@ -1046,6 +1053,9 @@ fn turret_visible(world: &World, sc: &SectionCx) -> bool {
 pub fn tools_row(ui: &mut egui::Ui, state: &GameState, m: &mut Measure, out: &mut Vec<GameCmd>) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
+        if free_measure(state) && m.templates.game_active() && m.tool == Tool::None {
+            m.templates.menu(ui);
+        }
         let ruler = matches!(m.tool, Tool::Ruler { .. });
         if ui
             .selectable_label(ruler, t::RULER)
@@ -1161,6 +1171,7 @@ pub(crate) fn observer_pieces(app: &mut App) {
 
 impl Plugin for MeasurePlugin {
     fn build(&self, app: &mut App) {
+        templates::install(app);
         app.init_resource::<Measure>()
             .init_resource::<AutoOverlayView>()
             .insert_gizmo_config(
@@ -1210,7 +1221,10 @@ impl Plugin for MeasurePlugin {
                 id: "measure",
                 tab: Tab::Measure,
                 order: 10,
-                visible: |world, _| world.resource::<Game>().state().is_some_and(free_measure),
+                visible: |world, _| {
+                    let game = world.resource::<Game>();
+                    crate::manual::active(game) || game.state().is_some_and(free_measure)
+                },
                 ui: console_section,
             })
             // Obrót wieżyczki w zakładce `Attack` (P-D8), prawa kolumna obok ataku.
@@ -1347,6 +1361,7 @@ fn sync_auto_overlay(
     let overlay = game
         .session
         .as_ref()
+        .filter(|s| s.manual().is_none())
         .and_then(|s| display_overlay(s, &console, &measure, &pointers));
     let key = state.zip(overlay).and_then(|(st, o)| {
         let (pose, size, turret) = if let Some(s) = st.ship(o.ship()) {
@@ -1548,18 +1563,18 @@ fn marker_click(
     Ok(action)
 }
 
-fn rotate_placement(tool: &mut Tool, keys: &ButtonInput<KeyCode>) {
+fn rotation_delta(keys: &ButtonInput<KeyCode>) -> i32 {
     let turns =
         i32::from(keys.just_pressed(KeyCode::KeyE)) - i32::from(keys.just_pressed(KeyCode::KeyQ));
-    if turns == 0 {
-        return;
-    }
-    let degrees = if keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
+    if keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
         turns
     } else {
         turns * 15
-    };
-    turn_tool(tool, degrees);
+    }
+}
+
+fn rotate_placement(tool: &mut Tool, keys: &ButtonInput<KeyCode>) {
+    turn_tool(tool, rotation_delta(keys));
 }
 
 fn turn_tool(tool: &mut Tool, degrees: i32) {
@@ -1589,18 +1604,28 @@ fn measure_clicks(
     mut game: ResMut<Game>,
     mut inbox: ResMut<GameInbox>,
     console: Res<ConsoleState>,
+    kit: Res<templates::Kit>,
 ) {
-    if !game.state().is_some_and(free_measure) {
+    let manual = crate::manual::active(&game);
+    if manual && !matches!(m.tool, Tool::None | Tool::Ruler { .. } | Tool::EdgeRuler) {
+        m.tool = Tool::None;
+    }
+    if !manual && !game.state().is_some_and(free_measure) {
         m.clear_rulers();
     }
     if m.consumed {
         m.consumed = false;
     }
+    let templates_enabled = templates::prepare(&mut m, &game);
     let mut pointing = false;
+    let mut cancel_drag = false;
     if let Some(mut c) = touch {
         pointing = c.point;
+        cancel_drag = c.cancel_drag;
         if c.turn != 0 {
-            turn_tool(&mut m.tool, std::mem::take(&mut c.turn));
+            let degrees = std::mem::take(&mut c.turn);
+            turn_tool(&mut m.tool, degrees);
+            m.templates.rotate(degrees);
         }
         if c.cancel_drag && matches!(m.tool,Tool::Obstacle(grab) if grab.dragging()) {
             m.tool = Tool::None;
@@ -1612,7 +1637,23 @@ fn measure_clicks(
         && !egui_input.wants_pointer_input()
         && !keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
     let cursor = || cursor_core(&window, camera.0, camera.1).map(um);
-    if !m.captures_clicks()
+    if templates_enabled
+        && (m.templates.held() || (press && !console.picking()))
+        && templates::input(
+            &mut m.templates,
+            &kit,
+            cursor_core(&window, camera.0, camera.1).filter(|_| !egui_input.wants_pointer_input()),
+            press,
+            mouse.pressed(MouseButton::Left),
+            (!egui_input.wants_keyboard_input()).then_some(&keys),
+            cancel_drag || !window.focused,
+        )
+    {
+        m.consumed = true;
+        return;
+    }
+    if !manual
+        && !m.captures_clicks()
         && press
         && !console.picking()
         && let Some(s) = &game.session
@@ -1866,11 +1907,17 @@ fn draw_measure(
     camera: Single<(&Camera, &GlobalTransform), With<crate::camera::OrbitCamera>>,
     mut g: Gizmos<MeasureGizmos>,
 ) {
-    let Some(state) = game.state() else {
+    // Measure against committed poses only, never against draft placements.
+    let Some(state) = game
+        .session
+        .as_ref()
+        .map(|s| s.state())
+        .or_else(|| game.state())
+    else {
         return;
     };
     // Automat ma pierwszeństwo: ręczne miarki nie rysują się razem z nim.
-    if !free_measure(state) || view.shape.is_some() {
+    if (!crate::manual::active(&game) && !free_measure(state)) || view.shape.is_some() {
         return;
     }
     if let Some(o) = m.overlay(state) {
@@ -1970,8 +2017,9 @@ pub(crate) fn measure_labels(
         ));
     }
     let (camera, cam_t) = *camera;
-    if free_measure(state) && view.shape.is_none() {
-        if let Some(o) = m.overlay(state) {
+    if (crate::manual::active(&game) || free_measure(state)) && view.shape.is_none() {
+        let committed = game.session.as_ref().map_or(state, |s| s.state());
+        if let Some(o) = m.overlay(committed) {
             for l in &o.lines {
                 labels.push(((l.a + l.b) / 2.0, l.label.clone(), kind_color(l.kind)));
             }

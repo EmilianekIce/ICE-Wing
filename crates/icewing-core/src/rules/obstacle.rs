@@ -33,6 +33,11 @@ pub enum Placement {
     Guest,
     HostFlipped,
     GuestFlipped,
+    /// Położenie uzgodnione już po zakończeniu rozstawienia.
+    ManualHost,
+    ManualGuest,
+    ManualHostFlipped,
+    ManualGuestFlipped,
 }
 
 impl Placement {
@@ -47,13 +52,33 @@ impl Placement {
 
     fn player(self) -> PlayerId {
         match self {
-            Self::Host | Self::HostFlipped => PlayerId::Host,
-            Self::Guest | Self::GuestFlipped => PlayerId::Guest,
+            Self::Host | Self::HostFlipped | Self::ManualHost | Self::ManualHostFlipped => {
+                PlayerId::Host
+            }
+            Self::Guest | Self::GuestFlipped | Self::ManualGuest | Self::ManualGuestFlipped => {
+                PlayerId::Guest
+            }
         }
     }
 
+    fn manual(self) -> bool {
+        matches!(
+            self,
+            Self::ManualHost
+                | Self::ManualHostFlipped
+                | Self::ManualGuest
+                | Self::ManualGuestFlipped
+        )
+    }
+
     pub(super) fn flipped(self) -> bool {
-        matches!(self, Self::HostFlipped | Self::GuestFlipped)
+        matches!(
+            self,
+            Self::HostFlipped
+                | Self::GuestFlipped
+                | Self::ManualHostFlipped
+                | Self::ManualGuestFlipped
+        )
     }
 }
 
@@ -74,6 +99,25 @@ pub struct Token {
 }
 
 impl Token {
+    pub(crate) fn manual_position(&mut self, phase: Phase, pose: Pose) -> bool {
+        let Some(player) = self.placer() else {
+            return false;
+        };
+        if self.pose.is_none() || !pose_ok(pose) {
+            return false;
+        }
+        if phase != Phase::Setup {
+            self.placed_by = Some(match (player, self.flipped()) {
+                (PlayerId::Host, false) => Placement::ManualHost,
+                (PlayerId::Host, true) => Placement::ManualHostFlipped,
+                (PlayerId::Guest, false) => Placement::ManualGuest,
+                (PlayerId::Guest, true) => Placement::ManualGuestFlipped,
+            });
+        }
+        self.pose = Some(pose);
+        self.shape().is_some_and(|shape| shape.on_mat())
+    }
+
     pub fn placer(&self) -> Option<PlayerId> {
         self.placed_by.map(Placement::player)
     }
@@ -252,6 +296,11 @@ impl Obstacles {
             if self.order[..i].contains(&id)
                 || t.placer() != actor
                 || match t.pose {
+                    Some(pose) if t.placed_by.is_some_and(Placement::manual) => {
+                        state.phase == Phase::Setup
+                            || !pose_ok(pose)
+                            || t.shape().is_none_or(|shape| !shape.on_mat())
+                    }
                     Some(pose) => site(state, t, pose, t.flipped(), false).is_err(),
                     None => state.phase == Phase::Setup,
                 }
@@ -305,7 +354,7 @@ fn site(
         .obstacles
         .tokens
         .iter()
-        .filter(|o| o.id != token.id)
+        .filter(|o| o.id != token.id && !o.placed_by.is_some_and(Placement::manual))
         .filter_map(Token::shape)
         .any(|s| shape.distance_um(&s) <= RANGE_BAND_UM)
     {

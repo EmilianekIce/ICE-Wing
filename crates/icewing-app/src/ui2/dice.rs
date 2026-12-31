@@ -17,7 +17,11 @@ impl Plugin for DicePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             EguiPrimaryContextPass,
-            (ability_window, side_trays).in_set(UiPanels),
+            (
+                ability_window.run_if(|g: Res<crate::game::Game>| !crate::manual::active(&g)),
+                side_trays,
+            )
+                .in_set(UiPanels),
         );
     }
 }
@@ -81,6 +85,9 @@ fn pool(
 /// obowiązku nie musi być właścicielem karty, która go wywołała.
 pub fn required_roll(st: &GameState) -> Option<(PlayerId, String, RollSpec)> {
     use icewing_core::state::{PendingKind, RollReason};
+    if st.abilities.damage_review.is_some() {
+        return None;
+    }
     if st.abilities.runs.is_empty()
         && let Some(p) = st.pending.iter().find(|p| {
             matches!(
@@ -125,6 +132,11 @@ fn ability_window(
     let Some(s) = game.session.as_ref() else {
         return Ok(());
     };
+    // Po ujawnieniu rzutu w tym samym miejscu pojawia się decyzja
+    // o rozdaniu karty. Nie zasłaniaj jej wcześniejszym wynikiem.
+    if s.state().abilities.damage_review.is_some() {
+        return Ok(());
+    }
     let required = required_roll(s.state());
     if required.is_none() && ability.current().is_none() {
         return Ok(());

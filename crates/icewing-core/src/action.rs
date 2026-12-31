@@ -429,6 +429,14 @@ pub enum Action {
         ship: ObjectId,
         offset: crate::geometry::RollOffset,
     },
+    /// Cała lista zatwierdzona przez obie strony. Intencje pojedynczych graczy
+    /// nie mogą jej wysłać bezpośrednio do sekwencera.
+    ManualBatch {
+        rows: Vec<crate::manual::ManualRow>,
+    },
+    ManualRevert {
+        of_seq: u64,
+    },
 }
 
 impl Action {
@@ -536,6 +544,8 @@ pub enum Event {
         from: Pose,
         to: Pose,
         kind: MoveKind,
+        /// Rzeczywisty ruch po uwzględnieniu zamian, również z akcji i kart.
+        movement: crate::geometry::Move,
         /// Statki, na które statek najechał.
         bumped: Vec<ObjectId>,
         /// Statki, przez które przebiegł szablon.
@@ -896,6 +906,10 @@ pub enum Event {
     FacedownDealt {
         ship: ObjectId,
     },
+    FaceupDealt {
+        ship: ObjectId,
+        kind: DamageKind,
+    },
     ObstaclePlaced {
         player: PlayerId,
         id: ObjectId,
@@ -973,6 +987,13 @@ pub enum Event {
         roll: RollId,
         scenario: crate::rules::mission::Scenario,
         draw: u32,
+    },
+    ManualApplied {
+        rows: Vec<crate::manual::ManualRow>,
+        /// Ostatnie wykonane szablony. Zdarzenie powstaje dopiero przy zapisie.
+        templates: crate::manual::PlayedTemplates,
+        /// Cofnięcie wspólnego wpisu, wiersze pochodzą z oryginalnej listy.
+        reversed: Option<u64>,
     },
 }
 
@@ -1061,6 +1082,11 @@ pub enum ActionError {
     AbilityDenied { reason: AbilityDeny },
     /// Po pomiarze koordynacji jest przynajmniej jeden legalny cel.
     CoordinateTargetRequired,
+    /// Numer wiersza liczony od jednego. Zero oznacza problem całej operacji.
+    Manual {
+        row: u16,
+        problem: crate::manual::ManualProblem,
+    },
 }
 
 impl From<RuleError> for ActionError {
@@ -1164,6 +1190,8 @@ impl fmt::Display for ActionError {
             }
             ActionError::AbilityDenied { reason } => write!(f, "zdolność karty: {reason:?}"),
             ActionError::CoordinateTargetRequired => write!(f, "wybierz cel koordynacji w zasięgu"),
+            ActionError::Manual { row: 0, problem } => write!(f, "{problem}"),
+            ActionError::Manual { row, problem } => write!(f, "Row {row} · {problem}"),
         }
     }
 }

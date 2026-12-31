@@ -78,6 +78,16 @@ pub struct Controls {
     pub cancel_drag: bool,
 }
 
+/// A swipe must reach the table for deployment and live Manual drags.
+/// A player choosing a target or a location still needs to pan to it.
+pub(crate) fn drag_ships(
+    phase: icewing_core::state::Phase,
+    editing: bool,
+    targeting: bool,
+) -> bool {
+    phase == icewing_core::state::Phase::Setup || (editing && !targeting)
+}
+
 #[cfg(target_arch = "wasm32")]
 #[derive(Default)]
 pub struct Fingers {
@@ -132,11 +142,10 @@ pub fn touch_input(
     }
     let zoom = ctx.zoom_factor();
     controls.zoom_factor = zoom;
-    // Outside setup no ship is draggable. A swipe can move the camera
-    // without first selecting the ship under the finger.
+    // Keep two-finger camera gestures available while moving a ship.
     let can_pan = game
         .state()
-        .is_some_and(|s| s.phase != icewing_core::state::Phase::Setup)
+        .is_some_and(|s| !drag_ships(s.phase, crate::manual::editing(&game), controls.targeting))
         && !controls.point
         && measure.as_ref().is_none_or(|m| !m.captures_clicks());
     let tool = measure.is_some_and(|m| {
@@ -235,5 +244,27 @@ pub fn touch_input(
         && let Some(&(_, pos)) = f.active.first()
     {
         window.set_cursor_position(Some(pos));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use icewing_core::state::Phase;
+
+    #[test]
+    fn one_finger_swipe_moves_ships_only_in_setup_or_during_manual_editing() {
+        assert!(drag_ships(Phase::Setup, false, false));
+        for phase in [
+            Phase::Planning,
+            Phase::System,
+            Phase::Activation,
+            Phase::Engagement,
+            Phase::End,
+        ] {
+            assert!(!drag_ships(phase, false, false));
+            assert!(drag_ships(phase, true, false));
+            assert!(!drag_ships(phase, true, true));
+        }
     }
 }

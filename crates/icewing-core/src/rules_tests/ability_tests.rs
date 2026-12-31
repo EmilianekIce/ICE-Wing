@@ -64,6 +64,45 @@ const FOCUS_AFTER_STRESS: &str = r#"(abilities: [(label: "Focus after stress",
     steps: [Gain(This, Focus, N(1))])])"#;
 
 #[test]
+fn manual_ability_limits_control_the_next_normal_action_without_triggering_the_card() {
+    use crate::manual::{self, ManualOp::SetAbilityUsed, ManualRow};
+    let (mut g, [ship, ..]) = table(
+        prog(
+            r#"(abilities: [
+        (label: "Only once", when: Setup, limit: PerRound, steps: [Gain(This, Focus, N(1))]),
+        (label: "Unlimited", when: Setup, limit: Unlimited, steps: [Gain(This, Focus, N(1))])
+    ])"#,
+        ),
+        0,
+    );
+    let card = CardSlot::Pilot;
+    let flag = |value| Action::ManualBatch {
+        rows: vec![ManualRow {
+            player: GUEST,
+            op: SetAbilityUsed {
+                ship,
+                card,
+                ability: 0,
+                value,
+            },
+        }],
+    };
+    assert_eq!(manual::ability_used(&g.s, ship, card, 0), Some(false));
+    assert_eq!(manual::ability_used(&g.s, ship, card, 1), None);
+    g.ok(GUEST, flag(true));
+    assert_eq!(manual::ability_used(&g.s, ship, card, 0), Some(true));
+    g.err(HOST, use_(ship, 0));
+    assert_eq!(g.s.ships[&ship].token_count(Token::Focus), 0);
+    g.ok(HOST, Action::ManualRevert { of_seq: g.s.seq });
+    g.ok(HOST, use_(ship, 0));
+    g.err(HOST, use_(ship, 0));
+    g.ok(GUEST, flag(false));
+    g.ok(HOST, use_(ship, 0));
+    assert_eq!(g.s.ships[&ship].token_count(Token::Focus), 2);
+    assert_eq!(replay(GameState::new(GAME), &g.log).unwrap(), g.s);
+}
+
+#[test]
 fn abil_denied_without_moment_and_moment_used_once() {
     let (mut g, [a, ..]) = table(prog(FOCUS_AFTER_STRESS), 0);
     assert_eq!(deny(&mut g, HOST, use_(a, 0)), AbilityDeny::NotNow);
@@ -304,6 +343,40 @@ fn abil_must_after_maneuver_in_one_undo_entry() {
     assert!(g.undo(HOST));
     assert_eq!(g.s.ship(a).unwrap().pose, pose);
     assert_eq!(norm(&g.s), before);
+}
+
+#[test]
+fn manual_skipping_a_mandatory_choice_and_reversal_restore_the_exact_window() {
+    use crate::manual::{ManualOp::SkipAbility, ManualRow};
+    let p = prog(
+        r#"(abilities: [(label: "Stress an enemy", when: Event(ManeuverExecuted, This),
+            mode: Must, targets: [(side: Enemy)], steps: [Gain(Target(0), Stress, N(1))])])"#,
+    );
+    let (mut g, [ship, _, _, enemy, _]) = table(p, 0);
+    g.ok(
+        HOST,
+        Action::ExecuteManeuver {
+            ship,
+            maneuver: Maneuver::straight(1),
+        },
+    );
+    let before = g.s.abilities.clone();
+    assert!(before.waiting().is_some());
+    let skip = |ship| Action::ManualBatch {
+        rows: vec![ManualRow {
+            player: GUEST,
+            op: SkipAbility { ship },
+        }],
+    };
+    g.err(GUEST, skip(enemy));
+    g.ok(GUEST, skip(ship));
+    assert!(g.s.abilities.waiting().is_none());
+    assert_eq!(g.tok(enemy, Token::Stress), 0);
+    g.ok(HOST, Action::ManualRevert { of_seq: g.s.seq });
+    assert_eq!(g.s.abilities, before);
+    g.ok(HOST, inp(AbilityInput::Ships(vec![enemy])));
+    assert_eq!(g.tok(enemy, Token::Stress), 1);
+    assert_eq!(replay(GameState::new(GAME), &g.log).unwrap(), g.s);
 }
 
 #[test]
@@ -1735,6 +1808,85 @@ fn abil_network_crash_on_damage_roll_once_before_simultaneous_removal() {
     assert!(g.s.ship(h[0]).is_none());
     assert_eq!(g.tok(h[1], Token::Stress), 1);
     assert_eq!(replay(GameState::new(GAME), &g.log).unwrap(), g.s);
+}
+
+#[test]
+fn kylo_whisper_may_replace_a_direct_card_before_the_next_step() {
+    use crate::rules::ability::Wait;
+
+    for (x, force, convert) in [(0, 1, true), (0, 1, false), (100, 1, false), (0, 0, false)] {
+        let mut g = G::new();
+        let mut kylo = card(5);
+        kylo.force = force;
+        kylo.program = prog(
+            r#"(abilities:[(label:"Kylo", when:Window(Damage(DealFaceup)), cost:[Force(1)],
+                cond:All([Side(Ev,Enemy),InArc(of:This,target:Ev,arc:Bullseye)]))])"#,
+        );
+        let mut target = card(1);
+        target.shields = 2;
+        target.program = prog(
+            r#"(abilities:[(label:"Direct card", when:Setup,
+                steps:[DealFacedown(This),Gain(This,Focus,N(1))])])"#,
+        );
+        let k = g.squad_of(HOST, vec![kylo])[0];
+        let t = g.squad_of(GUEST, vec![target])[0];
+        g.place(k, mm(0, 0, false));
+        g.place(t, mm(x, 100, true));
+        g.ok(GUEST, use_(t, 0));
+        if x == 0 && force > 0 {
+            let r = g.s.abilities.damage_review.as_ref().unwrap();
+            assert_eq!((r.ship, r.player), (t, Some(HOST)));
+            assert_eq!(g.tok(t, Token::Focus), 0);
+            assert!(g.s.ships[&t].damage.is_empty());
+            g.err(GUEST, inp(AbilityInput::Done));
+            if convert {
+                g.ok(HOST, use_(k, 0));
+                let Some((
+                    GUEST,
+                    Wait::DealFaceup {
+                        ship,
+                        n,
+                        roll: None,
+                    },
+                )) = g.s.abilities.runs.last().unwrap().wait
+                else {
+                    panic!("expected a damage card draw");
+                };
+                assert_eq!(ship, t);
+                assert_eq!(g.tok(t, Token::Focus), 0);
+                assert!(g.s.ships[&t].damage.is_empty());
+                g.err(HOST, use_(k, 0));
+                let draw = |n| Action::RollCommit {
+                    spec: RollSpec::Index { n },
+                    commit: [1; 32],
+                };
+                g.err(HOST, draw(n));
+                g.err(GUEST, draw(n + 1));
+                rules::validate_live(&g.s, GUEST, &draw(n)).unwrap();
+                let ev = g.fair_roll(GUEST, RollSpec::Index { n });
+                assert!(
+                    ev.iter()
+                        .any(|e| matches!(e, Event::FaceupDealt { ship, .. } if *ship == t))
+                );
+            } else {
+                g.ok(HOST, inp(AbilityInput::Done));
+            }
+        }
+        assert!(g.s.abilities.damage_review.is_none());
+        assert!(g.s.abilities.runs.is_empty());
+        assert_eq!(g.tok(t, Token::Focus), 1);
+        assert_eq!(
+            g.s.ships[&k].counter(Counter::Force),
+            force - u16::from(convert)
+        );
+        let ship = &g.s.ships[&t];
+        assert_eq!(ship.counter(Counter::Hull), 2);
+        assert_eq!(ship.damage.len(), 1);
+        assert_eq!(ship.damage[0].kind.is_some(), convert);
+        let extra = ship.damage[0].kind == Some(crate::state::DamageKind::DirectHit);
+        assert_eq!(ship.counter(Counter::Shields), 2 - u16::from(extra));
+        assert_eq!(replay(GameState::new(GAME), &g.log).unwrap(), g.s);
+    }
 }
 
 #[test]

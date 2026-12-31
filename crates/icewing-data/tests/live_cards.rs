@@ -103,6 +103,92 @@ fn perform(st: &mut GameState, who: PlayerId, ship: u32, action: ShipAction) {
 
 #[test]
 #[ignore = "wymaga efektywnego katalogu ICEWING_EFFECTIVE_DIR"]
+fn kylo_whisper_damage_in_combat() {
+    use icewing_core::state::{AttackStep, Counter, RollOutcome};
+    let data = data();
+    for who in [PlayerId::Host, PlayerId::Guest] {
+        let enemy = who.opponent();
+        let mut st = GameState::new(GAME);
+        for (player, pilot) in [
+            (who, "kyloren-tiewiwhispermodifiedinterceptor"),
+            (enemy, "academypilot"),
+        ] {
+            live(
+                &mut st,
+                player,
+                Action::SpawnSquad {
+                    player,
+                    squad: squad(&data, pilot, serde_json::json!({})),
+                },
+            );
+        }
+        st.ships.get_mut(&1).unwrap().pose = Pose::new(0, -50_000, 0);
+        st.ships.get_mut(&2).unwrap().pose = Pose::new(0, 50_000, 180_000);
+        st.phase = Phase::Engagement;
+        st.first_player = Some(who);
+        live(
+            &mut st,
+            who,
+            Action::Engage {
+                ship: 1,
+                target: 2,
+                weapon: rules::Weapon::default(),
+            },
+        );
+        let count = rules::attack_dice(&st);
+        roll(&mut st, who, RollSpec::Attack { count });
+        live(&mut st, enemy, Action::EndDiceStep);
+        live(&mut st, who, Action::EndDiceStep);
+        let count = rules::defense_dice(&st);
+        roll(&mut st, enemy, RollSpec::Defense { count });
+        while st.attack.as_ref().unwrap().step != AttackStep::DefenderAfterNeutralize {
+            let player = rules::step_player(&st).unwrap();
+            live(&mut st, player, Action::EndDiceStep);
+        }
+        let result = rules::outcome(&st).unwrap();
+        assert!(result.hits > 0, "{result:?}");
+        let damage = st.next_roll;
+        roll(
+            &mut st,
+            enemy,
+            RollSpec::Damage {
+                ship: 2,
+                hits: result.hits,
+                crits: result.crits,
+            },
+        );
+        assert_eq!(
+            st.abilities.damage_review.as_ref().and_then(|r| r.player),
+            Some(who)
+        );
+        let click = Action::UseCardAbility {
+            ship: 1,
+            card: CardSlot::Pilot,
+            ability: 0,
+        };
+        assert!(rules::check(&st, enemy, &click).is_err());
+        assert!(rules::check(&st, who, &click).is_ok());
+        live(&mut st, who, click);
+        assert_eq!(st.ships[&1].counter(Counter::Force), 2);
+        while st.abilities.damage_review.is_some() {
+            live(
+                &mut st,
+                who,
+                Action::AbilityInput {
+                    input: icewing_core::action::AbilityInput::Done,
+                },
+            );
+        }
+        assert!(st.attack.is_none());
+        let RollOutcome::Damage { cards, .. } = &st.roll_results[&damage].outcome else {
+            panic!("missing damage result");
+        };
+        assert!(cards[0].faceup && cards[0].kind.is_some());
+    }
+}
+
+#[test]
+#[ignore = "wymaga efektywnego katalogu ICEWING_EFFECTIVE_DIR"]
 fn full_throttle_every_pilot_dial_and_owner() {
     let data = data();
     let mut attempts = 0;

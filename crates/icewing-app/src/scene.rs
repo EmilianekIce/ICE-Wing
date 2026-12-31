@@ -110,7 +110,7 @@ const MAT_LIFT: [f32; 3] = [0.006, 0.008, 0.014];
 /// Mata z neoprenu (UI.7e): grubość, promień zaokrąglenia górnej krawędzi (mm). Wierzch na
 /// Y = 0, blat na Y = -`MAT_THICK_MM`; krawędź maty to geometria (zaokrąglenie z grafiką maty,
 /// ciemny bok z gumy, cień i AO na blacie), nie jasny pas w teksturze.
-const MAT_THICK_MM: f32 = 3.0;
+pub(crate) const MAT_THICK_MM: f32 = 3.0;
 const MAT_BEVEL_MM: f32 = 1.5;
 /// Wysokość (Bevy Y, mm) wierzchu maty, na którym stoją podstawki. Nakładki leżące na macie
 /// (pasma zasięgu P.7, znaczniki) biorą wysokość od tej stałej z małym odstępem, nie od 0

@@ -271,13 +271,15 @@ fn top_bar(
     }
     let th = theme::get();
     let rect = layout.top_bar;
-    let st = s.state();
+    let st = crate::manual::state(&game);
+    let manual = s.manual();
     if st.phase != Phase::Setup {
         overlays.obstacles = false;
     }
     // Podsumowanie otwiera zatwierdzona faza, a nie pierwszy głos gracza.
     // Pozostaje dostępne pod wynikiem po przejściu do następnej rundy.
-    if let Some((phase, round)) = banner.seen
+    if manual.is_none()
+        && let Some((phase, round)) = banner.seen
         && (phase, round) != (st.phase, st.round)
         && (st.phase == Phase::End || phase == Phase::End)
     {
@@ -285,7 +287,9 @@ fn top_bar(
         overlays.mission = !game.practice && st.phase == Phase::End;
     }
     let forgetting = st.mission.must_forget() == Some(s.me());
-    if (st.mission.finished() && !*was_over) || (forgetting && !*was_forgetting) {
+    if manual.is_none()
+        && ((st.mission.finished() && !*was_over) || (forgetting && !*was_forgetting))
+    {
         overlays.mission = true;
     }
     *was_forgetting = forgetting;
@@ -296,7 +300,9 @@ fn top_bar(
         ctx.input(|i| i.time),
         s.is_live() && s.me() == PlayerId::Guest && s.pending_proposals() != 0,
     );
-    banner.update(st.phase, st.round, now, anim::clock(&ctx).instant());
+    if manual.is_none() {
+        banner.update(st.phase, st.round, now, anim::clock(&ctx).instant());
+    }
     if let Some((text, a)) = banner.current(now, th.dur.banner) {
         w::phase_banner(&ctx, text, a);
         ctx.request_repaint();
@@ -306,7 +312,7 @@ fn top_bar(
     let awaiting_squads = matches!(setup, Setup::Import | Setup::WaitingForSquad);
     // Rozpatrz listę przeszkód po zakończeniu losowania. W trakcie rzutu
     // silnik nie przyjmie automatycznego wyboru z importu.
-    if st.phase == Phase::Setup && !st.mission_rolling() {
+    if manual.is_none() && st.phase == Phase::Setup && !st.mission_rolling() {
         if let Some(action) = choices.sync(st, s.me(), &import, s.is_live_game()) {
             out.push(GameCmd::Propose(action));
         }
@@ -321,6 +327,16 @@ fn top_bar(
         }
     }
     let (kind, text) = match measure.tool {
+        _ if let Some(d) = manual => (StatusKind::Info, crate::manual::status(d, &game)),
+        _ if measure.templates.held() => (
+            StatusKind::Info,
+            if crate::mobile::touch_ui() {
+                "Tap to place · Rotate in Tools"
+            } else {
+                "Place template · Q/E rotate · Shift 1° · Del return · Esc cancel"
+            }
+            .into(),
+        ),
         _ if let Some(seconds) = waiting
             && game.error.is_none() =>
         {
@@ -552,6 +568,31 @@ fn top_bar(
                         if menu.clicked() {
                             overlays.menu = !overlays.menu;
                         }
+                        // The normal details and the manual toolbar share a single row.
+                        // On smaller windows keep match details behind the score.
+                        if let Some(d) = manual
+                            && ui.available_width() < 660.
+                        {
+                            if ui.available_width() > 425. {
+                                link_chip(ui, th, s, &game);
+                            }
+                            if ui.available_width() > 280. && clock::show(ui, s) {
+                                out.push(GameCmd::PauseClock(!s.clock_paused()));
+                            }
+                            crate::manual::score(ui, &game, d, &mut out);
+                            let caption =
+                                format!("{} · {}  |  {}", st.round, t::phase_name(st.phase), text);
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&caption)
+                                        .font(th.body_strong())
+                                        .color(th.col.accent),
+                                )
+                                .truncate(),
+                            )
+                            .on_hover_text(caption);
+                            return;
+                        }
                         game_details(
                             ui,
                             s,
@@ -629,7 +670,9 @@ fn top_bar(
             });
         });
     }
-    let covered = overlays.stats || import.open || super::obstacles::covered(&overlays);
+    crate::manual::show(&ctx, &game, s, &mut out);
+    let covered =
+        manual.is_some() || overlays.stats || import.open || super::obstacles::covered(&overlays);
     if overlays.obstacles && !covered {
         super::obstacles::window(&ctx, &mut overlays.obstacles, choices.editing(), |ui| {
             if let Some(tool) = choices.panel(ui, st, s.me(), &game.names, &mut out) {
@@ -720,6 +763,10 @@ fn game_details(
         game.dice_stats.totals(),
         PlayerId::ALL.map(|p| game.names.get(p)),
     );
+    if let Some(d) = s.manual() {
+        crate::manual::score(ui, game, d, out);
+        return;
+    }
     reserve_menu(ui, st, s.me(), measure, out);
     let mut carriers = crate::measure::buoy_carriers(st, s.me()).peekable();
     if carriers.peek().is_some() || st.devices.tokens.iter().any(|d| d.kind.is_remote()) {
@@ -1596,6 +1643,10 @@ fn right_group(
     let st = s.state();
     let me = s.me();
     let waiting = s.pending_proposals() > 0;
+    if let Some(d) = s.manual() {
+        crate::manual::controls(ui, s, d, game, out);
+        return false;
+    }
     let mut placing = false;
     let roll = if s.is_live_game() && st.phase == Phase::Planning {
         None
@@ -1707,6 +1758,7 @@ fn right_group(
     if crate::mobile::touch_ui() {
         return placing;
     }
+    crate::manual::start_button(ui, game, out);
     let (last, block) = undo_state(
         s,
         game.bot

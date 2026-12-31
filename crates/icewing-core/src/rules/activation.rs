@@ -41,6 +41,14 @@ pub struct Activation {
 }
 
 impl Activation {
+    pub(crate) fn manual(ship: ObjectId, speed: u8) -> Self {
+        Self {
+            ship,
+            speed,
+            step: Step::Open,
+        }
+    }
+
     pub(crate) fn valid(self, state: &GameState) -> bool {
         matches!(state.phase, Phase::Activation | Phase::System)
             && state.ship(self.ship).is_some_and(|s| s.activated)

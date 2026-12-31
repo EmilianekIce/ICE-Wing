@@ -198,6 +198,100 @@ fn end_activation(g: &mut G) {
     g.next();
 }
 
+#[test]
+fn manual_devices_keep_their_ids_restore_locks_and_continue_the_fuse_countdown() {
+    use crate::manual::{self, ManualOp::*, ManualRow};
+    let mut g = game(&[IonBomb, Drk1], &[], 0);
+    start(&mut g);
+    let id = manual::next_device_id(&g.s).unwrap();
+    assert!(manual::device_supported(&g.s, 1, IonBomb));
+    assert!(!manual::device_supported(&g.s, 1, ProtonBomb));
+    let action = |ops: Vec<_>| Action::ManualBatch {
+        rows: ops
+            .into_iter()
+            .map(|op| ManualRow { player: GUEST, op })
+            .collect(),
+    };
+    let add = |id, kind| AddDevice {
+        id,
+        ship: 1,
+        kind,
+        pose: Pose::new(0, 0, 180_000),
+    };
+    g.err(GUEST, action(vec![add(id + 1, IonBomb)]));
+    g.err(GUEST, action(vec![add(id, ProtonBomb)]));
+    let before = g.s.clone();
+    g.ok(GUEST, action(vec![add(id, IonBomb)]));
+    g.ok(HOST, Action::ManualRevert { of_seq: g.s.seq });
+    assert_eq!(g.s.ships, before.ships);
+    assert_eq!(g.s.devices, before.devices);
+    let next = manual::next_device_id(&g.s).unwrap();
+    assert!(next > id);
+    g.err(GUEST, action(vec![add(id, IonBomb)]));
+    let id = next;
+    let remote = id + 1;
+    let lock = Token::Lock { target: remote };
+    g.ok(
+        GUEST,
+        action(vec![
+            add(id, IonBomb),
+            add(remote, Drk1),
+            SetDeviceFuses { id, value: 3 },
+            ChangeToken {
+                ship: 1,
+                token: lock,
+                delta: 1,
+            },
+        ]),
+    );
+    assert_eq!(g.s.devices.token(id).unwrap().fuses, 3);
+    let original = g.s.clone();
+    g.err(
+        GUEST,
+        action(vec![SetDeviceFuses {
+            id: remote,
+            value: 1,
+        }]),
+    );
+    g.ok(HOST, action(vec![RemoveDevice { id: remote }]));
+    assert!(g.s.devices.token(remote).is_none());
+    assert_eq!(g.s.ships[&1].token_count(lock), 0);
+    g.ok(HOST, Action::ManualRevert { of_seq: g.s.seq });
+    assert_eq!(g.s.ships, original.ships);
+    assert_eq!(g.s.devices, original.devices);
+    end_activation(&mut g);
+    assert_eq!(g.s.devices.token(id).unwrap().fuses, 2);
+    verify(&g);
+}
+
+#[test]
+fn manual_move_and_changes_of_phase_do_not_detonate_or_spend_the_fuse() {
+    use crate::manual::{ManualOp, ManualRow};
+    let mut g = game(&[IonBomb], &[], 0);
+    start(&mut g);
+    g.ok(HOST, drop_card(0));
+    g.ok(HOST, use_card(CardSlot::Pilot, 0));
+    let old = g.s.devices.clone();
+    let id = old.tokens[0].id;
+    let pose = Pose::new(0, 0, 30_000);
+    let rows = [
+        ManualOp::SetDevicePose { id, pose },
+        ManualOp::AdvancePhase,
+        ManualOp::AdvancePhase,
+    ]
+    .map(|op| ManualRow { player: GUEST, op })
+    .to_vec();
+    g.ok(GUEST, Action::ManualBatch { rows });
+    assert_eq!(g.s.phase, Phase::Engagement);
+    let d = g.s.devices.token(id).unwrap();
+    assert_eq!((d.pose, d.fuses), (pose, 1));
+    assert_eq!(g.s.ships[&1].token_count(Token::Ion), 0);
+    g.ok(HOST, Action::ManualRevert { of_seq: g.s.seq });
+    assert_eq!(g.s.devices, old);
+    assert_eq!(g.s.phase, Phase::System);
+    verify(&g);
+}
+
 fn verify(g: &G) {
     assert_eq!(replay(GameState::new(GAME), &g.log).unwrap(), g.s);
     let save = SaveFile::new(g.s.clone(), vec![]);

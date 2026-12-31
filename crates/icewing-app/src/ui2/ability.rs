@@ -302,8 +302,11 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
                     "Resolve damage · {}",
                     t::ship_label(st, review.ship)
                 ));
-                if review.player == Some(cx.s.me()) && cx.s.pending_proposals() == 0 {
+                if review.player != Some(cx.s.me()) {
+                    w::muted(ui, t::WAITING_OPPONENT);
+                } else if cx.s.pending_proposals() == 0 {
                     if review.draw.is_empty() {
+                        ui.label("Use a card or choose Done to pass.");
                         if ui.add(button(Kind::Secondary, "Done")).clicked() {
                             answer = Some(Input::Done);
                         }
@@ -454,6 +457,7 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
             | Wait::Damage { .. }
             | Wait::Expose { .. }
             | Wait::Inspect { roll: Some(_), .. }
+            | Wait::DealFaceup { roll: Some(_), .. }
             | Wait::Repair { roll: Some(_), .. }
             | Wait::Attack {
                 started: Some(_),
@@ -632,6 +636,11 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
                             cx.out.push(GameCmd::Roll(vec![RollSpec::Index { n: *n }]));
                         }
                     }
+                    Wait::DealFaceup { n, roll: None, .. } => {
+                        if answer_button(ui, Kind::Primary, "Deal faceup damage card").clicked() {
+                            cx.out.push(GameCmd::Roll(vec![RollSpec::Index { n: *n }]));
+                        }
+                    }
                     Wait::GuessDial { ship } | Wait::Recommit { ship } => {
                         let reset = matches!(f.wait, Some((_, Wait::Recommit { .. })));
                         ui.label(if reset {
@@ -665,6 +674,17 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
                         ui.label(t::ship_label(st, *ship));
                         if ui.add(button(Kind::Primary, "Show dial")).clicked() {
                             cx.out.push(GameCmd::Reveal(*ship));
+                        }
+                    }
+                    Wait::Option(_)
+                        if let Some(options) =
+                            icewing_core::rules::ability::decloak_options(st) =>
+                    {
+                        ui.label(format!("Decloak · {}", t::ship_label(st, f.src.ship)));
+                        if let Some(index) = super::action_bar::card_decloak(
+                            ui, st, f.src.ship, cx.preview, &options,
+                        ) {
+                            answer = Some(Input::Option(index));
                         }
                     }
                     Wait::Option(opts) if f.tractor_move() => {

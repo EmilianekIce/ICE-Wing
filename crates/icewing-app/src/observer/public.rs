@@ -309,7 +309,9 @@ fn damage(events: &[Event], id: ObjectId) -> Option<String> {
                 shields += usize::from(*shields_lost);
                 cards += dealt.len();
             }
-            Event::FacedownDealt { ship } if *ship == id => cards += 1,
+            Event::FacedownDealt { ship } | Event::FaceupDealt { ship, .. } if *ship == id => {
+                cards += 1;
+            }
             _ => {}
         }
     }
@@ -491,7 +493,9 @@ pub fn cue(
             Event::ActionSkipped { ship } => (85, one(Kind::Action, ship, "Action skipped".into())),
             Event::ShipDestroyed { ship, .. } => (84, one(Kind::Damage, ship, "Destroyed".into())),
             Event::ShipFled { ship, .. } => (84, one(Kind::Move, ship, "Fled".into())),
-            Event::DamageSuffered { ship, .. } | Event::FacedownDealt { ship } => {
+            Event::DamageSuffered { ship, .. }
+            | Event::FacedownDealt { ship }
+            | Event::FaceupDealt { ship, .. } => {
                 let Some(loss) = damage(events, ship) else {
                     continue;
                 };

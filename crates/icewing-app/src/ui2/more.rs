@@ -207,7 +207,31 @@ fn apply_request(ctx: &egui::Context, ship: ObjectId, all_moves: bool, other: bo
 }
 
 pub fn more_section(world: &mut World, ui: &mut Ui, sc: &SectionCx) {
+    template_button(world, ui, sc.ship);
     console::with_ctx(world, |cx| more_ui(ui, cx, sc));
+}
+
+/// Widok ostatniego ruchu jest dostępny dla obu eskadr, niezależnie od kroku.
+pub(super) fn template_button(world: &mut World, ui: &mut Ui, ship: ObjectId) {
+    use crate::game::{Game, GameInbox};
+    let Some(shown) = world.resource::<Game>().template_visible(ship) else {
+        return;
+    };
+    let label = if shown {
+        t::HIDE_TEMPLATE
+    } else {
+        t::SHOW_TEMPLATE
+    };
+    if ui
+        .add(w::button(Kind::Secondary, label).small().selected(shown))
+        .on_hover_text(t::TEMPLATE_HINT)
+        .clicked()
+    {
+        world
+            .resource_mut::<GameInbox>()
+            .0
+            .push(GameCmd::ShowTemplate((!shown).then_some(ship)));
+    }
 }
 
 /// Stały skrót do tekstu zdolności przy ruchu. Tak jak klik karty pilota
@@ -292,7 +316,7 @@ fn more_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
                 });
             } else if sc.own && action_bar::fixed_grant(cx.s.state(), id).is_none() {
                 let st = cx.s.state();
-                if st.phase == Phase::System {
+                if st.phase == Phase::System && rules::ability::pending_decloak(st).is_none() {
                     w::section(ui, sec_id("all_moves", id), "Decloak", false, |ui| {
                         use crate::ship_moves::MoveSet;
                         let template = if rules::ability::bank_decloak(st, id) {

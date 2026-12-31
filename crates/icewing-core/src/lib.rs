@@ -4,6 +4,7 @@ pub mod action;
 pub mod fair;
 pub mod geometry;
 pub mod log;
+pub mod manual;
 pub mod reducer;
 pub mod rules;
 pub mod save;

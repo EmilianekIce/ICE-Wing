@@ -2288,7 +2288,10 @@ fn session_both_players_confirm_same_position_and_share_clock() {
     );
     assert!(!duo.host.phase_ready(Guest));
     assert!(!duo.guest.phase_ready(Guest));
-    duo.host.on_frame(Frame::PhaseReady { seq });
+    duo.host.on_frame(Frame::PhaseReady {
+        seq,
+        cycle: [0; 16],
+    });
     assert!(!duo.host.phase_ready(Guest));
     duo.host.propose(Action::NextPhase);
     duo.host.propose(Action::NextPhase);
@@ -2905,4 +2908,472 @@ fn session_guest_rejoins_during_detonation_then_resolves_combat_and_game() {
     duo.act(Host, Action::NextPhase);
     assert!(duo.host.state().mission.finished());
     assert_mission_saves(&duo, &dir);
+}
+
+#[cfg(test)]
+mod manual_tests {
+    use super::*;
+    use ManualCommand::*;
+    use PlayerId::{Guest, Host};
+    use icewing_core::manual::{ManualOp, ManualRow};
+
+    fn focus(ship: ObjectId, delta: i16) -> ManualOp {
+        ManualOp::ChangeToken {
+            ship,
+            token: Token::Focus,
+            delta,
+        }
+    }
+
+    fn send(duo: &mut Duo, who: PlayerId, command: ManualCommand) {
+        duo.session(who)
+            .manual_command(command)
+            .unwrap_or_else(|e| panic!("{who:?} {command:?}: {e}"));
+        duo.pump_until("wspólny szkic", |h, g| {
+            settled(h, g) && !h.manual_pending() && !g.manual_pending() && h.manual() == g.manual()
+        });
+        for s in [&mut duo.host, &mut duo.guest] {
+            assert_eq!(s.manual_error(), None, "{who:?} {command:?}");
+        }
+    }
+
+    fn approved(duo: &mut Duo, first: PlayerId) {
+        let before = duo.host.state().clone();
+        send(duo, first, Accept);
+        assert!(duo.guest.manual().unwrap().accepted[usize::from(first.index())]);
+        assert_eq!(&before, duo.host.state());
+        assert!(duo.session(first).manual_command(Accept).is_err());
+        send(duo, first.opponent(), Accept);
+        assert!(duo.host.manual().is_none());
+        assert_eq!(duo.host.state().seq, before.seq + 1);
+        for s in [&duo.host, &duo.guest] {
+            s.state().validate().unwrap();
+            assert_eq!(s.state(), &s.save_file().checked_live_restore().unwrap());
+        }
+    }
+
+    #[test]
+    fn manual_p2p_shared_changes_chat_and_reversal() {
+        let dir = TempDir::new("manual-p2p");
+        let mut duo = live_duo(&dir);
+        assert!(duo.host.manual_command(Start).is_err());
+        mission_setup(&mut duo, Scenario::ChanceEngagement);
+        let before = duo.host.state().clone();
+        send(&mut duo, Host, Start);
+        assert!(duo.guest.manual_command(Push(focus(1, 1))).is_err());
+        send(&mut duo, Host, Push(focus(2, 1)));
+        send(&mut duo, Guest, Request);
+        assert!(duo.host.manual().unwrap().requested);
+        send(&mut duo, Host, Pass);
+        send(
+            &mut duo,
+            Guest,
+            Push(ManualOp::MoveByTemplate {
+                ship: 1,
+                movement: Maneuver::straight(1).into(),
+            }),
+        );
+        let view = &duo.host.manual().unwrap().preview;
+        assert_eq!(view.ship(2).unwrap().token_count(Token::Focus), 1);
+        assert_eq!(view.ship(1).unwrap().pose, before.ship(1).unwrap().pose);
+        assert_eq!(&before, duo.host.state());
+        assert_eq!(&before, duo.guest.state());
+        assert_mission_saves(&duo, &dir);
+        send(&mut duo, Guest, Review);
+        assert!(!duo.host.manual().unwrap().accepted.contains(&true));
+        send(&mut duo, Guest, Accept);
+        send(&mut duo, Host, Back);
+        assert_eq!(duo.guest.manual().unwrap().accepted, [false; 2]);
+        send(&mut duo, Guest, Replace(0, focus(2, 2)));
+        let d = duo.host.manual().unwrap();
+        assert_eq!(d.rows[0].player, Host);
+        assert_eq!(d.edited_by[0], Guest);
+        send(&mut duo, Guest, Review);
+        assert_eq!(
+            duo.host.manual().unwrap().preview.ship(1).unwrap().pose,
+            before.ship(1).unwrap().pose
+        );
+        send(&mut duo, Host, Accept);
+        duo.act(
+            Guest,
+            Action::Chat {
+                text: "ready".into(),
+            },
+        );
+        assert_eq!(duo.host.manual().unwrap().accepted, [true, false]);
+        send(&mut duo, Guest, Accept);
+        let seq = duo.host.state().seq;
+        assert_eq!(seq, before.seq + 2);
+        assert_eq!(
+            duo.host.state().ship(2).unwrap().token_count(Token::Focus),
+            2
+        );
+        assert_ne!(
+            duo.host.state().ship(1).unwrap().pose,
+            before.ship(1).unwrap().pose
+        );
+        assert!(matches!(
+            duo.host.log().last().unwrap().action,
+            Action::ManualBatch { .. }
+        ));
+        assert_mission_saves(&duo, &dir);
+        reject(&mut duo, Host, Action::Undo);
+        reject(&mut duo, Guest, Action::Undo);
+        duo.act(
+            Host,
+            Action::Chat {
+                text: "revert".into(),
+            },
+        );
+        send(&mut duo, Guest, Revert(seq));
+        assert_eq!(duo.host.manual().unwrap().preview.ships, before.ships);
+        approved(&mut duo, Guest);
+        let mut expected = before;
+        expected.seq += 4;
+        expected.chat.clone_from(&duo.host.state().chat);
+        assert_eq!(duo.host.state(), &expected);
+        assert_mission_saves(&duo, &dir);
+    }
+
+    #[test]
+    fn manual_placement_edit_history_and_closed_phase_cycle() {
+        let dir = TempDir::new("manual-placement");
+        let mut duo = live_duo(&dir);
+        mission_deploy(&mut duo, Scenario::ChanceEngagement);
+        duo.host.propose(Action::NextPhase);
+        duo.pump_until("host ready", |_, g| g.phase_ready(Host));
+        let before = duo.host.state().clone();
+        let seq = before.seq;
+        send(&mut duo, Guest, Start);
+        assert!(!duo.host.phase_ready(Host));
+        let pose = Pose::new(1_000, -400_000, 90_000);
+        send(&mut duo, Guest, Drag(Some((1, pose))));
+        assert_eq!(duo.host.manual().unwrap().drag, Some((1, pose)));
+        send(&mut duo, Guest, Pass);
+        assert!(duo.guest.manual().unwrap().drag.is_none());
+        send(&mut duo, Host, Drag(Some((1, pose))));
+        send(&mut duo, Host, Push(ManualOp::SetPose { ship: 1, pose }));
+        assert_eq!(
+            duo.guest.manual().unwrap().preview.ship(1).unwrap().pose,
+            pose
+        );
+        assert!(duo.guest.manual().unwrap().drag.is_none());
+        send(&mut duo, Host, Push(focus(1, 1)));
+        send(&mut duo, Host, Push(focus(1, -1)));
+        send(&mut duo, Host, Remove(1));
+        assert_eq!(duo.guest.manual().unwrap().issue.as_ref().unwrap().0, 1);
+        assert!(duo.host.manual_command(Review).is_err());
+        send(&mut duo, Host, Undo);
+        send(&mut duo, Host, Redo);
+        send(&mut duo, Host, Undo);
+        send(&mut duo, Host, Move(2, 1));
+        assert!(duo.guest.manual().unwrap().issue.is_some());
+        send(&mut duo, Host, Undo);
+        send(&mut duo, Host, Review);
+        send(&mut duo, Host, Accept);
+        send(&mut duo, Guest, Discard);
+        duo.host.on_frame(Frame::PhaseReady {
+            seq,
+            cycle: [0; 16],
+        });
+        assert!(!duo.host.phase_ready(Guest));
+        assert_eq!(duo.host.state(), &before);
+        duo.act(Guest, Action::NextPhase);
+        assert_eq!(duo.host.state().phase, Phase::Planning);
+        assert_mission_saves(&duo, &dir);
+    }
+
+    #[test]
+    fn manual_rejects_bypass_and_discards_drafts_on_disconnect() {
+        let dir = TempDir::new("manual-block");
+        let mut duo = live_duo(&dir);
+        mission_setup(&mut duo, Scenario::ChanceEngagement);
+        let before = duo.host.state().clone();
+        let action = Action::ManualBatch {
+            rows: vec![ManualRow {
+                player: Guest,
+                op: focus(1, 1),
+            }],
+        };
+        reject(&mut duo, Host, action.clone());
+        reject(&mut duo, Guest, action.clone());
+        duo.host.on_frame(Frame::Propose {
+            pid: 1,
+            action: action.clone(),
+        });
+        assert_eq!(duo.host.state(), &before);
+        send(&mut duo, Guest, Start);
+        reject(&mut duo, Host, Action::NextPhase);
+        reject(&mut duo, Guest, Action::Undo);
+        send(&mut duo, Guest, Push(focus(1, 1)));
+        send(&mut duo, Guest, Review);
+        send(&mut duo, Guest, Accept);
+        duo.guest.set_online(false);
+        duo.pump_until("rozłączenie", |h, g| !h.is_live() && !g.is_live());
+        assert!(duo.host.manual().is_none() && duo.guest.manual().is_none());
+        duo.guest.set_online(true);
+        duo.settle("wznowienie bez zgody");
+        assert_eq!(duo.host.state(), &before);
+        assert!(duo.host.manual_command(Accept).is_err());
+        let (entry, _) = execute(&mut before.clone(), Guest, action).unwrap();
+        duo.guest.on_frame(Frame::Commit { entry, ack: None });
+        assert_eq!(duo.guest.link_state(), LinkState::Offline);
+        assert_eq!(duo.guest.state(), &before);
+    }
+
+    #[test]
+    fn manual_unknown_tail_or_snapshot_requires_an_explicit_decision() {
+        for snapshot in [false, true] {
+            let dir = TempDir::new("manual-resync");
+            let mut duo = live_duo(&dir);
+            mission_setup(&mut duo, Scenario::ChanceEngagement);
+            let before = duo.guest.state().clone();
+            let action = Action::ManualBatch {
+                rows: vec![ManualRow {
+                    player: Host,
+                    op: focus(2, 1),
+                }],
+            };
+            let (entry, _) = execute(&mut before.clone(), Host, action).unwrap();
+            let mut save = duo.host.save_file();
+            save.log_since_snapshot.push(entry.clone());
+            assert!(save.checked_live_restore().is_ok());
+            duo.guest.link = Link::Syncing { conn: 1 };
+            if snapshot {
+                duo.guest.guest_snapshot(&save.to_bytes(), 0);
+            } else {
+                duo.guest.guest_tail(entry.seq, vec![entry.clone()], 0);
+            }
+            assert_eq!(duo.guest.manual_history_offer(), vec![&entry]);
+            assert_eq!(duo.guest.state(), &before);
+            duo.guest.decline_snapshot();
+            assert_eq!(duo.guest.state(), &before);
+            assert_disk_save(&dir.file("guest.icesave"), &duo.guest);
+        }
+    }
+
+    fn local_board(dir: &TempDir) -> Duo {
+        let cfg = config(Role::Host, "host", dir);
+        let (host, mut guest) = Session::local_pair(cfg, "guest", None).unwrap();
+        guest.save_path = Some(dir.file("guest.icesave"));
+        let mut duo = Duo {
+            host,
+            guest,
+            hev: vec![],
+            gev: vec![],
+        };
+        duo.settle("local pair");
+        mission_setup(&mut duo, Scenario::ChanceEngagement);
+        duo
+    }
+
+    #[test]
+    fn manual_racing_open_and_votes_cannot_reuse_old_review() {
+        let dir = TempDir::new("manual-race");
+        let mut duo = local_board(&dir);
+        let before = duo.host.state().clone();
+        duo.host.set_scripted(true);
+        assert!(duo.host.manual_command(Start).is_err());
+        duo.host.set_scripted(false);
+        duo.host.manual_command(Start).unwrap();
+        duo.guest.manual_command(Start).unwrap();
+        duo.pump_until("one editor", |h, g| {
+            h.manual() == g.manual() && !h.manual_pending() && !g.manual_pending()
+        });
+        assert_eq!(duo.guest.manual().unwrap().editor, Host);
+        assert!(duo.guest.manual_error().is_some());
+        send(&mut duo, Host, Push(focus(2, 1)));
+        send(&mut duo, Host, Review);
+        duo.guest.manual_command(Accept).unwrap();
+        let old_vote = duo.host.net.try_recv().unwrap();
+        assert!(matches!(old_vote, NetEvent::Frame(Frame::Manual(_))));
+        duo.host.on_net(old_vote.clone());
+        duo.guest.poll();
+        assert_eq!(duo.guest.manual().unwrap().accepted, [false, true]);
+        send(&mut duo, Guest, Back);
+        send(&mut duo, Host, Review);
+        duo.host.on_net(old_vote);
+        duo.guest.poll();
+        assert_eq!(duo.host.manual().unwrap().accepted, [false; 2]);
+        duo.host.manual_command(Accept).unwrap();
+        duo.guest.manual_command(Accept).unwrap();
+        duo.pump_until("two votes", |h, g| {
+            settled(h, g) && h.manual().is_none() && g.manual().is_none()
+        });
+        assert_eq!(duo.host.state().seq, before.seq + 1);
+        assert_mission_saves(&duo, &dir);
+        // A replay of this seq with the old hash and changed operation
+        // metadata is not an idempotent retry.
+        let mut spoof = duo.host.log().last().unwrap().clone();
+        let Action::ManualBatch { rows } = &mut spoof.action else {
+            panic!()
+        };
+        rows[0].player = Guest;
+        duo.guest.guest_commit(spoof, None);
+        assert_eq!(duo.guest.link_state(), LinkState::Offline);
+        assert_eq!(duo.guest.state(), duo.host.state());
+    }
+
+    #[test]
+    fn manual_corrupt_tail_does_not_apply_its_valid_prefix() {
+        let dir = TempDir::new("manual-tail-atomicity");
+        let mut duo = local_board(&dir);
+        let before = duo.guest.state().clone();
+        let mut next = before.clone();
+        let (first, _) = execute(&mut next, Host, Action::Chat { text: "ok".into() }).unwrap();
+        let (mut second, _) = execute(
+            &mut next,
+            Host,
+            Action::ManualBatch {
+                rows: vec![ManualRow {
+                    player: Host,
+                    op: focus(1, 1),
+                }],
+            },
+        )
+        .unwrap();
+        second.hash_after[0] ^= 1;
+        duo.guest.link = Link::Syncing { conn: 1 };
+        duo.guest.guest_tail(first.seq, vec![first, second], 0);
+        assert_eq!(duo.guest.link_state(), LinkState::Offline);
+        assert_eq!(duo.guest.state(), &before);
+        assert_disk_save(&dir.file("guest.icesave"), &duo.guest);
+    }
+
+    #[test]
+    fn manual_device_placement_waits_for_peer_and_leaves_no_draft_in_saves() {
+        use icewing_core::geometry::device::DeviceKind;
+        let dir = TempDir::new("manual-device");
+        let mut duo = local_board(&dir);
+        send(&mut duo, Host, Start);
+        let before = duo.host.state().clone();
+        let id = icewing_core::manual::next_device_id(&before).unwrap();
+        let pose = Pose::new(-20000, 20000, 30000);
+        let op = ManualOp::AddDevice {
+            id,
+            ship: 2,
+            kind: DeviceKind::LooseCargo,
+            pose,
+        };
+        duo.host.manual_command(Push(op)).unwrap();
+        assert!(duo.host.manual_pending());
+        assert!(duo.host.manual().unwrap().rows.is_empty());
+        assert!(duo.guest.manual().unwrap().rows.is_empty());
+        assert!(duo.host.manual_command(Review).is_err());
+        duo.pump_until("device received", |h, g| {
+            !h.manual_pending() && h.manual() == g.manual()
+        });
+        let d = duo.guest.manual().unwrap();
+        assert_eq!(
+            d.preview
+                .devices
+                .tokens
+                .iter()
+                .find(|t| t.id == id)
+                .unwrap()
+                .pose,
+            pose
+        );
+        assert_eq!(duo.guest.state(), &before);
+        assert_mission_saves(&duo, &dir);
+        send(&mut duo, Host, Review);
+        approved(&mut duo, Guest);
+        let seq = duo.host.state().seq;
+        send(&mut duo, Host, Revert(seq));
+        approved(&mut duo, Host);
+        assert_eq!(duo.guest.state().devices, before.devices);
+        assert_mission_saves(&duo, &dir);
+    }
+
+    #[test]
+    fn manual_interrupted_commit_restores_once_with_the_exact_receipt() {
+        let dir = TempDir::new("manual-receipt");
+        let mut duo = local_board(&dir);
+        send(&mut duo, Guest, Start);
+        send(&mut duo, Guest, Push(focus(1, 1)));
+        send(&mut duo, Guest, Review);
+        send(&mut duo, Guest, Accept);
+        let before = duo.guest.state().clone();
+        duo.host.manual_command(Accept).unwrap();
+        let entry = loop {
+            match duo
+                .guest
+                .net
+                .try_recv()
+                .expect("second approval then commit")
+            {
+                NetEvent::Frame(Frame::Commit { entry, .. }) => break entry,
+                event => duo.guest.on_net(event),
+            }
+        };
+        assert_eq!(duo.guest.state(), &before);
+        // Lose the Commit frame after both votes. Read the persisted receipt,
+        // never requeue the old command, and accept just that entry.
+        duo.guest.manual = manual::Exchange::default();
+        duo.guest.restore_manual_receipt();
+        duo.guest.link = Link::Syncing { conn: 1 };
+        duo.guest.guest_tail(entry.seq, vec![entry.clone()], 0);
+        assert!(duo.guest.is_live());
+        assert!(duo.guest.manual().is_none());
+        duo.guest.guest_commit(entry, None);
+        assert_eq!(duo.guest.state().seq, before.seq + 1);
+        assert_mission_saves(&duo, &dir);
+    }
+
+    #[test]
+    fn manual_crosses_round_boundary_and_recovers_both_private_dials() {
+        let dir = TempDir::new("manual-round");
+        let mut duo = local_board(&dir);
+        duo.run(&[
+            step(Host, Act::Dial(1, Maneuver::straight(1)), true),
+            step(Guest, Act::Dial(2, Maneuver::straight(3)), true),
+        ]);
+        duo.act(Host, Action::NextPhase);
+        duo.act(Guest, Action::NextPhase);
+        assert_eq!(duo.host.state().phase, Phase::Activation);
+        let mut before = duo.host.state().clone();
+        send(&mut duo, Host, Start);
+        send(&mut duo, Host, Push(focus(2, 1)));
+        send(
+            &mut duo,
+            Host,
+            Push(ManualOp::MoveByTemplate {
+                ship: 1,
+                movement: Maneuver::straight(1).into(),
+            }),
+        );
+        send(&mut duo, Host, Pass);
+        for _ in 0..3 {
+            send(&mut duo, Guest, Push(ManualOp::AdvancePhase));
+        }
+        send(&mut duo, Guest, Review);
+        send(&mut duo, Host, Accept);
+        duo.guest.pause_clock(true);
+        duo.pump_until("pause during review", |h, g| {
+            h.clock_paused() && g.clock_paused()
+        });
+        let remaining = duo.host.match_time_left();
+        assert_eq!(duo.guest.manual().unwrap().accepted, [true, false]);
+        send(&mut duo, Guest, Accept);
+        let st = duo.host.state();
+        assert_eq!((st.phase, st.round), (Phase::Planning, 2));
+        assert_eq!(st.ship(2).unwrap().token_count(Token::Focus), 1);
+        assert!(st.dials.is_empty());
+        let seq = st.seq;
+        send(&mut duo, Guest, Revert(seq));
+        approved(&mut duo, Guest);
+        assert_eq!(duo.host.match_time_left(), remaining);
+        duo.host.pause_clock(false);
+        duo.pump_until("resume after reversal", |h, g| {
+            !h.clock_paused() && !g.clock_paused()
+        });
+        before.seq += 2;
+        assert_eq!(&before, duo.host.state());
+        for (s, id) in [(&duo.host, 1), (&duo.guest, 2)] {
+            assert!(s.secrets().reveal_dial(s.state(), id).is_some());
+        }
+        duo.run(&[step(Guest, Act::Reveal(2), true)]);
+        assert!(duo.guest.state().dials[&2].revealed.is_some());
+        assert_mission_saves(&duo, &dir);
+    }
 }

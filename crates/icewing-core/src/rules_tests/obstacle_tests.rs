@@ -193,6 +193,136 @@ fn live_setup_requires_mission_two_squads_and_six_tokens_before_deployment() {
 }
 
 #[test]
+fn manual_round_three_continues_in_live_and_restores_from_the_complete_log() {
+    use crate::manual::{self, ManualOp, ManualOp::*, ManualRow};
+    let mut g = G::new();
+    for (p, init) in [(HOST, 1), (GUEST, 2)] {
+        g.squad(p, &[init]);
+        g.ok(
+            p,
+            selection(&["coreasteroid0", "coreasteroid1", "gascloud5"]),
+        );
+    }
+    let edit = |ops: Vec<ManualOp>| Action::ManualBatch {
+        rows: ops
+            .into_iter()
+            .map(|op| ManualRow { op, player: HOST })
+            .collect(),
+    };
+    g.err(HOST, edit(vec![SetFirstPlayer { player: HOST }]));
+    g.err(HOST, edit(vec![AdvancePhase]));
+    g.ok(
+        HOST,
+        Action::SetScenario {
+            scenario: Scenario::ChanceEngagement,
+        },
+    );
+    g.first_player(HOST);
+    for (i, (x, y)) in [
+        (-190, -180),
+        (0, -180),
+        (190, -180),
+        (-190, 180),
+        (0, 180),
+        (190, 180),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        g.ok(
+            obstacle::placing(&g.s).unwrap(),
+            place(10001 + i as u32, x, y),
+        );
+    }
+    g.face_off(400);
+    g.err(
+        HOST,
+        edit(vec![
+            AdvancePhase,
+            SetFirstPlayer {
+                player: g.s.first_player.unwrap(),
+            },
+        ]),
+    );
+    let mut ops = vec![AdvancePhase; 13]; // Setup → Activation 3
+    ops.extend([
+        SetFirstPlayer { player: HOST },
+        SetActivated {
+            ship: 1,
+            value: true,
+        },
+        SetActivated {
+            ship: 2,
+            value: true,
+        },
+        ChangeToken {
+            ship: 2,
+            token: Token::Stress,
+            delta: 1,
+        },
+    ]);
+    g.ok(HOST, edit(ops));
+    assert_eq!((g.s.phase, g.s.round), (Phase::Activation, 3));
+    g.err(
+        GUEST,
+        edit(vec![SetActivated {
+            ship: 2,
+            value: false,
+        }]),
+    );
+    let rows = vec![
+        ManualRow {
+            player: HOST,
+            op: ChangeToken {
+                ship: 1,
+                token: Token::Focus,
+                delta: 1,
+            },
+        },
+        ManualRow {
+            player: HOST,
+            op: MoveByTemplate {
+                ship: 1,
+                movement: Maneuver::straight(1).into(),
+            },
+        },
+        ManualRow {
+            player: GUEST,
+            op: ChangeToken {
+                ship: 2,
+                token: Token::Stress,
+                delta: -1,
+            },
+        },
+        ManualRow {
+            player: GUEST,
+            op: AdvancePhase,
+        },
+    ];
+    let preview = manual::report(&g.s, &rows).unwrap();
+    assert_eq!(preview.ships[&1].pose.y, -400_000);
+    g.ok(GUEST, Action::ManualBatch { rows: rows.clone() });
+    assert_eq!((g.s.phase, g.s.round), (Phase::Engagement, 3));
+    assert_eq!(g.s.ships[&1].pose.y, -320_000);
+    assert_eq!(g.s.ships[&1].token_count(Token::Focus), 1);
+    assert_eq!(g.s.ships[&2].token_count(Token::Stress), 0);
+    g.ok(HOST, Action::ManualRevert { of_seq: g.s.seq });
+    g.ok(HOST, Action::ManualBatch { rows });
+    g.ok(GUEST, Action::Pass { ship: 2 });
+    g.ok(HOST, Action::Pass { ship: 1 });
+    g.next();
+    assert_eq!(g.s.ships[&1].token_count(Token::Focus), 0);
+    g.next();
+    assert_eq!((g.s.phase, g.s.round), (Phase::Planning, 4));
+    let bytes = SaveFile::new(GameState::new(GAME), g.log.clone()).to_bytes();
+    let saved = SaveFile::from_bytes(&bytes)
+        .unwrap()
+        .checked_live_restore()
+        .unwrap();
+    assert_eq!(saved, g.s);
+}
+
+#[test]
 fn live_legacy_setup_restores_early_mission_and_squad_change() {
     let data_hash = [7u8; 32];
     let migrate = |g: &G| {

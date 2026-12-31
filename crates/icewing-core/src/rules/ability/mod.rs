@@ -51,7 +51,7 @@ pub(crate) use run::{
 pub use run::{attack_grant, blocks_attack, grant_for};
 pub use steps_damage::{RepairChoices, repair_choices};
 pub use steps_dice::only_bonus_weapon;
-pub use steps_move::bank_decloak;
+pub use steps_move::{bank_decloak, decloak_options, pending_decloak};
 
 /// Najwięcej ramek na stosie przebiegów (P-D14 pkt 4).
 pub const MAX_RUNS: usize = 16;
@@ -340,6 +340,13 @@ pub enum Wait {
         face: crate::state::DieFace,
         count: u8,
     },
+    /// Odkryty zamiennik karty rozdawanej bezpośrednio. Tożsamość
+    /// ustalamy z obu wkładów dopiero po decyzji o zastąpieniu karty.
+    DealFaceup {
+        ship: ObjectId,
+        n: u32,
+        roll: Option<crate::state::RollId>,
+    },
 }
 
 /// Ramka stosu przebiegów: płaska lista kosztów i kroków z licznikiem (P-D14 pkt 4). Listy
@@ -521,7 +528,7 @@ impl AbilityRuntime {
     }
 
     /// Odkrytej karty nie można zakryć, zanim rozliczy własny skutek.
-    pub(super) fn damage_pending(&self, ship: ObjectId, card: u8) -> bool {
+    pub(crate) fn damage_pending(&self, ship: ObjectId, card: u8) -> bool {
         self.runs
             .iter()
             .map(|f| f.src)
@@ -538,7 +545,7 @@ impl AbilityRuntime {
 
     /// Indeksy kart za usuniętą kartą przesuwają się razem z nią w historii użyć
     /// i w oczekujących efektach. Samo zakrycie karty nie przesuwa indeksów.
-    pub(super) fn damage_removed(&mut self, ship: ObjectId, card: u8) {
+    pub(crate) fn damage_removed(&mut self, ship: ObjectId, card: u8) {
         let shift = |src: &mut AbilityRef| {
             if src.ship == ship
                 && let CardSlot::Damage(i) = &mut src.card

@@ -25,11 +25,11 @@
 //!   12b.1: Direct Hit! = +1 trafienie i zakrycie, Panicked Pilot = +2 stres i zakrycie
 //!   ("repair this card": odkryta -> zakryta, tożsamość zostaje).
 //! - Krok 12b.5 (tabela R8; `HullBreach.cs`, `FuelLeak.cs`, `LooseStabilizer.cs`): Hull Breach
-//!   i Fuel Leak w kolejce obrażeń ([`run`]), zakrycie Loose Stabilizer po manewrze innym niż
-//!   prosty ([`after_maneuver`]). Pozostałe skutki trwałe liczą inne moduły z [`crit_active`]:
+//!   i Fuel Leak w kolejce obrażeń ([`run`]), obowiązkowe obrażenie i naprawa Loose Stabilizer
+//!   po manewrze innym niż prosty ([`build`]). Pozostałe skutki liczą inne moduły z [`crit_active`]:
 //!   Weapons Failure i Structural Damage (liczba kości, `targeting::dice_counts`), Damaged
 //!   Engine (`maneuver::dial_difficulty`), Damaged Sensor Array (`actions::validate`), Blinded
-//!   Pilot (modyfikacje kości w `combat`). Obrażenie z Loose Stabilizer klika właściciel.
+//!   Pilot (modyfikacje kości w `combat`).
 //! - Krok P.13.5 (`ConsoleFire.cs:16-57, 117-164`, `WoundedPilot.cs:20-100`,
 //!   `DisabledPowerRegulator.cs:19-65`): karty z rzutem albo chwilą "before you engage" to
 //!   programy silnika zdolności ([`program`], karta `CardSlot::Damage`), wykonywane jako
@@ -67,7 +67,7 @@ use crate::ability::{
 };
 use crate::action::{ActionError, Event};
 use crate::fair::RollStream;
-use crate::geometry::{Bearing, ManeuverExtra, ObjectId};
+use crate::geometry::{Bearing, ObjectId};
 use crate::reducer::set_counter;
 use crate::state::{
     Counter, DamageCard, DamageKind, DieColor, DieFace, GameState, MAX_DAMAGE_CARDS, PlayerId,
@@ -196,8 +196,8 @@ fn faceup_cards(ship: &Ship, kind: DamageKind) -> Vec<usize> {
         .collect()
 }
 
-/// Naprawa karty `index` przez jej własny skutek ("repair this card", krok 12b.5: Fuel Leak,
-/// Loose Stabilizer): odkryta -> zakryta, tożsamość zostaje. Zdarzenie `DamageRepaired` do
+/// Naprawa karty `index` przez jej własny skutek (Fuel Leak i Disabled Power Regulator):
+/// odkryta -> zakryta, tożsamość zostaje. Zdarzenie `DamageRepaired` do
 /// `events`; odwrócenie daje wspólne `UndoOp::DamageCards` wołającego. `false`: karta nie była
 /// odkryta.
 fn self_repair(ship: &mut Ship, id: ObjectId, index: usize, events: &mut Vec<Event>) -> bool {
@@ -294,7 +294,7 @@ fn run(state: &mut GameState, id: ObjectId, hits: u16, crits: u16, d: &mut Deal)
                 assigned: false,
             });
             d.replaced = d.replaced.saturating_add(1);
-            hits = hits.saturating_add(deal_card(state, id, true, Some(kind), d));
+            hits = hits.saturating_add(deal_card(state, id, true, Some(kind), false, d));
             continue;
         }
         // FlyCasual: FuelLeak.cs:33-36 - tylko karty odkryte przed tym obrażeniem.
@@ -310,7 +310,7 @@ fn run(state: &mut GameState, id: ObjectId, hits: u16, crits: u16, d: &mut Deal)
             set_counter(ship, Counter::Shields, shields - 1);
             d.shields_lost = d.shields_lost.saturating_add(1);
         } else {
-            hits = hits.saturating_add(deal_card(state, id, crit, None, d));
+            hits = hits.saturating_add(deal_card(state, id, crit, None, false, d));
         }
         if leaks.is_empty() {
             continue;
@@ -369,6 +369,7 @@ fn deal_card(
     id: ObjectId,
     crit: bool,
     selected: Option<DamageKind>,
+    direct: bool,
     d: &mut Deal,
 ) -> u16 {
     let Some(ship) = state.ships.get(&id) else {
@@ -386,7 +387,8 @@ fn deal_card(
         && !full
         && selected.is_none()
     {
-        if r.asks(DiscardForStrain)
+        if !direct
+            && r.asks(DiscardForStrain)
             && r.ask(state, &[DiscardForStrain], vec![]) == Answer::Card(DiscardForStrain)
         {
             return 0;
@@ -554,6 +556,52 @@ pub(super) fn deal_facedown(st: &mut GameState, id: ObjectId, fx: &mut Effects) 
     deal_selected(st, id, None, fx);
 }
 
+/// Odkryty zamiennik bezpośrednio rozdawanej zakrytej karty omija
+/// osłony. Dopiero dodatkowe trafienie z Direct Hit! jest obrażeniem.
+pub(super) fn direct_faceup(
+    state: &mut GameState,
+    id: ObjectId,
+    roll: crate::state::RollId,
+    stream: &mut RollStream,
+    fx: &mut Effects,
+) {
+    let Some(before) = snapshot(state, id) else {
+        return;
+    };
+    let mut d = Deal {
+        review: state.abilities.damage_review.take(),
+        stream,
+        tokens: Effects {
+            events: vec![],
+            ops: vec![],
+        },
+        dealt: vec![],
+        shields_lost: 0,
+        replaced: 0,
+    };
+    let extra = deal_card(state, id, true, None, true, &mut d);
+    if let Some(card) = d.dealt.pop() {
+        fx.events.push(match card.kind {
+            Some(kind) => Event::FaceupDealt { ship: id, kind },
+            None => Event::FacedownDealt { ship: id },
+        });
+    }
+    if extra > 0 {
+        run(state, id, extra, 0, &mut d);
+        fx.events.push(Event::DamageSuffered {
+            roll,
+            ship: id,
+            hits: extra as u8,
+            crits: 0,
+            shields_lost: d.shields_lost,
+            cards: d.dealt,
+            replaced: d.replaced,
+        });
+    }
+    state.abilities.damage_review = d.review.filter(|r| r.player.is_some());
+    record(state, id, before, d.tokens, fx);
+}
+
 /// Wybór z talii pozostawia kartę zakrytą. Pula automatycznie odejmuje
 /// znaną tożsamość. Kolejne losowania są równomierne z pozostałej puli.
 pub(super) fn deal_selected(
@@ -663,6 +711,11 @@ pub(crate) fn inspection(st: &GameState, id: ObjectId) -> Option<u32> {
     if !s.damage.iter().any(|c| !c.faceup && c.kind.is_none()) {
         return None;
     }
+    draw_count(st, id)
+}
+
+pub(super) fn draw_count(st: &GameState, id: ObjectId) -> Option<u32> {
+    let s = st.ship(id)?;
     let n = pool(st, s.owner).into_iter().map(u32::from).sum();
     (n > 0).then_some(n)
 }
@@ -768,13 +821,6 @@ pub(crate) fn expose(
     (u8::try_from(pick).ok(), kind)
 }
 
-/// Po manewrze statku `id` (krok 12b.5; `ExecuteManeuver`/`ExecuteManeuverAs`, także
-/// częściowym i zablokowanym): Loose Stabilizer (`LooseStabilizer.cs:50-74`, XWA "After you
-/// execute a non-straight maneuver, suffer 1 [Hit] damage and repair this card") - po manewrze
-/// innym niż prosty (prosta do przodu bez odmian, prędkość > 0; manewr faktycznie wykonany, po
-/// zamianie) każda odkryta karta zakrywa się. Obrażenie klika właściciel ("Apply damage",
-/// R8: klasa (a) tylko w zakryciu).
-///
 /// Krok P.13.5: Disabled Power Regulator (`DisabledPowerRegulator.cs:28-34`, XWA "After you
 /// execute an ion maneuver, repair this card") - po manewrze jonowym (`Replaced::Ion`) każda
 /// odkryta karta zakrywa się.
@@ -784,21 +830,13 @@ pub(crate) fn after_maneuver(
     run: &ManeuverRun,
     fx: &mut Effects,
 ) {
-    let m = run.maneuver;
-    let straight = m.bearing == Bearing::Straight && m.extra == ManeuverExtra::None && m.speed > 0;
+    if run.replaced != Some(Replaced::Ion) {
+        return;
+    }
     let Some(ship) = state.ships.get_mut(&id) else {
         return;
     };
-    let mut cards = if straight {
-        Vec::new()
-    } else {
-        faceup_cards(ship, DamageKind::LooseStabilizer)
-    };
-    // FlyCasual: DisabledPowerRegulator.cs:28-34 (`IsIonManeuver` -> `RemoveCritOnIonManeuver`).
-    if run.replaced == Some(Replaced::Ion) {
-        cards.extend(faceup_cards(ship, DamageKind::DisabledPowerRegulator));
-        cards.sort_unstable();
-    }
+    let cards = faceup_cards(ship, DamageKind::DisabledPowerRegulator);
     if cards.is_empty() {
         return;
     }
@@ -935,6 +973,31 @@ fn build(kind: DamageKind) -> CardProgram {
             cost: vec![],
             steps: vec![Step::RepairOwnDamage],
         });
+    }
+    // LooseStabilizer.cs:50-74. Zachowujemy indeks 0 akcji naprawy w zapisach.
+    // O rozstrzygnięciu decyduje manewr faktycznie wykonany, po ewentualnej
+    // zamianie. Koiogran, stop i lot wsteczny są manewrami zaawansowanymi.
+    if kind == DamageKind::LooseStabilizer {
+        let mut trigger = must(
+            "Loose Stabilizer",
+            When::Event(Ev::ManeuverExecuted, Subject::This),
+            vec![
+                Step::Damage {
+                    who: ShipRef::This,
+                    hits: Num::N(1),
+                    crits: Num::N(0),
+                },
+                Step::RepairOwnDamage,
+            ],
+        );
+        trigger.cond = Cond::Not(Box::new(Cond::Maneuver {
+            bearing: Some(Bearing::Straight),
+            advanced: Some(false),
+            color: None,
+            speed: None,
+            full: false,
+        }));
+        abilities.push(trigger);
     }
     CardProgram {
         abilities,

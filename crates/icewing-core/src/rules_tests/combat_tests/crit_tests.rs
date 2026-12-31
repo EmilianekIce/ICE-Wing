@@ -488,10 +488,8 @@ fn xwa_crit_blinded_pilot() {
 
 #[test]
 fn xwa_crit_loose_stabilizer() {
-    // FlyCasual: LooseStabilizer.cs:50-74; XWA "After you execute a non-straight maneuver,
-    // suffer 1 [Hit] damage and repair this card": po manewrze innym niż prosty karta zakrywa
-    // się automatem (obrażenie klika właściciel, R8); prosta jej nie rusza; ruch z akcji to nie
-    // manewr. `Undo` manewru przywraca kartę odkrytą.
+    // Po wykonaniu manewru innego niż prosta najpierw 1 Hit, potem naprawa.
+    // Prosta i dopalacz po łuku nie wywołują żadnego z tych skutków.
     let (mut g, h, _) = duel(dial_card(|_| {}), dial_card(|_| {}));
     g.s.ships
         .get_mut(&h)
@@ -502,6 +500,7 @@ fn xwa_crit_loose_stabilizer() {
     let (from, start) = (g.s.clone(), g.log.len());
     let ev = g.maneuver(h, Maneuver::straight(2));
     assert!(self_repairs(&ev).is_empty());
+    assert!(!g.s.abilities.busy());
     let ev = g.ok(
         HOST,
         Action::ExecuteActionMove {
@@ -514,24 +513,175 @@ fn xwa_crit_loose_stabilizer() {
         },
     );
     assert!(self_repairs(&ev).is_empty());
+    assert!(!g.s.abilities.busy());
     assert_eq!(ship_cards(&g, h), vec![up(DamageKind::LooseStabilizer)]);
     let hull = g.cnt(h, Counter::Hull);
+    // Koiogran (prosta z obrotem) to nie prosta. Przed rozliczeniem
+    // obowiązkowych obrażeń można cofnąć manewr razem z oczekiwaniem.
+    let ev = g.maneuver(h, Maneuver::straight(3).with_extra(ManeuverExtra::Koiogran));
+    assert!(self_repairs(&ev).is_empty());
+    assert_eq!(g.s.abilities.waiting(), Some((h, HOST)));
+    assert!(g.undo(HOST));
+    assert!(!g.s.abilities.busy());
+    assert_eq!(ship_cards(&g, h), vec![up(DamageKind::LooseStabilizer)]);
     let ev = g.maneuver(h, Maneuver::bank(Direction::Right, 1));
+    assert!(self_repairs(&ev).is_empty());
+    assert_eq!(g.s.abilities.waiting(), Some((h, HOST)));
+    assert_eq!(ship_cards(&g, h), vec![up(DamageKind::LooseStabilizer)]);
+    let ev = g.hurt(h, 1, 0);
+    assert_eq!(dealt(&ev), (0, vec![down(None)]));
     assert_eq!(
         self_repairs(&ev),
         vec![(0, Some(DamageKind::LooseStabilizer))]
     );
     assert_eq!(
         ship_cards(&g, h),
-        vec![down(Some(DamageKind::LooseStabilizer))]
+        vec![down(Some(DamageKind::LooseStabilizer)), down(None)]
     );
-    assert_eq!(g.cnt(h, Counter::Hull), hull);
+    assert_eq!(g.cnt(h, Counter::Hull), hull - 1);
+    assert!(!g.s.abilities.busy());
+    // Ujawniony wynik rzutu zdolności jest zamknięty dla Undo.
+    assert!(!g.undo(HOST));
+    assert_eq!(g.cnt(h, Counter::Hull), hull - 1);
+    g.maneuver(h, Maneuver::turn(Direction::Right, 1));
+    assert!(!g.s.abilities.busy());
     replays(&g, &from, start);
+}
+
+#[test]
+fn live_loose_stabilizer_blocks_the_action_step_until_damage_and_repairs_each_copy() {
+    use crate::manual::{ManualOp, ManualRow};
+    use crate::rules::ability::Wait;
+    let turn = Maneuver::turn(Direction::Right, 1);
+    let c = dial_card(|c| {
+        c.initiative = 1;
+        c.shields = 1;
+        c.dial.push(DialManeuver {
+            maneuver: turn,
+            difficulty: Difficulty::White,
+        });
+    });
+    let (mut g, ship, _) = duel_activation(c, card(5), turn, Maneuver::straight(1));
+    let stabilizer = DamageKind::LooseStabilizer;
+    let add = ManualRow {
+        player: HOST,
+        op: ManualOp::AddDamage {
+            ship,
+            card: up(stabilizer),
+        },
+    };
+    let template = ManualRow {
+        player: GUEST,
+        op: ManualOp::MoveByTemplate {
+            ship,
+            movement: turn.into(),
+        },
+    };
+    g.ok(
+        GUEST,
+        Action::ManualBatch {
+            rows: vec![add, add, template],
+        },
+    );
+    assert!(!g.s.abilities.busy());
+    assert_eq!(ship_cards(&g, ship), vec![up(stabilizer); 2]);
+    assert_eq!(g.cnt(ship, Counter::Shields), 1);
+    g.ok(HOST, Action::ManualRevert { of_seq: g.s.seq });
+    g.ok(
+        GUEST,
+        Action::ManualBatch {
+            rows: vec![add, add],
+        },
+    );
+    let reveal = g.reveal_action(ship);
+    rules::validate_live(&g.s, HOST, &reveal).unwrap();
+    g.ok(HOST, reveal);
+    assert!(!g.s.abilities.busy());
+    let from = g.s.clone();
+    let fly = Action::ExecuteManeuver {
+        ship,
+        maneuver: turn,
+    };
+    rules::validate_live(&g.s, HOST, &fly).unwrap();
+    g.ok(HOST, fly.clone());
+    assert_eq!(g.s.abilities.waiting(), Some((ship, HOST)));
+    rules::validate_live(&g.s, HOST, &Action::Undo).unwrap();
     assert!(g.undo(HOST));
-    assert_eq!(ship_cards(&g, h), vec![up(DamageKind::LooseStabilizer)]);
-    // Koiogran (prosta z obrotem) to nie prosta.
-    let ev = g.maneuver(h, Maneuver::straight(3).with_extra(ManeuverExtra::Koiogran));
-    assert_eq!(self_repairs(&ev).len(), 1);
+    assert_eq!(g.s.abilities, from.abilities);
+    assert_eq!(g.s.ships, from.ships);
+    assert_eq!(g.s.dials, from.dials);
+    g.ok(HOST, fly);
+    let skip = Action::SkipAction { ship };
+    for i in [0, 1] {
+        let frame = g.s.abilities.runs.last().unwrap();
+        assert_eq!(frame.src.card, CardSlot::Damage(i));
+        assert_eq!(
+            frame.wait,
+            Some((
+                HOST,
+                Wait::Damage {
+                    ship,
+                    hits: 1,
+                    crits: 0,
+                    roll: None
+                }
+            ))
+        );
+        assert_eq!(rules::action_required(&g.s), None);
+        assert!(
+            rules::validate_live(&g.s, HOST, &skip)
+                .and_then(|_| rules::check(&g.s, HOST, &skip))
+                .is_err()
+        );
+        let commit = Action::RollCommit {
+            spec: RollSpec::Damage {
+                ship,
+                hits: 1,
+                crits: 0,
+            },
+            commit: [1; 32],
+        };
+        rules::validate_live(&g.s, HOST, &commit).unwrap();
+        let ev = g.hurt(ship, 1, 0);
+        assert_eq!(self_repairs(&ev), vec![(i, Some(stabilizer))]);
+        assert_eq!(g.cnt(ship, Counter::Shields), 0);
+        assert_eq!(g.cnt(ship, Counter::Hull), 3 - u16::from(i));
+        assert_eq!(
+            rules::validate_live(&g.s, HOST, &Action::Undo),
+            Err(ActionError::Rule(RuleError::RollResolved))
+        );
+    }
+    assert_eq!(
+        ship_cards(&g, ship),
+        vec![down(Some(stabilizer)), down(Some(stabilizer)), down(None)]
+    );
+    assert_eq!(rules::action_required(&g.s), Some(ship));
+    rules::validate_live(&g.s, HOST, &skip).unwrap();
+    g.ok(HOST, skip);
+    assert_eq!(replay(GameState::new(GAME), &g.log).unwrap(), g.s);
+}
+
+#[test]
+fn xwa_loose_stabilizer_checks_the_executed_maneuver_after_replacement() {
+    let (mut g, ship, _) = duel(card(1), card(2));
+    g.give(ship, Token::Stress, 1);
+    g.s.ships
+        .get_mut(&ship)
+        .unwrap()
+        .damage
+        .push(up(DamageKind::LooseStabilizer));
+    let ev = g.ok(
+        HOST,
+        Action::ExecuteManeuverAs {
+            ship,
+            maneuver: Maneuver::turn(Direction::Right, 1),
+            difficulty: Difficulty::Red,
+            keep_red: false,
+        },
+    );
+    assert_eq!(run_of(&ev).maneuver, Maneuver::straight(2));
+    assert!(!g.s.abilities.busy());
+    assert_eq!(ship_cards(&g, ship), vec![up(DamageKind::LooseStabilizer)]);
 }
 
 #[test]

@@ -191,7 +191,7 @@ pub fn squad_ui(
         return Ok(());
     }
     let touch = crate::mobile::touch_ui();
-    let st = s.state();
+    let st = crate::manual::state(&game);
     let me = s.me();
     let current = selection::current_ship(&select, *selected);
     let mut pick = None;

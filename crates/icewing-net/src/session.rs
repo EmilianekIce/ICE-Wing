@@ -48,7 +48,9 @@ use n0_future::time::{Duration, Instant};
 use tracing::debug;
 
 mod local;
+mod manual;
 mod squads;
+pub use manual::{ManualCommand, ManualDraft, ManualMessage};
 
 use crate::frame::{Frame, Hello, PROTO_VERSION};
 use crate::{
@@ -370,6 +372,7 @@ pub struct Session {
     scripted: bool,
     /// Ulotna zgoda dla bieżącej pozycji, oddzielnie dla hosta i gościa.
     phase_ready: [bool; 2],
+    manual: manual::Exchange,
     clock: MatchClock,
     /// Ostatni wybór hosta zostaje na czas rozłączenia, tylko w tej sesji.
     host_mat: Option<String>,
@@ -445,6 +448,15 @@ fn valid_mat_id(id: &str) -> bool {
 fn clock_phase(st: &GameState) -> bool {
     use icewing_core::state::Phase;
     st.phase != Phase::Setup && (st.round > 1 || st.phase != Phase::Planning)
+}
+
+// A manual reversal can restore Setup or the first Planning phase. The game
+// clock then stops running, but already played time survives a reload.
+fn preserve_clock(st: &GameState, history: &[LogEntry]) -> bool {
+    clock_phase(st)
+        || history
+            .iter()
+            .any(|e| matches!(e.action, Action::ManualRevert { .. }))
 }
 
 /// Czas monotoniczny nie wchodzi do reduktora. Po wznowieniu decyduje zegar hosta.
@@ -540,7 +552,7 @@ impl Session {
                 (s.clone(), Vec::new(), s)
             }
         };
-        if !clock_phase(&state) {
+        if !preserve_clock(&state, &log) {
             clock = MatchClock::default();
         }
         let loaded = match &config.secrets_path {
@@ -599,6 +611,7 @@ impl Session {
             auto_rolls: config.auto_rolls,
             scripted: config.scripted,
             phase_ready: [false; 2],
+            manual: manual::Exchange::default(),
             clock,
             host_mat: None,
             squad_verifier: config.squad_verifier,
@@ -625,6 +638,7 @@ impl Session {
             signal_out: RateLimit::new(SIGNAL_SEND_PER_SEC),
             signal_in: RateLimit::new(SIGNAL_RECV_PER_SEC),
         };
+        s.restore_manual_receipt();
         if !fresh_guest && !defer_cards {
             s.autosave();
         }
@@ -844,7 +858,7 @@ impl Session {
     /// Wyłączenie tej flagi przywraca pełną kontrolę bez restartu sesji.
     pub fn set_scripted(&mut self, scripted: bool) {
         if self.scripted != scripted {
-            self.phase_ready = [false; 2];
+            self.reset_manual_connection();
         }
         self.scripted = scripted;
     }
@@ -909,6 +923,13 @@ impl Session {
     /// Proponuje akcję. Host stosuje ją od razu, gość wysyła do hosta (albo kolejkuje do
     /// połączenia). Wynik przychodzi jako `Applied` albo `Rejected` z [`Session::poll`].
     pub fn propose(&mut self, action: Action) {
+        if self.blocked_by_manual(&action) {
+            self.emit(SessionEvent::Rejected {
+                action,
+                error: RuleError::ManualEdit.into(),
+            });
+            return;
+        }
         if self.private_setup() && matches!(action, Action::SpawnSquad { .. }) {
             self.stage_squad(action);
             return;
@@ -936,6 +957,9 @@ impl Session {
 
     /// Obie zgody w Planning uruchamiają rzut, dopiero po nim do logu trafia NextPhase.
     pub fn can_confirm_phase(&self) -> Result<(), RuleError> {
+        if self.manual().is_some() {
+            return Err(RuleError::ManualEdit);
+        }
         if self.is_live_game()
             && let Some(ship) = icewing_core::rules::action_required(&self.state)
         {
@@ -973,6 +997,7 @@ impl Session {
         }
         let frame = Frame::PhaseReady {
             seq: self.position_seq(),
+            cycle: self.manual.cycle,
         };
         self.net.send(NetCommand::SendOn { conn, frame });
         self.record_ready(self.me);
@@ -1015,6 +1040,9 @@ impl Session {
     /// Rzut: losuje `seed_a`, zapisuje go w `*.icesecret` (przed wysłaniem) i proponuje
     /// `RollCommit`. Wkład przeciwnika i ujawnienie idą automatycznie (`auto_rolls`).
     pub fn roll(&mut self, spec: RollSpec) {
+        if self.manual().is_some() {
+            return;
+        }
         let action = self.secrets.commit_roll(spec, random_bytes());
         self.save_secrets();
         self.propose(action);
@@ -1065,6 +1093,9 @@ impl Session {
 
     /// Tożsamość zakrytej karty zostaje lokalnie aż do odkrycia.
     pub fn commit_condition(&mut self, xws: &str) -> bool {
+        if self.manual().is_some() {
+            return false;
+        }
         use icewing_core::rules::{
             ability::Wait,
             cards::{SpecialId, ZAM_WESELL_SECRETS},
@@ -1107,6 +1138,9 @@ impl Session {
 
     /// Zakrycie tarczy: losuje nonce, zapisuje sekret i proponuje `DialCommit`.
     pub fn commit_dial(&mut self, ship: ObjectId, maneuver: Maneuver) {
+        if self.manual().is_some() {
+            return;
+        }
         let action = self.secrets.commit_dial(ship, maneuver, random_bytes());
         self.save_secrets();
         self.propose(action);
@@ -1114,6 +1148,9 @@ impl Session {
 
     /// Odsłonięcie tarczy z własnego sekretu. `false`: brak zakrytej tarczy albo sekretu.
     pub fn reveal_dial(&mut self, ship: ObjectId) -> bool {
+        if self.manual().is_some() {
+            return false;
+        }
         match self.secrets.reveal_dial(&self.state, ship) {
             Some(a) => {
                 self.propose(a);
@@ -1255,7 +1292,7 @@ impl Session {
                 self.emit(SessionEvent::Reconnecting { attempt, delay })
             }
             NetEvent::Connected { conn, peer } => {
-                self.phase_ready = [false; 2];
+                self.reset_manual_connection();
                 if self.link == Link::Stopped {
                     return;
                 }
@@ -1302,7 +1339,7 @@ impl Session {
                 }
             }
             NetEvent::Disconnected { reason } => {
-                self.phase_ready = [false; 2];
+                self.reset_manual_connection();
                 self.reset_squad_offer();
                 if self.link != Link::Stopped {
                     self.link = Link::Offline;
@@ -1325,10 +1362,12 @@ impl Session {
             NetEvent::Rtt(rtt) => self.rtt = Some(rtt),
             NetEvent::Error(e) => self.emit(SessionEvent::Error(e)),
             NetEvent::Fatal(e) => {
+                self.reset_manual_connection();
                 self.link = Link::Stopped;
                 self.emit(SessionEvent::Fatal(e));
             }
             NetEvent::Stopped => {
+                self.reset_manual_connection();
                 self.link = Link::Stopped;
                 self.emit(SessionEvent::Stopped);
             }
@@ -1337,6 +1376,7 @@ impl Session {
 
     fn on_frame(&mut self, frame: Frame) {
         match (self.me, frame) {
+            (_, Frame::Manual(msg)) => self.receive_manual(*msg),
             (PlayerId::Guest, Frame::SquadReady { commitment }) => self.squad_ready(commitment),
             (PlayerId::Host, Frame::SubmitSquad { commitment, squad }) => {
                 self.host_squads(commitment, *squad)
@@ -1356,8 +1396,13 @@ impl Session {
                     }
                 }
             }
-            (_, Frame::PhaseReady { seq }) => {
-                if self.is_live_game() && self.is_live() && seq == self.position_seq() {
+            (_, Frame::PhaseReady { seq, cycle }) => {
+                if self.is_live_game()
+                    && self.is_live()
+                    && self.manual().is_none()
+                    && cycle == self.manual.cycle
+                    && seq == self.position_seq()
+                {
                     self.record_ready(self.me.opponent());
                 }
             }
@@ -1432,7 +1477,7 @@ impl Session {
     /// Odpowiedź na resync: `LogTail`, gdy gość ma zgodny początek naszej historii,
     /// inaczej `Snapshot` (inna partia, inny hash albo gość z przodu).
     fn answer_sync(&mut self, conn: u64, game_id: GameId, seq: u64, hash: Digest) {
-        self.phase_ready = [false; 2];
+        self.reset_manual_connection();
         self.clock.sent = None;
         // Migawka przenosi również granicę starszych reguł i nonce. Jeśli
         // zabrakło odpowiedzi Squads, gość sprawdzi oba wpisy przed przyjęciem.
@@ -1486,7 +1531,9 @@ impl Session {
         }
         self.last_pid = pid;
         // Propozycja starego typu nie może ominąć zgody gospodarza.
-        let result = if self.private_setup() && matches!(action, Action::SpawnSquad { .. }) {
+        let result = if self.blocked_by_manual(&action) {
+            Err(RuleError::ManualEdit.into())
+        } else if self.private_setup() && matches!(action, Action::SpawnSquad { .. }) {
             Err(icewing_core::rules::RuleError::SquadsRequired.into())
         } else if self.is_live_game() && action == Action::NextPhase {
             Err(icewing_core::rules::RuleError::UseNextPhase.into())
@@ -1552,9 +1599,17 @@ impl Session {
             return;
         };
         if entry.seq <= self.state.seq {
+            if self.manual_overlap_conflict(&entry) {
+                self.reject_history("niezgodny wpis kontroli ręcznej".into());
+                return;
+            }
             if self.hash_at(entry.seq) != Some(entry.hash_after) {
                 self.desync(conn, format!("wpis {} różni się od naszego", entry.seq));
             }
+            return;
+        }
+        if !self.manual_commit_allowed(&entry, ack) {
+            self.reject_history("wpis poza uzgodnioną listą zmian ręcznych".into());
             return;
         }
         if self.private_setup() && matches!(entry.action, Action::SpawnSquad { .. }) {
@@ -1569,11 +1624,17 @@ impl Session {
         match self.receive_entry(&entry) {
             Ok(events) => {
                 self.update_ready(&entry.action);
+                if manual::is_batch(&entry.action) {
+                    self.finish_manual();
+                }
                 self.log.push(entry.clone());
                 if let Some(pid) = ack {
                     self.ack_until(pid);
                 }
                 self.after_change();
+                if manual::is_batch(&entry.action) {
+                    self.forget_vote();
+                }
                 self.emit(SessionEvent::Applied { entry, events });
             }
             Err(e) => self.desync(conn, e.to_string()),
@@ -1597,6 +1658,15 @@ impl Session {
                 conn,
                 format!("luka w logu: od {from_seq}, mamy {}", self.state.seq),
             );
+            return;
+        }
+        if entries.iter().any(|e| self.manual_overlap_conflict(e)) {
+            self.reject_history("niezgodny wpis kontroli ręcznej w ogonie logu".into());
+            return;
+        }
+        if entries.iter().any(|e| manual::is_batch(&e.action))
+            && !self.check_manual_tail(conn, &entries)
+        {
             return;
         }
         if self.is_live_game()
@@ -1648,6 +1718,7 @@ impl Session {
     }
 
     fn reject_history(&mut self, reason: String) {
+        self.reset_manual_connection();
         self.emit(SessionEvent::HistoryRejected(reason));
         self.link = Link::Offline;
         self.net.send(NetCommand::SetOnline(false));
@@ -1681,7 +1752,7 @@ impl Session {
             }
         };
         let lose_state = self.state.seq > 0 && !self.is_prefix_of(&save);
-        if lose_state && !self.auto_accept_snapshot {
+        if (lose_state && !self.auto_accept_snapshot) || self.unknown_manual_history(&save) {
             let (game_id, seq) = (state.game_id, state.seq);
             self.offer = Some(Offer { save, state });
             self.link = Link::Deciding { conn };
@@ -1724,7 +1795,7 @@ impl Session {
         }
         self.clock.set(save.elapsed_ms);
         self.clock.paused = save.clock_paused;
-        if !clock_phase(&state) {
+        if !preserve_clock(&state, &save.log_since_snapshot) {
             self.clock = MatchClock::default();
         }
         self.base_hash = state_hash(&save.snapshot);
@@ -1764,7 +1835,7 @@ impl Session {
     }
 
     fn request_sync(&mut self, conn: u64) {
-        self.phase_ready = [false; 2];
+        self.reset_manual_connection();
         self.reset_squad_offer();
         self.link = Link::Syncing { conn };
         let frame = Frame::SyncRequest {
@@ -1808,7 +1879,7 @@ impl Session {
     /// Automatyczne kroki rzutów. U hosta krok działa od razu i może odblokować następny,
     /// stąd pętla; u gościa kroki idą do kolejki propozycji.
     fn automate(&mut self) {
-        if !self.auto_rolls {
+        if !self.auto_rolls || self.manual().is_some() {
             return;
         }
         for _ in 0..8 {
@@ -1861,6 +1932,7 @@ impl Session {
 
     /// Po każdej zmianie stanu: autozapis, nowe `Hello`, sprzątanie sekretów.
     fn after_change(&mut self) {
+        self.refresh_manual();
         if self.squads.local.is_some() && !self.private_setup() {
             self.squads = squads::Exchange::default();
         }
@@ -1966,6 +2038,7 @@ fn frame_name(f: &Frame) -> &'static str {
         Frame::SquadRejected(_) => "SquadRejected",
         Frame::PauseClock { .. } => "PauseClock",
         Frame::HostMat(_) => "HostMat",
+        Frame::Manual(_) => "Manual",
     }
 }
 

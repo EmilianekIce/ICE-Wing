@@ -32,7 +32,7 @@ const ROW_GAP: f32 = 2.0;
 const HEADER_H: f32 = 28.0;
 
 fn setup_progress(ui: &mut Ui, th: &Theme, s: &icewing_net::Session, note: &str) {
-    let st = s.state();
+    let st = s.manual().map_or_else(|| s.state(), |d| &d.preview);
     let squads = st.players.iter().filter(|p| p.squad.is_some()).count()
         + usize::from(s.pending_squad().is_some() && st.player(s.me()).squad.is_none());
     let placed = st
@@ -143,7 +143,7 @@ pub(super) fn fit_queue(world: &mut World, layout: &mut Layout) {
     let Some(s) = world.resource::<Game>().session.as_ref() else {
         return;
     };
-    let st = s.state();
+    let st = s.manual().map_or_else(|| s.state(), |d| &d.preview);
     let items = rules::live_queue(st);
     let th = theme::get();
     let region = layout.queue;
@@ -250,7 +250,7 @@ fn queue_panel(
         return Ok(());
     }
     let th = theme::get();
-    let st = s.state();
+    let st = s.manual().map_or_else(|| s.state(), |d| &d.preview);
     if !layout.queue.is_positive() {
         return Ok(());
     }

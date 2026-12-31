@@ -199,6 +199,9 @@ impl Overlays {
     /// Cancel i Esc odkładają żeton do puli. Przeciąganie żetonu już leżącego
     /// na stole i ustawianie boi nie zaczynają się w oknie przeszkód.
     pub(super) fn cancel_placement(&mut self, measure: &mut Measure) -> bool {
+        if measure.templates.cancel() {
+            return true;
+        }
         match measure.tool {
             Tool::Obstacle(grab) if !grab.dragging() => {
                 self.mission = false;
@@ -866,6 +869,7 @@ pub fn snapshot_modal(
         } else {
             ui.label(body);
         }
+        crate::manual::offered_history(ui, s, &game);
         ui.add_space(th.sp.sm);
         ui.horizontal_wrapped(|ui| {
             if ui.add(button(Kind::Primary, t::ACCEPT)).clicked() {

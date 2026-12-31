@@ -109,6 +109,9 @@ pub fn modification(
 
 pub fn advance(st: &GameState) -> Option<GameCmd> {
     use AttackStep::*;
+    if st.abilities.damage_review.is_some() {
+        return None;
+    }
     let a = st.attack.as_ref()?;
     let spec = match a.step {
         RollAttack => RollSpec::Attack {
@@ -338,6 +341,16 @@ impl Panel<'_> {
         let th = theme::get();
         if !crate::mobile::touch_ui() {
             ui.add_space(6.0);
+        }
+        // Zastąpienie karty obrażeń może należeć do innego gracza niż
+        // bieżący krok ataku, np. do Kylo po Apply damage obrońcy.
+        if let Some(review) = &self.st.abilities.damage_review {
+            if review.player == Some(self.me) {
+                ui.strong("Your decision");
+            } else {
+                w::muted(ui, t::WAITING_OPPONENT);
+            }
+            return;
         }
         let can_reopen = self.ready
             && self.st.player(self.me).undo.last().is_some_and(|entry| {

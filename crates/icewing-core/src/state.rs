@@ -655,6 +655,12 @@ pub enum UndoOp {
     MissionOverride {
         roll: RollId,
     },
+    ManualBatch {
+        rows: Vec<crate::manual::ManualRow>,
+        before: Box<crate::manual::ManualUndo>,
+    },
+    /// Drugi gracz również nie może przeskoczyć wspólnego wpisu zwykłym Undo.
+    ManualBoundary,
 }
 
 /// Krok bieżącego ataku (krok 12b.2; PLAN.md 12b R2 z decyzją użytkownika 12b-1: okna
@@ -1472,6 +1478,13 @@ impl GameState {
                             && *seq == entry.seq
                             && before.is_none_or(|(_, s)| s > 0 && s < *seq)
                     }
+                    UndoOp::ManualBatch { rows, before } => {
+                        entry.ops.len() == 1
+                            && !rows.is_empty()
+                            && rows.len() <= crate::manual::MAX_ROWS
+                            && before.bounded(self)
+                    }
+                    UndoOp::ManualBoundary => entry.ops.len() == 1,
                     _ => true,
                 };
                 if !entry.ops.iter().all(op_ok) {
@@ -1641,6 +1654,9 @@ fn abilities_ok(rt: &AbilityRuntime, next_id: ObjectId) -> bool {
                 && match w {
                     Wait::Inspect{ship,n,..} => id(*ship) && *n>0 && usize::from(f.pc).checked_sub(f.cost.len()).is_some_and(|pc| {
                         matches!(f.steps.get(pc), Some(crate::ability::Step::InspectDamage(_)))
+                    }),
+                    Wait::DealFaceup{ship,n,..} => id(*ship) && (1..=33).contains(n) && usize::from(f.pc).checked_sub(f.cost.len()+1).is_some_and(|pc| {
+                        matches!(f.steps.get(pc), Some(crate::ability::Step::DealFacedown(_)))
                     }),
                     Wait::ShowDial{ship} | Wait::GuessDial{ship} | Wait::Recommit{ship}=> id(*ship) && usize::from(f.pc).checked_sub(f.cost.len()).is_some_and(|pc| {
                         use crate::ability::Step;

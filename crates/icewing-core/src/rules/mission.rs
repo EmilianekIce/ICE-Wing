@@ -388,6 +388,18 @@ impl Mission {
         self.ended.is_some()
     }
 
+    pub fn half_points(&self, ship: ObjectId) -> bool {
+        self.roster.get(&ship).is_some_and(|p| p.half)
+    }
+
+    pub(crate) fn set_half_points(&mut self, ship: ObjectId, value: bool) -> bool {
+        let Some(p) = self.roster.get_mut(&ship) else {
+            return false;
+        };
+        p.half = value;
+        true
+    }
+
     pub fn objectives(&self, round: u16, player: PlayerId) -> u8 {
         self.rounds
             .get(usize::from(round.wrapping_sub(1)))
@@ -825,7 +837,8 @@ pub(crate) fn start_end(state: &mut GameState, fx: &mut Effects) {
         return;
     }
     let mut count = state.mission.cache_counts(state);
-    for (i, pose) in state.mission.original_objectives().enumerate() {
+    for (i, p) in state.mission.satellites().iter().enumerate() {
+        let pose = Pose::new(p.x, p.y, state.mission.heading(i));
         match state.mission.scenario {
             Scenario::Manual => unreachable!(),
             Scenario::Salvage | Scenario::AncientKnowledge => break,

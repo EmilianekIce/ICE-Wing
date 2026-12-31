@@ -245,6 +245,8 @@ struct Drag(Option<DragState>);
 
 #[derive(Debug)]
 struct DragState {
+    /// Never finish a gesture as an ordinary SetPose after losing a shared draft.
+    manual: bool,
     /// Statek pod kursorem przy wciśnięciu (`None`: puste miejsce stołu).
     entity: Option<Entity>,
     /// Statek gry pod kursorem przy wciśnięciu.
@@ -1067,6 +1069,11 @@ fn drive_game_poses(
     let rejected = std::mem::take(&mut game.rejected_poses);
     let mut cues = Vec::new();
     let pending = game.session.as_ref().map_or(0, |s| s.pending_proposals());
+    let shared_drag = game
+        .session
+        .as_ref()
+        .and_then(|s| s.manual())
+        .and_then(|d| d.drag);
     let Some(state) = game.state() else {
         return;
     };
@@ -1080,6 +1087,10 @@ fn drive_game_poses(
         let Some(current) = state.ship(id).map(|s| s.pose) else {
             continue;
         };
+        if let Some((_, pose)) = shared_drag.filter(|(object, _)| *object == id) {
+            *transform = pose_transform(pose);
+            continue;
+        }
         if dragged == Some(e) {
             continue;
         }
@@ -1259,13 +1270,42 @@ fn pick_and_drag(
     mut drag: ResMut<Drag>,
     mut inbox: ResMut<GameInbox>,
     mut console: ResMut<ConsoleState>,
-    game: Option<Res<crate::game::Game>>,
+    mut game: Option<ResMut<crate::game::Game>>,
     mut gesture: ResMut<PointerGesture>,
     mut was_focused: Local<bool>,
     measure: Res<crate::measure::Measure>,
 ) {
     let touch = touch.as_deref_mut();
+    let manual = game.as_deref().is_some_and(crate::manual::active);
+    let editing = game.as_deref().is_some_and(crate::manual::editing);
+    if drag
+        .0
+        .as_ref()
+        .is_some_and(|d| d.manual != manual || (manual && d.active && !editing))
+    {
+        drag.0 = None;
+    }
+    if let Some(draft) = game
+        .as_ref()
+        .and_then(|g| g.session.as_ref())
+        .and_then(|s| s.manual())
+        && draft.review
+    {
+        drag.0 = None;
+        gesture.0 = None;
+        return;
+    }
+    if manual && keys.just_pressed(KeyCode::Escape) {
+        drag.0 = None;
+        if let Some(g) = game.as_deref_mut() {
+            crate::manual::cancel(g);
+        }
+        return;
+    }
     if touch.as_deref().is_some_and(|c| c.cancel_drag) || (*was_focused && !window.focused) {
+        if manual && let Some(g) = game.as_deref_mut() {
+            crate::manual::cancel(g);
+        }
         drag.0 = None;
         gesture.0 = None;
     }
@@ -1304,9 +1344,34 @@ fn pick_and_drag(
         let Some((cursor, point)) = hit else {
             return;
         };
-        let targeting = console.picking();
+        if editing && let Some(g) = game.as_deref_mut() {
+            if let Some(item) = g.manual_place.take() {
+                if let Some(previous) = item.pose(crate::manual::state(g)) {
+                    let mut pose = dragged_pose(point, 0.);
+                    pose.heading = previous.heading;
+                    crate::manual::add(g, item.operation(pose));
+                }
+                return;
+            }
+            if crate::ui2::console::manual::targeting(g) {
+                let p = icewing_core::geometry::Vec2::new(f64::from(point.x), -f64::from(point.z));
+                let st = crate::manual::state(g);
+                let id = hover
+                    .entity
+                    .and_then(|e| ships.get(e).ok())
+                    .and_then(|(_, _, ship)| ship.game)
+                    .or_else(|| crate::measure::devices::at_point(st, p).next())
+                    .or_else(|| crate::measure::obstacles::at_point(st, p).map(|o| o.id));
+                if let Some(target) = id {
+                    crate::ui2::console::manual::target(g, target);
+                }
+                return;
+            }
+        }
+        let targeting = !manual && console.picking();
         let mut touch = touch;
-        if let Some(c) = touch.as_deref_mut()
+        if !manual
+            && let Some(c) = touch.as_deref_mut()
             && let Some(id) = c.place
         {
             if c.tap && !targeting {
@@ -1321,7 +1386,9 @@ fn pick_and_drag(
                 {
                     // The same SetPose validation and error reporting as rotation in Tools.
                     let mut pose = dragged_pose(point, 0.);
-                    pose.heading = ship.pose.heading;
+                    pose.heading = console
+                        .setup_heading(s.state(), id)
+                        .unwrap_or(ship.pose.heading);
                     if !c.shift {
                         pose = formation::snap(s.state(), s.me(), id, pose, &keys);
                     }
@@ -1344,6 +1411,10 @@ fn pick_and_drag(
             }
         }
         let ship = found.and_then(|f| f.3);
+        let preset = ship.filter(|_| !manual).and_then(|id| {
+            let st = game.as_ref()?.state()?;
+            console.setup_heading(st, id)
+        });
         let hits = if targeting && let Some(st) = game.as_ref().and_then(|g| g.state()) {
             let p = icewing_core::geometry::Vec2::new(f64::from(point.x), -f64::from(point.z));
             console.point_targets(st, p, ship)
@@ -1351,6 +1422,7 @@ fn pick_and_drag(
             Vec::new()
         };
         drag.0 = Some(DragState {
+            manual,
             entity: found.map(|f| f.0),
             game: ship,
             hits,
@@ -1358,18 +1430,24 @@ fn pick_and_drag(
             shift: touch.is_some_and(|c| c.shift)
                 || keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]),
             offset: found.map_or(Vec3::ZERO, |f| f.1),
-            heading_deg: found.map_or(0.0, |f| f.2),
+            heading_deg: preset.map_or_else(|| found.map_or(0.0, |f| f.2), |a| a as f32 / 1000.),
             draggable: !targeting
                 && found.is_some_and(|f| {
                     f.3.is_none_or(|id| {
-                        !locked
-                            && game
-                                .as_ref()
-                                .and_then(|g| g.session.as_ref())
-                                .is_none_or(|s| {
-                                    !s.is_live_game()
-                                        || icewing_core::rules::setup_window(s.state(), s.me(), id)
-                                })
+                        editing
+                            || !manual
+                                && !locked
+                                && game
+                                    .as_ref()
+                                    .and_then(|g| g.session.as_ref())
+                                    .is_none_or(|s| {
+                                        !s.is_live_game()
+                                            || icewing_core::rules::setup_window(
+                                                s.state(),
+                                                s.me(),
+                                                id,
+                                            )
+                                    })
                     })
                 }),
             active: false,
@@ -1396,7 +1474,8 @@ fn pick_and_drag(
     } else {
         // Puszczone bez przeciągania: przy wyborze celu klik w obiekt idzie do konsoli.
         if !d.active {
-            if !d.moved
+            if !manual
+                && !d.moved
                 && console.picking()
                 && let Some(st) = game.as_ref().and_then(|g| g.state())
                 && !hit.is_some_and(|(_, p)| {
@@ -1443,6 +1522,14 @@ fn pick_and_drag(
             at.y = 0.0;
             // Za każdym razem wychodzimy od kursora i miejsca chwytu. Puszczenie
             // wyśle tę samą pozę, którą widział gracz i sprawdził obrys strefy.
+            if manual
+                && let Some(id) = d.game
+                && let Some(g) = game.as_deref_mut()
+            {
+                let pose = dragged_pose(at, d.heading_deg);
+                crate::manual::send(g, icewing_net::ManualCommand::Drag(Some((id, pose))));
+                return;
+            }
             if let Some(id) = d.game
                 && let Some(s) = game.as_ref().and_then(|g| g.session.as_ref())
             {
@@ -1468,6 +1555,22 @@ fn pick_and_drag(
     let Some(id) = game_id else {
         return;
     };
+    if d.manual {
+        if let Some(g) = game.as_deref_mut()
+            && let Some((_, pose)) = g
+                .session
+                .as_ref()
+                .and_then(|s| s.manual())
+                .and_then(|d| d.drag)
+                .filter(|(ship, _)| *ship == id)
+        {
+            crate::manual::add(
+                g,
+                icewing_core::manual::ManualOp::SetPose { ship: id, pose },
+            );
+        }
+        return;
+    }
     let pose = dragged_pose(translation, d.heading_deg);
     inbox
         .0
@@ -1495,6 +1598,9 @@ fn deployment_guide(
     use icewing_core::rules::{RANGE_BAND_UM, deployment};
     use icewing_core::state::PlayerId;
     let Some(s) = &game.session else { return };
+    if s.manual().is_some() {
+        return;
+    }
     let Some(d) = drag.0.as_ref().filter(|d| d.active) else {
         return;
     };

@@ -304,7 +304,10 @@ fn roll_source(st: &GameState, actor: PlayerId, spec: &RollSpec) -> Result<(), R
         RollSpec::ExposeDamage { ship } => {
             matches!(wait, Some(Wait::Expose { ship: target, roll: None, .. }) if *target == ship)
         }
-        RollSpec::Index { .. } => matches!(wait, Some(Wait::Inspect { .. } | Wait::Repair { .. })),
+        RollSpec::Index { .. } => matches!(
+            wait,
+            Some(Wait::Inspect { .. } | Wait::Repair { .. } | Wait::DealFaceup { .. })
+        ),
         RollSpec::Dice { .. } | RollSpec::Reroll { .. } => false,
         // Reducer sprawdza zobowiązanie lub krok, stronę i liczbę kości.
         RollSpec::Attack { .. }
@@ -336,6 +339,17 @@ pub(crate) fn validate_live_entry(
     action: &Action,
     legacy_setup: bool,
 ) -> Result<(), ActionError> {
+    if matches!(
+        action,
+        Action::ManualBatch { .. } | Action::ManualRevert { .. }
+    ) {
+        // Zgody sprawdza sesja przed sekwencjonowaniem. Przy odtwarzaniu
+        // wymagamy tej samej walidacji struktury w reducerze co na żywo.
+        return crate::manual::available(st);
+    }
+    if matches!(action, Action::Undo) && crate::manual::blocked(st, actor) {
+        return Err(crate::manual::blocked_error());
+    }
     super::obstacle::validate_live(st, actor, action, legacy_setup)?;
     if let Some((&roll, _)) = st.rolls.iter().next()
         && !matches!(

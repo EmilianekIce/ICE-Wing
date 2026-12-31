@@ -17,6 +17,7 @@ mod coords;
 mod data_update;
 mod game;
 mod hud;
+mod manual;
 mod media;
 mod mobile;
 mod pack;

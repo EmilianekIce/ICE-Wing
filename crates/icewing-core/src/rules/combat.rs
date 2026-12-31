@@ -187,7 +187,7 @@ fn reinforcing(state: &GameState, attacker: ObjectId, t: &Ship) -> u16 {
 
 /// Po modyfikacjach obrony oddzielamy wyniki od rzutów. Anulowanie przez karty
 /// nie jest modyfikacją kości i nie zmienia ich historii ani masek przerzutów.
-fn rolled_results(state: &GameState, a: &Attack) -> AttackResult {
+pub(crate) fn rolled_results(state: &GameState, a: &Attack) -> AttackResult {
     let atk = faces(state, a.attack_roll);
     let def = faces(state, a.defense_roll);
     AttackResult {
@@ -201,7 +201,7 @@ fn rolled_results(state: &GameState, a: &Attack) -> AttackResult {
 /// RR ATTACK 4. Domyślnie uniki anulują najpierw trafienia (FlyCasual
 /// `DiceRoll.cs:404-420`), potem krytyki. Flaga karty odwraca tę kolejność,
 /// także dla dodatkowego uniku ze wzmocnienia (TOK-1).
-fn neutralize(state: &GameState, a: &Attack) -> AttackResult {
+pub(crate) fn neutralize(state: &GameState, a: &Attack) -> AttackResult {
     let mut r = a.result.unwrap_or_else(|| rolled_results(state, a));
     // Ochrona dotyczy tylko anulowania przez uniki, również te ze wzmocnienia.
     // Takie krytyki nadal liczą się do progu dwóch wyników.
@@ -550,7 +550,7 @@ fn skip_empty_roll(state: &mut GameState, fx: &mut Effects) {
 }
 
 /// Wspólny kontekst dla weryfikacji deklaracji i faktycznego ataku.
-pub(super) fn declared_attack(
+pub(crate) fn declared_attack(
     state: &GameState,
     attacker: ObjectId,
     defender: ObjectId,
@@ -1748,7 +1748,7 @@ pub(crate) enum DiceOp {
 }
 
 /// Maska przerzuconych kości po usunięciu kości `i` (wyższe indeksy przesuwają się o 1).
-fn drop_bit(mask: u16, i: usize) -> u16 {
+pub(crate) fn drop_bit(mask: u16, i: usize) -> u16 {
     if i >= 16 {
         return mask;
     }

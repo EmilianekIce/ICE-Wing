@@ -36,6 +36,7 @@ pub(crate) mod dice_stats;
 mod lost;
 pub(crate) mod practice;
 pub mod solo;
+mod templates;
 
 /// Najwięcej wierszy dziennika w pamięci.
 const MAX_JOURNAL: usize = 1000;
@@ -85,6 +86,11 @@ pub enum GameCmd {
         ticket: String,
     },
     Propose(Action),
+    Manual(icewing_net::ManualCommand),
+    ManualPlace(crate::manual::Placement),
+    CancelManualPlace,
+    /// Lokalna miarka ostatniego wykonanego ruchu. Bez intencji sieciowej.
+    ShowTemplate(Option<ObjectId>),
     PauseClock(bool),
     CommitCondition(String),
     /// Rzuty po kolei (każdy kolor osobno: gracz ma najwyżej jeden rzut w toku).
@@ -211,6 +217,7 @@ impl AnimRequest {
             from,
             to,
             kind,
+            movement,
             bumped,
             touched,
             maneuver,
@@ -224,7 +231,7 @@ impl AnimRequest {
             return None;
         }
         let m = maneuver.map(|r| r.maneuver);
-        let samples = move_samples(state, action, m, *from, *to, *kind);
+        let samples = move_samples(state, *ship, *movement, *from, *to, *kind);
         if samples.len() < 2 {
             return None;
         }
@@ -489,6 +496,9 @@ pub struct Search {
 /// Sesja i wszystko, co interfejs o niej wie.
 #[derive(Resource, Default)]
 pub struct Game {
+    templates: templates::History,
+    pub(crate) manual_pick: Option<crate::ui2::console::manual::Pick>,
+    pub(crate) manual_place: Option<crate::manual::Placement>,
     pub search: Option<Search>,
     pub matched: bool,
     pub session: Option<Session>,
@@ -566,10 +576,11 @@ impl Game {
         if self.joining() {
             return None;
         }
-        self.observer
-            .as_ref()
-            .map(|p| &p.frame.state)
-            .or_else(|| self.session.as_ref().map(Session::state))
+        self.observer.as_ref().map(|p| &p.frame.state).or_else(|| {
+            self.session
+                .as_ref()
+                .map(|s| s.manual().map_or_else(|| s.state(), |d| &d.preview))
+        })
     }
 
     /// Sesja już wyliczyła i sprawdziła skrót ostatniego zatwierdzonego wpisu.
@@ -730,6 +741,8 @@ fn start_queued_roll(
     rolling_to: &mut Option<TrayId>,
 ) {
     if !queue.is_empty()
+        && session.manual().is_none()
+        && !session.manual_pending()
         && Game::can_roll(session)
         && let Some((spec, tray)) = queue.pop_front()
     {
@@ -1006,10 +1019,9 @@ impl Search {
 }
 
 pub fn handle_inbox(
-    mut app_settings: ResMut<crate::data_update::AppSettings>,
+    (mut app_settings, settings): (ResMut<crate::data_update::AppSettings>, Res<NetSettings>),
     mut inbox: ResMut<GameInbox>,
     mut game: ResMut<Game>,
-    settings: Res<NetSettings>,
     mut card: ResMut<CardData>,
     mut pack: ResMut<Pack>,
     mut pointers: ResMut<Pointers>,
@@ -1150,6 +1162,27 @@ pub fn handle_inbox(
                     continue;
                 };
                 match other {
+                    GameCmd::Manual(cmd) => {
+                        if let Err(text) = s.manual_command(cmd) {
+                            game.toasts.push(Toast {
+                                text,
+                                left: TOAST_SECONDS,
+                            });
+                        }
+                    }
+                    GameCmd::ManualPlace(object) => crate::manual::begin_placement(game, object),
+                    GameCmd::CancelManualPlace => game.manual_place = None,
+                    GameCmd::ShowTemplate(ship) => game.show_template(ship),
+                    // Pending clicks from regular menus must not enter the game or dice queue.
+                    GameCmd::Propose(Action::Chat { text }) => s.propose(Action::Chat { text }),
+                    GameCmd::Propose(_)
+                    | GameCmd::CommitCondition(_)
+                    | GameCmd::Roll(_)
+                    | GameCmd::RollTo(..)
+                    | GameCmd::CommitDial(..)
+                    | GameCmd::Reveal(_)
+                    | GameCmd::PlaceTestShip(_)
+                        if s.manual().is_some() || s.manual_pending() => {}
                     GameCmd::SoloNext { game_id, seq } => {
                         if let Some(ai) = &mut game.solo
                             && !game.practice
@@ -1265,43 +1298,16 @@ pub fn handle_inbox(
     }
 }
 
-/// Próbki pozy wzdłuż trajektorii ruchu z wpisu (do animacji).
-/// `executed` = manewr faktycznie wykonany (z `Event::Moved`, po zamianie na biały prosty 2).
-pub(crate) fn move_samples(
+/// Animacja i miarka korzystają z tego samego ruchu z `Event::Moved`,
+/// również przy manewrze zastępczym lub przemieszczeniu z karty.
+fn move_samples(
     state: &GameState,
-    action: &Action,
-    executed: Option<icewing_core::geometry::Maneuver>,
+    ship: ObjectId,
+    mv: Move,
     from: Pose,
     to: Pose,
     kind: MoveKind,
 ) -> Vec<Pose> {
-    let (ship, mv): (ObjectId, icewing_core::geometry::Move) = match (action, executed) {
-        (
-            Action::PerformAction {
-                ship,
-                action: icewing_core::action::ShipAction::Slam(m),
-                ..
-            },
-            actual,
-        ) => (*ship, actual.unwrap_or(*m).into()),
-        (
-            Action::ExecuteManeuver { ship, .. }
-            | Action::ExecuteTallon { ship, .. }
-            | Action::ExecuteManeuverAs { ship, .. },
-            Some(m),
-        ) => (*ship, m.into()),
-        (Action::ExecuteManeuver { ship, maneuver }, None) => (*ship, (*maneuver).into()),
-        (
-            Action::PerformAction {
-                ship,
-                action: icewing_core::action::ShipAction::Reposition(action_move),
-                ..
-            },
-            _,
-        )
-        | (Action::ExecuteActionMove { ship, action_move }, _) => (*ship, (*action_move).into()),
-        _ => return vec![from, to],
-    };
     let Some(size) = state.ship(ship).map(|s| s.size) else {
         return vec![from, to];
     };
@@ -1434,8 +1440,24 @@ pub fn poll_sessions(
     };
     let me = session.me();
     let events = session.poll();
+    if let Some(text) = session.manual_error() {
+        g.toasts.push(Toast {
+            text,
+            left: TOAST_SECONDS,
+        });
+    }
+    if !session
+        .manual()
+        .is_some_and(|d| d.editor == me && !d.review)
+    {
+        g.manual_pick = None;
+        g.manual_place = None;
+    }
     let live = live_events(&events, me);
     let history_end = events.len() - live.len();
+    if history_end != 0 {
+        g.templates = templates::History::default();
+    }
     let received = live_notifications(live, me, &mut g.toasts);
     if received > 0 {
         g.unread_chat += received;
@@ -1588,6 +1610,7 @@ pub fn poll_sessions(
                 if index < history_end {
                     continue;
                 }
+                g.templates.observe(state, &events);
                 g.shield_loss.observe(&events);
                 if let Some(cue) = crate::sound::tokens(&events) {
                     g.sounds.push(cue);
@@ -2425,6 +2448,7 @@ mod tests {
             from: Pose::default(),
             to: Pose::new(0, y, 0),
             kind,
+            movement: m.into(),
             bumped,
             crossed: vec![2],
             touched,
@@ -2488,13 +2512,9 @@ mod tests {
         )
         .unwrap();
         let m = testships::maneuver("tr2").unwrap();
-        let a = Action::ExecuteManeuver {
-            ship: 1,
-            maneuver: m,
-        };
         let to =
             icewing_core::geometry::final_pose(Pose::new(0, 0, 0), m, st.ships[&1].size).unwrap();
-        let s = move_samples(&st, &a, None, Pose::new(0, 0, 0), to, MoveKind::Full);
+        let s = move_samples(&st, 1, m.into(), Pose::new(0, 0, 0), to, MoveKind::Full);
         assert_eq!(s.len(), usize::from(MOVE_SAMPLES) + 1);
         assert_eq!(s.first(), Some(&Pose::new(0, 0, 0)));
         assert_eq!(s.last(), Some(&to));
@@ -2505,11 +2525,19 @@ mod tests {
             action: icewing_core::action::ShipAction::Slam(m),
             difficulty: icewing_core::squad::Difficulty::White,
         };
-        assert_eq!(
-            move_samples(&st, &slam, Some(m), Pose::new(0, 0, 0), to, MoveKind::Full),
-            s
-        );
-        assert!(move_samples(&st, &a, None, to, to, MoveKind::Blocked).is_empty());
+        let event = Event::Moved {
+            ship: 1,
+            from: Pose::default(),
+            to,
+            kind: MoveKind::Full,
+            movement: m.into(),
+            bumped: vec![],
+            crossed: vec![],
+            touched: vec![],
+            maneuver: None,
+        };
+        assert_eq!(AnimRequest::moved(&st, &slam, &event).unwrap().samples, s);
+        assert!(move_samples(&st, 1, m.into(), to, to, MoveKind::Blocked).is_empty());
         for (m, left) in [
             (
                 Maneuver::straight(4).with_extra(icewing_core::geometry::ManeuverExtra::Koiogran),
@@ -2528,7 +2556,7 @@ mod tests {
         ] {
             let from = Pose::new(0, 0, 338_000);
             let end = icewing_core::geometry::final_pose(from, m, st.ships[&1].size).unwrap();
-            let path = move_samples(&st, &a, Some(m), from, end, MoveKind::Full);
+            let path = move_samples(&st, 1, m.into(), from, end, MoveKind::Full);
             assert_eq!(path[0], from);
             assert_eq!(path.last(), Some(&end));
             for w in path.windows(2) {

@@ -166,6 +166,46 @@ mod tests {
     }
 
     #[test]
+    fn setup_heading_is_local_until_placement_and_undo_restores_the_original_angle() {
+        use crate::ui2::console::ConsoleState;
+
+        for (me, side, heading) in [(Host, -1, 22_500), (Guest, 1, 202_500)] {
+            let mut st = setup(me, Pose::new(-200_000, side * 400_000, 0), Small);
+            let mut cs = ConsoleState::default();
+            assert_eq!(cs.turn_in_setup(&st, 2, heading), None);
+            assert_eq!(cs.setup_heading(&st, 1), None);
+            assert!(deployment::placed(&st, 1));
+            assert!(!deployment::placed(&st, 2));
+            let raw = Pose::new(0, side * 400_000, cs.setup_heading(&st, 2).unwrap());
+            let pose = snap(&st, me, 2, raw, &ButtonInput::default());
+            assert_eq!(pose.heading, heading);
+            apply(&mut st, me, &Action::SetPose { object: 2, pose }).unwrap();
+            assert_eq!(cs.setup_heading(&st, 2), None);
+            let rotate = cs.turn_in_setup(&st, 2, heading + 22_500).unwrap();
+            rules::validate_live(&st, me, &rotate).unwrap();
+            apply(&mut st, me, &rotate).unwrap();
+            assert_eq!(
+                st.ships[&2].pose,
+                Pose::new(pose.x, pose.y, heading + 22_500)
+            );
+            apply(&mut st, me, &Action::Undo).unwrap();
+            assert_eq!(st.ships[&2].pose, pose);
+        }
+    }
+
+    #[test]
+    fn setup_angle_that_needs_room_waits_for_a_new_position() {
+        let pose = Pose::new(0, -436_000, 0);
+        let st = setup(Host, pose, Small);
+        let mut cs = crate::ui2::console::ConsoleState::default();
+        assert_eq!(cs.turn_in_setup(&st, 1, 45_000), None);
+        assert_eq!(cs.setup_heading(&st, 1), Some(45_000));
+        assert_eq!(st.ships[&1].pose, pose);
+        assert_eq!(cs.turn_in_setup(&st, 1, 0), None);
+        assert_eq!(cs.setup_heading(&st, 1), None);
+    }
+
+    #[test]
     fn large_plate_snaps_to_own_edge_even_without_a_nearby_ship() {
         for me in [Host, Guest] {
             let sign = if me == Host { -1 } else { 1 };

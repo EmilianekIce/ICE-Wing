@@ -90,11 +90,18 @@ pub enum SoundGroup {
     Interface,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CueRole {
+    Effect,
+    Preview,
+    TimeUp,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Cue {
     clip: Clip,
     group: SoundGroup,
-    preview: bool,
+    role: CueRole,
     level: f32,
     speed: f32,
     delay: f32,
@@ -111,7 +118,7 @@ impl Cue {
                 Clip::TokenPlace | Clip::TokenLift | Clip::Lock => SoundGroup::Tokens,
                 _ => SoundGroup::Ships,
             },
-            preview: false,
+            role: CueRole::Effect,
             level,
             speed,
             delay: 0.,
@@ -135,7 +142,7 @@ impl Cue {
             SoundGroup::Tokens => token_place(),
             SoundGroup::Interface => Self::new(Clip::Confirm, 0.35, 0.92),
         };
-        cue.preview = true;
+        cue.role = CueRole::Preview;
         cue
     }
 
@@ -158,6 +165,37 @@ pub fn chat_notification() -> [Cue; 2] {
         Cue::new(Clip::Select, 0.36, 1.12),
         Cue::new(Clip::Confirm, 0.40, 1.33).after(0.12),
     ]
+}
+
+/// One descending alert at the first positive-to-zero transition. Reopening
+/// an expired save or receiving a correction to the same clock stays silent.
+#[derive(Default)]
+struct MatchAlarm {
+    game: Option<icewing_core::GameId>,
+    armed: bool,
+}
+
+impl MatchAlarm {
+    fn update(&mut self, id: Option<icewing_core::GameId>, expired: bool) -> bool {
+        if self.game != id {
+            self.game = id;
+            self.armed = id.is_some() && !expired;
+            return false;
+        }
+        expired && std::mem::take(&mut self.armed)
+    }
+}
+
+fn time_up() -> [Cue; 3] {
+    [
+        Cue::new(Clip::Confirm, 0.72, 1.24),
+        Cue::new(Clip::Confirm, 0.72, 1.24).after(0.27),
+        Cue::new(Clip::Confirm, 0.78, 0.78).after(0.55),
+    ]
+    .map(|cue| Cue {
+        role: CueRole::TimeUp,
+        ..cue
+    })
 }
 
 /// Stała barwa i wysokość dla danego kadłuba, niezależnie od pilota.
@@ -589,7 +627,15 @@ fn interface(
     mut last: Local<Option<Entity>>,
     mut game: ResMut<Game>,
     mut mixer: ResMut<Mixer>,
+    mut alarm: Local<MatchAlarm>,
 ) {
+    let session = game.session.as_ref().filter(|_| !game.joining());
+    if alarm.update(
+        session.map(|s| s.state().game_id),
+        session.is_some_and(|s| s.match_time_left().is_zero()),
+    ) {
+        game.sounds.extend(time_up());
+    }
     let picked = selected.0 != *last && selected.0.is_some();
     *last = selected.0;
     // Testujemy sam wybrany kanał, bez dodatkowego kliknięcia interfejsu.
@@ -627,14 +673,14 @@ fn playback(
     if reset {
         mixer.pending.clear();
     }
-    let new_preview = game.sounds.iter().any(|cue| cue.preview);
+    let new_preview = game.sounds.iter().any(|cue| cue.role == CueRole::Preview);
     let mut count = 0;
     for (entity, mut voice, sink) in &mut voices {
         voice.age += time.delta_secs();
         let gain = voice.cue.volume(&settings);
         if reset
             || gain == 0.
-            || (new_preview && voice.cue.preview)
+            || (new_preview && voice.cue.role == CueRole::Preview)
             || (sink.is_none() && voice.age > 0.5)
         {
             commands.entity(entity).despawn();
@@ -659,13 +705,12 @@ fn playback(
         cue.delay -= time.delta_secs();
     }
     for cue in game.sounds.drain(..) {
-        // Kilka min z tego samego zasobnika i zdarzenia z jednego
-        // pakietu nie powinny nakładać identycznych próbek w tej samej chwili.
-        if mixer.pending.len() < 24
-            && !mixer.pending.iter().any(|c| {
-                c.group == cue.group && c.clip == cue.clip && (c.delay - cue.delay).abs() < 0.035
-            })
-        {
+        // Alarm ma najwyżej trzy tony na partię. Pełna kolejka wystrzałów
+        // ani równoczesne potwierdzenie w interfejsie nie mogą go wyciszyć.
+        let duplicate = mixer.pending.iter().any(|c| {
+            c.group == cue.group && c.clip == cue.clip && (c.delay - cue.delay).abs() < 0.035
+        });
+        if cue.role == CueRole::TimeUp || (mixer.pending.len() < 24 && !duplicate) {
             mixer.pending.push(cue);
         }
     }
@@ -677,7 +722,7 @@ fn playback(
         if cue.delay > 0. {
             return true;
         }
-        if count < 10 {
+        if count < 10 || cue.role == CueRole::TimeUp {
             debug!(
                 "Playing {:?} at {:.2}x, gain {:.2}",
                 cue.clip, cue.speed, gain
@@ -1175,5 +1220,76 @@ mod tests {
         };
         assert_eq!(Cue::denied().volume(&settings), 0.);
         assert!(out[0].volume(&settings) > 0.);
+    }
+
+    #[test]
+    fn time_up_reaches_audio_players_even_during_a_full_volley() {
+        let mut app = App::new();
+        app.init_resource::<Game>()
+            .init_resource::<AppSettings>()
+            .init_resource::<UiClock>()
+            .init_resource::<Time>()
+            .insert_resource(Mixer {
+                samples: vec![Handle::default(); BANK.len()],
+                pending: vec![Cue::new(Clip::Laser, 0.3, 1.).after(2.); 24],
+                ..default()
+            })
+            .add_systems(Last, playback);
+        for _ in 0..10 {
+            app.world_mut().spawn(Voice {
+                age: 0.,
+                cue: Cue::new(Clip::Laser, 0.3, 1.),
+            });
+        }
+        app.world_mut()
+            .resource_mut::<Game>()
+            .sounds
+            .extend(time_up());
+        let mut started = Vec::new();
+        for ms in [0, 250, 30, 250, 30, 200] {
+            app.world_mut()
+                .resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_millis(ms));
+            app.update();
+            let world = app.world_mut();
+            for (voice, settings, _) in world
+                .query::<(&Voice, &PlaybackSettings, &AudioPlayer)>()
+                .iter(world)
+            {
+                if voice.age == 0. {
+                    assert_eq!(voice.cue.role, CueRole::TimeUp);
+                    started.push(settings.speed);
+                }
+            }
+        }
+        assert_eq!(started, [1.24, 1.24, 0.78]);
+    }
+
+    #[test]
+    fn time_up_sounds_once_per_game_without_replaying_on_resume_or_resync() {
+        let a = Some(icewing_core::GameId([1; 16]));
+        let b = Some(icewing_core::GameId([2; 16]));
+        let mut alarm = MatchAlarm::default();
+        assert!(!alarm.update(a, false));
+        assert!(!alarm.update(a, false));
+        assert!(alarm.update(a, true));
+        assert!(!alarm.update(a, true));
+        assert!(!alarm.update(a, false));
+        assert!(!alarm.update(a, true));
+        assert!(!alarm.update(None, false));
+        assert!(!alarm.update(a, true));
+        assert!(!alarm.update(b, false));
+        assert!(alarm.update(b, true));
+        let muted = AppSettings {
+            ui_volume: 0,
+            ..default()
+        };
+        let signal = time_up();
+        assert!(signal.windows(2).all(|s| s[0].delay < s[1].delay));
+        for cue in signal {
+            assert_eq!(cue.group, SoundGroup::Interface);
+            assert_eq!(cue.volume(&muted), 0.);
+            assert!(cue.volume(&AppSettings::default()) > 0.);
+        }
     }
 }

@@ -253,7 +253,7 @@ pub fn eat_tab(
 #[allow(clippy::too_many_arguments)] // parametry systemu Bevy
 pub fn apply_cmds(
     mut cmds: ResMut<UiCmds>,
-    game: Res<Game>,
+    mut game: ResMut<Game>,
     mut inbox: ResMut<GameInbox>,
     selected: Res<Selected>,
     mut select: ResMut<SelectGameShip>,
@@ -265,13 +265,35 @@ pub fn apply_cmds(
     if cmds.0.is_empty() {
         return;
     }
-    if game.session.is_some() && (console.scenario.is_some() || console.tallon.is_some()) {
+    let manual = crate::manual::active(&game);
+    if !manual && game.session.is_some() && (console.scenario.is_some() || console.tallon.is_some())
+    {
         // Okno wyboru ma pierwszeństwo przed skrótami stołu.
         cmds.0.clear();
         return;
     }
     for cmd in std::mem::take(&mut cmds.0) {
         match cmd {
+            UiCmd::Undo if manual => {
+                if crate::manual::editing(&game) {
+                    inbox
+                        .0
+                        .push(GameCmd::Manual(icewing_net::ManualCommand::Undo));
+                }
+            }
+            UiCmd::Cancel if manual => crate::manual::cancel(&mut game),
+            UiCmd::NextPhase | UiCmd::Primary | UiCmd::ArmAttack if manual => {}
+            UiCmd::CycleOwn(dir) if manual => {
+                let st = crate::manual::state(&game);
+                let order: Vec<_> = icewing_core::PlayerId::ALL
+                    .into_iter()
+                    .flat_map(|p| selection::own_tab_order(st, p))
+                    .collect();
+                let now = selection::current_ship(&select, *selected);
+                if let Some(id) = selection::cycle_own(&order, &[], now, dir, true) {
+                    selection::select_ship(id, &mut select);
+                }
+            }
             UiCmd::Toggle(Panel::Cards) => {
                 if crate::mobile::touch_ui() {
                     cards.panel_open = !cards.panel_open;

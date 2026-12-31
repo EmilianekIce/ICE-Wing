@@ -335,6 +335,9 @@ fn moment_of(state: &GameState, ev: &Event) -> Vec<(Ev, ObjectId, Option<ObjectI
         Event::FacedownDealt { ship } => {
             out.push((Ev::DamageCardDealt, *ship, None, Extra::Faceup(false)));
         }
+        Event::FaceupDealt { ship, .. } => {
+            out.push((Ev::DamageCardDealt, *ship, None, Extra::Faceup(true)));
+        }
         Event::CounterChanged {
             ship,
             counter: Counter::Shields,
@@ -1230,26 +1233,32 @@ pub(crate) fn limit_ok(
     a: &AbilitySpec,
     moment: Option<u32>,
 ) -> bool {
-    let rt = &state.abilities;
-    let same = |u: &&Used| u.src == src;
+    // Przy zdarzeniu pilnuje Moment::used, przy "Action:" ekonomia akcji.
+    if a.limit == Limit::PerMoment && (moment.is_some() || matches!(a.when, When::Action(_))) {
+        return true;
+    }
     let fight = state.attack.as_ref().map_or(0, |x| x.seq);
+    !state
+        .abilities
+        .used
+        .iter()
+        .any(|u| u.src == src && in_scope(u, a, state.round, state.phase, fight))
+}
+
+pub(crate) fn in_scope(
+    u: &Used,
+    a: &AbilitySpec,
+    round: u16,
+    phase: crate::state::Phase,
+    fight: u64,
+) -> bool {
     match a.limit {
-        Limit::Unlimited => true,
-        // Przy zdarzeniu pilnuje `Moment::used`; "Action:" pilnuje ekonomia akcji (ACT-1).
-        Limit::PerMoment if moment.is_some() || matches!(a.when, When::Action(_)) => true,
+        Limit::Unlimited => false,
         // Okno ataku: raz na atak (krok P.13.3).
-        Limit::PerMoment if attack_window(&a.when) => !rt
-            .used
-            .iter()
-            .filter(same)
-            .any(|u| u.round == state.round && u.attack == fight),
-        Limit::PerMoment | Limit::PerPhase => !rt
-            .used
-            .iter()
-            .filter(same)
-            .any(|u| u.round == state.round && u.phase == state.phase),
-        Limit::PerRound => !rt.used.iter().filter(same).any(|u| u.round == state.round),
-        Limit::PerGame => !rt.used.iter().any(|u| u.src == src),
+        Limit::PerMoment if attack_window(&a.when) => u.round == round && u.attack == fight,
+        Limit::PerMoment | Limit::PerPhase => u.round == round && u.phase == phase,
+        Limit::PerRound => u.round == round,
+        Limit::PerGame => true,
     }
 }
 

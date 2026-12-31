@@ -48,7 +48,7 @@ pub mod ability;
 mod actions;
 pub mod activation;
 pub mod cards;
-mod combat;
+pub(crate) mod combat;
 mod damage;
 pub(crate) use damage::inspect as inspect_damage;
 pub mod deployment;

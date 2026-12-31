@@ -1072,14 +1072,14 @@
     ],
     "upgrades.r2d2-republic": [
         (
-            name: "R2 removes a nearby device along with its locks and closes activation",
+            name: "R2 removes a nearby bomb even though it cannot be locked and closes activation",
             ships: [
                 (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.r2d2-republic", slot: "Astromech", charges: 2), (key: "upgrades.protonbombs", slot: "Device", charges: 2)], shields: 1),
             ],
             phase: Some(System),
             steps: [
                 Do(Host, UseCardAbility(ship: 1, card: Upgrade(1), ability: 0)),
-                Do(Host, PerformAction(ship: 1, action: Lock(target: 2), difficulty: White)),
+                Fail(Host, PerformAction(ship: 1, action: Lock(target: 2), difficulty: White)),
                 Do(Host, NextPhase),
                 Reveal(1, (bearing: Straight, speed: 0, direction: None, extra: None)),
                 Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 0, direction: None, extra: None))),
@@ -1088,6 +1088,27 @@
                 Fail(Host, AbilityInput(input: Ships([1]))),
                 Do(Host, AbilityInput(input: Ships([2]))),
                 Fail(Host, PerformAction(ship: 1, action: Focus, difficulty: White)),
+            ],
+            expect: [Devices([]), Tokens(1, Lock(target: 2), 0), Tokens(1, Deplete, 1), Counter(1, UpgradeCharges(0), 1), Waiting(None)],
+        ),
+        (
+            name: "R2 removes a nearby probe together with its lock",
+            ships: [
+                (owner: Host, at: (0, 0), upgrades: [(key: "upgrades.r2d2-republic", slot: "Astromech", charges: 2), (key: "upgrades.drk1probedroids", slot: "Device", charges: 2)], shields: 1),
+            ],
+            phase: Some(End),
+            steps: [
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(1), ability: 0)),
+                Do(Host, NextPhase),
+                Commit(1, (bearing: Straight, speed: 0, direction: None, extra: None)),
+                Roll(Host, FirstPlayer), Do(Host, NextPhase),
+                Do(Host, RelocateProbe(device: 2, guide: 0, bank: None)),
+                Do(Host, PerformAction(ship: 1, action: Lock(target: 2), difficulty: White)),
+                Do(Host, NextPhase), FlipDial(1),
+                Do(Host, ExecuteManeuver(ship: 1, maneuver: (bearing: Straight, speed: 0, direction: None, extra: None))),
+                Do(Host, SkipAction(ship: 1)),
+                Do(Host, UseCardAbility(ship: 1, card: Upgrade(0), ability: 2)),
+                Do(Host, AbilityInput(input: Ships([2]))),
             ],
             expect: [Devices([]), Tokens(1, Lock(target: 2), 0), Tokens(1, Deplete, 1), Counter(1, UpgradeCharges(0), 1), Waiting(None)],
         ),

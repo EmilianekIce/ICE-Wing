@@ -92,6 +92,42 @@ fn finish_round(g: &mut G) {
 }
 
 #[test]
+fn manual_report_does_not_expose_a_template_destination_when_a_carrier_dies() {
+    use crate::manual::{self, ManualOp::*, ManualRow};
+    let mut g = carrier();
+    let before = g.s.clone();
+    let start = before.ships[&1].pose;
+    let movement = Maneuver::straight(1).into();
+    let end = crate::geometry::final_pose(start, movement, before.ships[&1].size).unwrap();
+    assert_ne!(start, end);
+    let rows = vec![
+        ManualRow {
+            player: HOST,
+            op: MoveByTemplate { ship: 1, movement },
+        },
+        ManualRow {
+            player: GUEST,
+            op: SetCounter {
+                ship: 1,
+                counter: Counter::Hull,
+                value: 0,
+            },
+        },
+    ];
+    let visible = manual::report(&g.s, &rows).unwrap();
+    assert!(visible.ship(1).is_none());
+    assert_eq!(visible.mission.dropping().unwrap().2, start);
+    g.ok(GUEST, Action::ManualBatch { rows });
+    assert!(g.s.ship(1).is_none());
+    assert_eq!(g.s.mission.dropping().unwrap().2, end);
+    verify(&g);
+    g.ok(HOST, Action::ManualRevert { of_seq: g.s.seq });
+    assert_eq!(g.s.ships, before.ships);
+    assert_eq!(g.s.mission, before.mission);
+    verify(&g);
+}
+
+#[test]
 fn xwa_salvage_tow_requires_own_action_step_and_round_two() {
     let mut g = table(1, 0, -150_000);
     g.activate(1);

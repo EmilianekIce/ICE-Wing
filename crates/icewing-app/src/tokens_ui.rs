@@ -100,8 +100,9 @@ pub fn actions_for(
         ActionKind::Evade => vec![ShipAction::Evade],
         ActionKind::Calculate => vec![ShipAction::Calculate],
         ActionKind::Cloak => vec![ShipAction::Cloak],
-        ActionKind::RotateArc => icewing_core::rules::TurretFacing::ALL
-            .into_iter()
+        ActionKind::RotateArc => icewing_core::rules::TurretFacing::for_ship(ship)
+            .iter()
+            .copied()
             .map(ShipAction::RotateArc)
             .collect(),
         ActionKind::Reinforce => vec![
@@ -247,6 +248,9 @@ fn console_tokens(ui: &mut egui::Ui, cx: &mut Ctx, sc: &SectionCx) {
 // --- Okno wyboru po zagłuszeniu --------------------------------------------------------------
 
 fn jam_window(mut contexts: EguiContexts, game: Res<Game>, mut inbox: ResMut<GameInbox>) -> Result {
+    if crate::manual::active(&game) {
+        return Ok(());
+    }
     let Some(s) = game.session.as_ref() else {
         return Ok(());
     };
@@ -373,6 +377,7 @@ struct TopTexture {
 #[derive(Resource, Default)]
 pub(crate) struct TokenDiscs {
     frame: Option<(icewing_core::GameId, u64)>,
+    draft: Option<([u8; 16], u64)>,
     observer: Option<std::sync::Weak<crate::observer::Packet>>,
     ships: Vec<(ObjectId, Footprint)>,
     drawn: Vec<(Entity, Placement)>,
@@ -509,6 +514,13 @@ fn sync_discs(
     }));
     current.sort_by_key(|(id, _)| *id);
     let frame = Some((state.game_id, state.seq));
+    // Draft edits and discard leave the game seq unchanged. A new draft can
+    // have the same revision as the previous draft at the same game position.
+    let draft = game
+        .session
+        .as_ref()
+        .and_then(|s| s.manual())
+        .map(|d| (d.id(), d.revision));
     // Klatki widza celowo nie mają seq. Zrzut lub wydanie wiedzy może
     // zmienić znaczniki bez ruchu statku i bez zmiany numeru rundy.
     let same_observer = match (&board.observer, &game.observer) {
@@ -516,11 +528,12 @@ fn sync_discs(
         (Some(old), Some(new)) => old.as_ptr() == std::sync::Arc::as_ptr(new),
         _ => false,
     };
-    if same_observer && board.frame == frame && board.ships == *current {
+    if same_observer && board.frame == frame && board.draft == draft && board.ships == *current {
         return;
     }
     board.observer = game.observer.as_ref().map(std::sync::Arc::downgrade);
     board.frame = frame;
+    board.draft = draft;
     std::mem::swap(&mut board.ships, &mut current);
     let placements = layout::arrange(state, &board.ships, devices.iter().map(|t| (t.id, t.half)));
     // Żetony w przestrzeni stołu nie dziedziczą skali ani obrotu modeli GLB.

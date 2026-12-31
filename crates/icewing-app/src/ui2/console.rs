@@ -49,6 +49,8 @@ use crate::table::{SelectGameShip, Selection};
 use crate::testships;
 use crate::text as t;
 
+pub(crate) mod manual;
+pub(super) mod setup;
 mod targets;
 
 // --- Interfejs rozszerzeń (D8) ------------------------------------------------------------------
@@ -145,6 +147,14 @@ impl ConsoleTakeovers {
 
     /// Aktywny widok o najwyższym priorytecie (przy równym: zarejestrowany wcześniej).
     pub fn active(&self, world: &World) -> Option<Takeover> {
+        // While editing a shared draft the combat trays live on the Attack tab.
+        // The player can still reach every other tab without closing the attack.
+        if world
+            .get_resource::<Game>()
+            .is_some_and(crate::manual::active)
+        {
+            return None;
+        }
         let mut best: Option<Takeover> = None;
         for t in &self.0 {
             if (t.active)(world) && best.is_none_or(|b| t.priority > b.priority) {
@@ -250,6 +260,9 @@ impl TargetClick {
 #[derive(Resource, Debug, Default)]
 pub struct ConsoleState {
     pub tab: Tab,
+    setup_heading: Option<setup::Heading>,
+    /// Remember the transition from the combat takeover only once per draft.
+    manual_id: Option<[u8; 16]>,
     /// Zwinięta przez gracza. Wybór statku i zawartość zakładek pozostają aktywne.
     pub collapsed: bool,
     /// Zakładka ostatnio wybrana przez gracza (domyślna poza Planning/Activation/Engagement).
@@ -572,6 +585,13 @@ impl Plugin for ConsolePlugin {
             ui: super::action_bar::section,
         })
         .add_console_section(Section {
+            id: "setup_heading",
+            tab: Tab::Fly,
+            order: 5,
+            visible: setup::visible,
+            ui: setup::section,
+        })
+        .add_console_section(Section {
             id: "attack",
             tab: Tab::Attack,
             order: 10,
@@ -602,6 +622,7 @@ fn table_selection(world: &World) -> Option<ObjectId> {
         .0
         .and_then(|e| world.get::<crate::table::Ship>(e))
         .and_then(|s| s.game)
+        .or_else(|| world.get_resource::<Game>().and_then(manual::attack_ship))
 }
 
 /// Rozliczenie ataku zajmuje konsolę. Akcja lub atak przyznane przez kartę
@@ -646,7 +667,19 @@ pub fn console_ui(world: &mut World) {
         }
         selection.dice.clone()
     });
+    let editing_table = crate::manual::active(world.resource::<Game>());
     let Some(sc) = with_ctx(world, |cx| {
+        if cx.cs.setup_heading.is_some()
+            && (editing_table
+                || selected
+                    .and_then(|id| cx.cs.setup_heading(cx.s.state(), id))
+                    .is_none())
+        {
+            cx.cs.setup_heading = None;
+        }
+        if editing_table {
+            return manual::prepare(cx, selected, pending_select);
+        }
         super::action_bar::scenario_choice(&ctx, cx);
         super::dial::tallon_choice(&ctx, cx);
         super::ability::show(&ctx, cx, &dice, layout.center);
@@ -705,7 +738,8 @@ pub fn console_ui(world: &mut World) {
             // when the player was looking at the last rows of the dial.
             tabs_row(world, ui, &sc);
             let cs = world.resource::<ConsoleState>();
-            let actions = cs.tab == Tab::Fly && super::action_bar::visible(world, &sc);
+            let actions =
+                cs.tab == Tab::Fly && (editing_table || super::action_bar::visible(world, &sc));
             // Reserve a gutter so the floating scrollbar doesn't cover the dial status.
             let width = (ui.available_width() - 12.).max(1.);
             egui::ScrollArea::both()
@@ -721,11 +755,13 @@ pub fn console_ui(world: &mut World) {
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().interact_size.y = 20.;
                         ui.label(RichText::new(name).font(th.body_strong()));
-                        with_ctx(world, |cx| super::dial::status_and_primary(ui, cx, &sc));
+                        if !editing_table {
+                            with_ctx(world, |cx| super::dial::status_and_primary(ui, cx, &sc));
+                        }
                     });
                     tab_body(world, ui, &sc);
                     ui.separator();
-                    with_ctx(world, |cx| identity(ui, cx, &sc));
+                    identity_panel(world, ui, &sc);
                 });
             return;
         }
@@ -739,8 +775,7 @@ pub fn console_ui(world: &mut World) {
             ui.spacing_mut().item_spacing.x = th.sp.md;
             ui.vertical(|ui| {
                 ui.set_width(IDENTITY_W - th.sp.md);
-                stats_scroll(sc.ship, inner_h)
-                    .show(ui, |ui| with_ctx(world, |cx| identity(ui, cx, &sc)));
+                stats_scroll(sc.ship, inner_h).show(ui, |ui| identity_panel(world, ui, &sc));
             });
             w::divider_v(ui, inner_h);
             ui.vertical(|ui| {
@@ -916,7 +951,9 @@ fn prepare(cx: &mut Ctx, selected: Option<ObjectId>, pending_select: bool) -> Op
         }) {
             cx.cs.pick = None;
         }
-        if cx.preview.0.is_some_and(|(s, ..)| Some(s) != ship) {
+        if cx.preview.0.is_some_and(|(s, ..)| {
+            Some(s) != ship && rules::ability::pending_decloak(st) != Some(s)
+        }) {
             cx.preview.0 = None;
         }
         if cx.cs.detail.is_some_and(|(s, _)| Some(s) != ship) {
@@ -1068,14 +1105,15 @@ fn target_click(cx: &mut Ctx, click: TargetClick) {
 /// Pasek zakładek konsoli.
 /// Pasek zakładek konsoli; z prawej stan tarczy albo przycisk główny ([`super::dial`]).
 fn tabs_row(world: &mut World, ui: &mut Ui, sc: &SectionCx) {
+    let manual = crate::manual::active(world.resource::<Game>());
     let ruler = world
         .resource::<Game>()
         .state()
         .is_some_and(crate::measure::free_measure);
-    let list: Vec<Tab> = Tab::list(sc.own)
+    let list: Vec<Tab> = Tab::list(sc.own || manual)
         .iter()
         .copied()
-        .filter(|tab| *tab != Tab::Measure || ruler)
+        .filter(|tab| *tab != Tab::Measure || ruler || manual)
         .collect();
     let names: Vec<&str> = list.iter().map(|t| t.name()).collect();
     ui.horizontal(|ui| {
@@ -1112,7 +1150,11 @@ fn tabs_row(world: &mut World, ui: &mut Ui, sc: &SectionCx) {
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = theme::get().sp.sm;
-            with_ctx(world, |cx| super::dial::status_and_primary(ui, cx, sc));
+            if manual {
+                w::muted(ui, "Manual");
+            } else {
+                with_ctx(world, |cx| super::dial::status_and_primary(ui, cx, sc));
+            }
         });
     });
 }
@@ -1120,6 +1162,10 @@ fn tabs_row(world: &mut World, ui: &mut Ui, sc: &SectionCx) {
 /// Treść bieżącej zakładki: pierwsza widoczna sekcja z lewej, reszta w prawej kolumnie.
 fn tab_body(world: &mut World, ui: &mut Ui, sc: &SectionCx) {
     let tab = world.resource::<ConsoleState>().tab;
+    if tab != Tab::Measure && crate::manual::active(world.resource::<Game>()) {
+        manual::body(world, ui, sc.ship, tab);
+        return;
+    }
     let mut sections: Vec<Section> = world
         .resource::<ConsoleSections>()
         .for_tab(tab)
@@ -1275,6 +1321,14 @@ fn stats_scroll(ship: ObjectId, height: f32) -> egui::ScrollArea {
         .id_salt(("console_stats", ship))
         .max_height(height)
         .auto_shrink([false, false])
+}
+
+fn identity_panel(world: &mut World, ui: &mut Ui, sc: &SectionCx) {
+    if crate::manual::active(world.resource::<Game>()) {
+        manual::identity(world, ui, sc.ship);
+    } else {
+        with_ctx(world, |cx| identity(ui, cx, sc));
+    }
 }
 
 fn identity(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {

@@ -420,7 +420,13 @@ fn touch_card(
 
 /// Czytnik ma własne przewijanie, także w poziomie telefonu. Zmiana
 /// ilustracji na tekst i z powrotem nie zmienia ustawień gracza.
-fn touch_reader(ctx: &egui::Context, cx: &CardCx, key: CardKey, image: &mut bool) -> (bool, bool) {
+fn touch_reader(
+    ctx: &egui::Context,
+    cx: &CardCx,
+    key: CardKey,
+    image: &mut bool,
+    manual: bool,
+) -> (bool, bool) {
     let size = ctx.content_rect().size();
     let width = (size.x - 56.).clamp(160., ZOOM_WIDE_W);
     let mut close = false;
@@ -430,9 +436,11 @@ fn touch_reader(ctx: &egui::Context, cx: &CardCx, key: CardKey, image: &mut bool
         ui.horizontal_wrapped(|ui| {
             ui.selectable_value(image, false, "Text");
             ui.selectable_value(image, true, "Image");
-            let use_card = ui.button("Use");
-            cv::note_pointed(ui, &use_card, key);
-            activate = plain_click(ui, &use_card);
+            if !manual {
+                let use_card = ui.button("Use");
+                cv::note_pointed(ui, &use_card, key);
+                activate = plain_click(ui, &use_card);
+            }
             close = ui.button("Close").clicked();
         });
         let view = if *image {
@@ -530,11 +538,45 @@ fn dock_body(
     session: &icewing_net::Session,
     ui_state: &mut CardsUi,
     out: &mut Vec<GameCmd>,
+    edit: &mut Option<icewing_core::manual::ManualOp>,
 ) -> Vec<Drawn> {
     let th = theme::of(ui);
     let mine = ship.owner == session.me();
     let mut drawn = Vec::new();
     let touch = crate::mobile::touch_ui();
+    let manual = session.manual().is_some();
+    let editing = session
+        .manual()
+        .is_some_and(|d| d.editor == session.me() && !d.review)
+        && !session.manual_pending();
+    let show_card =
+        |ui: &mut Ui, key: CardKey, width: f32, op: &mut Option<icewing_core::manual::ManualOp>| {
+            if !manual {
+                return dock_card(ui, cx, key, width, ship, mine);
+            }
+            let mut resources = card_resources(ship, key.slot);
+            let resp = cv::draw_card(ui, cx, key, width, CropMode::Cropped, &mut resources);
+            let read = plain_click(ui, &resp);
+            let hovered = resp.hovered();
+            ui.add_enabled_ui(editing, |ui| {
+                if let Some(change) = super::console::manual::card_controls(
+                    ui,
+                    session.state(),
+                    cx.state,
+                    id,
+                    core_slot(key.slot),
+                ) {
+                    *op = Some(change);
+                }
+            });
+            Drawn {
+                key,
+                resp,
+                hovered,
+                read,
+                flip: None,
+            }
+        };
     if !touch {
         if ship_header(ui, cx, id, ship, mine, true) {
             ui_state.panel_open = false;
@@ -550,14 +592,7 @@ fn dock_body(
         ui.spacing_mut().item_spacing = vec2(GAP, th.sp.xs + 2.0);
         for c in &ship.conditions {
             if c.secret.is_none() {
-                drawn.push(dock_card(
-                    ui,
-                    cx,
-                    CardKey::condition(id, c.id),
-                    full_w,
-                    ship,
-                    mine,
-                ));
+                drawn.push(show_card(ui, CardKey::condition(id, c.id), full_w, edit));
                 continue;
             }
             let label = if c.from == session.me() {
@@ -573,7 +608,22 @@ fn dock_body(
             };
             ui.label(label);
         }
-        if !ship.damage.is_empty() {
+        if manual {
+            w::section(
+                ui,
+                ui.id().with(("manual_damage", id)),
+                "Damage cards",
+                !ship.damage.is_empty(),
+                |ui| {
+                    ui.add_enabled_ui(editing, |ui| {
+                        if let Some(op) = super::console::manual::damage_controls(ui, cx.state, id)
+                        {
+                            *edit = Some(op);
+                        }
+                    });
+                },
+            );
+        } else if !ship.damage.is_empty() {
             let up = ship.damage.iter().filter(|c| c.faceup).count();
             w::caption(ui, &t::damage_summary(ship.damage.len(), up));
             for (i, c) in ship.damage.iter().enumerate() {
@@ -610,7 +660,7 @@ fn dock_body(
             }
         }
         let key = CardKey::pilot(id);
-        let drawn_card = dock_card(ui, cx, key, full_w, ship, mine);
+        let drawn_card = show_card(ui, key, full_w, edit);
         if mine {
             super::tutorial::mark(ui, super::tutorial::Target::Card, drawn_card.resp.rect);
         }
@@ -634,7 +684,7 @@ fn dock_body(
                         ui.set_width(cw);
                         ui.spacing_mut().item_spacing.y = th.sp.xs;
                         let key = CardKey::upgrade(id, i);
-                        let drawn_card = dock_card(ui, cx, key, cw, ship, mine);
+                        let drawn_card = show_card(ui, key, cw, edit);
                         if mine {
                             super::tutorial::mark(
                                 ui,
@@ -645,7 +695,8 @@ fn dock_body(
                         // Obrót karty dwustronnej: ikona na rogu miniatury, dodana po karcie
                         // (leży nad nią, więc jej klik nie jest klikiem karty).
                         let dual = card.upgrades.get(usize::from(i)).is_some_and(|u| u.dual);
-                        if !touch
+                        if !manual
+                            && !touch
                             && mine
                             && dual
                             && let Some(action) = flip_action(cx.state, id, i)
@@ -1291,7 +1342,7 @@ fn ability_menu(
 #[allow(clippy::too_many_arguments)] // parametry systemu Bevy
 fn card_overlay(
     mut contexts: EguiContexts,
-    game: Res<Game>,
+    mut game: ResMut<Game>,
     selected: Res<Selected>,
     selection: Res<Selection>,
     table_ships: Query<&Ship>,
@@ -1331,7 +1382,11 @@ fn card_overlay(
         }
         return Ok(());
     };
-    let st = s.state();
+    let Some(st) = game.state() else {
+        return Ok(());
+    };
+    let manual = crate::manual::active(&game);
+    let mut edit = None;
     let me = s.me();
     let selected = selected.ship().filter(|id| st.ship(*id).is_some());
     let pulse = std::mem::take(&mut ui_state.pulse);
@@ -1392,10 +1447,11 @@ fn card_overlay(
                     if crate::mobile::touch_ui() {
                         ui.set_clip_rect(ui.clip_rect().intersect(rect));
                         ui.push_id(id, |ui| {
-                            drawn = dock_body(ui, &cx, id, ship, s, &mut ui_state, &mut out);
+                            drawn =
+                                dock_body(ui, &cx, id, ship, s, &mut ui_state, &mut out, &mut edit);
                         });
                     } else {
-                        drawn = dock_body(ui, &cx, id, ship, s, &mut ui_state, &mut out);
+                        drawn = dock_body(ui, &cx, id, ship, s, &mut ui_state, &mut out, &mut edit);
                     }
                 });
             });
@@ -1452,7 +1508,7 @@ fn card_overlay(
     // Menu żyje tylko przy karcie widocznej w doku wybranego statku (zmiana statku je zamyka).
     let mut menu = ui_state
         .menu
-        .filter(|k| visible && Some(k.ship) == selected);
+        .filter(|k| !manual && visible && Some(k.ship) == selected);
     for d in &mut drawn {
         if let Some(frame) = st.abilities.runs.last()
             && frame.src.ship == d.key.ship
@@ -1476,7 +1532,7 @@ fn card_overlay(
         } else if let Some(action) = d.flip.take() {
             menu = None;
             out.push(GameCmd::Propose(*action));
-        } else if d.resp.clicked() && !ctx.input(|i| i.modifiers.alt) {
+        } else if !manual && d.resp.clicked() && !ctx.input(|i| i.modifiers.alt) {
             click_card(st, &pack, me, d.key, &mut menu, &mut console, &mut out);
         }
         if let Some(Pick::CardAttack { ship, card }) = console.pick
@@ -1495,7 +1551,7 @@ fn card_overlay(
         && visible
         && drawn.iter().any(|d| d.key == key)
     {
-        let (close, activate) = touch_reader(&ctx, &cx, key, &mut ui_state.reader_image);
+        let (close, activate) = touch_reader(&ctx, &cx, key, &mut ui_state.reader_image, manual);
         if !close {
             ui_state.reader = Some((game_id, key));
         }
@@ -1602,6 +1658,9 @@ fn card_overlay(
     ui_state.pulse = pulse;
     out.extend(cv::take_pointed(&ctx));
     inbox.0.extend(out);
+    if let Some(op) = edit {
+        crate::manual::add(&mut game, op);
+    }
     Ok(())
 }
 
