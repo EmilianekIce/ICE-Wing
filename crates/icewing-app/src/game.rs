@@ -37,6 +37,7 @@ mod lost;
 pub(crate) mod practice;
 pub mod solo;
 mod templates;
+pub(crate) mod triggers;
 
 /// Najwięcej wierszy dziennika w pamięci.
 const MAX_JOURNAL: usize = 1000;
@@ -86,6 +87,8 @@ pub enum GameCmd {
         ticket: String,
     },
     Propose(Action),
+    QueueTrigger(icewing_core::rules::ability::AbilityRef),
+    CancelTrigger(icewing_core::rules::ability::AbilityRef),
     Manual(icewing_net::ManualCommand),
     ManualPlace(crate::manual::Placement),
     CancelManualPlace,
@@ -497,6 +500,7 @@ pub struct Search {
 #[derive(Resource, Default)]
 pub struct Game {
     templates: templates::History,
+    pub(crate) triggers: triggers::Triggers,
     pub(crate) manual_pick: Option<crate::ui2::console::manual::Pick>,
     pub(crate) manual_place: Option<crate::manual::Placement>,
     pub search: Option<Search>,
@@ -677,6 +681,7 @@ impl Plugin for GamePlugin {
                 (
                     handle_inbox,
                     poll_sessions,
+                    triggers::drive,
                     solo::think,
                     tick_toasts,
                     face_own_edge,
@@ -1173,6 +1178,18 @@ pub fn handle_inbox(
                     GameCmd::ManualPlace(object) => crate::manual::begin_placement(game, object),
                     GameCmd::CancelManualPlace => game.manual_place = None,
                     GameCmd::ShowTemplate(ship) => game.show_template(ship),
+                    GameCmd::QueueTrigger(src) => {
+                        if s.manual().is_none()
+                            && !s.manual_pending()
+                            && let Err(text) = game.triggers.add(s.state(), src)
+                        {
+                            game.toasts.push(Toast {
+                                text: text.into(),
+                                left: TOAST_SECONDS,
+                            });
+                        }
+                    }
+                    GameCmd::CancelTrigger(src) => game.triggers.cancel(src),
                     // Pending clicks from regular menus must not enter the game or dice queue.
                     GameCmd::Propose(Action::Chat { text }) => s.propose(Action::Chat { text }),
                     GameCmd::Propose(_)
@@ -1569,9 +1586,12 @@ pub fn poll_sessions(
                     crate::observer::record_names(path, session.state(), &g.names);
                 }
                 if replaced {
+                    g.triggers = triggers::Triggers::default();
                     g.declared = None;
                     g.shield_loss = ShieldLoss::default();
                     g.destroyed.clear();
+                } else if me == PlayerId::Guest {
+                    g.triggers.guest_synced(session.pending_proposals());
                 }
                 let line = match how {
                     SyncKind::Snapshot => format!("Synced: host state at entry {seq}."),
@@ -1588,6 +1608,7 @@ pub fn poll_sessions(
                     need_rebuild = true;
                 }
                 if entry.actor == me {
+                    g.triggers.applied(&entry.action);
                     new_ships.extend(events.iter().filter_map(|e| match e {
                         Event::ShipSpawned { ship, owner } if *owner == me => Some(*ship),
                         _ => None,
@@ -1719,6 +1740,7 @@ pub fn poll_sessions(
                             }
                         }
                         Event::DiceRolled { .. }
+                        | Event::DiceAdded { .. }
                         | Event::DiceRerolled { .. }
                         | Event::DieFaceSet { .. } => g.dice_events.push(e.clone()),
                         Event::Engaged {
@@ -1768,6 +1790,7 @@ pub fn poll_sessions(
                 }
             }
             SessionEvent::Rejected { action, error } => {
+                g.triggers.rejected(&action);
                 if let Some(ai) = &mut g.solo {
                     ai.interrupted();
                 }
@@ -1873,6 +1896,11 @@ pub fn poll_sessions(
         for ev in bot.poll() {
             debug!("bot: {ev:?}");
             match ev {
+                // Solo has one public save. The local guest must confirm the
+                // host's verified history again if it contains manual edits.
+                SessionEvent::SnapshotOffered { .. } if g.solo.is_some() && !g.practice => {
+                    bot.accept_snapshot();
+                }
                 SessionEvent::Fatal(e)
                 | SessionEvent::HistoryRejected(e)
                 | SessionEvent::Error(e) => {

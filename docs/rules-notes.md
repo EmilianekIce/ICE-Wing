@@ -174,7 +174,9 @@ Rdzeń zna 30 obrysów z identyfikatorami XWS. Używa tej samej geometrii do roz
 
 ### Ruch i skutki (RR OBSTACLES, s. 15)
 
-Po ruchu sprawdzamy nałożenie końcowej podstawki oraz przejście szablonu przez przeszkodę. Przy ruchu częściowym liczy się odcinek między pozycją początkową a faktyczną pozycją końcową. Sam szablon nie ponawia skutku przeszkody w R0 na starcie. Ponowne lądowanie na niej wywołuje skutek. Każda przeszkoda działa raz na ruch, od najbliższej położeniu początkowemu. Podczas manewru najpierw rozliczamy trudność (punkt 7).
+Po ruchu sprawdzamy nałożenie końcowej podstawki oraz przejście szablonu przez przeszkodę. Przy ruchu częściowym liczy się odcinek między pozycją początkową a faktyczną pozycją końcową. Sam szablon nie ponawia skutku przeszkody w R0 na starcie. Każda przeszkoda działa raz na ruch, od najbliższej położeniu początkowemu. Podczas manewru najpierw rozliczamy trudność (punkt 7).
+
+Doprecyzowanie gracza. Przy starcie na przeszkodzie pełne zejście z niej w następnej rundzie nie wywołuje kolejnej kary. Jeżeli po ruchu podstawka nadal nachodzi na ten sam żeton, ponownie rozliczamy jego skutki. Również przy ruchu częściowym decyduje faktyczne położenie końcowe. Inny żeton rozliczamy osobno, nawet gdy jest tego samego rodzaju.
 
 Decyzja graczy z 28 grudnia 2026. Przy jednoczesnym najechaniu na własny statek i przeszkodę właściciel wybiera, który skutek rozpatrzy najpierw. Po wybraniu przeszkody obowiązują również jej skutki przed rzutem. Drugi obowiązek pozostaje do rozpatrzenia, o ile statek przetrwa. Przykład w [próbie kolizji z asteroidą](scripts/uip-overlap-choice.ron).
 

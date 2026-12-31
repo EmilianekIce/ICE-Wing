@@ -2783,6 +2783,34 @@ fn reveal_roll(
                 _ => DieColor::Red,
             };
             let faces = faces_of(fair::draw(game_id, roll, &spec, color, seed_a, &seed_b));
+            let of = roll_target(state, &spec, roll);
+            if of != roll {
+                let Some(RollResult {
+                    owner: original,
+                    outcome:
+                        RollOutcome::Dice {
+                            color: old_color,
+                            faces: old,
+                        },
+                }) = state.roll_results.get_mut(&of)
+                else {
+                    return Err(ActionError::InvalidRollSpec);
+                };
+                if *original != owner
+                    || *old_color != color
+                    || old.len() + faces.len() > usize::from(MAX_DICE)
+                {
+                    return Err(ActionError::InvalidRollSpec);
+                }
+                old.extend_from_slice(&faces);
+                return Ok(Event::DiceAdded {
+                    roll,
+                    of,
+                    owner,
+                    color,
+                    faces,
+                });
+            }
             state.roll_results.insert(
                 roll,
                 RollResult {
@@ -2984,6 +3012,18 @@ fn reveal_roll(
 /// (`Reroll::of`, w ataku rzut bieżącego okna), inne - on sam.
 fn roll_target(state: &GameState, spec: &RollSpec, roll: RollId) -> RollId {
     match spec {
+        RollSpec::Attack { .. } | RollSpec::Defense { .. } => {
+            use crate::state::AttackStep;
+            state
+                .attack
+                .as_ref()
+                .and_then(|a| match (spec, a.step) {
+                    (RollSpec::Attack { .. }, AttackStep::ExtraAttack(_)) => a.attack_roll,
+                    (RollSpec::Defense { .. }, AttackStep::ExtraDefense(_)) => a.defense_roll,
+                    _ => None,
+                })
+                .unwrap_or(roll)
+        }
         RollSpec::Reroll { of, .. } => *of,
         RollSpec::ModReroll { .. } => rules::dice_target(state).map_or(roll, |(r, _)| r),
         _ => roll,

@@ -28,6 +28,33 @@ fn use_card(st: &mut GameState, card: CardSlot) {
 }
 
 #[test]
+fn bot_decides_before_the_roll_and_does_not_use_the_players_late_dice_shortcut() {
+    let mut st = attack(vec![Blank; 3]);
+    st.attack.as_mut().unwrap().rolled_dice[0] = 3;
+    let card = st.ships.get_mut(&1).unwrap().card.as_mut().unwrap();
+    card.program.abilities.push(pilot_ability(
+        When::Window(Window::BeforeAttackRoll),
+        Step::AttackDiceMod(Num::N(1)),
+    ));
+    let action = Action::UseCardAbility {
+        ship: 1,
+        card: CardSlot::Pilot,
+        ability: 0,
+    };
+    rules::check(&st, ME, &action).unwrap();
+    assert_eq!(
+        combat(&st, ME, Level::Master),
+        Some(Decision::Play(Action::EndDiceStep))
+    );
+    let attack = st.attack.as_mut().unwrap();
+    attack.step = AttackStep::RollAttack;
+    attack.attack_roll = None;
+    attack.rolled_dice[0] = 0;
+    st.roll_results.clear();
+    assert_eq!(combat(&st, ME, Level::Master), Some(Decision::Play(action)));
+}
+
+#[test]
 fn mandatory_reroll_preserves_successes_and_spends_only_for_available_blanks() {
     let mut st = dice_window(
         AttackStep::DefenderModifiesDefense,

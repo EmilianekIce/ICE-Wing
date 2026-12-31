@@ -191,7 +191,6 @@ pub fn start_button(ui: &mut Ui, game: &Game, out: &mut Vec<GameCmd>) -> bool {
     if !s.is_live_game()
         || !s.is_live()
         || game.practice
-        || game.solo.is_some()
         || !s.state().squads_ready()
         || s.manual().is_some()
     {
@@ -206,9 +205,11 @@ pub fn start_button(ui: &mut Ui, game: &Game, out: &mut Vec<GameCmd>) -> bool {
             button(Kind::Secondary, "Manual")
                 .disabled(busy.then_some("Waiting for the current action")),
         )
-        .on_hover_text(
-            "Edit both squads together. Both players must approve before changes take effect.",
-        )
+        .on_hover_text(if game.solo.is_some() {
+            "Pause the bot and edit either squad. The bot accepts when you confirm."
+        } else {
+            "Edit both squads together. Both players must approve before changes take effect."
+        })
         .clicked();
     if click {
         out.push(GameCmd::Manual(Cmd::Start));
@@ -219,7 +220,7 @@ pub fn start_button(ui: &mut Ui, game: &Game, out: &mut Vec<GameCmd>) -> bool {
                 button(Kind::Ghost, "Reverse")
                     .disabled(busy.then_some("Waiting for the current action")),
             )
-            .on_hover_text(format!("Review and reverse manual changes #{seq} together"))
+            .on_hover_text(format!("Review and reverse manual changes #{seq}"))
             .clicked()
     {
         out.push(GameCmd::Manual(Cmd::Revert(seq)));
@@ -229,6 +230,9 @@ pub fn start_button(ui: &mut Ui, game: &Game, out: &mut Vec<GameCmd>) -> bool {
 }
 
 pub fn status(d: &ManualDraft, game: &Game) -> String {
+    if d.review && game.solo.is_some() {
+        return "Manual · Review".into();
+    }
     if d.review {
         return format!(
             "Manual · Review · {}/2",
@@ -283,17 +287,19 @@ pub fn controls(ui: &mut Ui, s: &Session, d: &ManualDraft, game: &Game, out: &mu
             Cmd::Push(ManualOp::AdvancePhase),
             false,
         );
-        action(
-            ui,
-            if d.requested {
-                "Pass control •"
-            } else {
-                "Pass control"
-            },
-            Kind::Secondary,
-            Cmd::Pass,
-            false,
-        );
+        if game.solo.is_none() {
+            action(
+                ui,
+                if d.requested {
+                    "Pass control •"
+                } else {
+                    "Pass control"
+                },
+                Kind::Secondary,
+                Cmd::Pass,
+                false,
+            );
+        }
         action(ui, t::UNDO, Kind::Ghost, Cmd::Undo, !d.can_undo);
         if d.can_redo {
             action(ui, "Redo", Kind::Ghost, Cmd::Redo, false);
@@ -498,9 +504,10 @@ fn report_ui(ui: &mut Ui, game: &Game, s: &Session, d: &ManualDraft, out: &mut V
     let th = theme::of(ui);
     let edit = editing(game) && d.drag.is_none();
     let n = d.rows.len();
+    let changes = if n == 1 { "change" } else { "changes" };
     let title = match d.revert {
-        Some(seq) => format!("Reverse all {n} changes from #{seq}?"),
-        None if d.review => format!("Review {n} manual changes"),
+        Some(seq) => format!("Reverse {n} {changes} from #{seq}?"),
+        None if d.review => format!("Review {n} manual {changes}"),
         None => status(d, game),
     };
     ui.label(RichText::new(title).font(th.heading()).color(th.col.text));
@@ -577,7 +584,9 @@ fn report_ui(ui: &mut Ui, game: &Game, s: &Session, d: &ManualDraft, out: &mut V
             }
         });
     ui.separator();
-    if d.review {
+    if d.review && game.solo.is_some() {
+        ui.label("The bot will accept when you confirm.");
+    } else if d.review {
         ui.horizontal_wrapped(|ui| {
             for p in PlayerId::ALL {
                 let ready = d.accepted[usize::from(p.index())];
@@ -624,7 +633,7 @@ fn report_ui(ui: &mut Ui, game: &Game, s: &Session, d: &ManualDraft, out: &mut V
                 && ui
                     .add_enabled(
                         n > 0 && d.issue.is_none(),
-                        button(Kind::Primary, "Review together"),
+                        button(Kind::Primary, "Review changes"),
                     )
                     .clicked()
             {

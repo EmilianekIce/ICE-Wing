@@ -236,7 +236,13 @@ pub(crate) fn exec(state: &mut GameState, fx: &mut Effects, f: &Frame, s: &Step)
             Flow::Next
         }
         Step::AddAttackDieUpTo(limit) => {
-            if combat::attack_dice(state) < *limit {
+            let rolled = state.attack.as_ref().map_or(0, |a| a.rolled_dice[0]);
+            let count = if rolled == 0 {
+                combat::attack_dice(state)
+            } else {
+                rolled
+            };
+            if count < *limit {
                 combat::add_dice(state, by, 0, 1, fx);
             }
             Flow::Next

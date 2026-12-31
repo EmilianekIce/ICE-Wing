@@ -690,6 +690,9 @@ pub enum AttackStep {
     DefenderBeforeNeutralize,
     /// Obrońca użył efektu „during the Neutralize Results step”.
     DefenderNeutralizing,
+    /// Po użyciu pominiętej karty dorzucamy tylko brakujące kości do istniejącej puli.
+    ExtraAttack(u8),
+    ExtraDefense(u8),
 }
 
 impl AttackStep {
@@ -718,6 +721,7 @@ impl AttackStep {
             self,
             AttackStep::DefenderModifiesAttack
                 | AttackStep::RollDefense
+                | AttackStep::ExtraDefense(_)
                 | AttackStep::DefenderModifiesDefense
                 | AttackStep::DefenderBeforeNeutralize
                 | AttackStep::DefenderNeutralizing
@@ -827,6 +831,17 @@ fn attack_ok(a: &Attack, seq: u64, next_id: ObjectId, next_roll: RollId) -> bool
         && ship_id_ok(a.attacker, next_id)
         && ship_id_ok(a.defender, next_id)
         && a.attacker != a.defender
+        && match a.step {
+            AttackStep::ExtraAttack(n) => {
+                a.defense_roll.is_none()
+                    && n > 0
+                    && n <= crate::rules::MAX_ATTACK_DICE.saturating_sub(a.rolled_dice[0])
+            }
+            AttackStep::ExtraDefense(n) => {
+                n > 0 && n <= crate::rules::MAX_ATTACK_DICE.saturating_sub(a.rolled_dice[1])
+            }
+            _ => true,
+        }
         && roll_ok(a.attack_roll)
         && roll_ok(a.defense_roll)
         && [a.attack_roll, a.defense_roll]

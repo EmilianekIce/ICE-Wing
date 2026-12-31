@@ -107,20 +107,26 @@ mod tests {
         squad::Squad,
     };
 
-    fn setup(me: PlayerId, fixed: Pose, size: BaseSize) -> GameState {
-        let mut st = GameState::new(GameId([4; 16]));
-        for player in [me, me.opponent()] {
-            let mut first = crate::testships::test_card("First", 1, &[]);
-            first.size = size;
-            let squad = Squad {
+    fn squad(player: PlayerId, size: BaseSize) -> Action {
+        let mut first = crate::testships::test_card("First", 1, &[]);
+        first.size = size;
+        Action::SpawnSquad {
+            player,
+            squad: Squad {
                 name: String::new(),
                 faction: first.faction.clone(),
                 points_set: "Test".into(),
                 points: 8,
                 ships: vec![first, crate::testships::test_card("Next", 1, &[])],
                 extras: vec![],
-            };
-            apply(&mut st, player, &Action::SpawnSquad { player, squad }).unwrap();
+            },
+        }
+    }
+
+    fn setup(me: PlayerId, fixed: Pose, size: BaseSize) -> GameState {
+        let mut st = GameState::new(GameId([4; 16]));
+        for player in [me, me.opponent()] {
+            apply(&mut st, player, &squad(player, size)).unwrap();
         }
         apply(
             &mut st,
@@ -166,13 +172,71 @@ mod tests {
     }
 
     #[test]
+    fn facing_turns_the_stationary_base_before_dragging_without_deploying_it() {
+        use crate::table::{ConsoleState, Game, Ship, Still, UiClock, drive_game_poses};
+        use bevy::{
+            ecs::system::RunSystemOnce,
+            prelude::{Time, Transform, World},
+        };
+        use icewing_net::{Role, Session, SessionConfig};
+
+        let (mut host, _guest) =
+            Session::local_pair(SessionConfig::new(Role::Host, "A"), "B", None).unwrap();
+        host.set_scripted(true);
+        host.propose(squad(Host, Small));
+        host.propose(Action::SetScenario {
+            scenario: Scenario::ChanceEngagement,
+        });
+        host.propose(Action::SelectObstacles {
+            xws: ["coreasteroid0", "coreasteroid1", "coreasteroid2"]
+                .map(String::from)
+                .to_vec(),
+        });
+        let before = host.state().clone();
+        assert!(deployment::active(&before));
+        let pose = before.ships[&1].pose;
+        let mut world = World::new();
+        world.init_resource::<Time>();
+        world.init_resource::<UiClock>();
+        world.init_resource::<Still>();
+        world.init_resource::<ConsoleState>();
+        world.init_resource::<Game>();
+        world.resource_mut::<Game>().session = Some(host);
+        let entity = world
+            .spawn((
+                Ship {
+                    name: "First".into(),
+                    base_mm: 40.,
+                    ship: None,
+                    pilot: None,
+                    game: Some(1),
+                },
+                pose_transform(pose),
+            ))
+            .id();
+        for heading in [22_500, 315_000, 90_000, pose.heading] {
+            let mut cs = world.resource_mut::<ConsoleState>();
+            assert_eq!(cs.turn_in_setup(&before, 1, heading), None);
+            world.run_system_once(drive_game_poses).unwrap();
+            assert_eq!(
+                *world.get::<Transform>(entity).unwrap(),
+                pose_transform(Pose { heading, ..pose })
+            );
+            assert_eq!(world.resource::<Game>().state(), Some(&before));
+        }
+    }
+
+    #[test]
     fn setup_heading_is_local_until_placement_and_undo_restores_the_original_angle() {
         use crate::ui2::console::ConsoleState;
 
         for (me, side, heading) in [(Host, -1, 22_500), (Guest, 1, 202_500)] {
             let mut st = setup(me, Pose::new(-200_000, side * 400_000, 0), Small);
             let mut cs = ConsoleState::default();
+            let before = st.ships[&2].pose;
             assert_eq!(cs.turn_in_setup(&st, 2, heading), None);
+            assert_eq!(cs.setup_pose(&st, 2), Some(Pose { heading, ..before }));
+            assert_eq!(st.ships[&2].pose, before);
             assert_eq!(cs.setup_heading(&st, 1), None);
             assert!(deployment::placed(&st, 1));
             assert!(!deployment::placed(&st, 2));
@@ -196,13 +260,24 @@ mod tests {
     #[test]
     fn setup_angle_that_needs_room_waits_for_a_new_position() {
         let pose = Pose::new(0, -436_000, 0);
-        let st = setup(Host, pose, Small);
+        let mut st = setup(Host, pose, Small);
         let mut cs = crate::ui2::console::ConsoleState::default();
         assert_eq!(cs.turn_in_setup(&st, 1, 45_000), None);
-        assert_eq!(cs.setup_heading(&st, 1), Some(45_000));
+        assert_eq!(cs.setup_pose(&st, 1), Some(Pose::new(0, -436_000, 45_000)));
         assert_eq!(st.ships[&1].pose, pose);
         assert_eq!(cs.turn_in_setup(&st, 1, 0), None);
         assert_eq!(cs.setup_heading(&st, 1), None);
+        assert_eq!(cs.turn_in_setup(&st, 1, 45_000), None);
+        apply(
+            &mut st,
+            Host,
+            &Action::SetPose {
+                object: 2,
+                pose: Pose::new(100_000, -400_000, 0),
+            },
+        )
+        .unwrap();
+        assert_eq!(cs.setup_pose(&st, 1), None);
     }
 
     #[test]

@@ -88,10 +88,8 @@ use super::tokens::{gain, gained, lose};
 use super::{Effects, RuleError};
 
 /// Liczba kości ataku i obrony bieżącego ataku.
-fn counts(state: &GameState) -> (u8, u8) {
-    let Some(a) = state.attack.as_ref() else {
-        return (0, 0);
-    };
+fn counts(state: &GameState) -> Option<super::targeting::Counts> {
+    let a = state.attack.as_ref()?;
     let me = state.ship(a.attacker);
     let stats = if let Some(ship) = me {
         weapon(ship, a.weapon).unwrap_or(WeaponStats::primary(ArcKind::Front, 0))
@@ -102,10 +100,9 @@ fn counts(state: &GameState) -> (u8, u8) {
     {
         WeaponStats::commando()
     } else {
-        return (0, 0);
+        return None;
     };
-    let dice = dice_counts(state, a, &stats, me, state.ship(a.defender));
-    (dice.attack, dice.defense)
+    Some(dice_counts(state, a, &stats, me, state.ship(a.defender)))
 }
 
 /// Atak bronią główną z zasięgu 0 (DMR-1, RR ATTACK).
@@ -115,15 +112,38 @@ fn primary_range_zero(a: &Attack) -> bool {
 
 /// Liczba kości ataku bieżącego ataku w tej chwili (R4): wartość broni, +1 zasięg 1 (bez
 /// ordnance), -1 deplete, -1 odkryta Weapons Failure (12b.5); 0..=6. Bez ataku 0.
+/// W kroku dorzutu tylko liczba nowych kości.
 pub fn attack_dice(state: &GameState) -> u8 {
-    counts(state).0
+    match state.attack.as_ref().map(|a| a.step) {
+        Some(AttackStep::ExtraAttack(n)) => n,
+        _ => counts(state).map_or(0, |c| c.attack),
+    }
 }
 
 /// Liczba kości obrony bieżącego ataku w tej chwili (R4): zwrotność, +1 zasięg 3 (bez
 /// ordnance), +1 przesłonięcie, +2 peleryna, -1 strain, -1 "tractored", -1 odkryta
-/// Structural Damage (12b.5); 0..=6. Bez ataku 0.
+/// Structural Damage (12b.5); 0..=6. Bez ataku 0. Podczas dorzutu tylko nowe kości.
 pub fn defense_dice(state: &GameState) -> u8 {
-    counts(state).1
+    match state.attack.as_ref().map(|a| a.step) {
+        Some(AttackStep::ExtraDefense(n)) => n,
+        _ => counts(state).map_or(0, |c| c.defense),
+    }
+}
+
+/// Zapas obliczamy od liczby naprawdę rzuconych kości. Po pierwszym rzucie
+/// mogły już zniknąć strain albo deplete. Nadal obowiązują limity broni i kart.
+pub(super) fn extra_room(st: &GameState, side: usize) -> u8 {
+    let Some(a) = &st.attack else { return 0 };
+    if side == 0 && primary_range_zero(a) {
+        return 0;
+    }
+    let roll = [a.attack_roll, a.defense_roll][side];
+    // Przy zerowej zwrotności silnik pomija rzut. Pierwszy dorzut
+    // utworzy pulę. Pula po wydaniu wszystkich wyników też może być pusta.
+    let len = faces(st, roll).len();
+    let cap = counts(st).map_or(0, |c| c.cap[side]);
+    cap.saturating_sub(a.rolled_dice[side])
+        .min(MAX_DICE.saturating_sub(len as u8))
 }
 
 /// Gracz, którego jest bieżący krok ataku (właściciel atakującego albo obrońcy).
@@ -456,7 +476,13 @@ fn roll_check(
 ) -> Result<(), RuleError> {
     if side != Some(actor) {
         Err(RuleError::NotYourDiceStep)
-    } else if step != want {
+    } else if step != want
+        && !matches!(
+            (step, want),
+            (AttackStep::ExtraAttack(_), AttackStep::RollAttack)
+                | (AttackStep::ExtraDefense(_), AttackStep::RollDefense)
+        )
+    {
         Err(RuleError::WrongAttackStep)
     } else {
         Ok(())
@@ -697,7 +723,10 @@ pub(crate) fn end_dice_step(state: &mut GameState) -> Result<Effects, ActionErro
                 a.spent_focus_results = 0;
             }
         }
-        AttackStep::DefenderAfterNeutralize | AttackStep::Damage => {
+        AttackStep::ExtraAttack(_)
+        | AttackStep::ExtraDefense(_)
+        | AttackStep::DefenderAfterNeutralize
+        | AttackStep::Damage => {
             return Err(RuleError::WrongAttackStep.into());
         }
     }
@@ -743,6 +772,13 @@ pub(crate) fn committed(state: &mut GameState, spec: &RollSpec, roll: RollId, fx
             if let Some(a) = state.attack.as_mut() {
                 a.defense_roll = Some(roll);
                 a.rolled_dice[1] = *count;
+            }
+        }
+        (RollSpec::Attack { .. }, AttackStep::ExtraAttack(_))
+        | (RollSpec::Defense { .. }, AttackStep::ExtraDefense(_)) => {
+            // Tak samo jak przy przerzucie, karta nie może być cofnięta pod commitem.
+            if let Some(a) = state.attack.as_mut() {
+                a.mods = a.mods.wrapping_add(1);
             }
         }
         (RollSpec::Reroll { of, .. }, _) => {
@@ -815,6 +851,23 @@ pub(crate) fn revealed(state: &mut GameState, roll: RollId, spec: &RollSpec, fx:
         (RollSpec::Defense { .. }, AttackStep::RollDefense) if a.defense_roll == Some(roll) => {
             after_defense_roll(state, Some(roll), &mut tmp);
         }
+        (RollSpec::Attack { .. }, AttackStep::ExtraAttack(n)) => {
+            let a = state.attack.as_mut().unwrap();
+            a.attack_roll.get_or_insert(roll);
+            a.rolled_dice[0] += n;
+            a.step = AttackStep::DefenderModifiesAttack;
+            if a.flags.contains(&AttackFlag::DepleteAfterRoll)
+                && let Some(s) = state.ships.get_mut(&a.attacker)
+            {
+                gain(s, a.attacker, Token::Deplete, &mut tmp);
+            }
+        }
+        (RollSpec::Defense { .. }, AttackStep::ExtraDefense(n)) => {
+            let a = state.attack.as_mut().unwrap();
+            a.defense_roll.get_or_insert(roll);
+            a.rolled_dice[1] += n;
+            a.step = AttackStep::AttackerModifiesDefense;
+        }
         (RollSpec::Damage { ship, .. }, AttackStep::Damage) if *ship == a.defender => {
             let (attacker, defender) = (a.attacker, a.defender);
             let result = a.result.unwrap_or_default();
@@ -848,6 +901,7 @@ pub(crate) fn revealed(state: &mut GameState, roll: RollId, spec: &RollSpec, fx:
     record(state, before, tmp, fx);
     if matches!(spec, RollSpec::Defense { .. })
         && let Some(a) = state.attack.as_ref()
+        && a.defense_roll == Some(roll)
     {
         let evades = faces(state, Some(roll))
             .iter()
@@ -1574,6 +1628,7 @@ fn target_side(step: AttackStep) -> usize {
         AttackStep::DefenderModifiesAttack
             | AttackStep::AttackerModifiesAttack
             | AttackStep::RollAttack
+            | AttackStep::ExtraAttack(_)
             | AttackStep::RollDefense
     ))
 }
@@ -1591,6 +1646,8 @@ pub fn dice_target(state: &GameState) -> Option<(RollId, usize)> {
             a.defense_roll.map(|r| (r, 1))
         }
         AttackStep::RollAttack
+        | AttackStep::ExtraAttack(_)
+        | AttackStep::ExtraDefense(_)
         | AttackStep::Damage
         | AttackStep::AttackerBeforeNeutralize
         | AttackStep::DefenderBeforeNeutralize
@@ -2092,7 +2149,34 @@ pub(crate) fn add_dice(
     if protect || (side == 0 && n > 0 && state.attack.as_ref().is_some_and(primary_range_zero)) {
         return;
     }
+    let extra = state.attack.as_ref().is_some_and(|a| {
+        matches!(
+            (side, a.step),
+            (
+                0,
+                AttackStep::DefenderModifiesAttack | AttackStep::AttackerModifiesAttack
+            ) | (
+                1,
+                AttackStep::AttackerModifiesDefense | AttackStep::DefenderModifiesDefense
+            )
+        )
+    });
+    let count = if extra && n > 0 {
+        n.min(i32::from(extra_room(state, side))) as u8
+    } else {
+        0
+    };
     card_attack(state, fx, |a| {
+        if count > 0 {
+            a.step = if side == 0 {
+                // Już rozliczony deplete nie wraca. Killer ustawia flagę
+                // po dodaniu kości, więc przy spóźnieniu zadziała po dorzucie.
+                a.flags.retain(|f| *f != AttackFlag::DepleteAfterRoll);
+                AttackStep::ExtraAttack(count)
+            } else {
+                AttackStep::ExtraDefense(count)
+            };
+        }
         let v = (i32::from(a.dice_mod[side]) + n).clamp(-6, 6);
         a.dice_mod[side] = i8::try_from(v).unwrap_or(0);
     });

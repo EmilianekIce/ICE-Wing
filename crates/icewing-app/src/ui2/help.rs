@@ -113,7 +113,7 @@ pub fn help_window(
                     ("Ships","Swipe either squad to see more ships. Tap a ship or its queue row to select it."),
                     ("Ship labels","Choose which details appear beside ships in Settings under Play."),
                     ("Pilot","Use the tabs and scroll down for the full console. Tap the active bottom tab again to return to the table."),
-                    ("Cards","Hold to read. Tap to use a card. Point mode sends a signal instead."),
+                    ("Cards","Tap a name to read or Use to activate. Tap + Trigger first to queue an ability. Each of the 3 slots fires as soon as its ability is legal."),
                     ("Log","Check chat, your journal and the last dice rolls."),
                     ("Tools","Fit or tilt the camera, rotate pieces, toggle Shift or Point, cancel or undo."),
                     ("Round and phase","Tap the phase at the top for match details, clock, statistics, score and mission.")

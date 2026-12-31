@@ -2,7 +2,7 @@ use icewing_core::{
     Action, GameState, PlayerId,
     ability::{
         AbilitySpec, AttackFlag, CardSel, Cost, Ev, Limit, Mode, Num, Res, ShipRef, Step, TokenSel,
-        TokenType, When,
+        TokenType, When, Window,
     },
     rules,
     squad::OnHit,
@@ -374,6 +374,16 @@ fn card(state: &GameState, me: PlayerId, a: &Attack, level: Level) -> Option<Dec
                 continue;
             };
             for (i, spec) in program.abilities.iter().enumerate() {
+                // Dorzut po obejrzeniu wyników służy graczowi do poprawienia
+                // przeoczenia. Bot podejmuje decyzję w zwykłym oknie karty.
+                if a.step.is_modify()
+                    && matches!(
+                        spec.when,
+                        When::Window(Window::BeforeAttackRoll | Window::BeforeDefenseRoll)
+                    )
+                {
+                    continue;
+                }
                 let action = Action::UseCardAbility {
                     ship,
                     card,
@@ -454,12 +464,12 @@ pub(crate) fn combat(state: &GameState, me: PlayerId, level: Level) -> Option<De
         return Some(d);
     }
     match a.step {
-        AttackStep::RollAttack if rules::attack_dice(state) > 0 => {
+        AttackStep::RollAttack | AttackStep::ExtraAttack(_) if rules::attack_dice(state) > 0 => {
             Some(Decision::Roll(RollSpec::Attack {
                 count: rules::attack_dice(state),
             }))
         }
-        AttackStep::RollDefense if rules::defense_dice(state) > 0 => {
+        AttackStep::RollDefense | AttackStep::ExtraDefense(_) if rules::defense_dice(state) > 0 => {
             Some(Decision::Roll(RollSpec::Defense {
                 count: rules::defense_dice(state),
             }))

@@ -114,10 +114,10 @@ pub fn advance(st: &GameState) -> Option<GameCmd> {
     }
     let a = st.attack.as_ref()?;
     let spec = match a.step {
-        RollAttack => RollSpec::Attack {
+        RollAttack | ExtraAttack(_) => RollSpec::Attack {
             count: rules::attack_dice(st),
         },
-        RollDefense => RollSpec::Defense {
+        RollDefense | ExtraDefense(_) => RollSpec::Defense {
             count: rules::defense_dice(st),
         },
         DefenderAfterNeutralize => {
@@ -164,8 +164,8 @@ fn combat_columns(available: f32) -> (f32, f32, f32) {
 fn phase_index(step: AttackStep) -> usize {
     use AttackStep::*;
     match step {
-        RollAttack | DefenderModifiesAttack | AttackerModifiesAttack => 0,
-        RollDefense | AttackerModifiesDefense | DefenderModifiesDefense => 1,
+        RollAttack | ExtraAttack(_) | DefenderModifiesAttack | AttackerModifiesAttack => 0,
+        RollDefense | ExtraDefense(_) | AttackerModifiesDefense | DefenderModifiesDefense => 1,
         AttackerBeforeNeutralize
         | DefenderBeforeNeutralize
         | DefenderNeutralizing
@@ -401,7 +401,12 @@ impl Panel<'_> {
                 .truncate(),
             )
             .on_hover_text(nick);
+            let extra;
             let (label, target) = match (&cmd, a.step) {
+                (GameCmd::Roll(_), AttackStep::ExtraAttack(n) | AttackStep::ExtraDefense(n)) => {
+                    extra = format!("Roll +{n}");
+                    (extra.as_str(), Target::Roll)
+                }
                 (GameCmd::Roll(_), AttackStep::RollAttack | AttackStep::RollDefense) => {
                     (t::ROLL, Target::Roll)
                 }
@@ -768,6 +773,10 @@ mod tests {
                 Some(GameCmd::Propose(Action::EndDiceStep))
             ));
         }
+        st.attack.as_mut().unwrap().step = ExtraAttack(1);
+        assert!(matches!(advance(&st),Some(GameCmd::Roll(v)) if v==[RollSpec::Attack{count:1}]));
+        st.attack.as_mut().unwrap().step = ExtraDefense(1);
+        assert!(matches!(advance(&st),Some(GameCmd::Roll(v)) if v==[RollSpec::Defense{count:1}]));
         st.attack.as_mut().unwrap().step = RollDefense;
         assert!(matches!(advance(&st),Some(GameCmd::Roll(v)) if v==[RollSpec::Defense{count:2}]));
         let a = st.attack.as_mut().unwrap();

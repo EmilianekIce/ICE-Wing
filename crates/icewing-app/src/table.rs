@@ -1056,6 +1056,7 @@ fn drive_game_poses(
     clock: TableClock,
     still: Res<Still>,
     mut game: ResMut<Game>,
+    console: Option<Res<ConsoleState>>,
     drag: Option<Res<Drag>>,
     mut ships: Query<(
         Entity,
@@ -1069,11 +1070,11 @@ fn drive_game_poses(
     let rejected = std::mem::take(&mut game.rejected_poses);
     let mut cues = Vec::new();
     let pending = game.session.as_ref().map_or(0, |s| s.pending_proposals());
-    let shared_drag = game
-        .session
-        .as_ref()
-        .and_then(|s| s.manual())
-        .and_then(|d| d.drag);
+    let manual = game.session.as_ref().and_then(|s| s.manual());
+    let shared_drag = manual.and_then(|d| d.drag);
+    let console = console
+        .as_deref()
+        .filter(|_| manual.is_none() && game.observer.is_none());
     let Some(state) = game.state() else {
         return;
     };
@@ -1147,7 +1148,12 @@ fn drive_game_poses(
             }
             continue;
         }
-        let want = pose_transform(current);
+        // Facing obraca także nieruchomą podstawkę. Gest i potwierdzona
+        // pozycja mają pierwszeństwo, a sam wybór kąta nie rozstawia statku.
+        let visible = console
+            .and_then(|cs| cs.setup_pose(state, id))
+            .unwrap_or(current);
+        let want = pose_transform(visible);
         if *transform != want {
             *transform = want;
         }

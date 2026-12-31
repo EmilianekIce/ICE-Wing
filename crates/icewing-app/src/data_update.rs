@@ -100,7 +100,7 @@ pub struct AppSettings {
     pub layout_slot: LayoutSlot,
     /// Tylko nieaktywne układy. Aktywny używa też pola show_journal ze starszych profili.
     pub other_layouts: std::collections::BTreeMap<LayoutSlot, (TableLayout, bool)>,
-    /// Niezależnie od podglądu eskadry po wskazaniu statku.
+    /// Główny przełącznik podglądów. Stara nazwa dla zgodności z profilami.
     pub zoom_cards_on_hover: bool,
 }
 

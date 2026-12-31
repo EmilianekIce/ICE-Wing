@@ -141,7 +141,10 @@ impl DiceStats {
             match event {
                 Event::RollCommitted { roll, owner, spec } => self.commit(*roll, *owner, spec),
                 Event::DiceRolled { roll, faces, .. } => self.reveal(*roll, *roll, faces),
-                Event::DiceRerolled {
+                Event::DiceAdded {
+                    roll, of, faces, ..
+                }
+                | Event::DiceRerolled {
                     roll, of, faces, ..
                 } => self.reveal(*roll, *of, faces),
                 Event::Undone {

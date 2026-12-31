@@ -9,7 +9,7 @@
 //! odbiciach kości mają lakier i odbijają otoczenie, przy `Low` tylko światło kierunkowe.
 //!
 //! Wynik zna stan (`RollOutcome::Dice`) przed animacją: kości tylko go pokazują. Każdy klient
-//! animuje u siebie po zdarzeniu `DiceRolled` / `DiceRerolled` / `DieFaceSet` (kolejka
+//! animuje u siebie po zdarzeniu `DiceRolled` / `DiceAdded` / `DiceRerolled` / `DieFaceSet` (kolejka
 //! `Game::dice_events`), więc rzut widzą obaj gracze; ruch jest poza stanem i nie musi być
 //! identyczny u obu. Ruch liczy prosta fizyka brył sztywnych (`dice_sim`, z góry, w chwili
 //! wyniku): kości lecą z ręki nad bliższym rantem, odbijają się od wyściółki, rantów i od siebie,
@@ -28,7 +28,8 @@
 //! inaczej zapas. Zapas (bez paczki albo bez modelu): ośmiościan rysowany w kodzie
 //! z teksturą `RedDice.jpg`/`GreenDice.jpg` (`PACK_SLOTS`) albo atlasem liczonym w kodzie.
 //!
-//! W tacce leży najnowszy rzut (nowy rzut do tej samej tacki zdmuchuje poprzedni); przerzut
+//! W tacce leży najnowszy rzut (nowy rzut do tej samej tacki zdmuchuje poprzedni).
+//! Dorzut wpada między nieruchome kości pierwotnego rzutu, a przerzut
 //! podrzuca te same kości z miejsc, w których leżą (między pozostałymi); zmiana ścianki to krótki
 //! obrót w miejscu; rzut cofnięty znika. Zmiana
 //! typu kości w ustawieniach działa od razu, także na leżących kościach.
@@ -1207,6 +1208,19 @@ impl DiceTable {
         }
     }
 
+    fn start_roll(&mut self, roll: RollId, tray: TrayId, owner: PlayerId, color: DieColor) {
+        self.clear_tray(tray);
+        self.rolls.push(TrayRoll {
+            roll,
+            tray,
+            owner,
+            color,
+            dice: Vec::new(),
+            taps: Vec::new(),
+            fade: None,
+        });
+    }
+
     /// Czas ruchu kości w tej klatce.
     fn clock(&self, die: &Die) -> f32 {
         self.freeze_at.unwrap_or(self.now - die.started)
@@ -1457,7 +1471,7 @@ fn instant_dice(mut game: ResMut<Game>, mut ability: ResMut<AbilityDice>) {
                     game.sounds.push(sound::dice(faces.len(), 0.));
                 }
             }
-            Event::DiceRerolled { roll, faces, .. } => {
+            Event::DiceAdded { roll, faces, .. } | Event::DiceRerolled { roll, faces, .. } => {
                 game.roll_routes.remove(&roll);
                 if !faces.is_empty() {
                     game.sounds.push(sound::dice(faces.len(), 0.));
@@ -2044,51 +2058,63 @@ fn spawn_die(commands: &mut Commands, look: &Look) -> Entity {
     e
 }
 
-#[allow(clippy::too_many_arguments)]
-fn new_roll(
+/// Rzut lub dorzut do tej samej puli. Numer `roll` zmienia tor nowych kości,
+/// a `of` pozostaje identyfikatorem całej puli do modyfikacji i cofania.
+fn throw_dice(
     table: &mut DiceTable,
-    sounds: &mut Vec<Cue>,
+    sounds: Option<&mut Vec<Cue>>,
     commands: &mut Commands,
     assets: &DiceAssets,
+    of: RollId,
     roll: RollId,
-    tray: TrayId,
-    owner: PlayerId,
-    color: DieColor,
     faces: &[DieFace],
 ) {
-    if table.rolls.iter().any(|r| r.roll == roll) {
+    let Some(pool) = table
+        .rolls
+        .iter_mut()
+        .find(|r| r.roll == of && r.fade.is_none())
+    else {
         return;
-    }
-    table.clear_tray(tray);
-    let look = assets.look(color);
+    };
+    let look = assets.look(pool.color);
     let model = assets.model(look.kind);
-    info!("kości: rzut {roll} ({color:?}, {tray:?}): {faces:?}");
-    let plan = plan_throw(model, color, faces, roll, table.seed);
-    let taps = roll_sounds(sounds, table.now, plan.iter().map(|(_, _, track)| track));
-    let dice = plan
-        .into_iter()
-        .zip(faces)
-        .map(|((slot, body, track), face)| Die {
-            face: *face,
-            kind: look.kind,
-            slot,
-            body,
-            track,
-            turn: None,
-            started: table.now,
-            done: table.freeze_at.is_some(),
-            entity: spawn_die(commands, look),
+    // Przy kilku wpisach w jednej klatce lub po wznowieniu poprzednie
+    // kości od razu zajmują położenia końcowe i blokują miejsce na tacce.
+    let fixed: Vec<_> = pool
+        .dice
+        .iter_mut()
+        .map(|d| {
+            let end = d.track.end();
+            if !d.done || table.freeze_at.is_some() {
+                d.track = Track {
+                    frames: vec![end],
+                    ..default()
+                };
+                d.turn = None;
+                d.done = true;
+            }
+            end.0
         })
         .collect();
-    table.rolls.push(TrayRoll {
-        roll,
-        tray,
-        owner,
-        color,
-        dice,
-        taps,
-        fade: None,
-    });
+    let plan = plan_throw(model, pool.color, faces, roll, table.seed, &fixed);
+    if let Some(sounds) = sounds {
+        pool.taps = roll_sounds(sounds, table.now, plan.iter().map(|(_, _, track)| track));
+    }
+    pool.dice.extend(
+        plan.into_iter()
+            .zip(faces)
+            .map(|((slot, body, track), face)| Die {
+                face: *face,
+                kind: look.kind,
+                slot,
+                body,
+                track,
+                turn: None,
+                started: table.now,
+                done: table.freeze_at.is_some(),
+                entity: spawn_die(commands, look),
+            }),
+    );
 }
 
 /// Rzut z fizyki: tor każdej kości, ścianka modelu z wynikiem i obrót własny bryły, który
@@ -2099,9 +2125,10 @@ fn plan_throw(
     faces: &[DieFace],
     roll: RollId,
     seed: u64,
+    fixed: &[Vec3],
 ) -> Vec<(usize, Quat, Track)> {
     let mut rng = sim_rng(roll, seed);
-    let tracks = dice_sim::simulate(&dice_sim::throw(faces.len(), &mut rng), &[]);
+    let tracks = dice_sim::simulate(&dice_sim::throw(faces.len(), &mut rng), fixed);
     faces
         .iter()
         .zip(tracks)
@@ -2211,7 +2238,11 @@ fn reroll(
 fn change_face(table: &mut DiceTable, assets: &DiceAssets, of: RollId, die: usize, face: DieFace) {
     let now = table.now;
     let freeze = table.freeze_at;
-    let Some(r) = table.rolls.iter_mut().find(|r| r.roll == of) else {
+    let Some(r) = table
+        .rolls
+        .iter_mut()
+        .find(|r| r.roll == of && r.fade.is_none())
+    else {
         return;
     };
     let color = r.color;
@@ -2287,15 +2318,48 @@ fn ingest_dice(
                     ability.receive(roll, color, faces.len());
                     table.ability_key = ability.current().map(|w| w.key);
                 }
-                new_roll(
+                if table.rolls.iter().any(|r| r.roll == roll) {
+                    continue;
+                }
+                info!("kości: rzut {roll} ({color:?}, {tray:?}): {faces:?}");
+                table.start_roll(roll, tray, owner, color);
+                throw_dice(
                     &mut table,
-                    &mut game.sounds,
+                    Some(&mut game.sounds),
                     &mut commands,
                     &assets,
                     roll,
-                    tray,
-                    owner,
-                    color,
+                    roll,
+                    &faces,
+                );
+            }
+            Event::DiceAdded {
+                roll,
+                of,
+                owner,
+                color,
+                faces,
+            } => {
+                game.roll_routes.remove(&roll);
+                if !table.rolls.iter().any(|r| r.roll == of && r.fade.is_none()) {
+                    // Migawka zawiera wyniki, bez torów ruchu. Odtwórz
+                    // starsze kości w ciszy, zanim wpadną dorzucone.
+                    let Some(RollOutcome::Dice { faces: all, .. }) =
+                        state.roll_results.get(&of).map(|r| &r.outcome)
+                    else {
+                        continue;
+                    };
+                    let old = &all[..all.len().saturating_sub(faces.len())];
+                    table.start_roll(of, TrayId::for_color(color), owner, color);
+                    throw_dice(&mut table, None, &mut commands, &assets, of, of, old);
+                }
+                throw_dice(
+                    &mut table,
+                    Some(&mut game.sounds),
+                    &mut commands,
+                    &assets,
+                    of,
+                    roll,
                     &faces,
                 );
             }
@@ -2306,6 +2370,7 @@ fn ingest_dice(
                 faces,
                 ..
             } => {
+                game.roll_routes.remove(&roll);
                 reroll(
                     &mut table,
                     &mut game.sounds,
@@ -2330,18 +2395,40 @@ fn ingest_dice(
             _ => {}
         }
     }
-    // Stan jest źródłem prawdy: cofnięty rzut znika, cofnięta zmiana ścianki wraca obrotem.
+    sync_rolls(&mut commands, &mut table, &assets, state, &mut game.sounds);
+}
+
+/// Stan jest źródłem prawdy: cofnięty rzut znika, cofnięta zmiana ścianki wraca obrotem.
+fn sync_rolls(
+    commands: &mut Commands,
+    table: &mut DiceTable,
+    assets: &DiceAssets,
+    state: &GameState,
+    sounds: &mut Vec<Cue>,
+) {
     let now = table.now;
     let mut turns = Vec::new();
     for r in table.rolls.iter_mut().filter(|r| r.fade.is_none()) {
         match state.roll_results.get(&r.roll).map(|x| &x.outcome) {
-            Some(RollOutcome::Dice { faces, .. }) if faces.len() == r.dice.len() => {
+            Some(RollOutcome::Dice { faces, .. })
+                if faces.len() == r.dice.len()
+                    || (!faces.is_empty()
+                        && faces.len() < r.dice.len()
+                        && r.dice.iter().zip(faces).all(|(d, face)| d.face == *face)) =>
+            {
+                if faces.len() < r.dice.len() {
+                    // Cofnięcie dorzutu usuwa tylko końcówkę. Zachowaj
+                    // encje i położenia pozostałych kości.
+                    r.taps.clear();
+                    for d in r.dice.drain(faces.len()..) {
+                        commands.entity(d.entity).despawn();
+                    }
+                }
                 r.taps.retain(|tap| {
                     if tap.time > now {
                         return true;
                     }
-                    game.sounds
-                        .push(sound::die_tap(0., (tap.speed / 900.).min(1.)));
+                    sounds.push(sound::die_tap(0., (tap.speed / 900.).min(1.)));
                     false
                 });
                 for (i, (d, f)) in r.dice.iter().zip(faces).enumerate() {
@@ -2354,7 +2441,7 @@ fn ingest_dice(
         }
     }
     for (roll, die, face) in turns {
-        change_face(&mut table, &assets, roll, die, face);
+        change_face(table, assets, roll, die, face);
     }
 }
 
@@ -2442,10 +2529,18 @@ mod tests {
             (1, TrayId::Attack),
             (2, TrayId::Ability),
             (3, TrayId::Attack),
+            (5, TrayId::Attack),
         ]);
         game.dice_events.extend([
             roll(1),
             roll(2),
+            Event::DiceAdded {
+                owner: PlayerId::Guest,
+                roll: 5,
+                of: 1,
+                color: DieColor::Red,
+                faces: vec![DieFace::Focus],
+            },
             Event::DiceRerolled {
                 owner: PlayerId::Guest,
                 roll: 3,
@@ -2465,7 +2560,7 @@ mod tests {
         assert!(!app.world().contains_resource::<TrayViews>());
         let game = app.world().resource::<Game>();
         assert!(game.dice_events.is_empty() && game.roll_routes.is_empty());
-        assert_eq!(game.sounds.len(), 4);
+        assert_eq!(game.sounds.len(), 5);
         let ability = app.world().resource::<AbilityDice>().current().unwrap();
         assert_eq!((ability.key, ability.roll), (88, Some(2)));
         let table = app.world().resource::<DiceTable>();
@@ -2477,7 +2572,7 @@ mod tests {
         app.update();
         let ability = app.world().resource::<AbilityDice>().current().unwrap();
         assert_eq!((ability.key, ability.roll), (4, Some(4)));
-        assert_eq!(app.world().resource::<Game>().sounds.len(), 5);
+        assert_eq!(app.world().resource::<Game>().sounds.len(), 6);
     }
 
     /// Plik z paczki obok repo (`<przodek>\pack\media\dice\<name>`), jeśli jest; testy modeli
@@ -2699,7 +2794,7 @@ mod tests {
                     let all = color.faces();
                     let faces: Vec<DieFace> =
                         (0..n).map(|_| all[(pick.next() % 8) as usize]).collect();
-                    let plan = plan_throw(model, color, &faces, roll, 0);
+                    let plan = plan_throw(model, color, &faces, roll, 0, &[]);
                     for ((slot, body, track), face) in plan.iter().zip(&faces) {
                         assert_eq!(model.face(color, *slot), *face);
                         let (_, q) = track.end();
@@ -2742,11 +2837,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn reroll_after_resuming_without_a_tray_plays_once_unless_empty() {
-        let mut table = DiceTable::default();
-        let mut sounds = Vec::new();
-        let assets = DiceAssets {
+    fn test_assets() -> DiceAssets {
+        DiceAssets {
             octahedron: DieModel::octahedron(),
             infinite: None,
             crystal: None,
@@ -2757,7 +2849,96 @@ mod tests {
             looks: Vec::new(),
             current: [None, None],
             finishes: Vec::new(),
-        };
+        }
+    }
+
+    #[test]
+    fn adding_dice_keeps_the_old_roll_and_undo_removes_only_the_new_die() {
+        use icewing_core::{GameId, state::RollResult};
+
+        let assets = test_assets();
+        let mut world = World::new();
+        let mut table = DiceTable::default();
+        let mut sounds = Vec::new();
+        let mut state = GameState::new(GameId([1; 16]));
+        for (color, of, extra) in [
+            (DieColor::Red, 1, DieFace::Hit),
+            (DieColor::Green, 3, DieFace::Evade),
+        ] {
+            let tray = TrayId::for_color(color);
+            let owner = PlayerId::Guest;
+            let old = [DieFace::Focus, DieFace::Blank];
+            table.start_roll(of, tray, owner, color);
+            // Tak samo jak przy wznowieniu z samymi wynikami.
+            throw_dice(
+                &mut table,
+                None,
+                &mut world.commands(),
+                &assets,
+                of,
+                of,
+                &old,
+            );
+            let snapshot = |d: &Die| (d.entity, d.track.end(), d.final_rotation());
+            let before: Vec<_> = table
+                .rolls
+                .last()
+                .unwrap()
+                .dice
+                .iter()
+                .map(snapshot)
+                .collect();
+            throw_dice(
+                &mut table,
+                Some(&mut sounds),
+                &mut world.commands(),
+                &assets,
+                of,
+                of + 1,
+                &[extra],
+            );
+            world.flush();
+            assert_eq!(sounds.len(), 1);
+            assert_eq!(table.current_roll(tray), Some(of));
+            assert_eq!(table.owner(tray), Some(owner));
+            assert_eq!(table.faces(tray).unwrap(), [old[0], old[1], extra]);
+            assert!(!table.settled(of));
+            let dice = &table.rolls.last().unwrap().dice;
+            assert_eq!(dice[..2].iter().map(snapshot).collect::<Vec<_>>(), before);
+            assert!(dice[0].done && dice[1].done && !dice[2].done);
+            assert!(dice[2].track.frames.len() > 1);
+            let added = dice[2].entity;
+            state.roll_results.insert(
+                of,
+                RollResult {
+                    owner,
+                    outcome: RollOutcome::Dice {
+                        color,
+                        faces: old.to_vec(),
+                    },
+                },
+            );
+            sync_rolls(
+                &mut world.commands(),
+                &mut table,
+                &assets,
+                &state,
+                &mut sounds,
+            );
+            world.flush();
+            assert!(world.get_entity(added).is_err());
+            assert_eq!(table.faces(tray).unwrap(), old);
+            assert!(table.settled(of));
+            assert_eq!(sounds.len(), 1);
+            sounds.clear();
+        }
+    }
+
+    #[test]
+    fn reroll_after_resuming_without_a_tray_plays_once_unless_empty() {
+        let mut table = DiceTable::default();
+        let mut sounds = Vec::new();
+        let assets = test_assets();
         reroll(&mut table, &mut sounds, &assets, 1, 2, &[], &[]);
         assert!(sounds.is_empty());
         reroll(
@@ -2777,8 +2958,8 @@ mod tests {
     fn two_throws_of_the_same_pool_differ() {
         let m = DieModel::octahedron();
         let faces = [DieFace::Hit; 4];
-        let a = plan_throw(&m, DieColor::Red, &faces, 3, 0);
-        let b = plan_throw(&m, DieColor::Red, &faces, 4, 0);
+        let a = plan_throw(&m, DieColor::Red, &faces, 3, 0, &[]);
+        let b = plan_throw(&m, DieColor::Red, &faces, 4, 0, &[]);
         let moved = a
             .iter()
             .zip(&b)
@@ -2786,7 +2967,7 @@ mod tests {
             .count();
         assert!(moved >= 2);
         // Ten sam rzut: ten sam tor (zrzuty powtarzalne).
-        let c = plan_throw(&m, DieColor::Red, &faces, 3, 0);
+        let c = plan_throw(&m, DieColor::Red, &faces, 3, 0, &[]);
         assert_eq!(a[0].2.end(), c[0].2.end());
     }
 

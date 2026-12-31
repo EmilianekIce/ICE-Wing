@@ -1,5 +1,5 @@
 //! Dokładny kierunek przy rozstawianiu. Przed pierwszym położeniem statku
-//! kierunek należy do gestu przeciągania lub Place. Sam wybór nie kończy tury.
+//! model obraca się lokalnie, a przeciąganie lub Place zatwierdza ustawienie.
 
 use super::{ConsoleState, Ctx, SectionCx, w, with_ctx};
 use crate::game::Game;
@@ -29,14 +29,23 @@ fn absolute(owner: PlayerId, offset: i32) -> i32 {
 }
 
 impl ConsoleState {
-    pub(crate) fn setup_heading(&self, st: &GameState, id: ObjectId) -> Option<i32> {
+    pub(crate) fn setup_pose(&self, st: &GameState, id: ObjectId) -> Option<Pose> {
         let p = self.setup_heading?;
-        (st.phase == Phase::Setup
-            && p.game == st.game_id
-            && p.ship == id
-            && p.from == st.ship(id)?.pose
-            && p.placed == deployment::placed(st, id))
-        .then_some(p.angle)
+        if st.phase != Phase::Setup || p.game != st.game_id || p.ship != id {
+            return None;
+        }
+        let ship = st.ship(id)?;
+        (p.from == ship.pose
+            && p.placed == deployment::placed(st, id)
+            && (!p.placed || rules::setup_window(st, ship.owner, id)))
+        .then_some(Pose {
+            heading: p.angle,
+            ..p.from
+        })
+    }
+
+    pub(crate) fn setup_heading(&self, st: &GameState, id: ObjectId) -> Option<i32> {
+        self.setup_pose(st, id).map(|p| p.heading)
     }
 
     pub(crate) fn turn_in_setup(
@@ -92,7 +101,7 @@ pub(in crate::ui2) fn select(cx: &mut Ctx, id: ObjectId, angle: i32) {
     if let Some(action) = cx.cs.turn_in_setup(st, id, angle) {
         cx.propose(action);
     } else if cx.cs.setup_heading(st, id).is_some() && deployment::placed(st, id) {
-        cx.toast("This angle needs more room. Move the ship to apply it.");
+        cx.toast("Preview only. Move the ship to make room for this angle.");
     }
 }
 
@@ -139,7 +148,9 @@ pub(super) fn section(world: &mut World, ui: &mut Ui, sc: &SectionCx) {
         let current = pending.unwrap_or(ship.pose.heading);
         let response = ui.add_enabled_ui(cx.s.pending_proposals() == 0, |ui| {
             let choice = buttons(ui, current, ship.owner);
-            if pending.is_some() || !deployment::placed(st, sc.ship) {
+            if pending.is_some() && deployment::placed(st, sc.ship) {
+                w::muted(ui, "Move to apply");
+            } else if !deployment::placed(st, sc.ship) {
                 w::muted(
                     ui,
                     if crate::mobile::touch_ui() {

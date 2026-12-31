@@ -1,0 +1,51 @@
+// Dwie testowe zdolności +1 na kartach z fikstury e12b. Nie są tekstami tych pilotów.
+// Oczekujemy 4 czerwonych i 3 zielonych na jednej tacy, bez drugiego rzutu starymi kośćmi.
+// icewing --offline --script docs/scripts/uip-extra-dice.ron --data-dir scratch/extra-dice --screenshot scratch/extra-dice.png --exit-after 120
+(
+    host: true, bot: true,
+    steps: [
+    Act(SpawnSquad(player: Host, squad: (name: "", faction: "rebelalliance", points_set: "XWA", points: 4, ships: [
+        (pilot: (xws: "bluesquadronescort", name: "Blue Squadron Escort"), ship: (xws: "t65xwing", name: "T-65 X-wing"),
+         faction: "rebelalliance", size: Small, initiative: 3, points: 4, loadout: 0, limited: 0,
+         attacks: [(arc: "Front Arc", value: 3)],
+         agility: 2, hull: 4, shields: 2, charges: 0, force: 0,
+         dial: [
+            (maneuver: (bearing: Straight, speed: 2, direction: None, extra: None), difficulty: White),
+         ],
+         program:(abilities:[(label:"Add a red die",when:Window(BeforeAttackRoll),cond:Is(Attacker,This),steps:[AttackDiceMod(N(1))])]),
+         upgrades: [], charge_recover: 0, force_recover: 0),
+    ]))),
+    Guest(Act(SpawnSquad(player: Guest, squad: (name: "", faction: "rebelalliance", points_set: "XWA", points: 4, ships: [
+        (pilot: (xws: "lukeskywalker", name: "Luke Skywalker"), ship: (xws: "t65xwing", name: "T-65 X-wing"),
+         faction: "rebelalliance", size: Small, initiative: 2, points: 4, loadout: 0, limited: 0,
+         attacks: [(arc: "Front Arc", value: 3)],
+         agility: 2, hull: 2, shields: 0, charges: 0, force: 0,
+         dial: [
+            (maneuver: (bearing: Straight, speed: 2, direction: None, extra: None), difficulty: White),
+         ],
+         program:(abilities:[(label:"Add a green die",when:Window(BeforeDefenseRoll),cond:Is(Defender,This),steps:[DefenseDiceMod(N(1))])]),
+         upgrades: [], charge_recover: 0, force_recover: 0),
+    ])))),
+    WaitShips(2),
+    Act(SetPose(object: 1, pose: (x: 0, y: -100000, heading: 0))),
+    Guest(Act(SetPose(object: 2, pose: (x: 0, y: 100000, heading: 180000)))),
+    Act(SetPhase(phase: Engagement, round: 1)),
+    SelectShip(1),
+    ShowCards(true),
+    Engage(ship: 1, target: 2),
+    CombatNext,
+    ExpectAttackDice(3),
+    Guest(CombatNext),
+    ClickCard(ship:1,slot:Pilot),
+    CombatNext,
+    WaitSeq(14),
+    ExpectAttackDice(4),
+    Guest(CombatNext),
+    CombatNext,
+    Guest(CombatNext),
+    Guest(ClickCard(ship:2,slot:Pilot)),
+    Guest(CombatNext),
+    WaitSeq(23),
+    PrintHash,
+    ],
+)

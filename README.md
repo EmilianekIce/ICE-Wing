@@ -24,7 +24,9 @@ Ships bank into turns, turrets track their firing arcs and wingtip cannons fire 
 
 **Arrange your table.** Open **Settings → Layout** on desktop. Layout 1 starts with cards on the right, Layout 2 puts them on the left and Layout 3 leaves more room for the table. Drag a panel in the preview to move it. Drag its lower right corner to resize it. Right-click two panels to swap them. Switch during play with **Shift+1**, **Shift+2** or **Shift+3**. The game remembers changes and the last layout you used in your local profile. **Reset layout** restores only the selected layout. Turn on **Last rolls** to see dice above the queue. Combat rolls remain visible during attacks.
 
-**Card previews.** In **Settings → Play**, turn off **Card previews on hover** to disable both card enlargement and ship previews. With previews enabled, **Show cards on ship hover** controls ship previews separately. The Settings header shows your running game version.
+**Queue a card ability.** Choose **+ Trigger** and click a card, or Ctrl-click it. On a phone, choose **+ Trigger** and tap **Use**. Pick the ability if the card has several. Up to three abilities can wait across your squad. Each starts as soon as its own conditions are met, even if an earlier one is still waiting. You still pick targets, make choices and roll dice. Use **×** to cancel a waiting ability. Your queue is private and lasts for the current session. Damage card repairs remain manual.
+
+**Card previews.** Right-click a card to read it. Move the pointer off the card or right-click again to close the preview. On touchscreens, tap the card name. In **Settings → Play**, turn off **Card previews** to disable both card enlargement and ship previews on desktop. **Show cards on ship hover** controls ship previews separately. The Settings header shows your running game version.
 
 **Prefer the tabletop look?** Open **Settings → Play → Interface** and turn off **Animations** for instant moves, miniatures on pegs and flat tokens. ICE-Wing always measures range from bases and token outlines. You and your opponent can use different settings.
 
@@ -43,6 +45,8 @@ Select a weapon to see **legal targets, range, bullseye and obstruction**. Each 
 ![Luke’s firing arc covers three Imperial ships. The attack panel lists both a clear and an obstructed shot at Captain Oicunn.](docs/screenshots/attack-targets.jpg)
 
 **Spend your focus now or save it for defense?** Roll the 3D dice, choose individual dice to reroll with a lock and click pilot or upgrade cards to trigger optional abilities. Each player gets a turn to modify the dice. Click **Done** to pass or finish your changes. Use **Back to modifiers** before the next player advances the attack. Revealed rolls and rerolls are final.
+
+**Forgot an extra die?** During either player's modification window for your attack or defense roll, click the card that would have added dice to that roll. Pay its normal cost. Use **Roll +1** or the number shown to roll the missing dice. The original results and reroll limits stay in place. If you started with zero dice, this rolls your first die. Both players get their modification windows again, starting with the other player. Once the game leaves that pool, the shortcut closes. The bot decides whether to add dice before it sees the results.
 
 ![Luke Skywalker attacks Seventh Sister at range 1 over Hoth. Four red dice, three green dice and both players’ resources are visible.](docs/screenshots/combat-dice.jpg)
 
@@ -129,6 +133,12 @@ The **FIRST** marker identifies the first player. At equal initiative, that play
 - **End** — Both players see the points earned this round, including objectives and the points awarded for each damaged or lost ship. Click the score to review earlier rounds. Resolve any pending end-of-round effects. In the 50-point missions, the game checks for elimination, the score threshold and the 12-round limit.
 
 **Attack targets** lists legal ships and remote objects for your weapon, along with range and obstruction. Select a row or click the target on the table.
+
+### Changes in 0.8.12 (browser)
+
+- Right-click to read a card. Use **+ Trigger** or Ctrl-click to queue up to three abilities. Each fires independently at its first legal opportunity.
+- During dice modification, use a missed card to roll extra attack or defense dice while keeping the original results.
+- **Manual** now works against the bot. **Facing** turns the ship immediately during setup, and Reinforce shows the protected half.
 
 ### Changes in 0.8.11 (browser)
 
@@ -303,7 +313,7 @@ Add `-Capture` to verify the starting state and both replays without opening int
 
 ## Table controls
 
-For exact angles select your ship during deployment and use **Fly → Facing**. Choose straight ahead or turn 22.5°, 45° or 90° in either direction relative to your own edge. If the rotated base needs more room, move the ship to apply the selected angle.
+For exact angles select your ship during deployment and use **Fly → Facing**. Choose straight ahead or turn 22.5°, 45° or 90° in either direction relative to your own edge. The ship and base turn in place as soon as you choose the angle. If the rotated base needs more room, the angle stays in preview until you place the ship in a legal position.
 
 The maneuver templates and range rulers sit beside the mat for reference. During **Setup** you can drag one onto the mat, or click it and then click where it should go. You can also pick one in **Measure → Templates**. Rotate it with **Q** and **E**, hold **Shift** for 1° steps, or use **Tools** on touch screens. **Esc** cancels. Drag the piece off the mat or press **Delete** while holding it to return it. These measurements are local. When Setup ends the pieces return to the sides and stay there.
 
@@ -319,13 +329,15 @@ Use the same build on both sides. Once both squads are visible, press **Manual**
 
 Use **Pass control** to let your opponent edit the same list. **Changes** lets you review, reorder or remove entries. **Next phase** keeps the draft open. Handle phase effects, costs and abilities yourselves. **Accept** opens the shared review. Both players must press **Accept all** before ordinary play resumes. You can discard the draft or go back to editing. **Reverse** asks both players to undo the last manual batch together before another game action. Chat does not prevent reversal.
 
-Manual control supports two-player games with rules enabled. Some docking, reserve and mission effects still require normal play. A disconnect discards the unapproved list.
+**Playing solo.** The bot pauses while you edit either squad. Once you choose **Accept all**, the bot confirms the changes or reversal. It resumes at your selected pace. Use manual bot pacing if you want to review the result before its next move.
+
+Manual control supports solo and two-player games with rules enabled. Some docking, reserve and mission effects still require normal play. A disconnect discards the unapproved list.
 
 ## Versions and older saves
 
 [All releases](https://github.com/EmilianekIce/ICE-Wing/releases) · [Latest release notes](https://icewing.net/#updates)
 
-Both players need the same protocol and card data. The current browser version uses protocol 36 for shared manual control. Refresh both tabs before connecting. Versions 0.8.6 through 0.8.10 use protocol 35 for the revised card and linked action rules. Save format 27 is unchanged. When the game checks an older replay, a linked action or another change in the rules can produce a different game state. Keep a backup of your saves and use the original version with its card data to finish those matches.
+Both players need the same protocol and card data. Browser release 0.8.12 uses protocol 37 for additional combat dice. Browser release 0.8.11 uses protocol 36 for shared manual control. Refresh both tabs before connecting. Versions 0.8.6 through 0.8.10 use protocol 35 for the revised card and linked action rules. Save format 27 is unchanged. When the game checks an older replay, a linked action or another change in the rules can produce a different game state. Keep a backup of your saves and use the original version with its card data to finish those matches.
 
 Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement on Windows, Linux and the web. Players on these versions can play together. Versions 0.8.1, 0.8.0, 0.7.1, 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Update both clients to 0.8.0 or later to use the Salvage fix. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.8.5 writes save format 27 and also reads formats 25 and 26. Use 0.8.2 or later for saves with the new Tallon Roll choice. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
@@ -334,6 +346,7 @@ Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement on Window
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Browser 0.8.12](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.12) | `icewing/37`, public queue v2 | 27, reads 25 and 26 | Yes |
 | [Browser 0.8.11](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.11) | `icewing/36`, public queue v2 | 27, reads 25 and 26 | Yes |
 | [Browser 0.8.10](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.10) | `icewing/35`, public queue v2 | 27, reads 25 and 26 | Yes |
 | [App notice 0.8.9](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.9) | `icewing/35`, bot only | 27, reads 25 and 26 | Yes |
@@ -358,7 +371,7 @@ Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement on Window
 | [Portable release 0.2.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.1) | `icewing/27` | 24 | Yes |
 | [Portable release 0.2.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.0) | `icewing/27` | 24 | Yes |
 | [Portable release 0.1.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.1.0) | `icewing/26` | 23 | No |
-| [Build from source](#build-from-source) | `icewing/36` | 27, reads 25 and 26. Saves with manual changes require the new build. | Yes |
+| [Build from source](#build-from-source) | `icewing/37` | 27, reads 25 and 26. Saves with extra rolls require the new build. | Yes |
 
 For earlier saves and replays, open the matching version with `--offline`. Multiplayer still works with that flag. The updater keeps the old executable next to the new one in a folder ending in the previous version number.
 

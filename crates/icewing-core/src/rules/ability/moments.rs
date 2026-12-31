@@ -1151,7 +1151,8 @@ pub(super) fn open_for(
             window_open(state, src.ship, Window::AtInitiative(*n))
                 && super::hooks::extra_step(state, src, *n)
         }
-        When::Window(w) => window_open(state, src.ship, *w),
+        When::Window(w) if window_open(state, src.ship, *w) => true,
+        When::Window(w) => return late_dice(state, src, owner, a, *w).ok_or(not_now),
         When::Event(ev, subj) => {
             let mut reason = AbilityDeny::NotNow;
             for m in &state.abilities.moments {
@@ -1224,6 +1225,86 @@ pub(super) fn open_for(
     } else {
         Err(not_now)
     }
+}
+
+/// Wyjątek graczy dla pominiętej karty. Nie otwieramy całego okna „przed
+/// rzutem”, np. anulowania rzutu, zgadywania ani zmniejszania puli rywala.
+/// Ocenę warunków, limit i opłacenie karty przeprowadza zwykły przebieg.
+fn late_dice(
+    st: &GameState,
+    src: AbilityRef,
+    owner: PlayerId,
+    a: &AbilitySpec,
+    w: Window,
+) -> Option<RunCtx> {
+    use crate::state::AttackStep::*;
+    let attack = st.attack.as_ref()?;
+    let side = match (w, attack.step) {
+        (Window::BeforeAttackRoll, DefenderModifiesAttack | AttackerModifiesAttack) => 0,
+        (Window::BeforeDefenseRoll, AttackerModifiesDefense | DefenderModifiesDefense) => 1,
+        _ => return None,
+    };
+    if a.mode != Mode::May
+        || super::super::dice_roll_pending(st).is_some()
+        || st.unit_owner([attack.attacker, attack.defender][side]) != Some(owner)
+        || super::super::combat::extra_room(st, side) == 0
+    {
+        return None;
+    }
+    fn adds(env: &Env<'_>, steps: &[Step], side: usize, rolled: u8) -> bool {
+        steps.iter().any(|s| match s {
+            Step::AttackDiceMod(n) if side == 0 => {
+                env.num(n) > 0
+                    || (matches!(n, crate::ability::Num::Chosen)
+                        && steps
+                            .iter()
+                            .any(|s| matches!(s, Step::ChooseNumber(max) if env.num(max)>0)))
+            }
+            Step::AddAttackDieUpTo(limit) => side == 0 && rolled < *limit,
+            Step::DefenseDiceMod(n) if side == 1 => env.num(n) > 0,
+            Step::If(c, yes, no) => adds(env, if env.cond(c) { yes } else { no }, side, rolled),
+            Step::May(_, inner) => adds(env, inner, side, rolled),
+            _ => false,
+        })
+    }
+    let mut ctx = RunCtx::default();
+    if side == 1 {
+        // Fakty ataku z przejścia do obrony, także gdy rzut zerem został
+        // pominięty. Późniejsze zmiany zielonych kości przez atakującego
+        // nie spełniają warunku Kallusa o zmodyfikowanych czerwonych.
+        let attacker = st.unit_owner(attack.attacker)?;
+        ctx.fight = st
+            .player(attacker)
+            .undo
+            .iter()
+            .rev()
+            .take_while(|entry| entry.seq >= attack.seq)
+            .flat_map(|entry| &entry.ops)
+            .find_map(|op| match op {
+                UndoOp::Attack {
+                    before: Some(before),
+                    after: Some(after),
+                } if after.seq == attack.seq
+                    && before.step == AttackerModifiesAttack
+                    && matches!(after.step, RollDefense | AttackerModifiesDefense) =>
+                {
+                    Some(after.clone())
+                }
+                _ => None,
+            });
+    }
+    adds(
+        &Env {
+            st,
+            src,
+            owner,
+            ctx: &ctx,
+        },
+        &a.steps,
+        side,
+        attack.rolled_dice[side],
+    )
+    .then_some(ctx)
 }
 
 /// Limit użyć (`PerMoment` przy zdarzeniu pilnuje `Moment::used`).

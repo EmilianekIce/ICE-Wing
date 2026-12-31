@@ -611,6 +611,14 @@ pub enum Event {
         color: DieColor,
         faces: Vec<DieFace>,
     },
+    /// Dorzut z karty. Pierwotne kości w `of` zachowują kolejność i wyniki.
+    DiceAdded {
+        roll: RollId,
+        of: RollId,
+        owner: PlayerId,
+        color: DieColor,
+        faces: Vec<DieFace>,
+    },
     /// Wynik przerzutu: `faces[i]` to nowa ścianka kości `dice[i]` w rzucie `of`.
     DiceRerolled {
         owner: PlayerId,

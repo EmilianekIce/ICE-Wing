@@ -31,6 +31,15 @@ fn fight(ha: CardProgram, gd: CardProgram) -> (G, ObjectId, ObjectId, ObjectId) 
 }
 
 fn fight_at(ha: CardProgram, gd: CardProgram, distance: i32) -> (G, ObjectId, ObjectId, ObjectId) {
+    fight_with_agility(ha, gd, distance, 2)
+}
+
+fn fight_with_agility(
+    ha: CardProgram,
+    gd: CardProgram,
+    distance: i32,
+    agility: u8,
+) -> (G, ObjectId, ObjectId, ObjectId) {
     let mut g = G::new();
     let mut a = card(5);
     a.program = ha;
@@ -38,6 +47,7 @@ fn fight_at(ha: CardProgram, gd: CardProgram, distance: i32) -> (G, ObjectId, Ob
     a.hull = 5;
     let mut d = card(4);
     d.program = gd;
+    d.agility = agility;
     d.hull = 5;
     let mut e = card(4);
     e.hull = 5;
@@ -476,7 +486,195 @@ fn abil_dice_extra_die_before_roll() {
     g.fair_roll(HOST, RollSpec::Attack { count: 4 });
     let roll = g.fight_now().attack_roll.unwrap();
     assert_eq!(g.dice_of(roll).len(), 4);
-    assert_eq!(deny(&mut g, HOST, use_(a, 0)), AbilityDeny::NotNow);
+    assert_eq!(deny(&mut g, HOST, use_(a, 0)), AbilityDeny::Limit);
+}
+
+#[test]
+fn user_late_attack_die_is_a_separate_roll_in_the_same_pool() {
+    let p = prog(
+        r#"(abilities: [
+        (label:"Extra die",when:Window(BeforeAttackRoll),cond:Is(Attacker,This),
+          cost:[Charge(1)],steps:[AttackDiceMod(N(1))]),
+        (label:"Remove die",when:Window(BeforeAttackRoll),steps:[AttackDiceMod(N(-1))]),
+        (label:"Unrelated",when:Window(BeforeAttackRoll),steps:[Gain(This,Focus,N(1))]),
+        (label:"Cap",when:Window(BeforeAttackRoll),steps:[AddAttackDieUpTo(4)]),
+    ])"#,
+    );
+    let (mut g, a, d, _) = fight(p, CardProgram::default());
+    g.give(a, Token::Deplete, 2);
+    g.ok(HOST, engage(a, d));
+    let of = g.roll_attack(&[Hit, Focus]);
+    assert_eq!(g.s.ship(a).unwrap().token_count(Token::Deplete), 1);
+    for ability in [1, 2] {
+        assert_eq!(deny(&mut g, HOST, use_(a, ability)), AbilityDeny::NotNow);
+    }
+    g.ok(GUEST, Action::EndDiceStep);
+    step_undo(&mut g, HOST, use_(a, 0));
+    assert_eq!(g.cnt(a, Counter::Charges), 1);
+    assert_eq!(g.fight_now().step, AttackStep::ExtraAttack(1));
+    assert_eq!(rules::attack_dice(&g.s), 1);
+    assert_eq!(
+        g.rule(HOST, commit(RollSpec::Attack { count: 3 })),
+        RuleError::WrongDiceCount { expected: 1 }
+    );
+    assert_eq!(
+        g.rule(GUEST, commit(RollSpec::Attack { count: 1 })),
+        RuleError::NotYourDiceStep
+    );
+    assert_eq!(
+        g.rule(HOST, Action::EndDiceStep),
+        RuleError::WrongAttackStep
+    );
+    let roll = g.s.next_roll;
+    let ev = g.fair_roll(HOST, RollSpec::Attack { count: 1 });
+    let added = ev
+        .iter()
+        .find_map(|e| match e {
+            Event::DiceAdded {
+                roll: id,
+                of: base,
+                faces,
+                ..
+            } if (*id, *base) == (roll, of) => Some(faces[0]),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(g.dice_of(of), [Hit, Focus, added]);
+    assert_eq!(g.fight_now().attack_roll, Some(of));
+    assert_eq!(g.fight_now().rolled_dice, [3, 0]);
+    assert_eq!(g.fight_now().step, AttackStep::DefenderModifiesAttack);
+    assert_eq!(g.s.ship(a).unwrap().token_count(Token::Deplete), 1);
+    assert_eq!(deny(&mut g, HOST, use_(a, 0)), AbilityDeny::Limit);
+    g.ok(GUEST, Action::EndDiceStep);
+    assert!(g.undo(GUEST));
+    assert!(g.undo(HOST));
+    assert_eq!(g.dice_of(of), [Hit, Focus]);
+    assert_eq!(g.fight_now().step, AttackStep::ExtraAttack(1));
+    g.fair_roll(HOST, RollSpec::Attack { count: 1 });
+    g.ok(GUEST, Action::EndDiceStep);
+    g.ok(HOST, Action::EndDiceStep);
+    assert_eq!(deny(&mut g, HOST, use_(a, 3)), AbilityDeny::NotNow);
+    assert_eq!(replay(GameState::new(GAME), &g.log).unwrap(), g.s);
+}
+
+#[test]
+fn user_late_ability_does_not_repeat_roll_effects_or_clear_rerolls() {
+    let p = prog(
+        r#"(abilities:[
+        (label:"Killer",when:Window(BeforeAttackRoll),steps:[AttackDiceMod(N(1)),AttackFlag(DepleteAfterRoll)]),
+        (label:"Extra",when:Window(BeforeAttackRoll),steps:[AttackDiceMod(N(1))]),
+        (label:"Extra up to four",when:Window(BeforeAttackRoll),cost:[Charge(1)],steps:[AddAttackDieUpTo(4)]),
+    ])"#,
+    );
+    let (mut g, a, d, _) = fight(p, CardProgram::default());
+    g.give(a, Token::Lock { target: d }, 1);
+    g.ok(HOST, engage(a, d));
+    let of = g.roll_attack(&[Blank, Hit, Focus]);
+    g.ok(GUEST, Action::EndDiceStep);
+    g.fair_roll(
+        HOST,
+        RollSpec::ModReroll {
+            source: ModSource::Token(Token::Lock { target: d }),
+            dice: vec![0],
+        },
+    );
+    let previous = g.dice_of(of);
+    assert_eq!(g.fight_now().rerolled, [1, 0]);
+    for index in 0..2 {
+        g.ok(HOST, use_(a, index));
+        assert_eq!(
+            g.s.ship(a).unwrap().token_count(Token::Deplete),
+            u16::from(index)
+        );
+        g.fair_roll(HOST, RollSpec::Attack { count: 1 });
+        assert_eq!(g.s.ship(a).unwrap().token_count(Token::Deplete), 1);
+        assert_eq!(g.fight_now().rerolled, [1, 0]);
+        assert_eq!(g.dice_of(of)[..3], previous);
+        assert_eq!(
+            rules::validate_live(&g.s, HOST, &Action::Undo),
+            Err(ActionError::Rule(RuleError::RollResolved))
+        );
+    }
+    assert_eq!(deny(&mut g, HOST, use_(a, 2)), AbilityDeny::NotNow);
+    assert_eq!(g.cnt(a, Counter::Charges), 2);
+    assert_eq!(replay(GameState::new(GAME), &g.log).unwrap(), g.s);
+}
+
+#[test]
+fn user_late_kallus_checks_red_modifications_and_can_roll_the_first_green_die() {
+    let kallus = prog(
+        r#"(abilities:[(label:"Kallus",when:Window(BeforeDefenseRoll),
+        cond:All([Is(Defender,This),Attack(attacker_modified:Some(true))]),
+        steps:[DefenseDiceMod(N(1))])])"#,
+    );
+    let (mut g, a, d, _) = fight_with_agility(CardProgram::default(), kallus.clone(), 200, 0);
+    g.give(a, Token::Focus, 1);
+    g.ok(HOST, engage(a, d));
+    g.roll_attack(&[Hit, Focus, Blank]);
+    g.ok(GUEST, Action::EndDiceStep);
+    g.ok(
+        HOST,
+        Action::ModifyDice {
+            source: ModSource::Token(Token::Focus),
+            dice: vec![],
+        },
+    );
+    g.ok(HOST, Action::EndDiceStep);
+    assert_eq!(g.fight_now().step, AttackStep::AttackerModifiesDefense);
+    assert_eq!(g.fight_now().defense_roll, None);
+    g.ok(GUEST, use_(d, 0));
+    assert_eq!(g.fight_now().step, AttackStep::ExtraDefense(1));
+    g.fair_roll(GUEST, RollSpec::Defense { count: 1 });
+    let green = g.fight_now().defense_roll.unwrap();
+    assert_eq!(g.dice_of(green).len(), 1);
+    assert_eq!(g.fight_now().rolled_dice, [3, 1]);
+    assert_eq!(replay(GameState::new(GAME), &g.log).unwrap(), g.s);
+
+    // Zmiana zielonej kości nie zastępuje modyfikacji czerwonej.
+    let p = prog(
+        r#"(abilities:[(label:"Change green",when:Window(ModifyDefenseDice),
+        steps:[DiceChange(from:Evade,to:Blank,count:N(1))])])"#,
+    );
+    let (mut g, a, d, _) = fight_with_agility(p, kallus, 300, 0);
+    g.ok(HOST, engage(a, d));
+    g.roll_attack(&[Hit, Hit, Blank]);
+    g.ok(GUEST, Action::EndDiceStep);
+    let green = g.roll_defense(&[DieFace::Evade]);
+    g.ok(HOST, use_(a, 0));
+    assert_eq!(g.dice_of(green), [Blank]);
+    assert_eq!(g.fight_now().modified[0], 1);
+    assert_eq!(deny(&mut g, GUEST, use_(d, 0)), AbilityDeny::Condition);
+}
+
+#[test]
+fn user_late_defense_dice_respect_cap_and_modification_windows() {
+    let gd = prog(
+        r#"(abilities:[
+        (label:"Extra green",when:Window(BeforeDefenseRoll),cond:Is(Defender,This),steps:[DefenseDiceMod(N(6))]),
+        (label:"Second",when:Window(BeforeDefenseRoll),steps:[DefenseDiceMod(N(1))]),
+    ])"#,
+    );
+    let (mut g, a, d, _) = fight(CardProgram::default(), gd);
+    g.ok(HOST, engage(a, d));
+    let red = g.roll_attack(&[Hit, Hit, Blank]);
+    assert_eq!(deny(&mut g, GUEST, use_(d, 0)), AbilityDeny::NotNow);
+    g.ok(GUEST, Action::EndDiceStep);
+    let green = g.roll_defense(&[DieFace::Evade, Blank]);
+    g.ok(GUEST, use_(d, 0));
+    assert_eq!(g.fight_now().step, AttackStep::ExtraDefense(4));
+    assert_eq!(rules::step_player(&g.s), Some(GUEST));
+    assert_eq!(rules::defense_dice(&g.s), 4);
+    g.fair_roll(GUEST, RollSpec::Defense { count: 4 });
+    assert_eq!(g.fight_now().rolled_dice, [3, 6]);
+    assert_eq!(g.dice_of(red), [Hit, Hit, Blank]);
+    assert_eq!(&g.dice_of(green)[..2], &[DieFace::Evade, Blank]);
+    assert_eq!(g.dice_of(green).len(), 6);
+    assert_eq!(deny(&mut g, GUEST, use_(d, 1)), AbilityDeny::NotNow);
+    assert_eq!(g.fight_now().step, AttackStep::AttackerModifiesDefense);
+    g.ok(HOST, Action::EndDiceStep);
+    assert_eq!(g.fight_now().step, AttackStep::DefenderModifiesDefense);
+    g.neutralize();
+    assert_eq!(replay(GameState::new(GAME), &g.log).unwrap(), g.s);
 }
 
 #[test]

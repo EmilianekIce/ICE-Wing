@@ -443,9 +443,11 @@ pub fn paint_sym(painter: &egui::Painter, rect: Rect, sym: Sym, color: Color32) 
 pub fn token_color(th: &Theme, sym: Sym) -> Color32 {
     match sym {
         Sym::Dial(_, _, d) => th.difficulty(d),
-        Sym::TokenFocus | Sym::TokenEvade | Sym::TokenCalculate | Sym::TokenReinforce => {
-            th.col.success
-        }
+        Sym::TokenFocus
+        | Sym::TokenEvade
+        | Sym::TokenCalculate
+        | Sym::TokenReinforceFore
+        | Sym::TokenReinforceAft => th.col.success,
         Sym::TokenStress
         | Sym::TokenStrain
         | Sym::TokenDeplete

@@ -17,7 +17,7 @@ use icewing_core::{
     state::Phase,
     xws::{Resolved, SquadList},
 };
-use icewing_net::Session;
+use icewing_net::{ManualCommand, Session};
 use std::path::{Path, PathBuf};
 
 mod catalog;
@@ -268,6 +268,37 @@ pub(super) fn think(
     else {
         return;
     };
+    if host.manual().is_some() || guest.manual().is_some() {
+        // Keep a prepared reply for Discard, but cancel any pending Next.
+        // A commit advances seq and new_position drops the old reply. Idle
+        // positions must be checked again even on Discard because opening
+        // Manual clears both players' phase confirmations without a log entry.
+        ai.interrupted();
+        if ai.waiting.is_none() {
+            ai.task = None;
+            ai.position = None;
+        }
+        // The player controls both squads. Only vote on the reviewed
+        // revision after the host has accepted, regardless of bot pacing.
+        if !guest.manual_pending()
+            && guest
+                .manual()
+                .is_some_and(|d| d.review && d.accepted == [true, false])
+        {
+            if let Err(reason) = guest.manual_command(ManualCommand::Accept) {
+                // A missing private dial can prevent the bot's approval.
+                // Return to editing (or close a reverse) instead of retrying.
+                let _ = host.manual_command(ManualCommand::Back);
+                toasts.push(Toast {
+                    text: format!("AI · {reason}"),
+                    left: TOAST_SECONDS * 2.,
+                });
+            } else {
+                super::poll_sessions(game, net, pointers);
+            }
+        }
+        return;
+    }
     let st = guest.state();
     if !guest.is_live()
         || !guest.is_live_game()
@@ -335,8 +366,7 @@ mod tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
 
-    #[test]
-    fn custom_squad_is_locked_before_player_import_and_resumes_with_its_obstacles() {
+    fn imported_fixture() -> (PathBuf, NetSettings, Pack, SquadList, Resolved) {
         let data = icewing_data::PackData::load(
             &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../icewing-data/tests/fixtures/pack"),
         )
@@ -362,6 +392,12 @@ mod tests {
             bind: None,
             ticket_file: None,
         };
+        (dir, settings, pack, list, resolved)
+    }
+
+    #[test]
+    fn custom_squad_is_locked_before_player_import_and_resumes_with_its_obstacles() {
+        let (dir, settings, pack, list, resolved) = imported_fixture();
         let mut game = Game::default();
         let config = Config::imported(Level::Master, &list, &resolved);
         let (mut host, path) = start(&mut game, &settings, None, &pack, config).unwrap();
@@ -478,6 +514,152 @@ mod tests {
             host.save_file().checked_live_restore().unwrap(),
             *host.state()
         );
+        drop(world);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn solo_manual_pauses_ai_waits_for_confirm_resumes_save_and_reverses() {
+        use crate::game::poll_sessions;
+        use icewing_core::{manual::ManualOp, state::Token};
+        use icewing_net::ManualCommand::*;
+
+        fn toolbar_has(world: &World, label: &str) -> bool {
+            use bevy_egui::egui;
+            let game = world.resource::<Game>();
+            let host = game.session.as_ref().unwrap();
+            let ctx = egui::Context::default();
+            crate::ui2::theme::apply(&ctx, true, None);
+            let mut output = ctx.run_ui(Default::default(), |ui| {
+                if let Some(d) = host.manual() {
+                    crate::manual::controls(ui, host, d, game, &mut vec![]);
+                } else {
+                    crate::manual::start_button(ui, game, &mut vec![]);
+                }
+            });
+            output.textures_delta.clear();
+            output
+                .shapes
+                .iter()
+                .any(|s| matches!(&s.shape, egui::Shape::Text(txt) if txt.galley.text() == label))
+        }
+
+        fn edit(world: &mut World, cmd: ManualCommand) {
+            world
+                .resource_mut::<Game>()
+                .session
+                .as_mut()
+                .unwrap()
+                .manual_command(cmd)
+                .unwrap();
+            world.run_system_once(poll_sessions).unwrap();
+            world.run_system_once(think).unwrap();
+            world.run_system_once(poll_sessions).unwrap();
+        }
+        fn check(world: &World, seq: u64, count: u16) {
+            let game = world.resource::<Game>();
+            let host = game.session.as_ref().unwrap();
+            let guest = game.bot.as_ref().unwrap();
+            let st = host.state();
+            assert!(host.is_live() && guest.is_live());
+            assert_eq!(host.confirmed_hash(), guest.confirmed_hash());
+            assert_eq!(host.manual(), guest.manual());
+            assert_eq!(st.seq, seq);
+            assert_eq!(st.ships[&3].owner, PlayerId::Guest);
+            assert_eq!(st.ships[&3].token_count(Token::Focus), count);
+            st.validate().unwrap();
+            assert_eq!(host.save_file().checked_live_restore().unwrap(), *st);
+        }
+        let (dir, settings, pack, list, resolved) = imported_fixture();
+        let mut game = Game::default();
+        let config = Config::imported(Level::Master, &list, &resolved);
+        let (mut host, path) = start(&mut game, &settings, None, &pack, config).unwrap();
+        host.poll();
+        host.propose(Action::SpawnSquad {
+            player: PlayerId::Host,
+            squad: resolved.squad,
+        });
+        for _ in 0..3 {
+            game.bot.as_mut().unwrap().poll();
+            host.poll();
+        }
+        let seq = host.state().seq;
+        let ai = game.solo.as_mut().unwrap();
+        ai.new_position(seq);
+        ai.waiting = ai
+            .pilot
+            .decide(host.state(), PlayerId::Guest)
+            .map(pace::Waiting::new);
+        assert!(ai.waiting.is_some());
+        game.session = Some(host);
+        let mut world = World::new();
+        world.insert_resource(game);
+        world.insert_resource(settings.clone());
+        world.init_resource::<Time>();
+        world.init_resource::<AppSettings>();
+        world.init_resource::<Pointers>();
+
+        assert!(toolbar_has(&world, "Manual"));
+        edit(&mut world, Start);
+        assert!(!toolbar_has(&world, "Pass control"));
+        check(&world, seq, 0);
+        world.resource_mut::<AppSettings>().bot_pace.manual = true;
+        edit(&mut world, Discard);
+        let ai = world.resource::<Game>().solo.as_ref().unwrap();
+        assert_eq!(ai.prompt(seq), Some(Prompt::Manual));
+        edit(&mut world, Start);
+        assert!(
+            world
+                .resource::<Game>()
+                .solo
+                .as_ref()
+                .unwrap()
+                .prompt(seq)
+                .is_none()
+        );
+        edit(
+            &mut world,
+            Push(ManualOp::ChangeToken {
+                ship: 3,
+                token: Token::Focus,
+                delta: 1,
+            }),
+        );
+        edit(&mut world, Review);
+        check(&world, seq, 0);
+        assert_eq!(
+            world
+                .resource::<Game>()
+                .session
+                .as_ref()
+                .unwrap()
+                .manual()
+                .unwrap()
+                .accepted,
+            [false; 2]
+        );
+        edit(&mut world, Back);
+        edit(&mut world, Review);
+        edit(&mut world, Accept);
+        check(&world, seq + 1, 1);
+        assert!(!crate::manual::active(world.resource::<Game>()));
+        world.remove_resource::<Game>();
+
+        let mut game = Game::default();
+        let config = Config::from_path(&path).unwrap();
+        let (host, _) = start(&mut game, &settings, Some(&path), &pack, config).unwrap();
+        game.session = Some(host);
+        world.insert_resource(game);
+        for _ in 0..3 {
+            world.run_system_once(poll_sessions).unwrap();
+        }
+        check(&world, seq + 1, 1);
+        assert!(toolbar_has(&world, "Reverse"));
+        edit(&mut world, Revert(seq + 1));
+        check(&world, seq + 1, 1);
+        edit(&mut world, Accept);
+        check(&world, seq + 2, 0);
+        assert!(!crate::manual::active(world.resource::<Game>()));
         drop(world);
         std::fs::remove_dir_all(dir).unwrap();
     }

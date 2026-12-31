@@ -539,6 +539,7 @@ pub fn cue(
                 75,
                 dice(roll, &format!("{} dice", text::color(color)), faces),
             ),
+            Event::DiceAdded { of, ref faces, .. } => (75, dice(of, "Extra dice", faces)),
             Event::DiceRerolled { of, ref faces, .. } => (75, dice(of, "Reroll", faces)),
             Event::DiceModified {
                 ship, ref after, ..

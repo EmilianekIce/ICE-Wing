@@ -207,6 +207,138 @@ fn xwa_landing_skips_ordinary_action_but_allows_card_grant_and_exit() {
     check_replay(&g);
 }
 
+/// W pierwszej rundzie statek wpada na asteroidę. Po rozliczeniu szkody
+/// i zmianie rundy ma odsłonięty kolejny manewr, nadal stoi na tej asteroidzie.
+fn next_round_on_asteroid(start_y: i32, enemy_y: i32, speed: u8, another: bool) -> G {
+    let mut g = G::new();
+    let mut pilot = card(1);
+    pilot.bar = Some(vec![BarEntry {
+        kind: BarKind::Standard(crate::state::ActionKind::Focus),
+        color: Difficulty::White,
+        linked: false,
+    }]);
+    g.squad_of(HOST, vec![pilot]);
+    g.squad(GUEST, &[5]);
+    g.place(1, Pose::new(0, start_y * 1000, 0));
+    g.place(2, Pose::new(0, enemy_y * 1000, 180_000));
+    let rock = g.setup_obstacles("coreasteroid5", Pose::default());
+    if another {
+        let last = g.s.obstacles.tokens.last().unwrap();
+        g.ok(
+            last.placer().unwrap(),
+            Action::PlaceObstacle {
+                id: last.id,
+                pose: Pose::new(0, 176_000, 0),
+            },
+        );
+    }
+    g.ok(
+        HOST,
+        Action::SetPhase {
+            phase: Phase::Activation,
+            round: 1,
+        },
+    );
+    g.dial(1, Maneuver::straight(2));
+    g.dial(2, Maneuver::straight(1));
+    g.activate(1);
+    damage(&mut g, 1, 0);
+    roll_as(&mut g, red_die(), DieFace::Blank);
+    assert_eq!(rules::action_required(&g.s), None);
+    to_end(&mut g, &[2]);
+    g.next();
+    g.dial(1, Maneuver::straight(speed));
+    g.dial(2, Maneuver::straight(1));
+    g.first_player(HOST);
+    g.next();
+    g.next();
+    g.reveal(1);
+    assert_eq!(g.s.round, 2);
+    assert_eq!(g.cnt(1, Counter::Hull), 2);
+    assert!(
+        g.s.obstacles
+            .token(rock)
+            .unwrap()
+            .shape()
+            .unwrap()
+            .overlaps(&crate::geometry::ship_shape(
+                g.s.ships[&1].pose,
+                BaseSize::Small
+            ))
+    );
+    g
+}
+
+#[test]
+fn user_still_overlapping_the_same_asteroid_next_round_repeats_damage() {
+    let mut g = next_round_on_asteroid(-160, 410, 1, false);
+    let rock = g.s.obstacles.tokens[0].id;
+    let events = g.maneuver(1, Maneuver::straight(1));
+    assert!(matches!(&events[0], Event::Moved { touched, .. } if touched == &[rock]));
+    damage(&mut g, 1, 0);
+    roll_as(&mut g, red_die(), DieFace::Blank);
+    assert_eq!(g.cnt(1, Counter::Hull), 1);
+    assert!(!g.s.abilities.busy());
+    assert_eq!(
+        g.rule(HOST, perform(ShipAction::Focus)),
+        RuleError::ActionStepClosed { ship: 1 }
+    );
+    assert_eq!(
+        rules::declare(&g.s, 1, 2, Weapon::default()),
+        Err(RuleError::OnObstacle)
+    );
+    check_replay(&g);
+}
+
+#[test]
+fn user_leaving_asteroid_next_round_keeps_action_even_after_undo() {
+    let mut g = next_round_on_asteroid(-120, 410, 3, false);
+    let before = g.s.clone();
+    g.set(2, Counter::Force, 1);
+    for pass in 0..2 {
+        let events = g.maneuver(1, Maneuver::straight(3));
+        assert!(matches!(&events[0], Event::Moved { touched, .. } if touched.is_empty()));
+        assert_eq!(g.cnt(1, Counter::Hull), 2);
+        assert_eq!(rules::action_required(&g.s), Some(1));
+        if pass == 0 {
+            assert!(g.undo(GUEST));
+            assert!(g.undo(HOST));
+            g.sec[0].prune(&g.s);
+            assert_eq!(norm(&g.s), norm(&before));
+        }
+    }
+    g.ok(HOST, perform(ShipAction::Focus));
+    check_replay(&g);
+}
+
+#[test]
+fn user_leaving_asteroid_next_round_only_applies_enemy_overlap() {
+    let mut g = next_round_on_asteroid(-120, 240, 3, false);
+    let events = g.maneuver(1, Maneuver::straight(3));
+    assert!(matches!(&events[0], Event::Moved {
+        kind: MoveKind::Partial { .. }, bumped, touched, ..
+    } if bumped == &[2] && touched.is_empty()));
+    assert_eq!(rules::action_required(&g.s), Some(1));
+    g.ok(HOST, perform(ShipAction::Focus));
+    assert_eq!(g.tok(1, Token::Stress), 1);
+    assert_eq!(g.cnt(1, Counter::Hull), 2);
+    check_replay(&g);
+}
+
+#[test]
+fn user_leaving_asteroid_next_round_still_hits_another_asteroid() {
+    let mut g = next_round_on_asteroid(-120, 410, 3, true);
+    let other = g.s.obstacles.tokens.last().unwrap().id;
+    let events = g.maneuver(1, Maneuver::straight(3));
+    assert!(matches!(&events[0], Event::Moved { touched, .. } if touched == &[other]));
+    damage(&mut g, 1, 0);
+    roll_as(&mut g, red_die(), DieFace::Blank);
+    assert_eq!(g.cnt(1, Counter::Hull), 1);
+    assert!(!g.s.abilities.busy());
+    assert_eq!(rules::action_required(&g.s), None);
+    check_replay(&g);
+}
+
 #[test]
 fn xwa_debris_applies_stress_after_blue_then_preserves_critical_damage() {
     let (mut g, _) = setup(DEBRIS, -80, 1, |c| c.dial[0].difficulty = Difficulty::Blue);

@@ -63,7 +63,7 @@ pub(super) fn set_step(st: &mut GameState, step: AttackStep) -> Result<(), Probl
     if st.abilities.damage_review.is_some()
         || st.abilities.busy()
         || a.step == Damage
-        || step == Damage
+        || matches!(step, Damage | ExtraAttack(_) | ExtraDefense(_))
         || (step == RollAttack && (a.attack_roll.is_some() || rules::attack_dice(st) == 0))
         || (step == RollDefense && rules::defense_dice(st) == 0)
         || (a.defense_roll.is_some()

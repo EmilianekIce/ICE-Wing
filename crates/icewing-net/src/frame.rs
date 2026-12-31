@@ -1,4 +1,4 @@
-//! Ramki protokołu `icewing/36`: postcard z prefiksem długości `u32` (big-endian).
+//! Ramki protokołu `icewing/37`: postcard z prefiksem długości `u32` (big-endian).
 
 use std::io;
 use std::time::Duration;
@@ -59,7 +59,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 /// 34: wybór ustawienia po Tallon Roll.
 /// 35: zmiany rozliczania kart i akcji łączonych w stanie obu graczy.
 /// 36: wspólny szkic, zatwierdzenie i cofanie ręcznych zmian oraz cykl zgód na fazę.
-pub const PROTO_VERSION: u32 = 36;
+/// 37: dodatkowy rzut z karty w oknie modyfikacji bieżącej puli.
+pub const PROTO_VERSION: u32 = 37;
 
 /// Największa dozwolona długość ładunku ramki (bez prefiksu). Zapas na `Snapshot`.
 pub const MAX_FRAME_LEN: u32 = 16 * 1024 * 1024;

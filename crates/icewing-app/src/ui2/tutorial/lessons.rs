@@ -55,7 +55,7 @@ impl Progress {
                 ..Self::default()
             };
         }
-        // Nie wymagaj wyłączonego powiększenia. Dotyk używa przytrzymania.
+        // Nie wymagaj wyłączonego powiększenia. Dotyk używa osobnego czytnika.
         if page.is_none() && !zoom_cards_on_hover {
             self.read_card = true;
         }
@@ -444,8 +444,8 @@ impl Progress {
                         Some(Card),
                         "Read your pilot card",
                         text(
-                            "Hover over Luke’s card to read it. The word “may” means you choose. To use the ability, click the card at the right moment.",
-                            "Hold Luke’s pilot card to read it. The word “may” means you choose. Tap the card at the right moment to use its ability.",
+                            "Right-click Luke’s card to read it. The word “may” means you choose. To use the ability, left-click the card at the right moment.",
+                            "Tap Luke’s name to read his pilot card. The word “may” means you choose. Tap Use at the right moment to use his ability.",
                         ),
                     );
                 }

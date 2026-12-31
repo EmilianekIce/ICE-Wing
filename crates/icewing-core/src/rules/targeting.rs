@@ -1321,6 +1321,7 @@ pub(super) fn ignores_obstruction(
 pub(super) struct Counts {
     pub attack: u8,
     pub defense: u8,
+    pub cap: [u8; 2],
     notes: Vec<DiceNote>,
     closest: bool,
 }
@@ -1471,6 +1472,7 @@ pub(super) fn dice_counts(
     Counts {
         attack: clamp(attack.saturating_add(changes[0]).min(cap[0])),
         defense: clamp(defense.saturating_add(changes[1]).min(cap[1])),
+        cap: cap.map(clamp),
         notes,
         closest,
     }

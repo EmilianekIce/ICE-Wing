@@ -246,7 +246,8 @@ pub enum Sym {
     TokenFocus,
     TokenEvade,
     TokenCalculate,
-    TokenReinforce,
+    TokenReinforceFore,
+    TokenReinforceAft,
     TokenStress,
     TokenStrain,
     TokenDeplete,
@@ -316,7 +317,8 @@ impl Sym {
             TokenFocus => ('\u{c4}', "Foc"),
             TokenEvade => ('\u{c5}', "Eva"),
             TokenCalculate => ('\u{ca}', "Clc"),
-            TokenReinforce => ('\u{dc}', "Rnf"),
+            TokenReinforceFore => ('\u{dc}', "Fore"),
+            TokenReinforceAft => ('\u{dd}', "Aft"),
             TokenStress => ('\u{c9}', "Str"),
             TokenStrain => ('\u{f6}', "Stn"),
             TokenDeplete => ('\u{f8}', "Dpl"),
@@ -347,7 +349,8 @@ impl Sym {
             Token::Tractor => Sym::TokenTractor,
             Token::Disarm => Sym::TokenDisarm,
             Token::Cloak => Sym::TokenCloak,
-            Token::ReinforceFore | Token::ReinforceAft => Sym::TokenReinforce,
+            Token::ReinforceFore => Sym::TokenReinforceFore,
+            Token::ReinforceAft => Sym::TokenReinforceAft,
             Token::Lock { .. } => Sym::TokenLock,
         }
     }
@@ -405,7 +408,11 @@ mod tests {
         assert!(SymbolFont::from_pack(&Pack::default()).0.is_none());
         assert_eq!(Sym::Focus.glyph().0, 'f');
         assert_eq!(Sym::BankLeft.glyph().0, '7');
-        assert_eq!(Sym::token(&Token::ReinforceAft), Sym::TokenReinforce);
+        assert_eq!(
+            Sym::token(&Token::ReinforceFore).glyph(),
+            ('\u{dc}', "Fore")
+        );
+        assert_eq!(Sym::token(&Token::ReinforceAft).glyph(), ('\u{dd}', "Aft"));
     }
 
     #[test]

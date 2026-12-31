@@ -130,7 +130,7 @@ Developers can build a private executable with a custom mix by setting `ICEWING_
 ### First launch and tutorial
 
 1. Use a fresh profile. Click **Play now**, restart with the same profile and check that the question stays closed. Connecting to an opponent should leave the controls reference closed too. Use **F1** to open it yourself.
-2. On another fresh profile, click **Start tutorial**. Select Luke, hover over his pilot card, set a speed 1 straight and confirm the phase. Pause and resume the timer, advance again and wait for the bot to finish activating.
+2. On another fresh profile, click **Start tutorial**. Select Luke and hover over his pilot card. The full card should stay hidden until you right-click it. Move the pointer off the card, set a speed 1 straight and confirm the phase. Pause and resume the timer, advance again and wait for the bot to finish activating.
    - Click **Servomotor S-foils** before revealing the dial. Check the Open side. Click **Reveal**, **Execute**, the focus icon and **Tokens**.
    - At the start of Engagement, click **Heightened Perception**. Check that Luke spends one Force and moves to initiative 7 in the queue. Choose **Attack**, select the target and resolve the attack.
    - When the bot declares its attack, wait a few seconds. It should hold the roll until you click **Luke Skywalker** to recover a Force. Resolve each **Roll**, **Done** and **Apply damage** that appears. Confirm **Next phase**. **Finish tutorial** should return to the menu with no new save or entry in History.
@@ -156,7 +156,8 @@ These shortcuts apply to the player window. Click outside chat and other text fi
 | Advance the phase | `Enter` |
 | Allow one bot action when **Next** appears | `N` |
 | Request an undo | `Ctrl+Z` |
-| Toggle cards, card previews on hover, or the Journal tab | `C`, `H` or `J` respectively |
+| Read a full card in the card panel | Right-click the card. Right-click it again or move the pointer off it to close the preview. |
+| Toggle cards, ship previews on hover, or the Journal tab | `C`, `H` or `J` respectively |
 | Hide or restore ship labels on the board | `L`. Choose initiative, hull, shields, turret and dial in **Settings → Interface → Ship labels**. Each player keeps their own choices. |
 | Orbit, pan or zoom | Right drag, middle drag or mouse wheel |
 | Pan with the keyboard in TTS | `WASD` |

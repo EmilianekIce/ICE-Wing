@@ -365,7 +365,8 @@ struct DiscAssets {
 
 /// Materiał wierzchu żetonu z grafiki paczki; mipmapy dochodzą po wczytaniu obrazu.
 struct TopTexture {
-    path: &'static str,
+    /// Obie strony wzmocnienia mają wspólny plik, ale różne współrzędne UV.
+    token: Option<Token>,
     color: TokenColor,
     material: Handle<StandardMaterial>,
     image: Handle<Image>,
@@ -456,20 +457,38 @@ fn disc_assets(
     });
 }
 
-/// TL.png to atlas. Wierzch TL.glb ma środek w UV (0,41815, 0,41815).
-/// Pozostałe pole po prawej i na dole jest przeznaczone na boki modelu.
-fn face_material(image: Handle<Image>, lock: bool, color: TokenColor) -> StandardMaterial {
+fn face_material(
+    image: Handle<Image>,
+    token: Option<Token>,
+    color: TokenColor,
+) -> StandardMaterial {
+    use bevy::math::Affine2;
     let mut m = StandardMaterial {
         base_color_texture: Some(image),
         unlit: true,
         ..default()
     };
-    if lock {
-        m.uv_transform = bevy::math::Affine2::from_scale(Vec2::splat(2. * 0.41815));
+    if matches!(token, None | Some(Token::Lock { .. })) {
+        // Wierzch TL.glb ma środek w UV (0,41815, 0,41815). Reszta to boki.
+        m.uv_transform = Affine2::from_scale(Vec2::splat(2. * 0.41815));
         m.base_color = match color {
             TokenColor::Blue => Color::srgb(0.35, 0.79, 1.),
             _ => Color::srgb(1., 0.38, 0.35),
         };
+    } else if matches!(token, Some(Token::ReinforceFore | Token::ReinforceAft)) {
+        // W atlasie 1024 × 1024 obie strzałki wskazują w prawo. Górna
+        // krawędź krążka odpowiada przodowi podstawki, również przy obrocie.
+        let center = if token == Some(Token::ReinforceFore) {
+            Vec2::new(718., 324.)
+        } else {
+            Vec2::new(307., 725.)
+        };
+        // Do wewnętrznej obwódki, bez łączników modelu po skosie.
+        m.uv_transform = Affine2::from_scale_angle_translation(
+            Vec2::splat(444. / 1024.),
+            std::f32::consts::FRAC_PI_2,
+            center / 1024.,
+        ) * Affine2::from_translation(Vec2::splat(-0.5));
     }
     m
 }
@@ -570,7 +589,6 @@ fn sync_discs(
             board.drawn.push((entity, placement));
             continue;
         };
-        let path = texture_path(chip.token);
         let (body, face) = match chip.shape {
             TokenShape::Circular => (&assets.round, &assets.round_top),
             TokenShape::Square => (&assets.square, &assets.square_top),
@@ -585,17 +603,17 @@ fn sync_discs(
             .id();
         let top = textured
             .iter()
-            .find(|t| t.path == path && t.color == chip.color)
+            .find(|t| t.token == chip.token && t.color == chip.color)
             .map(|t| t.material.clone())
             .or_else(|| {
+                let path = texture_path(chip.token);
                 if !pack.file_exists(path) {
                     return None;
                 }
                 let image = server.load(path);
-                let lock = matches!(chip.token, None | Some(Token::Lock { .. }));
-                let material = materials.add(face_material(image.clone(), lock, chip.color));
+                let material = materials.add(face_material(image.clone(), chip.token, chip.color));
                 textured.push(TopTexture {
-                    path,
+                    token: chip.token,
                     color: chip.color,
                     material: material.clone(),
                     image,
@@ -824,6 +842,43 @@ mod tests {
     }
 
     #[test]
+    fn reinforce_shows_the_protected_side_with_the_arrow_towards_the_bow() {
+        let mut st = GameState::new(GameId([7; 16]));
+        let mut s = ship(PlayerId::Host);
+        s.tokens.insert(Token::ReinforceFore, 1);
+        s.tokens.insert(Token::ReinforceAft, 1);
+        st.ships.insert(1, s);
+        let names = t::PlayerNames::default();
+        let tokens = console::token_syms(1, &st, &names);
+        assert_eq!(
+            tokens[0],
+            (
+                Sym::TokenReinforceFore,
+                1,
+                "Reinforce (fore)\nHost · #1 t".into()
+            )
+        );
+        assert_eq!(
+            tokens[1],
+            (
+                Sym::TokenReinforceAft,
+                1,
+                "Reinforce (aft)\nHost · #1 t".into()
+            )
+        );
+        for (chip, center) in chips(&st, 1)
+            .into_iter()
+            .zip([Vec2::new(718., 324.), Vec2::new(307., 725.)])
+        {
+            let m = face_material(Handle::default(), chip.token, chip.color);
+            let pixel = |v| m.uv_transform.transform_point2(Vec2::new(0.5, v)) * 1024.;
+            assert!(pixel(0.5).distance(center) < 0.001);
+            assert!(pixel(0.).distance(center + 222. * Vec2::X) < 0.001);
+            assert!(pixel(1.).distance(center - 222. * Vec2::X) < 0.001);
+        }
+    }
+
+    #[test]
     fn lock_on_target_names_both_ships_and_uses_the_correct_atlas_center() {
         let mut st = GameState::new(GameId([7; 16]));
         let mut a = ship(PlayerId::Host);
@@ -842,7 +897,7 @@ mod tests {
             "Lock on Guest · #2 B\nFrom Host · #1 A"
         );
         assert_eq!(b[0].tip(&names, &st, 2), "Focus\nGuest · #2 B");
-        let m = face_material(Handle::default(), true, b[1].color);
+        let m = face_material(Handle::default(), b[1].token, b[1].color);
         assert_eq!(
             m.uv_transform.transform_point2(Vec2::splat(0.5)),
             Vec2::splat(0.41815)

@@ -758,8 +758,8 @@ fn play_settings(ui: &mut Ui, s: &mut AppSettings, popups: &mut Vec<Id>) {
         bool_row(
             ui,
             "zoom_cards_on_hover",
-            "Card previews on hover",
-            "Turn off to disable both ship previews and card enlargement.",
+            "Card previews",
+            "Show full cards on right-click and allow ship previews on hover.",
             &mut s.zoom_cards_on_hover,
         );
     }

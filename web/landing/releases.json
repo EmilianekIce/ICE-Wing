@@ -1,5 +1,11 @@
 [
   {
+    "tag_name": "v0.8.12",
+    "name": "ICE-Wing v0.8.12",
+    "published_at": "2026-12-31",
+    "body": "## Browser update · Card triggers and extra dice\n\n[Open ICE-Wing](https://icewing.net/play/). Both players should refresh the game before connecting. This release uses protocol 37 and save format 27. Replays with extra rolls need the new version.\n\n### Cards\n- Right-click a card to read it. Move the pointer away or right-click again to close the preview. On touchscreens, tap the card name.\n- Choose **+ Trigger** and select a card, or Ctrl-click the card. Up to three abilities can wait. Each activates at its first legal opportunity and leaves the queue, even if an earlier entry is still waiting. You choose targets and roll dice. Use **×** to cancel a waiting ability.\n\n### Combat\n- Forgot a card that adds dice? Click it during either player's modification window for your attack or defense roll. Pay the normal cost and select **Roll +1** or the number shown. Your previous results and reroll limits stay in place. Both players get another chance to modify the pool.\n- The bot decides whether to add dice before it sees the results.\n\n### On the table\n- In a solo game, use **Manual** to edit either squad once both are visible. The bot waits while you edit and confirms after you choose **Accept all**.\n- **Facing** turns the ship and base immediately during setup. Reinforce tokens show the protected half of the ship.\n- Leaving an obstacle completely avoids a second penalty from that obstacle. Ending the next move even partly on it applies its effects again."
+  },
+  {
     "tag_name": "v0.8.11",
     "name": "ICE-Wing v0.8.11",
     "published_at": "2026-12-31",
@@ -10,12 +16,5 @@
     "name": "ICE-Wing v0.8.10",
     "published_at": "2026-12-31",
     "body": "## Browser update · Table layouts, combat and matchmaking\n\n[Play the latest version](https://icewing.net/play/) on a computer, phone or tablet. Refresh an open tab before starting a new game. Both players should use the current browser version for public games.\n\n### At the table\n- Open **Settings → Layout** to drag and resize eight panels. Right-click two panels to swap them. Save up to three layouts or use **Reset layout** to start over.\n- Turn off **Card previews on hover** to hide both previews. Press **J** to show game events alongside player messages in the chat history.\n- Drag dialogs by the top edge and resize them from the corner. Maneuver colors beside tokens now match the dial.\n\n### Combat and setup\n- **Back to modifiers** reopens your last dice modification window if combat has not advanced. Revealed rolls and rerolls stay final in live games.\n- **Snap Shot** now opens target selection for a legal bonus attack. You can trigger a replacement ship ability from either the configuration or the pilot card.\n- Commando teams can move or stay at the start of Activation or Engagement, with one move per round. At initiative 2, the game shows remaining shots and lets you attack or pass.\n- Bombs and mines can no longer be locked. In live games, confirming your three obstacles locks the selection. You can still adjust placement during setup.\n\n### Online play\n- Public games refresh every 15 seconds. The new matchmaking queue is separate from older clients.\n- If a guest save cannot be replayed, the game keeps a separate copy and starts syncing from the host.\n\n### App releases\nWe've moved to the browser. It's our best-optimized version, and releasing every fix separately for Windows, Linux and Android takes too much time right now. We may resume separate releases later. We also plan an offline app built on the web version. The final app update keeps bot games and local saves. Public and private games now require the browser. Existing online matches can no longer be resumed in the apps. Saves do not transfer automatically to the browser."
-  },
-  {
-    "tag_name": "v0.8.9",
-    "name": "ICE-Wing v0.8.9",
-    "published_at": "2026-12-31",
-    "body": "## Windows, Linux and Android release notice\n\nWe've moved to the browser. It's our best-optimized version, and releasing every fix separately for Windows, Linux and Android takes too much time right now. We may resume separate releases later. We also plan an offline app built on the web version.\n\nThis last update keeps bot games and local saves. Public and private matches now require the [web version](https://icewing.net/play/). Tap either greyed-out mode for the link. Existing online saves stay in your app history and cannot be resumed there. Your browser uses separate storage.",
-    "latest": true
   }
 ]

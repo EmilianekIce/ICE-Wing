@@ -298,7 +298,7 @@ pub const TTS_HELP: [(&str, &str); 3] = [
     ("Space", "Reset the view to your side"),
 ];
 /// Mysz i klawisze spoza tabeli `ui2::hotkeys::BINDINGS` (kamera, przeciąganie, wskazywanie).
-pub const MOUSE_HELP: [(&str, &str); 9] = [
+pub const MOUSE_HELP: [(&str, &str); 11] = [
     ("Left click", "Select a ship"),
     (
         "Shift + left click",
@@ -311,6 +311,11 @@ pub const MOUSE_HELP: [(&str, &str); 9] = [
     (
         "Shift + drag",
         "Move a ship without snapping to a row or a 20 mm gap",
+    ),
+    ("Right click", "Read a card in the card panel"),
+    (
+        "Ctrl + left click",
+        "Queue a card ability. Up to 3 can wait for their own timing.",
     ),
     ("Right drag", "Orbit the camera"),
     ("Middle drag", "Pan the camera"),
@@ -424,7 +429,8 @@ pub const NO_DATA_FOR_IMPORT: &str = "No card data: install the pack to import l
 // --- Karty (dok, podgląd, powiększenie; UI.5) ------------------------------------------------
 
 pub const SET_CARDS: &str = "Cards";
-pub const SET_CARDS_HINT: &str = "Hover over any card in the dock to preview the full card.";
+pub const SET_CARDS_HINT: &str =
+    "Right-click a card in the dock to read it. On touchscreens, tap its name.";
 pub fn card_view_label(view: crate::data_update::CardView) -> &'static str {
     use crate::data_update::CardView::*;
     match view {
@@ -1568,6 +1574,9 @@ pub fn describe(
                 color(*c),
                 faces(fs)
             )),
+            Event::DiceAdded { of, faces: fs, .. } => {
+                Some(format!("{who} added to roll {of} · {}", faces(fs)))
+            }
             Event::DiceRerolled { of, faces: fs, .. } => {
                 Some(format!("{who} rerolled (roll {of}): {}", faces(fs)))
             }
@@ -1857,6 +1866,8 @@ pub fn action_kind(k: ActionKind) -> &'static str {
 
 pub fn token_name(t: &Token) -> String {
     match t {
+        Token::ReinforceFore => "reinforce (fore)".into(),
+        Token::ReinforceAft => "reinforce (aft)".into(),
         Token::Lock { target } => format!("lock on #{target}"),
         other => format!("{other:?}").to_lowercase(),
     }
@@ -3089,6 +3100,8 @@ pub fn combat_range(range: u8) -> String {
 pub fn combat_step(step: icewing_core::state::AttackStep) -> &'static str {
     use icewing_core::state::AttackStep::*;
     match step {
+        ExtraAttack(_) => "Roll extra attack dice",
+        ExtraDefense(_) => "Roll extra defense dice",
         RollAttack => "Roll attack dice",
         RollDefense => "Roll defense dice",
         DefenderModifiesAttack | AttackerModifiesAttack => "Modify attack",
