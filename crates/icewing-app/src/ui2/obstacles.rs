@@ -345,9 +345,7 @@ impl Choices {
                 t::OBSTACLE_DRAG
             },
         );
-        if progress == 0
-            && (!self.live || st.first_player.is_none() && !super::topbar::first_player_rolling(st))
-        {
+        if progress == 0 && !self.live {
             ui.horizontal_wrapped(|ui| {
                 if ui.add(button(Kind::Secondary, t::OBSTACLE_EDIT)).clicked() {
                     self.edit = true;
@@ -390,8 +388,13 @@ pub(super) fn window(
     gallery: bool,
     contents: impl FnOnce(&mut Ui),
 ) {
-    let id = egui::Id::new("setup_obstacles");
     let screen = ctx.content_rect();
+    let id = egui::Id::new((
+        "setup_obstacles",
+        gallery,
+        screen.height() < 645.,
+        screen.width() < 540.,
+    ));
     let touch = crate::mobile::touch_ui();
     let height = (screen.height() - if touch { 145. } else { 105. }).clamp(
         120.,
@@ -419,8 +422,9 @@ pub(super) fn window(
     window
         .open(open)
         .collapsible(false)
-        .fixed_size(vec2(width, height))
-        .scroll([!touch && width < 494., true])
+        .default_size(vec2(width, height))
+        .resizable(!touch)
+        .scroll([!touch, true])
         .show(ctx, contents);
     super::game_menu::raise(ctx, id);
 }
@@ -657,7 +661,7 @@ mod tests {
     }
 
     #[test]
-    fn live_xws_submits_once_only_after_import_then_undo_returns_to_selection() {
+    fn live_xws_submits_once_and_the_selection_is_final() {
         let mut st = GameState::new(GameId([7; 16]));
         let me = PlayerId::Host;
         let mut import = ImportState::default();
@@ -697,10 +701,10 @@ mod tests {
         assert_eq!(Setup::step(&st, me, false), Setup::Roll);
         apply(&mut st, me, &Action::Undo).unwrap();
         assert_eq!(Setup::step(&st, me, false), Setup::Mission);
-        apply(&mut st, me, &Action::Undo).unwrap();
+        assert!(icewing_core::rules::validate_live(&st, me, &Action::Undo).is_err());
         assert_eq!(choices.sync(&st, me, &import, true), None);
-        assert!(choices.edit);
-        assert_eq!(Setup::step(&st, me, false), Setup::Select);
+        assert!(!choices.edit);
+        assert_eq!(Setup::step(&st, me, false), Setup::Mission);
     }
 
     #[test]

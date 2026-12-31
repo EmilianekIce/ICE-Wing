@@ -27,6 +27,7 @@ fn client<'a>(ep: &'a Endpoint, state: &'a Shared, kind: Kind, name: &str) -> Qu
         name: name.into(),
         data: [1; 32],
         guest: key(7),
+        browser_data: Some([9; 32]),
     }
 }
 
@@ -120,10 +121,16 @@ async fn approve(search: &Matchmaker, name: &str, browse: bool) {
     let mut chosen = false;
     loop {
         if let Some(event) = search.poll(&mut view) {
-            let Event::Prepare { guest, reply } = event else {
+            let Event::Prepare {
+                guest,
+                browser_data,
+                reply,
+            } = event
+            else {
                 panic!("unexpected event")
             };
             assert_eq!(guest, key(7));
+            assert_eq!(browser_data, Some([9; 32]));
             reply.send(invitation()).unwrap();
             std::future::pending::<()>().await;
         }

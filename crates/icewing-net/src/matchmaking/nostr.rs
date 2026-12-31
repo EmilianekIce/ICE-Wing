@@ -16,7 +16,7 @@ use super::{Advert, Discovery, Kind};
 const RELAYS: [&str; 2] = ["wss://nos.lol", "wss://offchain.pub"];
 const EVENT_KIND: u16 = 24571; // 20000..30000 = ephemeral
 const SUB: &str = "icewing";
-const REFRESH: Duration = Duration::from_secs(50);
+const REFRESH: Duration = Duration::from_secs(15);
 const TIMEOUT: Duration = Duration::from_secs(12);
 const MAX_BYTES: usize = 4096;
 

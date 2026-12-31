@@ -332,7 +332,9 @@ fn dock_card(
         );
         hovered |= r.hovered();
         // Przechwytujemy klik nad ładunkami, aby nie aktywował karty pod nimi.
-        r.on_hover_text(format!("{} {n}/{max}", t::counter_name(counter)));
+        if cx.hover {
+            r.on_hover_text(format!("{} {n}/{max}", t::counter_name(counter)));
+        }
     }
     if cx.lost.is_none()
         && let Some(markers) = resources.markers
@@ -351,7 +353,9 @@ fn dock_card(
                 ),
                 None => t::card_name(cx.state, key.ship, core_slot(key.slot)),
             };
-            r.on_hover_text(tip);
+            if cx.hover {
+                r.on_hover_text(tip);
+            }
         }
     }
     Drawn {
@@ -645,7 +649,7 @@ fn dock_body(
                             && mine
                             && dual
                             && let Some(action) = flip_action(cx.state, id, i)
-                            && flip_icon(ui, id, i, drawn_card.resp.rect)
+                            && flip_icon(ui, id, i, drawn_card.resp.rect, cx.hover)
                         {
                             ui_state.menu = None;
                             out.push(GameCmd::Propose(action));
@@ -679,18 +683,26 @@ fn flip_action(st: &GameState, ship: ObjectId, idx: u8) -> Option<Action> {
 }
 
 /// Ikona obrotu w prawym górnym rogu miniatury karty. Zwraca zwykły klik (bez `Alt`).
-fn flip_icon(ui: &mut Ui, ship: ObjectId, idx: u8, card_rect: Rect) -> bool {
+fn flip_icon(ui: &mut Ui, ship: ObjectId, idx: u8, card_rect: Rect, hover: bool) -> bool {
     let th = theme::of(ui);
     let rect = Rect::from_min_size(
         pos2(card_rect.max.x - 4.0 - FLIP_ICON, card_rect.min.y + 4.0),
         vec2(FLIP_ICON, FLIP_ICON),
     );
-    let r = ui
-        .interact(rect, Id::new(("dock_flip", ship, idx)), Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(t::FLIP);
+    let r = ui.interact(rect, Id::new(("dock_flip", ship, idx)), Sense::click());
+    let r = if hover {
+        r.on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(t::FLIP)
+    } else {
+        r
+    };
     let p = ui.painter();
-    let h = super::anim::open_for(ui.ctx(), r.id.with("focus"), r.hovered(), th.dur.fast);
+    let h = super::anim::open_for(
+        ui.ctx(),
+        r.id.with("focus"),
+        hover && r.hovered(),
+        th.dur.fast,
+    );
     let fill = Color32::from_black_alpha(170).lerp_to_gamma(th.col.hover, h);
     p.rect_filled(rect, th.control_radius(), fill);
     p.rect_stroke(
@@ -1088,7 +1100,7 @@ fn find_peek_ship(
             .map(|p| viewport_to_egui(p, scale, ppp))
     };
     // Ustawienie `Hover cards` (klawisz `H`).
-    let peek = if game.session.is_none() || !settings.hover_cards {
+    let peek = if game.session.is_none() || !settings.zoom_cards_on_hover || !settings.hover_cards {
         None
     } else if let Some(id) = ui_state.force_peek {
         if game.lost.get(id).is_some() {
@@ -1244,10 +1256,11 @@ fn ability_menu(
             });
         return (layout.screen, picked || modal.should_close());
     }
-    let resp = egui::Area::new(Id::new("card_ability_menu"))
+    let resp = egui::Area::new(Id::new(("card_ability_menu", key)))
         .order(egui::Order::Foreground)
         .pivot(Align2::CENTER_CENTER)
-        .fixed_pos(card.center())
+        .default_pos(card.center())
+        .movable(true)
         .constrain_to(layout.screen)
         .show(ctx, |ui| {
             w::panel_frame(th)
@@ -1323,6 +1336,7 @@ fn card_overlay(
     let selected = selected.ship().filter(|id| st.ship(*id).is_some());
     let pulse = std::mem::take(&mut ui_state.pulse);
     let cx = CardCx {
+        hover: settings.zoom_cards_on_hover,
         names: &game.names,
         state: st,
         lost: None,
@@ -1571,7 +1585,8 @@ fn card_overlay(
         .or(ui_state.peek.map(|(id, p)| (id, Some(p.x))))
         .filter(|(id, _)| !(visible && Some(*id) == selected));
     if !zoomed
-        && ((settings.hover_cards && !crate::mobile::touch_ui()) || pinned.is_some())
+        && ((settings.zoom_cards_on_hover && settings.hover_cards && !crate::mobile::touch_ui())
+            || pinned.is_some())
         && let Some((id, cursor_x)) = peek
         && let Some(ship) = st.ship(id).or_else(|| game.lost.get(id))
     {
@@ -1602,7 +1617,7 @@ mod tests {
         let dir = std::path::PathBuf::from(std::env::var_os("ICEWING_EFFECTIVE_DIR").unwrap());
         let data = PackData::load(&dir).unwrap();
         let catalog = PackCatalog::new(&data, None);
-        let pack = Pack::default();
+        let pack = Pack::new(None, crate::pack::active_from(data.clone()));
         let mut st = GameState::new(GameId([7; 16]));
         let owner = PlayerId::Host;
         let mut routed = 0;
@@ -1673,10 +1688,19 @@ mod tests {
                 equipped.upgrades.push(upgrade);
                 st.ships.get_mut(&1).unwrap().card = Some(equipped);
                 let key = CardKey::upgrade(1, index);
-                verify(&st, key, &[CardSlot::Upgrade(index)]);
+                let mut slots = vec![CardSlot::Upgrade(index)];
+                if u.sides.first().is_some_and(|s| s.ship_ability.is_some()) {
+                    slots.push(CardSlot::ShipAbility);
+                }
+                if u.xws == "vectoredcannonsrz1" {
+                    assert!(
+                        matches!(card_click_for(&st,&pack,owner,key),CardClick::Use(ref b) if b.program==Some((CardSlot::ShipAbility,0)))
+                    );
+                }
+                verify(&st, key, &slots);
                 if dual {
                     st.ships.get_mut(&1).unwrap().flipped.insert(index);
-                    verify(&st, key, &[CardSlot::Upgrade(index)]);
+                    verify(&st, key, &slots);
                     st.ships.get_mut(&1).unwrap().flipped.remove(&index);
                 }
             }
@@ -1825,6 +1849,7 @@ mod tests {
         theme::apply(&ctx, true, None);
         let layout = layout::compute(vec2(1280., 720.), LayoutFlags::default());
         let cx = CardCx {
+            hover: true,
             names: &t::PlayerNames::default(),
             state: &st,
             lost: Some((1, &ship)),
@@ -2079,6 +2104,7 @@ mod tests {
             let ctx = egui::Context::default();
             ctx.set_fonts(theme::fonts(None));
             let cx = CardCx {
+                hover: true,
                 names: &t::PlayerNames::default(),
                 state: &st,
                 lost: None,
@@ -2167,6 +2193,7 @@ mod tests {
                 let ctx = egui::Context::default();
                 ctx.set_fonts(theme::fonts(None));
                 let cx = CardCx {
+                    hover: true,
                     names: &t::PlayerNames::default(),
                     state: &st,
                     lost: None,
@@ -2228,7 +2255,7 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            let mut output = ctx.run_ui(input, |ui| flip = flip_icon(ui, 3, 2, card));
+            let mut output = ctx.run_ui(input, |ui| flip = flip_icon(ui, 3, 2, card, true));
             // Test obsługuje tylko wejście, bez renderera tekstur.
             output.textures_delta.clear();
             flip

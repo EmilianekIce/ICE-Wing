@@ -17,7 +17,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::{PROTO_VERSION, Ticket};
 
-const MATCH_ALPN: &[u8] = b"icewing-match/1";
+const MATCH_ALPN: &[u8] = b"icewing-match/2";
 const MAX_LINKS: usize = 24;
 const OFFLINE_LIMIT: Duration = Duration::from_secs(40);
 
@@ -104,6 +104,7 @@ pub enum Event {
     /// Both accepted. Start the regular host and send its ticket privately.
     Prepare {
         guest: EndpointId,
+        browser_data: Option<[u8; 32]>,
         reply: Invitation,
     },
     Hosted,
@@ -145,6 +146,7 @@ impl Matchmaker {
         preferences: Preferences,
         name: String,
         data: [u8; 32],
+        browser_data: Option<[u8; 32]>,
         guest_key: &[u8; 32],
     ) -> Result<Self, String> {
         let state = Shared::default();
@@ -154,7 +156,7 @@ impl Matchmaker {
         let task = async move {
             tokio::select! {
                 _ = stopped => {}
-                result = run(kind, preferences, name, data, guest, &shared) => {
+                result = run(kind, preferences, name, data, guest, browser_data, &shared) => {
                     shared.lock().unwrap().event = Some(result.unwrap_or_else(Event::Failed));
                 }
             }
@@ -244,12 +246,13 @@ struct Queue<'a> {
     name: String,
     data: [u8; 32],
     guest: EndpointId,
+    browser_data: Option<[u8; 32]>,
 }
 
 impl Queue<'_> {
     fn topic(&self) -> String {
         format!(
-            "icewing-match-v1-{}-{}",
+            "icewing-match-v2-{}-{}",
             PROTO_VERSION,
             data_encoding::HEXLOWER.encode(&self.data)
         )
@@ -262,6 +265,7 @@ async fn run(
     name: String,
     data: [u8; 32],
     guest: EndpointId,
+    browser_data: Option<[u8; 32]>,
     shared: &Shared,
 ) -> Result<Event, String> {
     let builder = Endpoint::builder(presets::N0);
@@ -283,6 +287,7 @@ async fn run(
         name,
         data,
         guest,
+        browser_data,
     };
     let (tx, rx) = mpsc::channel(64);
     let discovery = nostr::run(

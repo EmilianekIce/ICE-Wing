@@ -213,8 +213,11 @@ pub(crate) fn on_phase_end(state: &mut GameState, phase: Phase, fx: &mut Effects
             state.reserve.end_system();
             state.activation = None;
         }
-        Phase::Engagement => super::devices::clear_destroyed(state, fx),
-        Phase::Activation => state.devices.end_activation(),
+        Phase::Engagement => {
+            super::devices::clear_destroyed(state, fx);
+            state.devices.end_engagement();
+        }
+        Phase::Activation => {}
         Phase::Setup | Phase::Planning => {}
     }
 }

@@ -1179,8 +1179,13 @@ impl GameState {
         self.ship(id).or_else(|| self.reserve.ship(id))
     }
 
-    pub(crate) fn lock_target(&self, id: ObjectId) -> bool {
-        self.ships.contains_key(&id) || self.obstacles.on_table(id) || self.devices.on_table(id)
+    pub fn lock_target(&self, id: ObjectId) -> bool {
+        self.ships.contains_key(&id)
+            || self.obstacles.on_table(id)
+            || self
+                .devices
+                .token(id)
+                .is_some_and(|d| !d.kind.is_bomb() && !d.kind.is_mine())
     }
 
     pub fn player(&self, p: PlayerId) -> &PlayerState {

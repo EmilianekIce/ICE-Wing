@@ -279,7 +279,7 @@ pub(super) fn show(ctx: &egui::Context, cx: &mut Ctx, center: egui::Rect) {
         area
     };
     area.show(ctx, |ui| {
-        w::panel_frame(th).show(ui, |ui| {
+        w::floating(ui, w::panel_frame(th), |ui| {
             ui.set_width(width);
             ui.set_max_height(360.);
             ui.horizontal(|ui| {
@@ -361,6 +361,40 @@ mod tests {
             chosen: None,
         };
         (st, key)
+    }
+
+    #[test]
+    fn each_commando_team_can_open_live_target_list_and_fire() {
+        use icewing_core::geometry::device::Team;
+        for team in [
+            Team::ClanWren,
+            Team::DeathWatch,
+            Team::Imperial,
+            Team::Mandalorian,
+            Team::NiteOwl,
+        ] {
+            let (mut st, mut key) = setup();
+            st.ships.get_mut(&1).unwrap().engaged = true;
+            st.devices.tokens.push(Device {
+                id: 3,
+                owner: PlayerId::Host,
+                ship: 1,
+                kind: DeviceKind::Commando(team),
+                pose: Pose::default(),
+                damage: 0,
+                charges: 2,
+                engaged: false,
+                fuses: 0,
+            });
+            key.pick = Pick::Attack(3);
+            assert!(rules::is_current(&st, 3));
+            assert!(crate::measure::pick_window(&st, key.me, key.pick));
+            let list = key.build(&st);
+            assert_eq!(list.shots.len(), 1, "{team:?}");
+            let shot = list.shots[0].click.attack(3, Weapon::default());
+            icewing_core::apply(&mut st, key.me, &shot).unwrap();
+            assert_eq!(st.devices.remote(3).unwrap().charges, 1);
+        }
     }
 
     #[test]

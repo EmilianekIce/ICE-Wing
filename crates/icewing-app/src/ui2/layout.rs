@@ -23,7 +23,7 @@
 //! otwarcia). Toasty (P-D4) stoją w lewym górnym rogu wolnego stołu.
 
 use bevy::prelude::*;
-use bevy_egui::egui::{Pos2, Rect, Vec2, pos2, vec2};
+use bevy_egui::egui::{self, Pos2, Rect, Vec2, pos2, vec2};
 
 use super::theme;
 use super::widgets::{SHIP_STATUS_H, SHIP_TAB_H};
@@ -309,7 +309,55 @@ pub fn compute_open(size: Vec2, flags: LayoutFlags, console_open: f32) -> Layout
         }
         result.toasts = Rect::from_min_size(result.center.min, toasts.size());
     }
+    for (index, panel) in [
+        &mut result.top_bar,
+        &mut result.opp_strip,
+        &mut result.dice,
+        &mut result.queue,
+        &mut result.journal,
+        &mut result.card_dock,
+        &mut result.squad_tabs,
+        &mut result.console,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let Some([x, y, width, height]) = prefs.positions[index] else {
+            continue;
+        };
+        if !panel.is_positive() {
+            continue;
+        }
+        let size = egui::vec2(w * width as f32, h * height as f32) / 10000.;
+        let size = size.max(panel_min(index)).min(screen.size());
+        let origin = (egui::vec2(w * x as f32, h * y as f32) / 10000.).min(screen.size() - size);
+        *panel = Rect::from_min_size(origin.to_pos2(), size);
+        if index == 7 {
+            result.console_slot = *panel;
+            panel.set_height(size.y * console_open.clamp(0., 1.));
+        }
+    }
     result
+}
+
+pub(super) fn panel_min(index: usize) -> Vec2 {
+    let (x, y) = [
+        (700., 44.),
+        (240., 50.),
+        (180., 110.),
+        (44., 110.),
+        (160., 130.),
+        (250., 180.),
+        (240., 50.),
+        (510., 185.),
+    ][index];
+    egui::vec2(x, y)
+}
+
+pub(super) fn normalized(rect: Rect, screen: Vec2) -> [u16; 4] {
+    let a = rect.min.to_vec2() / screen;
+    let b = rect.size() / screen;
+    [a.x, a.y, b.x, b.y].map(|v| (v.clamp(0., 1.) * 10000.).round() as u16)
 }
 
 /// Stan przejściowy paneli poza zapisanymi preferencjami.
@@ -417,6 +465,26 @@ mod tests {
         vec2(1024.0, 700.0),
         vec2(1707.0, 960.0),
     ];
+
+    #[test]
+    fn normalized_panel_layout_follows_the_viewport_and_keeps_console_size() {
+        let size = egui::vec2(1600., 900.);
+        let mut flags = LayoutFlags {
+            console: true,
+            dock: true,
+            ..Default::default()
+        };
+        let rect = Rect::from_min_size(pos2(320., 360.), egui::vec2(640., 225.));
+        flags.prefs.positions[7] = Some(normalized(rect, size));
+        let layout = compute(size, flags);
+        assert_eq!(layout.console_panel(), rect);
+        flags.prefs.positions[5] = Some([9999, 9999, 9000, 9000]);
+        assert!(
+            compute(size, flags)
+                .screen
+                .contains_rect(compute(size, flags).card_dock)
+        );
+    }
 
     #[test]
     fn regions_fit_and_do_not_overlap() {

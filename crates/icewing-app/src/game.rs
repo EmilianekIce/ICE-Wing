@@ -839,6 +839,28 @@ pub fn start_guest(
     } else {
         None
     };
+    // An obsolete guest log must not prevent a new handshake. Keep the
+    // original save and its private choices together before resyncing.
+    let load = if !scripted
+        && load
+            .as_ref()
+            .is_some_and(|save| save.checked_live_restore().is_err())
+    {
+        let backup = path
+            .with_file_name(format!(
+                "incompatible-{}",
+                hex(&icewing_net::random_bytes::<16>())
+            ))
+            .join(path.file_name().unwrap());
+        copy_save_set(&path, &backup).map_err(|e| format!("{}: {e}", backup.display()))?;
+        warn!(
+            "Previous guest log preserved at {}. Requesting host state.",
+            backup.display()
+        );
+        None
+    } else {
+        load
+    };
     let mut cfg = base_config(settings, Role::Join(ticket), pack.data_version());
     cfg.squad_verifier = pack.squad_verifier();
     cfg.scripted = scripted;
@@ -908,7 +930,14 @@ impl Search {
         Ok(Self {
             kind,
             view: View::default(),
-            worker: Matchmaker::start(kind, preferences, settings.name.clone(), data, &key)?,
+            worker: Matchmaker::start(
+                kind,
+                preferences,
+                settings.name.clone(),
+                pack.data_version().base_hash,
+                cfg!(target_arch = "wasm32").then_some(data),
+                &key,
+            )?,
             data,
             host: None,
             reply: None,
@@ -918,13 +947,24 @@ impl Search {
     fn poll(
         &mut self,
         settings: &NetSettings,
-        pack: &Pack,
+        pack: &mut Pack,
+        card: &mut CardData,
     ) -> Result<Option<(Session, PathBuf)>, String> {
         if self.data != pack.data_version().data_hash {
             return Err("The card data changed. Start a new search.".into());
         }
         match self.worker.poll(&mut self.view) {
-            Some(matchmaking::Event::Prepare { guest, reply }) => {
+            Some(matchmaking::Event::Prepare {
+                guest,
+                browser_data,
+                reply,
+            }) => {
+                if let Some(hash) = browser_data
+                    && hash != self.data
+                {
+                    card.match_browser(pack, hash)?;
+                    self.data = hash;
+                }
                 self.host = Some(start_host(settings, None, pack, false, Some(guest))?);
                 self.reply = Some(reply);
             }
@@ -1008,7 +1048,11 @@ pub fn handle_inbox(
                     search.worker.answer(&search.view, yes);
                 }
             }
-            GameCmd::CancelSearch => game.search = None,
+            GameCmd::CancelSearch => {
+                if game.search.take().is_some() {
+                    card.end_session(&mut pack);
+                }
+            }
             GameCmd::Practice(lesson) => {
                 if game.session.is_none() && game.search.is_none() && game.observer.is_none() {
                     game.reset();
@@ -1194,7 +1238,7 @@ pub fn handle_inbox(
         }
     }
     if let Some(search) = game.search.as_mut() {
-        match search.poll(&settings, &pack) {
+        match search.poll(&settings, &mut pack, &mut card) {
             Ok(None) => {}
             Ok(Some((session, path))) => {
                 game.reset();
@@ -1214,6 +1258,7 @@ pub fn handle_inbox(
             }
             Err(error) => {
                 game.search = None;
+                card.end_session(&mut pack);
                 game.error = Some(error);
             }
         }
@@ -1942,6 +1987,65 @@ fn print_hash_on_exit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn same_profile_guest_recovers_from_rejected_log_without_losing_original() {
+        use std::time::{Duration, Instant};
+        let dir = std::env::temp_dir().join(format!(
+            "icewing-local-pair-{}",
+            hex(&icewing_net::random_bytes::<8>())
+        ));
+        let settings = NetSettings {
+            profile: Profile { dir: dir.clone() },
+            name: "Local".into(),
+            relay: RelayChoice::Disabled,
+            bind: Some("127.0.0.1:0".parse().unwrap()),
+            ticket_file: None,
+        };
+        let pack = Pack::default();
+        let (mut host, _) = start_host(&settings, None, &pack, false, None).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while host.ticket().is_none() {
+            assert!(Instant::now() < deadline);
+            host.poll_timeout(Duration::from_millis(5));
+        }
+        let ticket = host.ticket().unwrap();
+        let path = settings.profile.guest_save(&ticket.addr.id.to_string());
+        let invalid = SaveFile::new(
+            GameState::new(GameId([7; 16])),
+            vec![icewing_core::LogEntry {
+                seq: 1,
+                actor: PlayerId::Host,
+                action: Action::NextPhase,
+                hash_after: [0; 32],
+            }],
+        )
+        .to_bytes();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &invalid).unwrap();
+        let (mut guest, _) = start_guest(&settings, &ticket.to_string(), &pack, false).unwrap();
+        while guest.state().game_id != host.state().game_id {
+            assert!(Instant::now() < deadline);
+            host.poll();
+            guest.poll_timeout(Duration::from_millis(5));
+        }
+        assert_eq!(guest.state(), host.state());
+        assert!(
+            std::fs::read_dir(path.parent().unwrap())
+                .unwrap()
+                .flatten()
+                .any(|entry| entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("incompatible-")
+                    && std::fs::read(entry.path().join(path.file_name().unwrap())).unwrap()
+                        == invalid)
+        );
+        drop(guest);
+        drop(host);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]

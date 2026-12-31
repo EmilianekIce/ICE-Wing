@@ -608,6 +608,9 @@ pub(super) fn validate_live(
                 {
                     return Err(RuleError::FirstPlayerDecided);
                 }
+                UndoOp::ObstacleSelection { .. } if !legacy_setup => {
+                    return Err(RuleError::ObstacleTurn);
+                }
                 UndoOp::Spawned { squad: true, .. } if !legacy_setup && state.squads_ready() => {
                     return Err(RuleError::SquadsRevealed);
                 }
@@ -671,6 +674,11 @@ pub(super) fn validate_live(
         }
         Action::SelectObstacles { .. } if state.first_player.is_some() => {
             Err(RuleError::FirstPlayerDecided)
+        }
+        Action::SelectObstacles { .. }
+            if !legacy_setup && state.obstacles.tokens.iter().any(|t| t.owner == actor) =>
+        {
+            Err(RuleError::ObstacleTurn)
         }
         _ if deploy
             || matches!(

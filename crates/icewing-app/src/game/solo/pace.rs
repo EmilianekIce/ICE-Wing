@@ -1,6 +1,6 @@
 //! Pause between public decisions, regardless of which cards the player
 //! holds. The game clock and the normal session handshake remain independent.
-use super::{Action, Decision, Opponent, Phase};
+use super::{Decision, Opponent, Phase};
 use crate::data_update::BotPace;
 use icewing_core::GameState;
 
@@ -116,6 +116,7 @@ mod tests {
     use super::*;
     use icewing_ai::{Level, Pilot};
     use icewing_core::{
+        Action,
         PlayerId::{Guest, Host},
         apply,
         geometry::{Maneuver, Pose},

@@ -1,4 +1,3 @@
-// Desktop filenames are stable. Keep a known versioned APK link when GitHub is offline.
 (() => {
     const repo = "EmilianekIce/ICE-Wing";
     const github = `https://github.com/${repo}/`;
@@ -7,11 +6,6 @@
     snapshot.search = new URL(document.currentScript.src).search;
     const list = document.querySelector("#release-list");
     const status = document.querySelector("#release-status");
-    const files = {
-        windows: "ICE-Wing-windows-x86_64.exe",
-        linux: "ICE-Wing-linux-x86_64",
-    };
-
     function element(tag, className = "", text = "") {
         const node = document.createElement(tag);
         if (className) node.className = className;
@@ -28,7 +22,7 @@
             node.append(text.slice(start, match.index));
             if (bold) node.append(element("strong", "", bold));
             else if (code) node.append(element("code", "", code));
-            else if (href.startsWith(github)) {
+            else if (href.startsWith(github) || href === "https://icewing.net/play/") {
                 const link = element("a", "", label);
                 link.href = href;
                 node.append(link);
@@ -59,7 +53,7 @@
         let bullets;
         for (const line of lines) {
             // The original notes also advertise downloads for historical versions.
-            if (!line || /^(?:- )?\[(Play in your browser|Windows x64|Linux x86-64)\]\(/.test(line)) continue;
+            if (!line || line.includes("/releases/download/") || /^(?:- )?\[(Play in your browser|Windows x64|Linux x86-64)\]\(/.test(line)) continue;
             if (/^[-*] /.test(line)) {
                 if (!bullets) {
                     bullets = element("ul");
@@ -82,38 +76,13 @@
         return details;
     }
 
-    let verified;
-    function downloads(item) {
-        // A saved number can be out of date. Only put live metadata on the buttons.
-        if (item) verified = item.tag_name;
-        const label = item?.tag_name || (verified ? `Last checked ${verified}` : "Releases");
-        document.querySelectorAll("[data-version]").forEach(node => node.textContent = label);
-        const builds = { ...files };
-        if (item && /^v\d+\.\d+\.\d+$/.test(item.tag_name)) {
-            builds.android = 'ICE-Wing-' + item.tag_name.slice(1) + '-android.apk';
-        }
-        for (const [platform, name] of Object.entries(builds)) {
-            const link = document.querySelector(`[data-download="${platform}"]`);
-            const asset = item?.assets?.find(file => file?.name === name);
-            // A release may be published before every build is uploaded.
-            const missing = item && !asset;
-            link.href = `${github}releases/latest` + (missing ? "" : `/download/${name}`);
-            if (platform === "android" && asset) {
-                link.href = github + "releases/download/" + item.tag_name + "/" + name;
-            }
-            link.querySelector("[data-file-version]").textContent = missing ? "View release ↗" : item?.tag_name || "Latest";
-            link.querySelector("[data-size]").textContent = asset?.size > 0 ? `${Math.round(asset.size / 1e6)} MB` : "";
-        }
-    }
-
-    async function read(url, single = false) {
+    async function read(url) {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 5000);
         try {
             const response = await fetch(url, { signal: controller.signal, credentials: "omit" });
             if (!response.ok) return [];
-            const data = await response.json();
-            const items = single ? [data] : data;
+            const items = await response.json();
             return items.filter(item => item && !item.draft && !item.prerelease &&
                 typeof item.tag_name === "string" && item.tag_name && Number.isFinite(Date.parse(item.published_at)) &&
                 (!item.name || typeof item.name === "string") &&
@@ -126,21 +95,10 @@
         }
     }
 
-    // The most recently published notes need not be the release marked Latest.
-    let saved;
-    const savedReleases = () => saved ??= read(snapshot);
-    let lastCheck = 0;
-    async function refreshDownloads() {
-        if (Date.now() - lastCheck < 60000) return;
-        lastCheck = Date.now();
-        const [latest] = await read(api + "/latest", true);
-        if (!latest && !verified) verified = (await savedReleases()).find(entry => entry.latest === true)?.tag_name;
-        downloads(latest);
-    }
-
     async function loadNotes() {
-        const live = await read(api + "?per_page=6");
-        const entries = live.length ? live : await savedReleases();
+        const [live, saved] = await Promise.all([read(api + "?per_page=6"), read(snapshot)]);
+        const entries = live.length && (!saved.length ||
+            Date.parse(live[0].published_at) >= Date.parse(saved[0].published_at)) ? live : saved;
         if (entries.length) list.replaceChildren(...entries.map(release));
         const date = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" });
         list.querySelectorAll("time").forEach(node => node.textContent = date.format(new Date(node.dateTime)));
@@ -153,15 +111,5 @@
         }
     }
 
-    refreshDownloads();
     loadNotes();
-    document.addEventListener("visibilitychange", () => {
-        if (!document.hidden) refreshDownloads();
-    });
-    addEventListener("pageshow", event => {
-        if (event.persisted) refreshDownloads();
-    });
-    setInterval(() => {
-        if (!document.hidden) refreshDownloads();
-    }, 300000);
 })();

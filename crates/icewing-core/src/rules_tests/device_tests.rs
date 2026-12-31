@@ -739,12 +739,12 @@ fn xwa_device_mine_under_two_ships_owner_chooses_and_undo_restores_choice() {
 }
 
 #[test]
-fn xwa_mine_triggers_on_crossing_with_clear_endpoint_and_removes_enemy_lock() {
+fn user_mine_triggers_on_crossing_but_cannot_be_locked() {
     let mut g = game(&[ProximityMine], &[Pose::new(-120_000, -95_000, 90_000)], 0);
     start(&mut g);
     g.ok(HOST, drop_card(0));
     let target = g.s.devices.tokens[0].id;
-    g.give(2, Token::Lock { target }, 1);
+    assert!(!g.s.lock_target(target));
     g.ok(
         GUEST,
         Action::ExecuteManeuver {
@@ -760,7 +760,7 @@ fn xwa_mine_triggers_on_crossing_with_clear_endpoint_and_removes_enemy_lock() {
     ));
     assert!(g.undo(GUEST));
     assert!(g.s.devices.on_table(target));
-    assert_eq!(g.s.ship(2).unwrap().token_count(Token::Lock { target }), 1);
+    assert!(!g.s.lock_target(target));
     verify(&g);
 }
 
@@ -946,7 +946,7 @@ fn xwa_bomb_owner_picks_one_of_multiple_affected_ships_after_click() {
 }
 
 #[test]
-fn xwa_enemy_lock_prevents_undo_that_would_dangle_and_corrupt_snapshot() {
+fn user_bomb_cannot_be_locked_and_invalid_device_is_rejected() {
     let mut g = game(&[ProtonBomb], &[Pose::new(0, -200_000, 0)], 0);
     start(&mut g);
     g.ok(HOST, drop_card(0));
@@ -957,8 +957,7 @@ fn xwa_enemy_lock_prevents_undo_that_would_dangle_and_corrupt_snapshot() {
     invalid.devices.tokens[0] = g.s.devices.tokens[0];
     invalid.devices.tokens[0].id = 2;
     assert!(invalid.validate().is_err());
-    g.give(2, Token::Lock { target }, 1);
-    assert!(!g.undo(HOST));
+    assert!(!g.s.lock_target(target));
     assert!(g.s.devices.on_table(target));
     verify(&g);
 }
@@ -1460,6 +1459,19 @@ fn xwa_commando_drop_and_relocate_strain_each_enemy_and_restore_on_undo() {
     );
     g.ok(HOST, Action::Pass { ship: 1 });
     g.err(HOST, forward);
+    verify(&g);
+}
+
+#[test]
+fn user_commando_can_move_once_at_engagement_start() {
+    let mut g = team_game(&[Pose::new(220000, -75000, 0)]);
+    end_activation(&mut g);
+    let mv = Action::RelocateTeam {
+        device: 3,
+        template: Some(Maneuver::straight(2)),
+    };
+    g.ok(HOST, mv.clone());
+    g.err(HOST, mv);
     verify(&g);
 }
 

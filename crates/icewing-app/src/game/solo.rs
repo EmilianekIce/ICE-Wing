@@ -469,8 +469,9 @@ mod tests {
         guest.poll();
         host.poll();
         guest.poll();
-        assert_eq!(host.state().seq, seq + 2);
-        assert!(host.state().obstacles.tokens.is_empty());
+        // The confirmed obstacle selection is final even when undoing the bot's last action.
+        assert_eq!(host.state().seq, seq + 1);
+        assert_eq!(host.state().obstacles.tokens.len(), 3);
         assert_eq!(host.confirmed_hash(), guest.confirmed_hash());
         host.state().validate().unwrap();
         assert_eq!(

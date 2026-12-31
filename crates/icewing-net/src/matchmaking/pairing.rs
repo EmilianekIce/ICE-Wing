@@ -33,7 +33,7 @@ enum Packet {
     Request,
     Offer,
     Accept,
-    Guest(EndpointId),
+    Guest(EndpointId, Option<[u8; 32]>),
     Invite(EndpointId, RelayUrl),
     Received,
 }
@@ -222,11 +222,15 @@ impl Contact<'_> {
             Kind::Quick => queue.endpoint.id() < self.peer,
         };
         if host {
-            let Packet::Guest(guest) = link.read().await? else {
+            let Packet::Guest(guest, browser_data) = link.read().await? else {
                 return None;
             };
             let (reply, rx) = oneshot::channel();
-            self.state.lock().unwrap().event = Some(Event::Prepare { guest, reply });
+            self.state.lock().unwrap().event = Some(Event::Prepare {
+                guest,
+                browser_data,
+                reply,
+            });
             let ticket = rx.await.ok()?;
             // No direct IP addresses are included with a public match.
             let relay = ticket.addr.relay_urls().next()?.clone();
@@ -236,7 +240,8 @@ impl Contact<'_> {
             };
             Some(Event::Hosted)
         } else {
-            link.send(Packet::Guest(queue.guest)).await?;
+            link.send(Packet::Guest(queue.guest, queue.browser_data))
+                .await?;
             let Packet::Invite(id, relay) = link.read().await? else {
                 return None;
             };

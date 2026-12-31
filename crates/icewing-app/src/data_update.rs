@@ -147,6 +147,8 @@ impl AppSettings {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[serde(default)]
 pub struct TableLayout {
+    /// User rectangles in ten-thousandths of the viewport, one per panel.
+    pub positions: [Option<[u16; 4]>; 8],
     pub cards_left: bool,
     pub hide_cards: bool,
     pub hide_opponent: bool,
@@ -796,6 +798,17 @@ impl CardData {
         Ok(())
     }
 
+    /// Browser guests have no YASB store. Only switch to our own matching
+    /// release bundle, never to an arbitrary version requested by a peer.
+    pub fn match_browser(&mut self, pack: &mut Pack, hash: [u8; 32]) -> Result<(), String> {
+        let bundle=pack.dir.as_deref().and_then(|dir|Store::from_bundle(dir).ok())
+            .filter(|active| active.data_hash==hash && active.base_hash==pack.active.base_hash)
+            .ok_or("The browser and host need the same card bundle. Refresh the browser and update the app.")?;
+        pack.active = bundle;
+        self.session_version = true;
+        Ok(())
+    }
+
     /// Host: wersja z zapisu (jeśli jest w magazynie). Zwraca wiersz do dziennika.
     pub fn begin_host(
         &mut self,
@@ -1072,6 +1085,32 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires ICEWING_TEST_PACK"]
+    fn public_browser_uses_only_our_bundle_and_restores_the_local_version() {
+        let path = PathBuf::from(std::env::var_os("ICEWING_TEST_PACK").unwrap());
+        let mut card = CardData::init(&DataOptions {
+            profile_dir: &path,
+            explicit_dir: true,
+            bundle_only: true,
+            pack_dir: Some(&path),
+            no_pack: false,
+            offline: true,
+            headless: true,
+            check_updates: false,
+        });
+        let hash = card.own.data_hash;
+        assert_ne!(hash, [0; 32]);
+        card.own.data_hash = [9; 32];
+        let mut pack = Pack::new(Some(path), card.own.clone());
+        assert!(card.match_browser(&mut pack, [7; 32]).is_err());
+        assert_eq!(pack.active.data_hash, [9; 32]);
+        card.match_browser(&mut pack, hash).unwrap();
+        assert_eq!(pack.active.data_hash, hash);
+        card.end_session(&mut pack);
+        assert_eq!(pack.active.data_hash, [9; 32]);
+    }
+
+    #[test]
     fn guest_plan_follows_the_order() {
         let base = Some([2u8; 32]);
         assert_eq!(
@@ -1175,6 +1214,7 @@ mod tests {
                 side_dice: true,
                 wide_console: true,
                 compact_chat: true,
+                ..Default::default()
             },
             ship_labels: ShipLabels {
                 enabled: false,

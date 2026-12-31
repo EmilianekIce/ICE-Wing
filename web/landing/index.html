@@ -25,7 +25,7 @@
   <meta property="og:title" content="ICE-Wing — X-Wing 2.5 on a 3D tabletop">
   <meta property="og:url" content="https://icewing.net/">
   <meta property="og:site_name" content="ICE-Wing">
-  <meta property="og:description" content="Five bot levels, cross-platform matchmaking and a live camera for every spectator. Play free in a browser or download for Windows or Linux.">
+  <meta property="og:description" content="Five bot levels, cross-platform matchmaking and a live camera for every spectator. Play free in a browser on your computer, phone or tablet.">
   <meta property="og:image" content="https://icewing.net/about/assets/ice-wing.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -36,8 +36,8 @@
   </script>
   <link rel="icon" href="icewing.svg" type="image/svg+xml">
   <link rel="stylesheet" href="about/landing.css?v=16">
-  <script defer src="about/landing.js?v=13"></script>
-  <script defer src="about/releases.js?v=20"></script>
+  <script defer src="about/landing.js?v=14"></script>
+  <script defer src="about/releases.js?v=21"></script>
 </head>
 <body id="top">
   <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -81,7 +81,7 @@
         <a href="#top" aria-current="location">Overview</a>
         <a href="#about">Game modes</a>
         <a href="#round">Gameplay</a>
-        <a href="#download">Download</a>
+        <a href="#download">App news</a>
         <a href="#updates">Updates</a>
         <a href="bugs" rel="nofollow"><span data-nosnippet>Bugs</span></a>
         <a href="https://ko-fi.com/emilianice" target="_blank" rel="noopener noreferrer" title="Donate on Ko-fi (opens in a new tab)">Donate</a>
@@ -136,8 +136,8 @@
           </h1>
           <p class="lead">Train against bots that learn how you fly, find a match online or follow the action with your own spectator camera.</p>
           <div class="actions">
-            <a class="button primary" href="#download"><svg><use href="#down"/></svg>Download</a>
-            <a class="button launch" href="play/"><svg><use href="#play"/></svg>Play in browser</a>
+            <a class="button" href="#download">App news</a>
+            <a class="button primary launch" href="play/"><svg><use href="#play"/></svg>Play in browser</a>
           </div>
         </div>
         <div class="horizon">
@@ -314,37 +314,24 @@
     <section id="download" class="downloads">
       <div class="wrap">
         <div class="heading">
-          <div><p class="eyebrow">Get ICE-Wing</p><h2>Choose your <em>platform.</em></h2></div>
-          <a class="textlink" data-version href="https://github.com/EmilianekIce/ICE-Wing/releases/latest">Latest release</a>
+          <div><p class="eyebrow">Windows · Linux · Android</p><h2>We’ve moved to the <em>browser.</em></h2></div>
         </div>
-        <p>Use touch controls on a phone or tablet, or play with a keyboard and mouse on a computer. For Windows and Linux downloads, allow about 600 MB of extra space in a writable folder, plus room for updates.</p>
+        <p>We’ve paused separate app releases. The browser version is our best-optimized build, and packaging every fix for three more platforms takes too much time while we work through the current list of fixes.</p>
         <div class="platforms">
           <div>
-            <svg><use href="#windows"/></svg><h3>Windows</h3>
-            <p>For 64-bit PCs. Double-click the downloaded .exe to launch the game.</p>
-            <a class="button primary" href="https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-windows-x86_64.exe" data-download="windows"><svg><use href="#down"/></svg>Windows <span data-file-version>Latest</span> <small data-size="windows"></small></a>
-          </div>
-          <div>
-            <svg><use href="#terminal"/></svg><h3>Linux</h3>
-            <p>For x86-64 with Vulkan. In the download folder, run</p>
-            <pre><code>chmod +x ICE-Wing-linux-x86_64
-./ICE-Wing-linux-x86_64</code></pre>
-            <a class="button primary" href="https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-linux-x86_64" data-download="linux"><svg><use href="#down"/></svg>Linux <span data-file-version>Latest</span> <small data-size="linux"></small></a>
-          </div>
-          <div class="android">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="5.5" y="1.5" width="13" height="21" rx="3"/><path d="M10 4h4m-3 15.5h2"/></svg><h3>Android</h3>
-            <p>For phones and tablets with Android 11 or later. Open the APK to install. ICE-Wing checks for updates at launch and asks before downloading.</p>
-            <a class="button primary" href="https://github.com/EmilianekIce/ICE-Wing/releases/download/v0.8.8/ICE-Wing-0.8.8-android.apk" data-download="android"><svg><use href="#down"/></svg>Android APK <span data-file-version>v0.8.8</span> <small data-size="android"></small></a>
+            <svg><use href="#terminal"/></svg><h3>What happens to the apps?</h3>
+            <p>You can still play against a bot in the app. Your saves stay there. Public and private games now require a browser. You can no longer resume online matches in the updated app.</p>
+            <p>We may bring back separate releases later. We also plan an offline app built on the same web version.</p>
           </div>
           <div>
             <svg><use href="#monitor"/></svg><h3>Browser</h3>
             <p>Touch controls on phones. Requires WebGPU or WebGL 2. Saves stay in this browser profile.</p>
-            <a class="button" href="play/"><svg><use href="#play"/></svg>Play in browser</a>
+            <a class="button primary" href="play/"><svg><use href="#play"/></svg>Play in browser</a>
           </div>
         </div>
         <div class="share">
           <span>Share the game with a friend.</span>
-          <button id="copy-link" class="textlink"><svg><use href="#copy"/></svg>Copy download link</button>
+          <button id="copy-link" class="textlink"><svg><use href="#copy"/></svg>Copy game link</button>
           <span id="link-status" role="status"></span>
         </div>
       </div>

@@ -2,15 +2,11 @@
 
 **Play X-Wing 2.5 online with a friend.** Set your dials in secret and watch your squad fly across a shared 3D table.
 
-### [Play in browser](https://icewing.net/play/) &emsp; [⬇&nbsp;Download for Windows](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-windows-x86_64.exe) &emsp; [⬇&nbsp;Download for Linux](https://github.com/EmilianekIce/ICE-Wing/releases/latest/download/ICE-Wing-linux-x86_64) &emsp; [Donate](https://ko-fi.com/emilianice)
+### [Play in browser](https://icewing.net/play/) · [Browser guide](docs/web.md) · [Donate](https://ko-fi.com/emilianice)
 
-**Latest 64-bit release** · One file with all game assets · No account required · [Start a match](#start-a-match) · [Linux setup](#launch-on-linux)
+We've moved to the browser. It's our best-optimized version, and releasing every fix separately for Windows, Linux and Android takes too much time right now. We may resume separate releases later. We also plan an offline app built on the web version. The final app update keeps bot games and local saves. Public and private games now require the browser. Existing online matches can no longer be resumed in the apps.
 
-[Take the interactive tour](https://icewing.net/) · [Watch gameplay](https://icewing.net/about/assets/gameplay.mp4?v=4) · [What's new](https://icewing.net/#updates)
-
-Play in a desktop browser with WebGPU or WebGL 2, a keyboard and a mouse or trackpad. Choose a mode on the new play page or press **Enter** to open the game menu. [Browser guide](docs/web.md)
-
-[Download the Android APK](https://github.com/EmilianekIce/ICE-Wing/releases/download/v0.8.8/ICE-Wing-0.8.8-android.apk) for Android 11 or later. Read about [installation and updates](docs/android.md) and [touch controls for phones and tablets](docs/web.md#touch-controls).
+[Take the interactive tour](https://icewing.net/) · [Watch gameplay](https://icewing.net/about/assets/gameplay.mp4?v=4) · [What's new](https://icewing.net/#updates) · [Touch controls](docs/web.md#touch-controls)
 
 ![Wedge Antilles fires past the Millennium Falcon as violet lightning spreads across a TIE Defender’s shields.](docs/screenshots/dogfight.jpg)
 
@@ -26,9 +22,9 @@ Will that hard turn clear the asteroid? Commit to a maneuver without a preview o
 
 Ships bank into turns, turrets track their firing arcs and wingtip cannons fire in bursts. Shields flare on impact, hull hits throw sparks and destroyed ships break apart.
 
-**Arrange your table.** Open **Settings → Layout** on desktop. Layout 1 starts with cards on the right, Layout 2 puts them on the left and Layout 3 leaves more room for the table. Customize each one independently. Switch during play with **Shift+1**, **Shift+2** or **Shift+3**. The game remembers changes and the last layout you used in your local profile. **Reset layout** restores only the selected layout. Turn on **Last rolls** to see dice above the queue. Combat rolls remain visible during attacks.
+**Arrange your table.** Open **Settings → Layout** on desktop. Layout 1 starts with cards on the right, Layout 2 puts them on the left and Layout 3 leaves more room for the table. Drag a panel in the preview to move it. Drag its lower right corner to resize it. Right-click two panels to swap them. Switch during play with **Shift+1**, **Shift+2** or **Shift+3**. The game remembers changes and the last layout you used in your local profile. **Reset layout** restores only the selected layout. Turn on **Last rolls** to see dice above the queue. Combat rolls remain visible during attacks.
 
-**Card previews.** In **Settings → Play**, turn off **Enlarge cards on hover** to keep cards at their panel size. **Show cards on ship hover** controls the separate preview when you point at a ship. The Settings header shows your running game version.
+**Card previews.** In **Settings → Play**, turn off **Card previews on hover** to disable both card enlargement and ship previews. With previews enabled, **Show cards on ship hover** controls ship previews separately. The Settings header shows your running game version.
 
 **Prefer the tabletop look?** Open **Settings → Play → Interface** and turn off **Animations** for instant moves, miniatures on pegs and flat tokens. ICE-Wing always measures range from bases and token outlines. You and your opponent can use different settings.
 
@@ -46,7 +42,7 @@ Select a weapon to see **legal targets, range, bullseye and obstruction**. Each 
 
 ![Luke’s firing arc covers three Imperial ships. The attack panel lists both a clear and an obstructed shot at Captain Oicunn.](docs/screenshots/attack-targets.jpg)
 
-**Spend your focus now or save it for defense?** Roll the 3D dice, choose individual dice to reroll with a lock and click pilot or upgrade cards to trigger optional abilities. Each player gets a turn to modify the dice. Click **Done** to pass or finish your changes.
+**Spend your focus now or save it for defense?** Roll the 3D dice, choose individual dice to reroll with a lock and click pilot or upgrade cards to trigger optional abilities. Each player gets a turn to modify the dice. Click **Done** to pass or finish your changes. Use **Back to modifiers** before the next player advances the attack. Revealed rolls and rerolls are final.
 
 ![Luke Skywalker attacks Seventh Sister at range 1 over Hoth. Four red dice, three green dice and both players’ resources are visible.](docs/screenshots/combat-dice.jpg)
 
@@ -58,12 +54,12 @@ On your first launch, choose **Start tutorial** to play a guided practice round 
 
 Reopen **Tutorial** from the main menu or **☰ → Tutorial** at the table. During a match, practice opens in a separate window. Pause the shared clock first if needed. Press **F1** for the shortcut list.
 
-1. **Get the game.** [Open ICE-Wing in your browser](https://icewing.net/play/) or download one file above and save it in a writable folder. The download includes the cards, ship models and playmats. On Windows, double-click the downloaded `.exe`. On Linux, [run these two commands](#launch-on-linux). Allow about 600 MB of extra space for the first launch, plus room for updates. Players on Windows, Linux and [desktop browsers](docs/web.md) can play together. Use the same game version and card data.
+1. **Open [ICE-Wing](https://icewing.net/play/) in your browser.** Choose a mode or press **Enter** to open the game menu.
 2. **Invite a friend.** Choose **Play Private** in the new menu. Enter your names when prompted. One player selects **Host a game → Copy invite code** and sends the code privately. The other pastes it under **Join a game** and clicks **Join a game**. Keep the default settings so the peer-to-peer connection can fall back to a relay if needed.
 3. **Bring your squad.** Copy the full squad URL from [YASB](https://yasb.app/) and paste it into **Import squad**. The game also accepts **Export → XWS** from YASB or Launch Bay Next in the same field. Check the preview and click **Place squad**. Both lists stay hidden until both players confirm. For a first game, try the [Rebel patrol](docs/scripts/training-rebels.json) and [Imperial patrol](docs/scripts/training-empire.json).
-4. **Choose obstacles and a mission.** Each player selects three obstacles or uses the set from their squad. Once both sets are ready, the host chooses one of five XWA 50-point missions or clicks **Random mission**. Roll for first player, place the objectives and obstacles, then deploy your ships. [See the setup walkthrough](docs/playtest.md#set-up-a-mission-with-obstacles).
+4. **Choose obstacles and a mission.** Each player selects three obstacles or uses the set from their squad. In a live match the confirmed selections are final. Once both sets are ready, the host chooses one of five XWA 50-point missions or clicks **Random mission**. Roll for first player, place the objectives and obstacles, then deploy your ships. [See the setup walkthrough](docs/playtest.md#set-up-a-mission-with-obstacles).
 
-**Looking for an opponent?** Open **Play Public**. Select **Quick match**, pick a table in **Public games** or list your own with **Host public game**. Both players have 30 seconds to accept. You can play across Windows, Linux and desktop browsers without an account. Use the same card data and game protocol.
+**Looking for an opponent?** Open **Play Public**. Select **Quick match**, pick a table in **Public games** or list your own with **Host public game**. Both players have 30 seconds to accept. Both players should refresh the browser game before joining.
 
 Public search uses community relays. [Read what gets shared](docs/web.md#public-matchmaking) before joining. If search is unavailable, you can still exchange a private code.
 
@@ -96,7 +92,7 @@ You can also drop bombs, lay mines, launch probe droids, attach buzz droid swarm
 
 ### Chat, pause and resume
 
-- **Talk through a play.** **Chat** stays below the queue. Press **J** to add or hide **Journal**. A chime and an unread count on **Chat** let you know when your opponent writes while you're reading the log.
+- **Talk through a play.** **Chat** stays below the queue. Press **J** to include game events in the same window. Chat messages appear in a different color. A chime and an unread count on **Chat** let you know when your opponent writes while you're reading the log.
 - **Point something out.** Hold **Alt** and click a ship, card or spot on the mat. Drag from ship to ship with **Alt** held to draw an arrow.
 - **Pause or take back a move.** Click the shared 75-minute clock to pause or resume for both players. Use **Ctrl+Z** to request an undo. Press **F1** for the full controls.
 - **Finish another night.** The game saves automatically. A disconnect pauses the clock. In the new menu, **Continue** at the bottom resumes your latest unfinished game as host or against a bot. For an older game, choose **History → Continue**. The host sends a fresh invitation and the guest rejoins from the same profile. [How to reconnect](docs/playtest.md#reconnect-and-resume).
@@ -134,11 +130,27 @@ The **FIRST** marker identifies the first player. At equal initiative, that play
 
 **Attack targets** lists legal ships and remote objects for your weapon, along with range and obstruction. Select a row or click the target on the table.
 
+### Changes in 0.8.10 (browser)
+
+- Open **Settings → Layout** to drag and resize eight panels. Right-click two panels to swap them. Save up to three layouts or use **Reset layout** to start over.
+- Turn off **Card previews on hover** to hide both previews. Press **J** to show game events alongside player messages in the chat history.
+- Drag dialogs by the top edge and resize them from the corner. Maneuver colors beside tokens now match the dial.
+
+#### Combat and setup
+- **Back to modifiers** reopens your last dice modification window if combat has not advanced. Revealed rolls and rerolls stay final in live games.
+- **Snap Shot** now opens target selection for a legal bonus attack. You can trigger a replacement ship ability from either the configuration or the pilot card.
+- Commando teams can move or stay at the start of Activation or Engagement, with one move per round. At initiative 2, the game shows remaining shots and lets you attack or pass.
+- Bombs and mines can no longer be locked. In live games, confirming your three obstacles locks the selection. You can still adjust placement during setup.
+
+#### Online play
+- Public games refresh every 15 seconds. The new matchmaking queue is separate from older clients.
+- If a guest save cannot be replayed, the game keeps a separate copy and starts syncing from the host.
+
 ### Changes in 0.8.8
 
 - Switch between three desktop layouts with **Shift+1**, **Shift+2** and **Shift+3**. Start with cards on the right, cards on the left or a compact table. Customize them in **Settings → Layout**. Each layout saves on this device.
 - The queue now starts at the top. Enable **Last rolls** to bring back the side dice. Combat dice stay visible during attacks.
-- Turn off **Enlarge cards on hover** under **Settings → Play** to keep the board clear while reading your cards. Ship previews have their own switch.
+- Turn off **Card previews on hover** under **Settings → Play** to suppress both kinds of card preview.
 - Find the running game version in the Settings header. Touch devices keep their existing navigation.
 
 ### Changes in 0.8.7
@@ -285,9 +297,9 @@ Add `-Capture` to verify the starting state and both replays without opening int
 
 ## Versions and older saves
 
-[All releases](https://github.com/EmilianekIce/ICE-Wing/releases) · [Latest release notes](https://github.com/EmilianekIce/ICE-Wing/releases/latest)
+[All releases](https://github.com/EmilianekIce/ICE-Wing/releases) · [Latest release notes](https://icewing.net/#updates)
 
-Both players need the same protocol and card data. Versions 0.8.6 through 0.8.8 use protocol 35 for the revised card and linked action rules. Save format 27 is unchanged. When the game checks an older replay, a linked action or another change in the rules can produce a different game state. Keep a backup of your saves and use the original version with its card data to finish those matches.
+Both players need the same protocol and card data. Versions 0.8.6 through 0.8.10 use protocol 35 for the revised card and linked action rules. Save format 27 is unchanged. When the game checks an older replay, a linked action or another change in the rules can produce a different game state. Keep a backup of your saves and use the original version with its card data to finish those matches.
 
 Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement on Windows, Linux and the web. Players on these versions can play together. Versions 0.8.1, 0.8.0, 0.7.1, 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Update both clients to 0.8.0 or later to use the Salvage fix. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.8.5 writes save format 27 and also reads formats 25 and 26. Use 0.8.2 or later for saves with the new Tallon Roll choice. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
@@ -296,6 +308,8 @@ Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement on Window
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Browser 0.8.10](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.10) | `icewing/35`, public queue v2 | 27, reads 25 and 26 | Yes |
+| [App notice 0.8.9](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.9) | `icewing/35`, bot only | 27, reads 25 and 26 | Yes |
 | [Android, browser and portable release 0.8.8](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.8) | `icewing/35` | 27, reads 25 and 26 | Yes |
 | [Android, browser and portable release 0.8.7](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.7) | `icewing/35` | 27, reads 25 and 26 | Yes |
 | [Android, browser and portable release 0.8.6](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.6) | `icewing/35` | 27, reads 25 and 26 | Yes |

@@ -140,6 +140,50 @@ pub fn panel_frame(th: &Theme) -> Frame {
         .inner_margin(Margin::same(th.sp.md as i8))
 }
 
+/// A floating panel keeps its natural size until the corner is dragged.
+/// Fixed-width card controls remain reachable through the scroll area.
+pub(super) fn floating(ui: &mut Ui, frame: Frame, content: impl FnOnce(&mut Ui)) {
+    if crate::mobile::touch_ui() {
+        frame.show(ui, content);
+        return;
+    }
+    let id = ui.id().with("floating_size");
+    let size = ui.data(|d| d.get_temp::<Vec2>(id));
+    let bounds = (ui.ctx().content_rect().size() - frame.total_margin().sum()).max(Vec2::splat(1.));
+    let response = frame.show(ui, |ui| {
+        if let Some(size) = size {
+            let size = size.min(bounds);
+            ui.set_min_size(size);
+            ui.set_max_size(size);
+            egui::ScrollArea::both()
+                .auto_shrink([false, false])
+                .show(ui, content);
+        } else {
+            content(ui);
+        }
+    });
+    let grip = Rect::from_min_max(
+        response.response.rect.max - Vec2::splat(12.),
+        response.response.rect.max,
+    );
+    let resize = ui
+        .interact(grip, id, Sense::click_and_drag())
+        .on_hover_cursor(egui::CursorIcon::ResizeNwSe);
+    ui.painter().line_segment(
+        [grip.left_bottom(), grip.right_top()],
+        Stroke::new(1.5, theme::of(ui).col.border_strong),
+    );
+    if resize.double_clicked() {
+        ui.data_mut(|d| d.remove::<Vec2>(id));
+    } else if resize.dragged() {
+        let next = (response.response.rect.size() - frame.total_margin().sum()
+            + resize.drag_delta())
+        .max(vec2(150., 72.))
+        .min(bounds);
+        ui.data_mut(|d| d.insert_temp(id, next));
+    }
+}
+
 /// Panel w stałym prostokącie ekranu (prostokąty liczy `Layout`, UI.2).
 pub fn panel_at<R>(
     ctx: &egui::Context,
@@ -398,6 +442,7 @@ pub fn paint_sym(painter: &egui::Painter, rect: Rect, sym: Sym, color: Color32) 
 /// efekty (jonowe, zakłócenie, wiązka, rozbrojenie).
 pub fn token_color(th: &Theme, sym: Sym) -> Color32 {
     match sym {
+        Sym::Dial(_, _, d) => th.difficulty(d),
         Sym::TokenFocus | Sym::TokenEvade | Sym::TokenCalculate | Sym::TokenReinforce => {
             th.col.success
         }

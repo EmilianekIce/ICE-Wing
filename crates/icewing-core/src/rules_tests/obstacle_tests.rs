@@ -131,6 +131,8 @@ fn live_setup_requires_mission_two_squads_and_six_tokens_before_deployment() {
         check(&g, HOST, action, RuleError::ObstacleSelection);
     }
     g.ok(HOST, set.clone());
+    check(&g, HOST, &set, RuleError::ObstacleTurn);
+    check(&g, HOST, &Action::Undo, RuleError::ObstacleTurn);
     for action in [&choose, &draw] {
         check(&g, HOST, action, RuleError::ObstacleSelection);
     }

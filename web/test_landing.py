@@ -26,7 +26,7 @@ def check_hero(page):
     page.wait_for_function("""() => [...document.querySelectorAll('.scene img')]
         .every(image => image.complete && image.naturalWidth > 0)""")
     actions = page.locator(".hero .actions :is(a, button)")
-    expect(actions).to_have_text(["Download", "Play in browser"])
+    expect(actions).to_have_text(["App news", "Play in browser"])
     for i, href in enumerate(("#download", "play/")):
         expect(actions.nth(i)).to_have_attribute("href", href)
         expect(actions.nth(i)).to_be_in_viewport(ratio=1)
@@ -41,23 +41,16 @@ def check_scene_motion(page, running):
 
 def check(browser, server, site):
     releases = json.loads((site / "about/releases.json").read_text("utf-8"))
-    # The release marked Latest can differ from the newest changelog entry.
-    item = dict(releases[1])
-    tag = item["tag_name"]
-    repo = "https://github.com/EmilianekIce/ICE-Wing"
-    files = ("ICE-Wing-windows-x86_64.exe", "ICE-Wing-linux-x86_64")
-    item["assets"] = [dict(name=name, size=12000000) for name in files]
     errors = []
     page = browser.new_page(locale="pl-PL", reduced_motion="reduce",
                             viewport={"width": 1366, "height": 768})
     page.set_default_timeout(10000)
     page.on("pageerror", lambda e: errors.append(str(e)))
     api = "https://api.github.com/repos/EmilianekIce/ICE-Wing/**"
-    page.route(api, lambda r: r.fulfill(json=item if r.request.url.endswith("/latest") else releases))
+    page.route(api, lambda r: r.fulfill(json=releases))
     page.goto(server.url)
-    android = page.locator("[data-download=android]")
-    expect(android).to_have_attribute("href", f"{repo}/releases/latest")
-    expect(android.locator("[data-file-version]")).to_have_text("View release ↗")
+    expect(page.locator("[data-download], a[href*='/releases/download/']")).to_have_count(0)
+    expect(page.locator("#download")).to_contain_text("offline app")
     check_donate(page, "header #links")
     check_hero(page)
     expect(page.locator("#download a[href='play/']")).to_have_text("Play in browser")
@@ -92,41 +85,9 @@ def check(browser, server, site):
     expect(page.locator("#motion")).to_be_hidden()
     check_scene_motion(page, False)
     expect(page.locator(".release")).to_have_count(3)
+    expect(page.locator(".release a[href*='/releases/download/']")).to_have_count(0)
     expect(page.locator("#release-status")).to_be_hidden()
     expect(page.locator(".release-tag").first).to_have_text(releases[0]["tag_name"])
-    expect(page.locator("[data-version]").first).to_have_text(tag)
-    for i, name in enumerate(files):
-        link = page.locator("[data-download]").nth(i)
-        expect(link).to_have_attribute("href", f"{repo}/releases/latest/download/{name}")
-        expect(link.locator("[data-file-version]")).to_have_text(tag)
-        expect(link.locator("[data-size]")).to_have_text("12 MB")
-
-    # Return to a tab after a new upload. The download paths must stay current.
-    item["tag_name"] = "v9.9.9"
-    item["assets"][0]["size"] = 20000000
-    apk = "ICE-Wing-9.9.9-android.apk"
-    item["assets"].append(dict(name=apk, size=530000000))
-    return_to_tab = """() => {
-        const now = Date.now();
-        Date.now = () => now + 120000;
-        document.dispatchEvent(new Event('visibilitychange'));
-    }"""
-    page.evaluate(return_to_tab)
-    expect(page.locator("[data-file-version]")).to_have_text(["v9.9.9"] * 3)
-    expect(android).to_have_attribute("href", f"{repo}/releases/download/v9.9.9/{apk}")
-    expect(android.locator("[data-size]")).to_have_text("530 MB")
-    expect(page.locator("[data-size=windows]")).to_have_text("20 MB")
-    for i, name in enumerate(files):
-        expect(page.locator("[data-download]").nth(i)).to_have_attribute(
-            "href", f"{repo}/releases/latest/download/{name}")
-
-    item["assets"].pop(1)
-    page.evaluate(return_to_tab)
-    expect(page.locator("[data-download=linux]")).to_have_attribute("href", f"{repo}/releases/latest")
-    expect(page.locator("[data-size=linux]")).to_be_empty()
-    expect(page.locator("[data-download=windows]")).to_have_attribute(
-        "href", f"{repo}/releases/latest/download/{files[0]}")
-    expect(android).to_have_attribute("href", f"{repo}/releases/download/v9.9.9/{apk}")
     page.locator(".hero .actions a[href='#download']").click()
     expect(page.locator("#download h2")).to_be_in_viewport()
 
@@ -183,20 +144,9 @@ def check(browser, server, site):
     page.route(api, lambda r: r.fulfill(status=403))
     page.reload()
     expect(page.locator(".release")).to_have_count(3)
+    expect(page.locator(".release a[href*='/releases/download/']")).to_have_count(0)
     expect(page.locator("#release-status")).to_be_visible()
-    saved = next(release for release in releases if release.get("latest"))
-    expect(page.locator("#download [data-version]")).to_have_text(f"Last checked {saved['tag_name']}")
-    # Android has a versioned fallback in the HTML even when the API is offline.
-    for platform in ("windows", "linux"):
-        expect(page.locator(f"[data-download={platform}] [data-file-version]")).to_have_text("Latest")
-    expect(page.locator("[data-size]")).to_have_text([""] * 3)
-    fallback = android.locator("[data-file-version]").inner_text()
-    assert fallback.startswith("v") and fallback[1:].replace(".", "").isdigit()
-    expect(android).to_have_attribute(
-        "href", f"{repo}/releases/download/{fallback}/ICE-Wing-{fallback[1:]}-android.apk")
-    for i, name in enumerate(files):
-        expect(page.locator("[data-download]").nth(i)).to_have_attribute(
-            "href", f"{repo}/releases/latest/download/{name}")
+    expect(page.locator(".release-tag").first).to_have_text(releases[0]["tag_name"])
     page.locator("header .brand").click()
     for width in (320, 390, 570, 571, 760, 761, 800, 940, 941, 1080, 1081, 1280, 1920):
         page.set_viewport_size({"width": width, "height": 800})
@@ -215,12 +165,6 @@ def check(browser, server, site):
     expect(page.locator("nav a").first).to_be_focused()
     page.locator("#links a[href='#download']").click()
     expect(page.locator("#links")).to_be_hidden()
-    # On a narrow screen Android is first. Both desktop builds remain reachable.
-    expect(android).to_be_in_viewport()
-    for platform in ("windows", "linux"):
-        link = page.locator(f"[data-download={platform}]")
-        link.scroll_into_view_if_needed()
-        expect(link).to_be_in_viewport()
     assert not errors, errors
     page.close()
 
@@ -253,6 +197,7 @@ def check_pages_subdirectory(browser, server):
     page.locator("footer a[href='../']").click()
     expect(page).to_have_url(base)
     expect(page.locator(".release")).to_have_count(3)
+    expect(page.locator(".release a[href*='/releases/download/']")).to_have_count(0)
     assert not errors, errors
     page.close()
 
@@ -310,7 +255,7 @@ def check_touch(browser, server):
         assert json.loads(page.evaluate("navigator.clipboard.readText()")) == expected
     page.locator("#copy-link").tap()
     expect(page.locator("#link-status")).to_have_text("Link copied.")
-    assert page.evaluate("navigator.clipboard.readText()") == server.url + "#download"
+    assert page.evaluate("navigator.clipboard.readText()") == server.url + "play/"
     page.set_viewport_size({"width": 844, "height": 390})
     page.locator("#menu").tap()
     check_donate(page, "header #links")
@@ -373,6 +318,7 @@ def check_motion(browser, server, width, height):
     expect(page.locator("#download h2")).to_be_in_viewport()
     page.goto(server.url)
     expect(page.locator(".release")).to_have_count(3)
+    expect(page.locator(".release a[href*='/releases/download/']")).to_have_count(0)
     page.evaluate("document.fonts.ready")
     check_hero(page)
     check_scene_motion(page, True)

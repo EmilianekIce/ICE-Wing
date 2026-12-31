@@ -477,7 +477,7 @@
   };
 
   $("#copy-link").onclick = async () => {
-    const url = new URL("./#download", location.href);
+    const url = new URL("./play/", location.href);
     try {
       await navigator.clipboard.writeText(url.href);
       $("#link-status").textContent = "Link copied.";

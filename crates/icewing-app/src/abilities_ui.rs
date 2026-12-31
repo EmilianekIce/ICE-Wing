@@ -108,8 +108,17 @@ pub fn dock_buttons(
 
     let mut programmed = false;
     let mut buttons = Vec::new();
-    for card in
-        std::iter::once(slot).chain((slot == CardSlot::Pilot).then_some(CardSlot::ShipAbility))
+    let replacement = match (slot, &ship.card) {
+        (CardSlot::Upgrade(i), Some(card)) => card
+            .upgrades
+            .get(usize::from(i))
+            .and_then(|u| pack.data()?.upgrade(&u.card.xws))
+            .and_then(|u| u.sides.first()?.ship_ability.as_ref())
+            .is_some_and(|sa| card.ship_ability_name.as_ref() == Some(&sa.name)),
+        _ => false,
+    };
+    for card in std::iter::once(slot)
+        .chain((slot == CardSlot::Pilot || replacement).then_some(CardSlot::ShipAbility))
     {
         let Some(p) = icewing_core::rules::ability::program(st, ship, card) else {
             continue;

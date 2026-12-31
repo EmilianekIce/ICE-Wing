@@ -508,7 +508,7 @@ fn top_bar(
                 .open(&mut open)
                 .default_pos(egui::pos2(5., rect.bottom() + 2.))
                 .collapsible(false)
-                .resizable(false)
+                .resizable(true)
                 .vscroll(true)
                 .max_height((ctx.content_rect().height() - 144.).max(92.))
                 .show(&ctx, |ui| {
@@ -655,12 +655,10 @@ fn top_bar(
         })
         .order(egui::Order::Foreground)
         .open(&mut overlays.mission)
-        .resizable(false)
+        .resizable(true)
         .collapsible(false);
         let window = if choosing {
-            window
-                .auto_sized()
-                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            window.default_pos(ctx.content_rect().center() - vec2(180., 140.))
         } else {
             window
                 .default_pos(ctx.content_rect().center() - vec2(185.0, 246.0))
@@ -745,46 +743,11 @@ fn game_details(
             }
             for d in st.devices.tokens.iter().filter(|d| d.kind.is_remote()) {
                 ui.label(t::device_label(&game.names, d));
-                if d.owner == s.me() && d.kind.is_team() {
-                    use icewing_core::geometry::{
-                        Direction::{Left, Right},
-                        Maneuver,
-                    };
-                    ui.horizontal(|ui| {
-                        for (label, template) in [
-                            ("Turn 1 L", Some(Maneuver::turn(Left, 1))),
-                            ("Straight 2", Some(Maneuver::straight(2))),
-                            ("Turn 1 R", Some(Maneuver::turn(Right, 1))),
-                            ("Stay", None),
-                        ] {
-                            if ui.button(label).clicked() {
-                                out.push(GameCmd::Propose(Action::RelocateTeam {
-                                    device: d.id,
-                                    template,
-                                }));
-                                ui.close();
-                            }
-                        }
-                    });
-                    if st.phase == Phase::Engagement
-                        && rules::is_current(st, d.id)
-                        && st.attack.is_none()
-                    {
-                        ui.horizontal(|ui| {
-                            let attack = super::console::Pick::Attack(d.id);
-                            if ui
-                                .selectable_label(console.pick == Some(attack), "Attack")
-                                .clicked()
-                            {
-                                console.pick = (console.pick != Some(attack)).then_some(attack);
-                                ui.close();
-                            }
-                            if ui.button("Pass").clicked() {
-                                out.push(GameCmd::Propose(Action::Pass { ship: d.id }));
-                                ui.close();
-                            }
-                        });
-                    }
+                if d.owner == s.me()
+                    && d.kind.is_team()
+                    && super::console::team_buttons(ui, s, d, console, out)
+                {
+                    ui.close();
                 }
                 if d.owner != s.me() || d.kind != icewing_core::geometry::device::DeviceKind::Drk1 {
                     continue;
@@ -1007,9 +970,9 @@ fn reserve_menu(
     };
     egui::Window::new("Emergency deployment")
         .id(Id::new("emergency_deployment"))
-        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .default_pos(ui.ctx().content_rect().center() - vec2(160., 100.))
         .collapsible(false)
-        .resizable(false)
+        .resizable(true)
         .show(ui.ctx(), |ui| {
             ui.label(t::ship_label(st, id));
             if st.reserve.ship(id).is_none_or(|s| s.owner != me) {

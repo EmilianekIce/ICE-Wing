@@ -339,6 +339,26 @@ impl Panel<'_> {
         if !crate::mobile::touch_ui() {
             ui.add_space(6.0);
         }
+        let can_reopen = self.ready
+            && self.st.player(self.me).undo.last().is_some_and(|entry| {
+                entry.ops.iter().any(|op| {
+                    let icewing_core::state::UndoOp::Attack {
+                        before: Some(before),
+                        after: Some(after),
+                    } = op
+                    else {
+                        return false;
+                    };
+                    before.step.is_modify() && before.step != after.step && **after == *a
+                })
+            });
+        if can_reopen
+            && rules::validate_live(self.st, self.me, &Action::Undo).is_ok()
+            && ui.small_button("Back to modifiers").clicked()
+        {
+            self.cmd = Some(GameCmd::Propose(Action::Undo));
+            return;
+        }
         if super::dice::required_roll(self.st).is_some() {
             return;
         }

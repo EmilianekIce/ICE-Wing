@@ -1,4 +1,4 @@
-//! Czat pod kolejką. J dodaje lub zamyka zakładkę dziennika.
+//! Czat pod kolejką. J pokazuje lub ukrywa zdarzenia gry między wiadomościami.
 //! Wiadomości pochodzą ze stanu gry, więc przetrwają migawkę i skracanie dziennika.
 
 use bevy::prelude::*;
@@ -31,7 +31,6 @@ struct JournalState {
     game_id: Option<GameId>,
     draft: String,
     enabled: bool,
-    journal: bool,
     /// Przy czytaniu wstecz nie przesuwamy początku z każdą nową wiadomością.
     history_start: Option<usize>,
     scroll_to: Option<usize>,
@@ -45,12 +44,7 @@ impl JournalState {
                 ..default()
             };
         }
-        // J oraz przełącznik w ustawieniach otwierają dziennik od razu.
-        // Dopóki jest włączony, wybór zakładki należy do gracza.
-        if self.enabled != enabled {
-            self.enabled = enabled;
-            self.journal = enabled;
-        }
+        self.enabled = enabled;
     }
 
     fn send(&mut self) -> Option<GameCmd> {
@@ -156,32 +150,28 @@ fn journal_panel(
         w::panel_frame(th).inner_margin(egui::Margin::same(th.sp.sm as i8)),
         |ui| {
             ui.spacing_mut().item_spacing = egui::Vec2::splat(th.sp.xs);
-            let jump = chat_tabs(ui, &mut state, &mut panels, unread);
+            let jump = chat_header(ui, &mut state, &mut panels, unread);
             if !crate::mobile::touch_ui() && settings.show_journal != state.enabled {
                 settings.show_journal = state.enabled;
             }
-            let input_h = if state.journal {
-                0.
-            } else {
-                th.size.control_h + th.sp.xs
-            };
+            let input_h = th.size.control_h + th.sp.xs;
             let list_h = (ui.available_height() - input_h).max(0.0);
             let list = egui::ScrollArea::vertical()
-                .id_salt(("ui2_journal_list", st.game_id, state.journal))
+                .id_salt(("ui2_journal_list", st.game_id, state.enabled))
                 .max_height(list_h)
                 .min_scrolled_height(list_h)
                 .stick_to_bottom(true)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    if !state.journal {
+                    if !state.enabled {
                         chat_messages(ui, &game.names, &st.chat, session.me(), &mut state);
                         if jump {
                             ui.scroll_to_cursor(Some(egui::Align::BOTTOM));
                         }
                         return;
                     }
-                    for l in game.journal.iter().filter(|l| l.kind != LineKind::Chat) {
+                    for l in &game.journal {
                         let mut job = egui::text::LayoutJob::default();
                         if let Some(seq) = l.seq {
                             job.append(
@@ -202,8 +192,11 @@ fn journal_panel(
                         );
                         ui.add(egui::Label::new(job).wrap());
                     }
+                    if jump {
+                        ui.scroll_to_cursor(Some(egui::Align::BOTTOM));
+                    }
                 });
-            if !state.journal {
+            {
                 let at_bottom =
                     list.state.offset.y + list.inner_rect.height() + 1. >= list.content_size.y;
                 if at_bottom {
@@ -230,7 +223,7 @@ fn journal_panel(
 }
 
 /// Kliknięcie Chat przełącza zakładkę i przewija do najnowszej wiadomości.
-fn chat_tabs(
+fn chat_header(
     ui: &mut egui::Ui,
     state: &mut JournalState,
     panels: &mut LayoutState,
@@ -245,29 +238,17 @@ fn chat_tabs(
         let label = unread_label(unread, false);
         let chat = button(kind, &label)
             .small()
-            .selected(!state.journal && unread == 0);
+            .selected(!state.enabled && unread == 0);
         let jump = ui.add(chat).clicked();
-        if jump {
-            state.journal = false;
-        }
+
         if state.enabled {
-            if ui
-                .add(
-                    button(Kind::Ghost, t::JOURNAL)
-                        .small()
-                        .selected(state.journal),
-                )
-                .clicked()
-            {
-                state.journal = true;
-            }
+            ui.label(t::JOURNAL);
             if crate::mobile::touch_ui() {
                 return jump;
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if w::icon_button(ui, Glyph::Close, t::HIDE_JOURNAL).clicked() {
                     state.enabled = false;
-                    state.journal = false;
                 }
             });
         } else if panels.chat_open {
@@ -374,7 +355,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unread_tab_click_opens_chat_and_keeps_journal_available() {
+    fn unread_click_keeps_combined_history_visible() {
         let ctx = egui::Context::default();
         theme::apply(&ctx, true, None);
         let mut state = JournalState::default();
@@ -389,7 +370,7 @@ mod tests {
                 |ui| {
                     ui.set_width(222.);
                     result.0 = ui.cursor().min + egui::vec2(20., 12.);
-                    result.1 = chat_tabs(ui, &mut state, &mut LayoutState::default(), 2);
+                    result.1 = chat_header(ui, &mut state, &mut LayoutState::default(), 2);
                 },
             );
             output.textures_delta.clear();
@@ -405,7 +386,6 @@ mod tests {
         assert_eq!(unread_label(2, false), "Chat (2)");
         assert!(!frame(vec![egui::Event::PointerMoved(pos), click(true)]).1);
         assert!(frame(vec![click(false)]).1);
-        assert!(!state.journal);
         assert!(state.enabled);
     }
 
@@ -414,13 +394,10 @@ mod tests {
         let mut state = JournalState::default();
         let id = GameId([1; 16]);
         state.sync(id, false);
-        assert!(!state.journal);
+        assert!(!state.enabled);
         state.draft = "hello".into();
         state.sync(id, true);
-        assert!(state.journal);
-        state.journal = false;
-        state.sync(id, true);
-        assert!(!state.journal);
+        assert!(state.enabled);
         state.sync(id, false);
         assert_eq!(state.draft, "hello");
         state.sync(GameId([2; 16]), false);

@@ -202,6 +202,7 @@ pub fn init_symbols(mut commands: Commands, pack: Res<Pack>) {
 /// Jedna tabela: symbol -> znak czcionki (wg `xwing-miniatures.css`) i tekst zastępczy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Sym {
+    Dial(char, &'static str, icewing_core::squad::Difficulty),
     // Akcje.
     Focus,
     Evade,
@@ -267,6 +268,7 @@ impl Sym {
         use Sym::*;
         use icewing_core::rules::ArcKind;
         match self {
+            Dial(c, alt, _) => (c, alt),
             Focus => ('f', "Foc"),
             Evade => ('e', "Eva"),
             Lock => ('l', "Lck"),
@@ -355,7 +357,9 @@ impl Sym {
         use Sym::*;
         matches!(
             self,
-            Stop | Straight
+            Dial(..)
+                | Stop
+                | Straight
                 | BankLeft
                 | BankRight
                 | TurnLeft

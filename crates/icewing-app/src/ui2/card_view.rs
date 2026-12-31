@@ -161,6 +161,7 @@ pub fn card_image_path(
 /// Wszystko, czego potrzebuje [`card_view`].
 #[derive(Clone, Copy)]
 pub struct CardCx<'a> {
+    pub hover: bool,
     pub names: &'a crate::text::PlayerNames,
     pub state: &'a GameState,
     /// Tylko w podglądzie po utracie statku. Nie dodajemy statku do stanu gry.
@@ -377,7 +378,7 @@ pub(super) fn draw_card(
     let hover = super::anim::open_for(
         ui.ctx(),
         resp.id.with("outline"),
-        cx.lost.is_none() && resp.hovered(),
+        cx.hover && cx.lost.is_none() && resp.hovered(),
         theme::of(ui).dur.fast,
     );
     if hover > 0. {

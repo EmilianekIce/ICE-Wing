@@ -163,10 +163,11 @@ fn ability_window(
         };
         egui::Area::new(id)
             .pivot(egui::Align2::RIGHT_TOP)
-            .fixed_pos(at - vec2(shift, 0.))
+            .default_pos(at - vec2(shift, 0.))
+            .movable(true)
             .order(egui::Order::Foreground)
             .show(&ctx, |ui| {
-                frame.show(ui, |ui| {
+                w::floating(ui, frame, |ui| {
                     let contents = |ui: &mut Ui| {
                         ui.label(egui::RichText::new(title).font(th.body_strong()));
                         if let RollSpec::FriendlyOverlap { ship } = &spec
@@ -254,10 +255,12 @@ fn ability_window(
             .fixed_pos(layout.center.left_bottom())
             .constrain_to(layout.center)
     } else {
-        tray.pivot(egui::Align2::RIGHT_TOP).fixed_pos(at)
+        tray.pivot(egui::Align2::RIGHT_TOP)
+            .default_pos(at)
+            .movable(true)
     };
     tray.show(&ctx, |ui| {
-        frame.show(ui, |ui| {
+        w::floating(ui, frame, |ui| {
             ui.set_width(if touch { body_width } else { VIEW_W });
             ui.spacing_mut().item_spacing = vec2(th.sp.xs, th.sp.xs);
             if touch {

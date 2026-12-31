@@ -147,7 +147,11 @@ impl Devices {
         self.adjustments.clear();
     }
 
-    pub(super) fn end_activation(&mut self) {
+    pub fn team_pending(&self, id: ObjectId) -> bool {
+        self.remote(id).is_some_and(|d| d.kind.is_team()) && !self.relocated.contains(&id)
+    }
+
+    pub(super) fn end_engagement(&mut self) {
         self.relocated.clear();
     }
 
@@ -271,7 +275,7 @@ impl Devices {
             && (state.phase == Phase::Engagement || self.destroyed_remotes.is_empty())
             && self.relocated.iter().all(|&id| {
                 self.remote(id).is_some_and(|d| match state.phase {
-                    Phase::Activation => d.kind.is_team(),
+                    Phase::Activation | Phase::Engagement => d.kind.is_team(),
                     Phase::System => d.kind == DeviceKind::Drk1,
                     _ => false,
                 })
@@ -1956,7 +1960,7 @@ pub(crate) fn relocate_team(
     id: ObjectId,
     template: Option<Maneuver>,
 ) -> Result<Effects, ActionError> {
-    if st.phase != Phase::Activation || !st.abilities.phase_start {
+    if !matches!(st.phase, Phase::Activation | Phase::Engagement) || !st.abilities.phase_start {
         return Err(denied(AbilityDeny::NotNow));
     }
     let d = st

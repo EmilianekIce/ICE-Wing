@@ -257,8 +257,8 @@ async function start(shared) {
   const selected = await selectClient();
   if (!selected) {
     return fail(compat
-      ? "This browser could not open a WebGL 2 context. Try automatic graphics selection or the desktop app."
-      : "This browser could not start WebGPU or WebGL 2. Try another browser with graphics acceleration or the desktop app.");
+      ? "This browser could not open a WebGL 2 context. Try automatic graphics selection."
+      : "This browser could not start WebGPU or WebGL 2. Try another browser with graphics acceleration.");
   }
   client = selected.client;
   configureResolution(!!selected.software);

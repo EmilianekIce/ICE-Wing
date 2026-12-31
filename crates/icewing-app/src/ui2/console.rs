@@ -324,7 +324,7 @@ impl ConsoleState {
         st.ship(id).is_some()
             || (self.attacking() && st.devices.remote(id).is_some())
             || (self.coordinating() && st.devices.remote(id).is_some_and(|d| d.kind.is_team()))
-            || (self.locking() && (st.obstacles.on_table(id) || st.devices.on_table(id)))
+            || (self.locking() && st.lock_target(id))
             || (self.obstacle_choice(st)
                 && (st.obstacles.on_table(id)
                     || st
@@ -354,9 +354,7 @@ impl ConsoleState {
         if !self.obstacle_choice(st) {
             hits.extend(ship);
         }
-        if self.locking() {
-            hits.extend(crate::measure::devices::at_point(st, p));
-        } else if self.obstacle_choice(st) || self.attacking() || self.coordinating() {
+        if self.locking() || self.obstacle_choice(st) || self.attacking() || self.coordinating() {
             hits.extend(
                 crate::measure::devices::at_point(st, p).filter(|&id| self.target_exists(st, id)),
             );
@@ -654,6 +652,7 @@ pub fn console_ui(world: &mut World) {
         super::ability::show(&ctx, cx, &dice, layout.center);
         target_overlap(&ctx, cx);
         let selection = prepare(cx, selected, pending_select);
+        team_controls(&ctx, cx, layout.center);
         targets::show(&ctx, cx, layout.center);
         selection
     }) else {
@@ -756,8 +755,131 @@ pub fn console_ui(world: &mut World) {
 /// Szerokość kolumny tożsamości.
 const IDENTITY_W: f32 = 170.0;
 
-/// Wejścia klatki (klawisze, kliknięcia celu, prośby skryptu) i zakładka; zwraca kontekst
-/// sekcji wybranego statku (`None` = brak wyboru albo statku już nie ma).
+fn team_turn(st: &GameState, id: ObjectId) -> (bool, bool) {
+    if st.attack.is_some() {
+        return (false, false);
+    }
+    (
+        matches!(st.phase, Phase::Activation | Phase::Engagement)
+            && st.abilities.phase_start
+            && st.devices.team_pending(id),
+        st.phase == Phase::Engagement && rules::is_current(st, id),
+    )
+}
+
+pub(super) fn team_buttons(
+    ui: &mut Ui,
+    s: &Session,
+    d: &rules::devices::Device,
+    cs: &mut ConsoleState,
+    out: &mut Vec<GameCmd>,
+) -> bool {
+    use icewing_core::geometry::{
+        Direction::{Left, Right},
+        Maneuver,
+    };
+    let st = s.state();
+    let (moving, firing) = team_turn(st, d.id);
+    let mut clicked = false;
+    ui.add_enabled_ui(s.pending_proposals() == 0, |ui| {
+        if moving {
+            let first = st.first_player.unwrap_or(PlayerId::Host);
+            if first != d.owner
+                && st
+                    .devices
+                    .tokens
+                    .iter()
+                    .any(|t| t.owner == first && st.devices.team_pending(t.id))
+            {
+                ui.label("Waiting for the first player’s commandos");
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    for (name, template) in [
+                        ("Turn 1 L", Some(Maneuver::turn(Left, 1))),
+                        ("Straight 2", Some(Maneuver::straight(2))),
+                        ("Turn 1 R", Some(Maneuver::turn(Right, 1))),
+                        ("Stay", None),
+                    ] {
+                        if ui.button(name).clicked() {
+                            out.push(GameCmd::Propose(Action::RelocateTeam {
+                                device: d.id,
+                                template,
+                            }));
+                            clicked = true;
+                        }
+                    }
+                });
+            }
+        }
+        if firing {
+            ui.horizontal(|ui| {
+                let shot = Pick::Attack(d.id);
+                if ui
+                    .add_enabled(
+                        d.charges > 0,
+                        egui::Button::new("Attack").selected(cs.pick == Some(shot)),
+                    )
+                    .clicked()
+                {
+                    cs.pick = (cs.pick != Some(shot)).then_some(shot);
+                    clicked = true;
+                }
+                if ui.button("Pass").clicked() {
+                    cs.pick = None;
+                    out.push(GameCmd::Propose(Action::Pass { ship: d.id }));
+                    clicked = true;
+                }
+            });
+        }
+    });
+    clicked
+}
+
+/// Oddział nie ma karty statku ani własnej konsoli.
+fn team_controls(ctx: &egui::Context, cx: &mut Ctx, center: egui::Rect) {
+    let st = cx.s.state();
+    let mut teams = st
+        .devices
+        .tokens
+        .iter()
+        .filter(|d| {
+            d.owner == cx.s.me() && d.kind.is_team() && team_turn(st, d.id) != (false, false)
+        })
+        .peekable();
+    if teams.peek().is_none() || cx.cs.attacking() {
+        return;
+    }
+    // Leave room for event messages on the left and the selected ship below.
+    let width = center.width().clamp(220., 310.);
+    egui::Window::new("Commandos")
+        .default_pos(egui::pos2(
+            (center.right() - width - 18.).max(center.left()),
+            center.top(),
+        ))
+        .default_size(vec2(width, 164.))
+        .order(egui::Order::Foreground)
+        .vscroll(true)
+        .show(ctx, |ui| {
+            for d in teams {
+                ui.strong(format!("{} #{} · {}/2", d.kind.name(), d.id, d.charges));
+                team_buttons(ui, cx.s, d, cx.cs, &mut cx.out);
+            }
+        });
+}
+
+pub(super) fn legal_bonus_target(s: &Session, pick: Pick, target: ObjectId) -> bool {
+    let Pick::CardAttack { ship, card } = pick else {
+        return false;
+    };
+    let action = Action::Engage {
+        ship,
+        target,
+        weapon: Weapon::Card { card },
+    };
+    (!s.is_live_game() || rules::validate_live(s.state(), s.me(), &action).is_ok())
+        && rules::check(s.state(), s.me(), &action).is_ok()
+}
+
 fn prepare(cx: &mut Ctx, selected: Option<ObjectId>, pending_select: bool) -> Option<SectionCx> {
     let s = cx.s;
     let st = s.state();
@@ -788,8 +910,10 @@ fn prepare(cx: &mut Ctx, selected: Option<ObjectId>, pending_select: bool) -> Op
     let ship = selected.filter(|id| st.ship(*id).is_some());
     // Wybór celu i podgląd należą do wybranego statku (prośba o wybór w drodze: czekamy).
     if !pending_select {
-        if cx.cs.pick.is_some_and(|p| Some(p.ship()) != ship &&
-            !matches!(p, Pick::Attack(id) if st.devices.remote(id).is_some_and(|d| d.kind.is_team() && d.owner == me))) {
+        if cx.cs.pick.is_some_and(|p| {
+            let team = matches!(p, Pick::Attack(id) if st.devices.remote(id).is_some_and(|d| d.kind.is_team() && d.owner == me && rules::is_current(st,id)));
+            Some(p.ship()) != ship && !team && rules::ability::attack_grant(st,p.ship()).is_none()
+        }) {
             cx.cs.pick = None;
         }
         if cx.preview.0.is_some_and(|(s, ..)| Some(s) != ship) {
@@ -1090,7 +1214,14 @@ pub fn token_syms(id: ObjectId, st: &GameState, names: &t::PlayerNames) -> Vec<(
         .find(|e| e.subject == id && e.ev == icewing_core::ability::Ev::ManeuverExecuted)
         .and_then(|e| e.maneuver.map(|run| run.maneuver))
         .or_else(|| st.dials.get(&id).and_then(|d| d.revealed.or(d.shown)))
-        .map(|m| (Sym::maneuver(&m), u16::from(m.speed), t::maneuver_name(&m)));
+        .map(|m| {
+            let sym = Sym::maneuver(&m);
+            let (glyph, alt) = sym.glyph();
+            let symbol = crate::ship_moves::dial_entries(st, id)
+                .and_then(|entries| entries.into_iter().find(|(mv, _)| *mv == m))
+                .map_or(sym, |(_, d)| Sym::Dial(glyph, alt, d));
+            (symbol, u16::from(m.speed), t::maneuver_name(&m))
+        });
     movement
         .into_iter()
         .chain(
@@ -1320,7 +1451,7 @@ mod tests {
     }
 
     #[test]
-    fn bombs_are_picked_only_for_locks_and_clicks_reach_covered_tokens() {
+    fn bombs_cannot_be_locked_and_clicks_reach_covered_tokens() {
         use icewing_core::geometry::{Pose, Vec2 as PointMm, device::DeviceKind};
         use icewing_core::rules::devices::{Device, DeviceChoice};
         let mut st = GameState::new(icewing_core::GameId([0; 16]));
@@ -1355,11 +1486,11 @@ mod tests {
             difficulty: Difficulty::White,
         });
         let hits = cs.point_targets(&st, p, Some(2));
-        assert_eq!(hits, [2, 3, 10_001]);
+        assert_eq!(hits, [2, 10_001]);
         cs.point_click(&st, hits, false);
         assert!(cs.overlap_choices(&st).is_some());
         assert!(cs.target_clicks.is_empty());
-        assert!(cs.target_exists(&st, 3));
+        assert!(!cs.target_exists(&st, 3));
         assert_eq!(
             t::lock_on(&t::PlayerNames::default(), &st, 3),
             "Lock on Host · Seismic Charge #3"
@@ -1452,11 +1583,11 @@ mod tests {
         });
         assert!(cs.overlap_choices(&st).is_none());
         let hits = cs.point_targets(&st, p, Some(2));
-        assert_eq!(hits, [2, 4, 3]);
+        assert_eq!(hits, [2, 3]);
         cs.point_click(&st, hits, false);
         let choices = cs.overlap_choices(&st).unwrap();
-        assert_eq!(choices[2].target, 3);
-        assert!(!choices[2].shift);
+        assert_eq!(choices[1].target, 3);
+        assert!(!choices[1].shift);
         icewing_core::apply(
             &mut st,
             PlayerId::Guest,
@@ -1465,7 +1596,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(cs.overlap_choices(&st).unwrap().len(), 3);
+        assert_eq!(cs.overlap_choices(&st).unwrap().len(), 2);
         st.seq += 1;
         assert!(cs.overlap_choices(&st).is_none());
     }

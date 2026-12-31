@@ -758,8 +758,8 @@ fn play_settings(ui: &mut Ui, s: &mut AppSettings, popups: &mut Vec<Id>) {
         bool_row(
             ui,
             "zoom_cards_on_hover",
-            "Enlarge cards on hover",
-            "Show a larger copy beside the card panel when the pointer rests on a card.",
+            "Card previews on hover",
+            "Turn off to disable both ship previews and card enlargement.",
             &mut s.zoom_cards_on_hover,
         );
     }
@@ -937,7 +937,7 @@ fn layout_settings(ui: &mut Ui, preview: &mut Ui, s: &mut AppSettings, screen: e
     let (area, _) = preview.allocate_exact_size(screen * scale, Sense::hover());
     let p = preview.painter();
     p.rect_filled(area, 5, th.col.sunken);
-    for (rect, label, fill) in [
+    let regions = [
         (l.top_bar, "", th.col.border_strong),
         (
             if prefs.hide_opponent {
@@ -958,14 +958,65 @@ fn layout_settings(ui: &mut Ui, preview: &mut Ui, s: &mut AppSettings, screen: e
         (l.card_dock, "Cards", th.col.accent_soft),
         (l.squad_tabs, "", th.col.border_strong),
         (l.console, "Console", th.col.accent_soft),
-    ] {
+    ];
+    let swap_id = preview.id().with(("swap_layout", s.layout_slot as u8));
+    let mut swap = preview.data(|d| d.get_temp::<usize>(swap_id));
+    for (index, (rect, label, fill)) in regions.into_iter().enumerate() {
         if !rect.is_positive() {
             continue;
         }
         let r =
             egui::Rect::from_min_size(area.min + rect.min.to_vec2() * scale, rect.size() * scale)
                 .shrink(0.5);
-        p.rect_filled(r, 3, fill);
+        let id = preview.id().with(("layout_drag", index));
+        let drag = preview
+            .interact(r, id, Sense::click_and_drag())
+            .on_hover_cursor(egui::CursorIcon::Move);
+        let grip = egui::Rect::from_min_max(r.max - egui::vec2(9., 9.), r.max);
+        let resize = preview
+            .interact(grip, id.with("resize"), Sense::drag())
+            .on_hover_cursor(egui::CursorIcon::ResizeNwSe);
+        if drag.secondary_clicked() {
+            if let Some(first) = swap.take() {
+                let other = regions[first].0;
+                if first != index && other.is_positive() {
+                    prefs.positions[index] = Some(layout::normalized(other, screen));
+                    prefs.positions[first] = Some(layout::normalized(rect, screen));
+                }
+                preview.data_mut(|d| d.remove::<usize>(swap_id));
+            } else {
+                swap = Some(index);
+                preview.data_mut(|d| d.insert_temp(swap_id, index));
+            }
+        }
+        if drag.dragged() || resize.dragged() {
+            let delta = preview.input(|i| i.pointer.delta()) / scale;
+            let mut next = rect;
+            if resize.dragged() {
+                next.max = (rect.max + delta)
+                    .max(rect.min + layout::panel_min(index))
+                    .min(screen.to_pos2());
+            } else {
+                next = egui::Rect::from_min_size(
+                    (rect.min + delta).clamp(egui::Pos2::ZERO, (screen - rect.size()).to_pos2()),
+                    rect.size(),
+                );
+            }
+            prefs.positions[index] = Some(layout::normalized(next, screen));
+        }
+        p.rect_filled(
+            r,
+            3,
+            if swap == Some(index) {
+                th.col.accent
+            } else {
+                fill
+            },
+        );
+        p.line_segment(
+            [grip.left_bottom(), grip.right_top()],
+            egui::Stroke::new(1.5, th.col.accent),
+        );
         if r.width() > 46. && r.height() > 16. && !label.is_empty() {
             p.text(
                 r.center(),
@@ -976,7 +1027,7 @@ fn layout_settings(ui: &mut Ui, preview: &mut Ui, s: &mut AppSettings, screen: e
             );
         }
     }
-    preview.label(RichText::new("Use Shift+1, Shift+2 or Shift+3 to switch layouts during play. Changes save automatically on this device.").font(th.small()).color(th.col.text_muted));
+    preview.label(RichText::new("Drag panels to move them or use the lower right corner to resize. Right-click two panels to swap them.").font(th.small()).color(th.col.text_muted));
 }
 
 /// Okno ustawień (D9/D10): interfejs, grafika (pod UI.7b), dane kart, `Diagnostics and network`.
@@ -1679,6 +1730,36 @@ mod tests {
         let (_, slot, prefs) = click("Layout 1");
         assert_eq!(slot, LayoutSlot::One);
         assert_eq!(prefs.queue, QueueMode::Compact);
+        let cards = frame(vec![], "Cards").0.unwrap();
+        let pointer = |pos, button, pressed| egui::Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: default(),
+        };
+        let primary = egui::PointerButton::Primary;
+        frame(
+            vec![
+                egui::Event::PointerMoved(cards),
+                pointer(cards, primary, true),
+            ],
+            "",
+        );
+        let moved = cards - vec2(12., 0.);
+        frame(vec![egui::Event::PointerMoved(moved)], "");
+        let layout = frame(vec![pointer(moved, primary, false)], "").2;
+        assert!(layout.positions[5].is_some());
+        let mut swap = |label| {
+            let pos = frame(vec![], label).0.unwrap();
+            let button = egui::PointerButton::Secondary;
+            frame(
+                vec![egui::Event::PointerMoved(pos), pointer(pos, button, true)],
+                "",
+            );
+            frame(vec![pointer(pos, button, false)], "").2
+        };
+        swap("Cards");
+        assert_eq!(swap("Console").positions[7], layout.positions[5]);
     }
 
     #[test]

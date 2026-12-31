@@ -49,6 +49,7 @@ pub(crate) fn lock_offer(st: &GameState, me: PlayerId) -> Option<(ObjectId, Obje
 pub(crate) struct Picking {
     pub active: bool,
     pub objects: bool,
+    armed: bool,
     revision: u64,
     ships: Vec<ObjectId>,
     number: u8,
@@ -222,10 +223,9 @@ fn decision_area(id: &'static str, center: egui::Rect) -> egui::Area {
             .movable(true)
             .constrain_to(center)
     } else {
-        area.anchor(
-            egui::Align2::RIGHT_TOP,
-            egui::vec2(-th.sp.md, th.size.top_bar_h + th.sp.md),
-        )
+        area.pivot(egui::Align2::RIGHT_TOP)
+            .default_pos(center.right_top() - egui::vec2(th.sp.md, 0.))
+            .movable(true)
     }
 }
 
@@ -239,7 +239,7 @@ fn decision_frame(
 ) {
     let frame = w::panel_frame(theme::get());
     let available = center.size() - frame.total_margin().sum();
-    frame.show(ui, |ui| {
+    w::floating(ui, frame, |ui| {
         if crate::mobile::touch_ui() {
             let height = available.y.clamp(48., 300.);
             ui.set_width(available.x.clamp(128., 264.));
@@ -420,6 +420,22 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
         return;
     }
     let touch = crate::mobile::touch_ui();
+    pick.sync(st, &mut clicks);
+    if let Wait::Attack {
+        ship,
+        started: None,
+        target: Some(target),
+        ..
+    } = wait
+        && !pick.armed
+        && let weapon @ super::console::Pick::CardAttack { .. } =
+            super::more::attack_pick(st, *ship)
+    {
+        pick.armed = true;
+        if super::console::legal_bonus_target(cx.s, weapon, *target) {
+            cx.cs.pick = Some(weapon);
+        }
+    }
     // On a narrow board the attack target list occupies the same space as the
     // card. Cancelling targeting restores this decision without advancing it.
     if touch
@@ -451,7 +467,6 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
     let mut dice_error = None;
     let mut grant_action = None;
     let mut confirm_targets = false;
-    pick.sync(st, &mut clicks);
     let th = theme::get();
     let max_height = if matches!(wait, Wait::Illicit { .. }) {
         260.
@@ -472,14 +487,17 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
     });
     let area = if touch {
         decision_area("card_choice", center)
-    } else if let Some(pos) = source {
-        egui::Area::new("card_choice".into())
+    } else if let Some(pos) = source
+        && !matches!(wait, Wait::MoveReview { .. })
+    {
+        egui::Area::new(egui::Id::new(("card_choice", f.src.ship, f.src.card)))
             .pivot(egui::Align2::CENTER_CENTER)
-            .fixed_pos(pos)
+            .default_pos(pos)
+            .movable(true)
             .constrain_to(ctx.content_rect())
             .order(egui::Order::Foreground)
     } else {
-        egui::Area::new("card_choice".into())
+        egui::Area::new("card_review".into())
             .default_pos(egui::pos2(right.max(center.left()), center.top()))
             .movable(true)
             .order(egui::Order::Foreground)

@@ -432,7 +432,7 @@ pub fn game_menu(
         layout.top_bar.max.y + th.sp.xs,
     );
     let shown = egui::Area::new(Id::new("ui2_game_menu"))
-        .fixed_pos(pos)
+        .default_pos(pos).movable(true)
         .order(egui::Order::Foreground)
         .show(&ctx, |ui| {
             w::panel_frame(th)
@@ -698,19 +698,132 @@ fn diagnostics_body(
 /// Okno modalne w stylu motywu (ustawienia, ściąga, import, migawka): przyciemniony stół,
 /// rama panelu; `top` = stała odległość od góry ekranu (wysokie okna: przewijana treść ma
 /// wtedy stałą wysokość), inaczej środek ekranu.
-pub fn modal(id: Id, top: Option<f32>) -> egui::Modal {
-    let th = theme::get();
-    // Pierwsza klatka obszaru (przebieg mierzenia) ma za górną granicę `default_size`;
-    // domyślne 400 px zamroziłoby przewijaną treść na tej wysokości. Duża wartość = ekran.
-    let mut area = egui::Modal::default_area(id).default_size(vec2(1200.0, 4000.0));
-    if let Some(y) = top {
-        area = area.anchor(Align2::CENTER_TOP, vec2(0.0, y));
+pub struct Dialog {
+    id: Id,
+    top: Option<f32>,
+}
+
+pub fn modal(id: Id, top: Option<f32>) -> Dialog {
+    Dialog { id, top }
+}
+
+impl Dialog {
+    pub fn show<T>(
+        self,
+        ctx: &egui::Context,
+        content: impl FnOnce(&mut egui::Ui) -> T,
+    ) -> egui::ModalResponse<T> {
+        let Self { id, top } = self;
+        let th = theme::get();
+        let touch = crate::mobile::touch_ui();
+        let key = id.with("dialog_geometry");
+        let (mut offset, mut size) = ctx
+            .data(|d| d.get_temp::<(egui::Vec2, Option<egui::Vec2>)>(key))
+            .unwrap_or_default();
+        let screen = ctx.content_rect();
+        let margin = th.sp.lg;
+        let bounds = (screen.size() - egui::Vec2::splat(2. * margin + 8.)).max(vec2(1., 1.));
+        let (align, origin) = top.map_or((Align2::CENTER_CENTER, egui::Vec2::ZERO), |y| {
+            (Align2::CENTER_TOP, vec2(0., y))
+        });
+        let area = egui::Modal::default_area(id)
+            .default_size(vec2(1200., 4000.))
+            .anchor(align, origin + offset);
+        let response = egui::Modal::new(id)
+            .area(area)
+            .frame(w::panel_frame(th).inner_margin(egui::Margin::same(margin as i8)))
+            .backdrop_color(th.col.app_bg.gamma_multiply(0.7))
+            .show(ctx, |ui| {
+                if touch {
+                    return content(ui);
+                }
+                let result = if let Some(s) = size {
+                    let s = s.min(bounds);
+                    ui.set_min_size(s);
+                    ui.set_max_size(s);
+                    egui::ScrollArea::both()
+                        .id_salt("dialog_scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, content)
+                        .inner
+                } else {
+                    content(ui)
+                };
+                let rect = ui.min_rect();
+                let bar = egui::Rect::from_center_size(
+                    rect.center_top() - vec2(0., margin * 0.5),
+                    vec2(rect.width(), margin),
+                );
+                let drag = ui
+                    .interact(bar, id.with("move"), egui::Sense::click_and_drag())
+                    .on_hover_cursor(egui::CursorIcon::Move);
+                ui.painter().line_segment(
+                    [bar.center() - vec2(22., 0.), bar.center() + vec2(22., 0.)],
+                    egui::Stroke::new(3., th.col.border_strong),
+                );
+                let grip = egui::Rect::from_min_size(rect.max, egui::Vec2::splat(margin));
+                let resize = ui
+                    .interact(grip, id.with("resize"), egui::Sense::click_and_drag())
+                    .on_hover_cursor(egui::CursorIcon::ResizeNwSe);
+                ui.painter().line_segment(
+                    [grip.left_bottom(), grip.right_top()],
+                    egui::Stroke::new(2., th.col.border_strong),
+                );
+                // The modal's full-screen backdrop can own the egui drag.
+                // Keep the grab on the original handle while the pointer moves.
+                let grab_key = id.with("dialog_grab");
+                let (pressed, down, pointer) = ui.input(|i| {
+                    (
+                        i.pointer.primary_pressed(),
+                        i.pointer.primary_down(),
+                        i.pointer.interact_pos(),
+                    )
+                });
+                let mut grab = ui.data(|d| d.get_temp::<(bool, egui::Pos2)>(grab_key));
+                if !down || pressed {
+                    grab = None;
+                }
+                if pressed
+                    && let Some(p) = pointer
+                    && (bar.contains(p) || grip.contains(p))
+                    && ui.memory(|m| m.top_modal_layer() == Some(ui.layer_id()))
+                {
+                    grab = Some((grip.contains(p), p));
+                }
+                let movement = grab.zip(pointer).map(|((corner, prev), p)| {
+                    grab = Some((corner, p));
+                    (corner, p - prev)
+                });
+                ui.data_mut(|d| {
+                    if let Some(g) = grab {
+                        d.insert_temp(grab_key, g);
+                    } else {
+                        d.remove::<(bool, egui::Pos2)>(grab_key);
+                    }
+                });
+                if resize.double_clicked() || drag.double_clicked() {
+                    offset = egui::Vec2::ZERO;
+                    size = None;
+                } else if let Some((true, delta)) = movement {
+                    let next = (rect.size() + delta).max(vec2(260., 130.)).min(bounds);
+                    let diff = next - rect.size();
+                    offset += vec2(diff.x * 0.5, if top.is_some() { 0. } else { diff.y * 0.5 });
+                    size = Some(next);
+                } else if let Some((false, delta)) = movement {
+                    let dest = (rect.min + delta).clamp(
+                        screen.min + egui::Vec2::splat(margin),
+                        (screen.max - rect.size() - egui::Vec2::splat(margin))
+                            .max(screen.min + egui::Vec2::splat(margin)),
+                    );
+                    offset += dest - rect.min;
+                }
+                result
+            });
+        if !touch {
+            ctx.data_mut(|d| d.insert_temp(key, (offset, size)));
+        }
+        response
     }
-    egui::Modal::new(id)
-        .area(area)
-        .frame(w::panel_frame(th).inner_margin(egui::Margin::same(th.sp.lg as i8)))
-        // Mieszanie w przestrzeni liniowej: 0,7 daje ok. połowę przyciemnienia na oko.
-        .backdrop_color(th.col.app_bg.gamma_multiply(0.7))
 }
 
 /// Okno modalne na wierzch (nad toasty, które pojawiają się później).
@@ -860,6 +973,57 @@ fn watch_window(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dialog_can_be_dragged_and_resized() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, true, None);
+        let frame = |events| {
+            let mut rect = egui::Rect::NOTHING;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        vec2(1280., 720.),
+                    )),
+                    events,
+                    ..default()
+                },
+                |ui| {
+                    rect = modal(Id::new("drag_dialog"), None)
+                        .show(ui.ctx(), |ui| {
+                            ui.set_min_size(vec2(320., 200.));
+                        })
+                        .response
+                        .rect
+                        .shrink(theme::get().sp.lg + 1.);
+                },
+            );
+            output.textures_delta.clear();
+            rect
+        };
+        frame(vec![]);
+        let start = frame(vec![]);
+        let drag = |pos: egui::Pos2, delta: egui::Vec2| {
+            let click = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                pressed,
+                button: egui::PointerButton::Primary,
+                modifiers: default(),
+            };
+            frame(vec![egui::Event::PointerMoved(pos), click(pos, true)]);
+            frame(vec![egui::Event::PointerMoved(pos + delta)]);
+            frame(vec![click(pos + delta, false)]);
+            frame(vec![])
+        };
+        let moved = drag(start.center_top() - vec2(0., 6.), vec2(50., 25.));
+        assert!(moved.left() > start.left() + 40., "{start:?} -> {moved:?}");
+        let sized = drag(moved.max + vec2(5., 5.), vec2(70., 40.));
+        assert!(
+            sized.width() > moved.width() + 50.,
+            "{moved:?} -> {sized:?}"
+        );
+    }
 
     #[test]
     fn esc_closes_the_top_overlay_first() {

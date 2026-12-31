@@ -891,6 +891,23 @@ fn fc_attack_engaged_reset_at_round_start() {
 }
 
 #[test]
+fn user_live_reopen_modifiers_before_defense_roll() {
+    let (mut g, h, x) = duel_at_range_2(pilot(5, 3, 2, 9), pilot(4, 3, 2, 9));
+    g.ok(HOST, engage(h, x));
+    g.attack_step(false);
+    assert!(rules::validate_live(&g.s, HOST, &Action::Undo).is_err());
+    g.ok(GUEST, Action::EndDiceStep);
+    let dice = g.s.roll_results.clone();
+    g.ok(HOST, Action::EndDiceStep);
+    rules::validate_live(&g.s, HOST, &Action::Undo).unwrap();
+    assert!(g.undo(HOST));
+    assert_eq!(g.step(), AttackStep::AttackerModifiesAttack);
+    assert_eq!(g.s.roll_results, dice);
+    g.s.validate().unwrap();
+    assert_eq!(replay(GameState::new(GAME), &g.log).unwrap(), g.s);
+}
+
+#[test]
 fn user_undo_each_attack_step() {
     // R11: każdy krok ataku cofa jego gracz (wpis z `UndoOp::Attack`) do stanu sprzed kroku;
     // potem krok da się powtórzyć.
@@ -1853,6 +1870,7 @@ fn lock_reroll_undo_after_reveal_survives_save_and_replay() {
         .checked_restore()
         .unwrap();
     let next = g.s.next_roll;
+    assert!(rules::validate_live(&g.s, HOST, &Action::Undo).is_err());
     assert!(g.undo(HOST));
     assert_eq!(g.s.next_roll, next);
     assert_eq!(g.attack(), before);
