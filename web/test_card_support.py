@@ -81,12 +81,18 @@ def negotiate(browser, url, out, errors):
         acknowledge(host)
         assert all(page.evaluate(SAVE) == saved for page in pages)
         acknowledge(guest)
+        # Both YASB lists include valid obstacles. The second vote releases
+        # their automatic submission without a separate confirmation click.
         for label, page in zip(("host", "guest"), pages):
-            image = screen(page, out / f"agreed-{label}.png")
-            # Only the underlying Confirm selection button remains.
-            assert amber(image, 392, 611)
-            assert page.evaluate(SAVE) == saved
-        print("Mode, limit, two May differences, copying, revoked vote and two confirmations passed.")
+            page.wait_for_function(f"""() => {{
+                const data = atob(({SAVE})() || '');
+                return ['coreasteroid0', 'coreasteroid1', 'coreasteroid2',
+                        'yt2400debris2', 'gascloud5', 'pomdebris3']
+                    .every(name => data.includes(name));
+            }}""", timeout=20000)
+            screen(page, out / f"agreed-{label}.png")
+        assert host.evaluate(SAVE) == guest.evaluate(SAVE) != saved
+        print("Mode, limit, May differences, copying, revoked vote, both confirmations and obstacle import passed.")
     finally:
         for page in pages:
             page.context.close()

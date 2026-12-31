@@ -321,11 +321,12 @@ fn top_bar(
     let mut out = Vec::new();
     let setup = Setup::current(s);
     let awaiting_squads = matches!(setup, Setup::Import | Setup::WaitingForSquad);
-    // Rozpatrz listę przeszkód po zakończeniu losowania. W trakcie rzutu
-    // silnik nie przyjmie automatycznego wyboru z importu.
+    // sync zapamiętuje import jako obsłużony. Zaczekaj, aż sesja może
+    // przyjąć obie listy przeszkód po uzgodnieniu wsparcia i losowaniu.
     if manual.is_none()
         && st.phase == Phase::Setup
         && !crate::game::deploying_campaign(s)
+        && !game.triggers.awaiting(s)
         && !st.mission_rolling()
     {
         if let Some(action) = choices.sync(st, s.me(), &import, s.is_live_game()) {
