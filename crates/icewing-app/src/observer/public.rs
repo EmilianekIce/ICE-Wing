@@ -379,7 +379,7 @@ pub fn cue(
     let pair = |kind, id, target, label: String| {
         Cue::new(kind, format!("{} → {}", name(id), name(target)), label).for_ship(id, Some(target))
     };
-    let campaign = after.mission.scenario.is_campaign();
+    let campaign = after.mission.scenario.is_strike();
     let score = || format!("{} – {}", after.players[0].score, after.players[1].score);
     let moved = |ship| match entry.action {
         Action::ExecuteManeuver {

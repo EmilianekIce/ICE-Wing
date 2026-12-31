@@ -33,6 +33,8 @@ use crate::testships;
 use crate::text as t;
 
 mod campaign;
+mod trilogy;
+pub(super) use trilogy::trilogy_chart;
 mod history;
 mod home;
 mod matchmaking;
@@ -73,7 +75,8 @@ pub struct StartUi {
     cli_relay: Option<RelayChoice>,
     matchmaking: matchmaking::Menu,
     solo: solo::Menu,
-    battle: Option<usize>,
+    battle: Option<campaign::Selection>,
+    trilogy_episode: Option<usize>,
     campaign_mode: campaign::Mode,
     campaign_level: icewing_ai::Level,
     resume_after_name: Option<std::path::PathBuf>,
@@ -418,6 +421,7 @@ pub fn start_screen(
         {
             st.section = None;
             st.battle = None;
+            st.trilogy_episode = None;
             st.campaign_mode = campaign::Mode::Solo;
             st.resume_after_name = None;
         }

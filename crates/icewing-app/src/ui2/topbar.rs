@@ -285,11 +285,11 @@ fn top_bar(
     {
         // Stół ćwiczeniowy nie ma misji. Zamiast jej podsumowania gracz kończy trening.
         overlays.mission =
-            !game.practice && st.phase == Phase::End && !st.mission.scenario.is_campaign();
+            !game.practice && st.phase == Phase::End && !st.mission.scenario.is_strike();
     }
     let forgetting = st.mission.must_forget() == Some(s.me());
     // Let the torpedo reach the port before its result covers the board.
-    let finished = if st.mission.scenario.is_campaign() && st.phase == Phase::Engagement {
+    let finished = if st.mission.scenario.is_strike() && st.phase == Phase::Engagement {
         anim::open_for(
             &ctx,
             Id::new(("campaign_end", st.game_id)),
@@ -734,6 +734,7 @@ fn top_bar(
         let choosing = setup == Setup::Mission;
         let window = egui::Window::new(if st.mission.scenario.is_campaign() {
             match st.mission.scenario {
+                Scenario::Trilogy(_) => "AI Made · Mission score",
                 Scenario::Coruscant => "Campaign · Siege of Coruscant",
                 Scenario::Endor => "Campaign · Battle Over Endor",
                 _ => "Campaign · Battle of Yavin",
@@ -759,7 +760,7 @@ fn top_bar(
         .collapsible(false);
         let window = if choosing {
             window.default_pos(ctx.content_rect().center() - vec2(180., 140.))
-        } else if st.mission.scenario.is_campaign() {
+        } else if st.mission.scenario.is_strike() {
             let height = if st.mission.finished() { 315. } else { 410. };
             window
                 .default_pos(ctx.content_rect().center() - vec2(183., height / 2. + 22.))
@@ -905,7 +906,7 @@ fn game_details(
         )
         .on_hover_ui(|ui| {
             ui.label(mission_title(st));
-            if st.mission.scenario.is_campaign() {
+            if st.mission.scenario.is_strike() {
                 if s.me() == PlayerId::Guest {
                     ui.label(t::campaign_defense(st.mission.scenario));
                     return;
@@ -1206,7 +1207,7 @@ fn round_label(st: &GameState) -> String {
 }
 
 fn mission_button_label(st: &GameState) -> String {
-    if st.mission.scenario.is_campaign() {
+    if st.mission.scenario.is_strike() {
         return match st.mission.scenario {
             Scenario::Coruscant => "Coruscant",
             Scenario::Endor => "Endor",
@@ -1495,7 +1496,7 @@ fn mission_panel(
     let names = &game.names;
     let scenario = st.mission.scenario;
     ui.set_width((ui.ctx().content_rect().width() - 36.).clamp(1., 338.));
-    if scenario.is_campaign() {
+    if scenario.is_strike() {
         campaign_panel(ui, st, me, out);
         return;
     }
@@ -1503,7 +1504,8 @@ fn mission_panel(
         ui.label(t::SQUADS_REQUIRED);
         return;
     }
-    if live && st.phase == Phase::Setup && st.obstacles.tokens.len() != 6 {
+    if live && st.phase == Phase::Setup && !scenario.is_campaign() && st.obstacles.tokens.len() != 6
+    {
         ui.label("Both players must choose three obstacles first.");
         return;
     }
@@ -1525,7 +1527,11 @@ fn mission_panel(
         ui.label(RichText::new(t::scenario_name(scenario)).font(th.heading()));
     }
     let before_roll = st.first_player.is_none() && !first_player_rolling(st);
-    if st.phase == Phase::Setup && me == PlayerId::Host && (!live || before_roll) {
+    if st.phase == Phase::Setup
+        && !scenario.is_campaign()
+        && me == PlayerId::Host
+        && (!live || before_roll)
+    {
         let choosing = live && scenario == Scenario::Manual;
         let buttons = |ui: &mut Ui| {
             let width = if choosing { ui.available_width() } else { 0. };
@@ -1597,6 +1603,11 @@ fn mission_panel(
         Scenario::Scramble => t::SCRAMBLE_SCORING,
         Scenario::AncientKnowledge => t::KNOWLEDGE_SCORING,
         Scenario::Salvage => t::SALVAGE_SCORING,
+        Scenario::Trilogy(battle) => {
+            ui.label(t::trilogy_briefing(battle).1);
+            super::start::trilogy_chart(ui, battle, st.round);
+            t::campaign_rules(scenario)
+        }
         Scenario::Yavin | Scenario::Coruscant | Scenario::Endor => {
             unreachable!("campaign has its own briefing")
         }

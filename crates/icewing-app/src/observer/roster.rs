@@ -225,7 +225,7 @@ impl Wing {
         let w = self.width();
         let ctx = self.p.ctx();
         let key = Id::new(("broadcast_score", player));
-        let (label, score) = if frame.state.mission.scenario.is_campaign() {
+        let (label, score) = if frame.state.mission.scenario.is_strike() {
             let ships = frame
                 .state
                 .ships

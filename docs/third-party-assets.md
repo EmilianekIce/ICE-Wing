@@ -14,6 +14,18 @@ The browser's fourth menu render, [Campaign](../crates/icewing-app/assets/menu/c
 
 The [Coruscant](../crates/icewing-app/assets/menu/coruscant.jpg) cover renders two Eta-2 Actis fighters and two droid tri-fighters over the Coruscant Night Side mat. The [Endor](../crates/icewing-app/assets/menu/endor.jpg) cover renders an RZ-1 A-wing, a B-wing, a TIE/in interceptor and a TIE Defender over the Death Star Over Endor mat. Both covers use Blender and the same game pack as the other menu renders. Their mission tables use those two mats with objectives drawn by ICE-Wing.
 
+## AI Made campaign art
+
+The three episode covers use Blender renders of ships, textures and mats from the same game pack as the classic mission covers. The licensing limitations described above also apply to these renders. The **AI Made** badge identifies the mission set. The web client loads the covers from `media/menu` when Campaign opens and draws the titles and badges over them.
+
+| Episode | Mission shown | Formation | Background |
+| --- | --- | --- | --- |
+| IV | Yavin trench run | One BTL-A4 Y-wing and three T-65 X-wings | Death Star Red Moon Sunrise |
+| V | Echo Base evacuation | One YT-1300, two T-65 X-wings and one BTL-A4 Y-wing | Hoth Limb |
+| VI | Flagship assault | Two A/SF-01 B-wings and two RZ-1 A-wings | Death Star Over Endor |
+
+The original desert, glacier, forest and asteroid backgrounds were generated with OpenAI image generation for ICE-Wing. These four PNG files live in the separate media pack. The game draws scoring rings over them at runtime. Packs without these textures use the existing planetary or starfield backgrounds.
+
 ## Project website
 
 The [home page artwork](../web/landing/assets) includes five Blender renders. The three T-65 X-wings, the Vulture-class droid fighter and the TIE/in interceptor formation use models and textures from the X-Wing mod in the game pack. The interactive views of the Vulture and the interceptors load these models and textures directly from the pack. The same redistribution limitations apply to the interactive views, the renders and the link preview which uses the X-wings. The three skies were generated procedurally for this page. The mode screens, observer camera examples and final dice statistics come from local test sessions. The page uses [Inter](../web/landing/assets/OFL.txt).

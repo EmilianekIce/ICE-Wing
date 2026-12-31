@@ -58,7 +58,8 @@ impl Section {
 
 // The Campaign card also serves as the first cover in the battle list.
 const FIRST_COVER: usize = MODES.len() - 1;
-const IMAGE_COUNT: usize = FIRST_COVER + super::campaign::BATTLES.len();
+const FIRST_EPISODE: usize = FIRST_COVER + super::campaign::BATTLES.len();
+const IMAGE_COUNT: usize = FIRST_EPISODE + super::trilogy::EPISODES.len();
 pub(super) struct Artwork([Option<TextureHandle>; IMAGE_COUNT]);
 
 impl Artwork {
@@ -66,9 +67,15 @@ impl Artwork {
         self.0[FIRST_COVER + battle].as_ref()
     }
 
+    pub(super) fn episode(&self, index: usize) -> Option<&TextureHandle> {
+        self.0[FIRST_EPISODE + index].as_ref()
+    }
+
     fn title(index: usize) -> &'static str {
         if index < FIRST_COVER {
             MODES[index].title()
+        } else if index >= FIRST_EPISODE {
+            super::trilogy::EPISODES[index - FIRST_EPISODE].1
         } else {
             t::scenario_name(super::campaign::BATTLES[index - FIRST_COVER].scenario)
         }
@@ -76,7 +83,7 @@ impl Artwork {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn load(ctx: &egui::Context) -> Self {
-        let images: [&[u8]; IMAGE_COUNT] = [
+        let images: [&[u8]; FIRST_EPISODE] = [
             include_bytes!("../../../assets/menu/public.jpg"),
             include_bytes!("../../../assets/menu/private.jpg"),
             include_bytes!("../../../assets/menu/bot.jpg"),
@@ -86,7 +93,7 @@ impl Artwork {
         ];
         Self(std::array::from_fn(|i| {
             let mut img = Image::from_buffer(
-                images[i],
+                images.get(i)?,
                 ImageType::Extension("jpg"),
                 CompressedImageFormats::NONE,
                 true,
@@ -110,13 +117,8 @@ impl Artwork {
     // A slow or missing decoration must never block the menu controls.
     #[cfg(target_arch = "wasm32")]
     fn refresh(&mut self, ctx: &egui::Context, campaign_only: bool) {
-        let [w, h] = if crate::mobile::touch_ui()
-            || ctx.content_rect().height() * ctx.pixels_per_point() <= 900.
-        {
-            [600, 760]
-        } else {
-            [1200, 1520]
-        };
+        let small = crate::mobile::touch_ui()
+            || ctx.content_rect().height() * ctx.pixels_per_point() <= 900.;
         for (i, slot) in self.0.iter_mut().enumerate() {
             if slot.is_some()
                 || (campaign_only && i < FIRST_COVER)
@@ -124,6 +126,12 @@ impl Artwork {
             {
                 continue;
             }
+            let [w, h] = match (i >= FIRST_EPISODE, small) {
+                (true, true) => [600, 400],
+                (true, false) => [1080, 720],
+                (false, true) => [600, 760],
+                (false, false) => [1200, 1520],
+            };
             let Some(rgba) = crate::web::menu_image(i, w, h) else {
                 continue;
             };

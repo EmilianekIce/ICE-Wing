@@ -1,4 +1,4 @@
-//! Ramki protokołu `icewing/39`: postcard z prefiksem długości `u32` (big-endian).
+//! Ramki protokołu `icewing/40`: postcard z prefiksem długości `u32` (big-endian).
 
 use std::io;
 use std::time::Duration;
@@ -63,7 +63,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 /// 37: dodatkowy rzut z karty w oknie modyfikacji bieżącej puli.
 /// 38: wybór kampanii 1v1 podczas wymiany Hello.
 /// 39: wspólny wybór wsparcia po ujawnieniu obu eskadr.
-pub const PROTO_VERSION: u32 = 39;
+/// 40: symetryczne misje trylogii w wyborze kampanii i historii gry.
+pub const PROTO_VERSION: u32 = 40;
 
 /// Największa dozwolona długość ładunku ramki (bez prefiksu). Zapas na `Snapshot`.
 pub const MAX_FRAME_LEN: u32 = 16 * 1024 * 1024;

@@ -381,7 +381,7 @@ impl CampaignView {
             campaign::{self, Target},
             yavin,
         };
-        if !st.mission.scenario.is_campaign() {
+        if !st.mission.scenario.is_strike() {
             return Self::default();
         }
         let impact = st
@@ -912,6 +912,24 @@ fn base_config(settings: &NetSettings, role: Role, data: DataVersion) -> Session
     cfg
 }
 
+pub(super) fn campaign_key(battle: Scenario) -> &'static str {
+    match battle {
+        Scenario::Yavin => "yavin",
+        Scenario::Coruscant => "coruscant",
+        Scenario::Endor => "endor",
+        Scenario::Trilogy(mission) => mission.slug(),
+        _ => unreachable!("only campaign missions have a save key"),
+    }
+}
+
+fn campaign_from_key(key: &str) -> Option<Scenario> {
+    use icewing_core::rules::mission::trilogy;
+    [Scenario::Yavin, Scenario::Coruscant, Scenario::Endor]
+        .into_iter()
+        .chain(trilogy::ALL.map(Scenario::Trilogy))
+        .find(|&scenario| campaign_key(scenario) == key)
+}
+
 /// The mission is needed before the first connection, including when a host
 /// resumes between squad exchange and SetScenario. Solo saves have a different prefix.
 pub(crate) fn online_battle(path: &Path) -> Option<Scenario> {
@@ -920,12 +938,7 @@ pub(crate) fn online_battle(path: &Path) -> Option<Scenario> {
         .to_str()?
         .strip_prefix("host-online-")?
         .split_once('-')?;
-    match name {
-        "yavin" => Some(Scenario::Yavin),
-        "coruscant" => Some(Scenario::Coruscant),
-        "endor" => Some(Scenario::Endor),
-        _ => None,
-    }
+    campaign_from_key(name)
 }
 
 pub(crate) fn deploying_campaign(s: &Session) -> bool {
@@ -993,8 +1006,12 @@ fn host_config(
                 match (solo, online) {
                     (Some(config), _) => config.save_path(&settings.profile, id),
                     (None, Some(battle)) => {
-                        let name = format!("host-online-{battle:?}-{}.icesave", hex(&id.0[..8]));
-                        settings.profile.saves_dir().join(name.to_ascii_lowercase())
+                        let name = format!(
+                            "host-online-{}-{}.icesave",
+                            campaign_key(battle),
+                            hex(&id.0[..8])
+                        );
+                        settings.profile.saves_dir().join(name)
                     }
                     (None, None) => settings.profile.host_save(id),
                 },
@@ -1914,6 +1931,15 @@ pub fn poll_sessions(
                         } if state.mission.scenario.is_campaign() => {
                             use icewing_core::rules::mission::{Scenario, campaign, yavin};
                             let text = match (state.mission.scenario, *round) {
+                                (Scenario::Trilogy(_), 1) => {
+                                    "Control the rings. Scoring starts in round 2."
+                                }
+                                (Scenario::Trilogy(_), 4 | 6) => {
+                                    "The objective zones have shifted."
+                                }
+                                (Scenario::Trilogy(_), campaign::LAST_ROUND) => {
+                                    "Final round. Highest score wins."
+                                }
                                 (battle, 1) if me == PlayerId::Guest => {
                                     text::campaign_defense(battle)
                                 }

@@ -33,7 +33,7 @@ fn flight<'a>(
                     p.score -= 1.5;
                     p.action = false;
                 }
-                board.mission(s.id, s.ship, &mut p);
+                board.mission(s.id, s.ship, &mut p, board.state.round + 1);
                 let carrier =
                     board.state.mission.towing(s.id).is_some() || board.state.mission.knows(s.id);
                 let (sin, cos) = libm::sincos(p.pose.heading_deg().to_radians());
@@ -111,10 +111,10 @@ pub(super) fn choose(
 ) -> usize {
     scores.sort_by(|a, b| b.1.total_cmp(&a.1));
     let best = scores[0].1;
-    if board.state.round >= mission::LAST_ROUND
+    if board.state.round >= board.state.mission.scenario.last_round()
         || PlayerId::ALL
             .iter()
-            .any(|&p| board.state.player(p).score >= mission::TARGET - 4)
+            .any(|&p| crate::campaign::closing(board.state, board.state.player(p).score, 4))
     {
         return scores[0].0;
     }

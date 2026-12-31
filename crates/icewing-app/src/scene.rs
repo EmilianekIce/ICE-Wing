@@ -706,7 +706,9 @@ fn wanted_mat(choice: &str, mats: &[MatEntry]) -> Option<MatEntry> {
         return None;
     }
     let find = |n: &str| mats.iter().find(|e| e.name == n).cloned();
-    find(choice).or_else(|| MAT_DEFAULTS.iter().find_map(|n| find(n)))
+    find(choice)
+        .or_else(|| trench::fallback(choice).and_then(find))
+        .or_else(|| MAT_DEFAULTS.iter().find_map(|n| find(n)))
 }
 
 /// Wysyłamy nazwę rozwiązaną z lokalnej paczki, również gdy w profilu wybrano domyślną

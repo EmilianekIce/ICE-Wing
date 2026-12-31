@@ -203,6 +203,32 @@ fn expert_contests_center_from_scoring_round() {
 }
 
 #[test]
+fn trilogy_plans_for_the_current_zone_from_either_edge() {
+    for (side, pose) in [
+        (ME, Pose::new(0, 310_000, 180_000)),
+        (FOE, Pose::new(0, -310_000, 0)),
+    ] {
+        let mut st = GameState::new(Default::default());
+        squad(&mut st, side, &[pose], &[ONE, FIVE]);
+        st.mission.scenario = Scenario::Trilogy(mission::trilogy::Battle::Probe);
+        st.phase = Phase::Planning;
+        st.round = 2;
+        for level in [
+            Level::Cadet,
+            Level::Pilot,
+            Level::Ace,
+            Level::Expert,
+            Level::Master,
+        ] {
+            assert_eq!(plan(&st, side, level), [(1, FIVE)]);
+        }
+        assert!(!crate::campaign::closing(&st, 50, 0));
+        st.round = 8;
+        assert!(crate::campaign::closing(&st, 0, 0));
+    }
+}
+
+#[test]
 fn master_dials_ignore_commitments_timing_and_game_identity() {
     use crate::{Decision, Pilot};
     use icewing_core::state::{PendingRoll, RollSpec};

@@ -22,7 +22,8 @@ from playwright.sync_api import sync_playwright
 
 from serve import Preview, StaticSite
 from smoke import launch_browser
-from test_campaign import BATTLES, agree_online, planning, wait_hull
+from test_campaign import BATTLES, ONLINE_BATTLES, action, agree_online, planning, wait_hull
+from test_trilogy import CASES, open_episode, select
 from test_join import click, launch_section
 from test_pair import SAVE
 
@@ -57,7 +58,7 @@ class Discovery:
                 # The selected battle must be exchanged only on the private stream.
                 assert set(event) == {"kind", "id", "pubkey", "sig", "created_at", "tags", "content"}
                 assert event["kind"] == 24571 and re.fullmatch("[a-f0-9]{64}", event["content"])
-                assert not any(token in raw.lower() for token in ("icewing1", "matchqa", "campaign", *BATTLES))
+                assert not any(token in raw.lower() for token in ("icewing1", "matchqa", "campaign", *ONLINE_BATTLES))
                 topic = event["tags"][0][1]
                 assert re.fullmatch(r"icewing-match-v\d+-\d+-[a-f0-9]{64}", topic)
                 mode = event["tags"][1][1]
@@ -110,11 +111,17 @@ def open_search(page, battle, output, renderer, mode):
     page.locator("#launch").wait_for(state="hidden", timeout=120000)
     if battle:
         page.wait_for_timeout(1500)
-        index = list(BATTLES).index(battle)
-        click(page, 315 + index * 325, 380)
-        page.wait_for_timeout(450)
-        # Header of the first-visit briefing at 1280×720, without a Solo save.
-        click(page, 949, 168 + index * 8)
+        if battle in CASES:
+            open_episode(page, CASES[battle][0])
+            select(page, CASES[battle][1])
+            _, y = action(page, output / "briefing.png" if output else None)
+            click(page, 949, 720 - y - 8)
+        else:
+            index = list(BATTLES).index(battle)
+            click(page, 315 + index * 325, 245)
+            page.wait_for_timeout(450)
+            # Header of the first-visit briefing at 1280×720, without a Solo save.
+            click(page, 949, 168 + index * 8)
         page.wait_for_timeout(500)
     if output:
         page.screenshot(path=output / f"{renderer}-{battle or 'standard'}-{mode}.png")
@@ -246,9 +253,9 @@ def check(pw, url, args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--site", type=Path, default=Path("dist/web"))
-    parser.add_argument("--battle", type=str.lower, choices=BATTLES, help="Campaign battle for both players")
+    parser.add_argument("--battle", type=str.lower, choices=ONLINE_BATTLES, help="Campaign battle for both players")
     parser.add_argument("--host-browse", action="store_true", help="List and request a table instead of Quick")
-    parser.add_argument("--opponent-battle", type=str.lower, choices=BATTLES,
+    parser.add_argument("--opponent-battle", type=str.lower, choices=ONLINE_BATTLES,
                         help="Override the second choice to check incompatible searches")
     parser.add_argument("--renderer", choices=("webgl2", "webgpu"),
                         help="Force both browsers to use this renderer, otherwise use one of each")

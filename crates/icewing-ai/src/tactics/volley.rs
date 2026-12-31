@@ -149,7 +149,7 @@ impl Stakes {
         let [after, other] = actions::awards(st, me, Some(target));
         let ours = st.player(me).score.saturating_add(own);
         let theirs = st.player(s.owner).score.saturating_add(foe);
-        let closing = st.round >= mission::LAST_ROUND || ours.max(theirs) >= mission::TARGET - 4;
+        let closing = crate::campaign::closing(st, ours.max(theirs), 4);
         let reward = |score: u16, a: u16, b: u16| {
             let points = score - paid;
             let advantage =
@@ -157,8 +157,8 @@ impl Stakes {
             let new_score = st.player(me).score.saturating_add(a).saturating_add(points);
             let opponent = st.player(s.owner).score.saturating_add(b);
             let winning = new_score > opponent
-                && (st.round >= mission::LAST_ROUND || new_score >= mission::TARGET)
-                && (ours <= theirs || (st.round < mission::LAST_ROUND && ours < mission::TARGET));
+                && crate::campaign::closing(st, new_score, 0)
+                && (ours <= theirs || !crate::campaign::closing(st, ours, 0));
             f64::from(advantage) * if closing { 0.36 } else { 0.17 } + 3.5 * f64::from(winning)
         };
         // Ogień równoczesny nie przepada. Przed niższą inicjatywą
@@ -254,8 +254,9 @@ pub(super) fn priority(
     } else {
         stakes.value(&shots) - stakes.value(&shots[1..])
     };
+    let another_round = st.round < st.mission.scenario.last_round();
     let control = match weapon.on_hit {
-        OnHit::Ion if !rules::ionized(enemy) && st.round < mission::LAST_ROUND => 0.42,
+        OnHit::Ion if !rules::ionized(enemy) && another_round => 0.42,
         OnHit::Tractor if !rules::tractored(enemy) && shots.len() > 1 => 0.45,
         OnHit::Jam if enemy.tokens.keys().copied().any(rules::jammable) => 0.26,
         _ => 0.,
@@ -266,7 +267,7 @@ pub(super) fn priority(
         0.
     };
     0.42 * immediate + 0.58 * marginal + control * effects
-        - 0.04 * f64::from(weapon.charge_cost) * f64::from(st.round < mission::LAST_ROUND)
+        - 0.04 * f64::from(weapon.charge_cost) * f64::from(another_round)
 }
 
 #[test]

@@ -17,7 +17,7 @@ fn url(token: &str) -> String {
 #[cfg(target_arch = "wasm32")]
 use crate::web::observer_link as url;
 
-/// Wire data for icewing-observer/2. No log offsets, player tickets or
+/// Wire data for icewing-observer/3. No log offsets, player tickets or
 /// archive requests. A clock tick alone never retransmits the board.
 #[derive(Serialize, Deserialize)]
 struct Message {

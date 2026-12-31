@@ -1313,13 +1313,11 @@ pub fn describe(
                 "Round {round} · {} scores {points} objective points",
                 names.get(*p)
             )),
-            Event::GameEnded { winner, .. } if state.mission.scenario.is_campaign() => {
-                Some(format!(
-                    "{} · {}",
-                    scenario_name(state.mission.scenario),
-                    names.result(*winner)
-                ))
-            }
+            Event::GameEnded { winner, .. } if state.mission.scenario.is_strike() => Some(format!(
+                "{} · {}",
+                scenario_name(state.mission.scenario),
+                names.result(*winner)
+            )),
             Event::GameEnded { winner, scores } => Some(format!(
                 "{} · {} {} – {} {}",
                 names.result(*winner),
@@ -2467,6 +2465,11 @@ pub fn campaign_defense(scenario: icewing_core::rules::mission::Scenario) -> &'s
 pub fn campaign_rules(scenario: icewing_core::rules::mission::Scenario) -> &'static str {
     use icewing_core::rules::mission::Scenario;
     match scenario {
+        Scenario::Trilogy(_) => {
+            "From round 2, count ship centers in each ring as the End phase begins. More ships win the ring. Tied rings stay neutral. Gold rings count double.\n\
+Control at least one ring to score 2 points. If you control more than your rival, score 4 instead. Add normal ship and half points.\n\
+Win by eliminating the other squad or leading after round 8. Equal scores then mean a draw."
+        }
         Scenario::Yavin => YAVIN_RULES,
         Scenario::Coruscant => {
             "Center a Republic ship in the amber rescue circle. During Engagement, use Attack → Rescue instead of a normal attack.\n\
@@ -2517,6 +2520,100 @@ pub fn mission_roll_result(roll: crate::game::MissionRoll<'_>) -> String {
     format!("{label} · {}/4{cost}", roll.hits())
 }
 
+pub fn trilogy_briefing(
+    battle: icewing_core::rules::mission::trilogy::Battle,
+) -> (&'static str, &'static str) {
+    use icewing_core::rules::mission::trilogy::Battle::*;
+    match battle {
+        Blockade => (
+            "Tantive IV blockade",
+            "The corvette has gone silent. Contest the boarding lanes, then cover the escape pods.",
+        ),
+        Dunes => (
+            "Dune Sea ambush",
+            "A beacon in the wastes draws both patrols to the same canyon before the signal moves on.",
+        ),
+        Spaceport => (
+            "Mos Eisley breakout",
+            "The port is under fire. Secure the docking bays, then race for the outer jump lanes.",
+        ),
+        Detention => (
+            "Detention block raid",
+            "Cover the prison lifts, hold the transfer deck and clear a way to the hangars.",
+        ),
+        Pursuit => (
+            "Station pursuit",
+            "Fighters shadow the departing freighters. The chase crosses two patrol routes before the jump.",
+        ),
+        Yavin => (
+            "Yavin approach",
+            "Sweep the outer guns, split across the batteries and fight for the central approach.",
+        ),
+        Trench => (
+            "Yavin trench run",
+            "Three approach lanes narrow into a trench. The last fight is over a single vent.",
+        ),
+
+        Probe => (
+            "Hoth probe hunt",
+            "A probe broadcasts from the ice. Its signal splits into two trails leading out to the perimeter.",
+        ),
+        Ridge => (
+            "Battle of Hoth",
+            "The walker column is closing. Hold the ridge as the front collapses around Echo Base.",
+        ),
+        Evacuation => (
+            "Echo Base evacuation",
+            "The ion cannon opens a gap. Cover the launch bays and keep the transport lanes clear.",
+        ),
+        Asteroids => (
+            "Asteroid chase",
+            "Two safe passages through the belt swing across the map, then double back.",
+        ),
+        FleetHunt => (
+            "Fleet pursuit",
+            "A hidden freighter breaks cover. Search the formation and race for the debris trails.",
+        ),
+        CloudCity => (
+            "Cloud City uprising",
+            "Fire spreads from the freezing chamber to the platforms. Secure a route out of the city.",
+        ),
+        Bespin => (
+            "Escape from Bespin",
+            "Patrols close in from the cloud banks. Contest the rescue corridor and the orbital exits.",
+        ),
+
+        Palace => (
+            "Palace rescue",
+            "A rescue in the lower pit triggers a lockdown. Take the lift shafts and the two exit gates.",
+        ),
+        Carkoon => (
+            "Great Pit of Carkoon",
+            "Skiffs scatter across the dunes. The last foothold is the barge deck above the pit.",
+        ),
+        Speeder => (
+            "Endor scout chase",
+            "Match the scouts through a winding forest corridor before the warning gets out.",
+        ),
+        Bunker => (
+            "Endor shield bunker",
+            "Break through the forest perimeter and fight over the relay that feeds the shield.",
+        ),
+        Ambush => (
+            "Endor fleet ambush",
+            "The shield is still up. Break formation as the trap closes and regroup around the fleet.",
+        ),
+        Flagship => (
+            "Flagship assault",
+            "Flank the command ship, contest its shield domes and press in along the bridge axis.",
+        ),
+        Reactor => (
+            "Reactor run",
+            "The second station is open. Follow two bends in the access route to the reactor chamber.",
+        ),
+    }
+}
+
 pub fn scenario_name(scenario: icewing_core::rules::mission::Scenario) -> &'static str {
     use icewing_core::rules::mission::Scenario;
     match scenario {
@@ -2529,6 +2626,7 @@ pub fn scenario_name(scenario: icewing_core::rules::mission::Scenario) -> &'stat
         Scenario::Yavin => "Battle of Yavin",
         Scenario::Coruscant => "Siege of Coruscant",
         Scenario::Endor => "Battle Over Endor",
+        Scenario::Trilogy(battle) => trilogy_briefing(battle).0,
     }
 }
 

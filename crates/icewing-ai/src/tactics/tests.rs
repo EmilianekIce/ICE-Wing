@@ -133,6 +133,19 @@ fn removing_the_only_opponent_in_chance_changes_both_awards() {
 }
 
 #[test]
+fn trilogy_target_selection_projects_symmetric_zone_awards_on_removal() {
+    let mut st = battle(&[Pose::new(0, 60_000, 0), Pose::new(-246_000, 0, 0)]);
+    st.mission.scenario = mission::Scenario::Trilogy(mission::trilogy::Battle::Bunker);
+    st.round = 4;
+    assert_eq!(actions::awards(&st, ME, None), [0, 4]);
+    assert_eq!(actions::awards(&st, ME, Some(2)), [4, 2]);
+    assert_eq!(actions::awards(&st, FOE, Some(2)), [2, 4]);
+    st.round = 6;
+    assert_eq!(actions::awards(&st, ME, None), [0, 0]);
+    assert_eq!(actions::awards(&st, ME, Some(2)), [4, 0]);
+}
+
+#[test]
 fn master_takes_the_decisive_last_round_satellite_but_avoids_a_redundant_one() {
     let mut setup = GameState::new(Default::default());
     apply(

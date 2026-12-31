@@ -156,6 +156,8 @@ def check(browser, url):
     # Stand in for the Rust gallery in this launcher-only test.
     page.wait_for_function("() => [3, 4, 5].every(i => icewingMenuImage(i, 2, 2)?.length === 16)")
     assert sorted(page.evaluate(covers)) == ["coruscant", "endor"]
+    # The fixture has no optional episode art. Never request a missing pack URL.
+    assert page.evaluate("() => [6, 7, 8].every(i => icewingMenuImage(i, 2, 2) === undefined)")
     page.reload()
     tutorial = page.get_by_role("button", name="Tutorial")
     expect(tutorial).to_be_in_viewport(ratio=1)

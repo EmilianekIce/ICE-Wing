@@ -18,7 +18,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::{PROTO_VERSION, Ticket};
 
-const MATCH_ALPN: &[u8] = b"icewing-match/3";
+const MATCH_ALPN: &[u8] = b"icewing-match/4";
 const MAX_LINKS: usize = 24;
 const OFFLINE_LIMIT: Duration = Duration::from_secs(40);
 
@@ -259,7 +259,7 @@ struct Queue<'a> {
 impl Queue<'_> {
     fn topic(&self) -> String {
         format!(
-            "icewing-match-v3-{}-{}",
+            "icewing-match-v4-{}-{}",
             PROTO_VERSION,
             data_encoding::HEXLOWER.encode(&self.data)
         )

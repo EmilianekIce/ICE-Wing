@@ -1,6 +1,7 @@
 //! Campaign selection and mission briefings. Only a validated, unfinished
 //! solo save for the chosen battle offers Continue here. Hosts resume online
 //! battles from History.
+use super::trilogy;
 use super::{
     GameCmd, Glyph, History, Kind, SaveRow, StartUi, anim, big_button, button, t, theme, w,
 };
@@ -9,7 +10,32 @@ use bevy_egui::egui::{
     self, Align2, Color32, Rect, RichText, Sense, StrokeKind, TextureHandle, Ui, pos2, vec2,
 };
 use icewing_ai::Level;
-use icewing_core::rules::mission::Scenario;
+use icewing_core::rules::mission::{Scenario, trilogy::Battle as Mission};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Selection {
+    Classic(usize),
+    Trilogy(Mission),
+}
+
+impl Selection {
+    fn details(self) -> Battle {
+        match self {
+            Self::Classic(i) => BATTLES[i],
+            Self::Trilogy(mission) => {
+                let (objective, lead) = t::trilogy_briefing(mission);
+                Battle {
+                    scenario: Scenario::Trilogy(mission),
+                    sides: crate::game::solo::campaign::wing_name(mission),
+                    roles: lead,
+                    objective,
+                    lead,
+                    accent: trilogy::accent(mission),
+                }
+            }
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub(super) enum Mode {
@@ -19,6 +45,7 @@ pub(super) enum Mode {
     Matchmaking,
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Battle {
     pub(super) scenario: Scenario,
     sides: &'static str,
@@ -56,13 +83,11 @@ pub(super) const BATTLES: [Battle; 3] = [
     },
 ];
 
-impl Battle {
-    fn save<'a>(&self, history: &'a History) -> Option<(u16, &'a SaveRow)> {
-        history.rows().iter().find_map(|row| {
-            let (scenario, round) = row.solo_battle?;
-            (row.resumable && scenario == self.scenario).then_some((round, row))
-        })
-    }
+pub(super) fn save(scenario: Scenario, history: &History) -> Option<(u16, &SaveRow)> {
+    history.rows().iter().find_map(|row| {
+        let (saved, round) = row.solo_battle?;
+        (row.resumable && saved == scenario).then_some((round, row))
+    })
 }
 
 fn modes(ui: &mut Ui, current: &mut Mode, width: f32, reverse: bool) {
@@ -88,9 +113,10 @@ fn modes(ui: &mut Ui, current: &mut Mode, width: f32, reverse: bool) {
     }
 }
 
-pub(super) fn heading(ui: &mut Ui, selected: Option<usize>, mode: &mut Mode) -> bool {
+pub(super) fn heading(ui: &mut Ui, st: &mut StartUi) -> bool {
+    let selected = st.battle;
     let th = theme::of(ui);
-    let accent = selected.map_or(th.col.text, |i| BATTLES[i].accent);
+    let accent = selected.map_or(th.col.text, |s| s.details().accent);
     let title = if selected.is_some() {
         "Mission briefing"
     } else {
@@ -107,20 +133,16 @@ pub(super) fn heading(ui: &mut Ui, selected: Option<usize>, mode: &mut Mode) -> 
                     .font(th.font_strong(if wide { 21. } else { 17. }))
                     .color(accent),
             );
-            if wide {
+            if wide && selected.is_some() {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if selected.is_some() {
-                        modes(ui, mode, 340., true);
-                    } else {
-                        w::caption(ui, "Campaign   /   Solo or online 1v1");
-                    }
+                    modes(ui, &mut st.campaign_mode, 340., true);
                 });
             }
             response.clicked()
         })
         .inner;
     if !wide && selected.is_some() {
-        ui.horizontal(|ui| modes(ui, mode, width, false));
+        ui.horizontal(|ui| modes(ui, &mut st.campaign_mode, width, false));
     }
     ui.add_space(th.sp.sm);
     back
@@ -133,16 +155,24 @@ pub(super) fn show(
     max_h: f32,
     online: impl FnOnce(&mut Ui, &mut StartUi, Scenario) -> Option<GameCmd>,
 ) -> Option<GameCmd> {
-    let Some(index) = st.battle else {
-        gallery(ui, st, max_h);
+    let Some(selection) = st.battle else {
+        if let Some(episode) = st.trilogy_episode {
+            trilogy::gallery(ui, st, episode, max_h);
+        } else {
+            gallery(ui, st, max_h);
+        }
         return None;
     };
-    let battle = &BATTLES[index];
+    let battle = &selection.details();
     let th = theme::of(ui);
-    let texture = st.artwork.as_ref().and_then(|a| a.cover(index)).cloned();
+    let texture = match selection {
+        Selection::Classic(i) => st.artwork.as_ref().and_then(|a| a.cover(i)).cloned(),
+        Selection::Trilogy(_) => None,
+    };
     let width = ui.available_width();
     let height = ui.ctx().content_rect().height();
-    let stacked = width < 500.;
+    let trilogy = matches!(selection, Selection::Trilogy(_));
+    let stacked = width < if trilogy { 650. } else { 500. };
     let solo = st.campaign_mode == Mode::Solo;
     let compact = !solo || height < if stacked { 820. } else { 580. };
     let briefing = |ui: &mut Ui| {
@@ -162,6 +192,9 @@ pub(super) fn show(
                     .color(battle.accent),
             );
         }
+        if trilogy {
+            w::caption(ui, &format!("Both sides   ·   {}", battle.sides));
+        }
         let rules = |ui: &mut Ui| {
             for line in t::campaign_rules(battle.scenario).lines() {
                 ui.label(RichText::new(line).font(th.body()).color(th.col.text_muted));
@@ -171,7 +204,7 @@ pub(super) fn show(
             w::section(
                 ui,
                 ui.id().with("mission_rules"),
-                if solo {
+                if solo || trilogy {
                     "Mission rules"
                 } else {
                     "Attacker objectives"
@@ -189,7 +222,7 @@ pub(super) fn show(
         if !solo {
             return online(ui, st, battle.scenario);
         }
-        let save = battle.save(&st.history);
+        let save = save(battle.scenario, &st.history);
         difficulty(ui, &mut st.campaign_level, save.is_some());
         ui.add_space(th.sp.sm);
         let width = ui.available_width();
@@ -214,6 +247,28 @@ pub(super) fn show(
             .then(|| GameCmd::Solo(Config::campaign(st.campaign_level, battle.scenario)))
     };
 
+    if let Selection::Trilogy(mission) = selection {
+        if stacked {
+            trilogy::trilogy_chart(ui, mission, 0);
+            ui.add_space(th.sp.xs);
+            return briefing(ui);
+        }
+        return ui
+            .horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = th.sp.lg;
+                let poster = width * 0.39;
+                ui.vertical(|ui| {
+                    ui.set_width(poster);
+                    trilogy::poster(ui, mission);
+                });
+                ui.vertical(|ui| {
+                    ui.set_width(width - poster - th.sp.lg);
+                    briefing(ui)
+                })
+                .inner
+            })
+            .inner;
+    }
     if stacked {
         let height = (height * 0.19).clamp(96., 168.);
         let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
@@ -264,55 +319,144 @@ fn difficulty(ui: &mut Ui, level: &mut Level, has_save: bool) {
 }
 
 fn gallery(ui: &mut Ui, st: &mut StartUi, max_h: f32) {
+    let th = theme::of(ui);
     let width = ui.available_width();
     let stacked = width < 500. || (width < 700. && max_h > width);
-    let gap = if stacked { 10. } else { 14. };
-    let height = max_h.min(if stacked { 690. } else { width * 0.46 });
-    let (area, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    let axis = usize::from(stacked);
-    let mut size = area.size();
-    let stride = (size[axis] + gap) / BATTLES.len() as f32;
-    size[axis] = stride - gap;
-    for (index, battle) in BATTLES.iter().enumerate() {
-        let mut start = area.min;
-        start[axis] += index as f32 * stride;
-        let rect = Rect::from_min_size(start, size);
-        let id = ui.id().with(("battle", index));
-        let response = ui
-            .interact(rect, id, Sense::click())
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(
-                egui::WidgetType::Button,
-                true,
-                t::scenario_name(battle.scenario),
-            )
-        });
-        let hot = anim::open(
-            ui.ctx(),
-            id.with("hover"),
-            response.hovered() || response.has_focus(),
+    let gap = if stacked { 8. } else { 14. };
+    let rows = if stacked { 6. } else { 2. };
+    let label_h = 25.;
+    let height = ((max_h - 2. * label_h - rows * gap) / rows).clamp(
+        if stacked { 100. } else { 145. },
+        if stacked { 156. } else { width * 0.34 },
+    );
+    let row_height = if stacked {
+        3. * height + 2. * gap
+    } else {
+        height
+    };
+    let (area, _) = ui.allocate_exact_size(
+        vec2(width, 2. * (label_h + row_height) + gap),
+        Sense::hover(),
+    );
+    let row = |label: &str, top: f32| {
+        let start = area.min + vec2(0., top);
+        let text = ui.painter().text(
+            start,
+            Align2::LEFT_TOP,
+            label,
+            th.small_strong(),
+            th.col.text_muted,
         );
+        ui.painter().hline(
+            text.right() + 12. ..=area.right(),
+            text.center().y,
+            (1., th.col.raised),
+        );
+        std::array::from_fn::<_, 3, _>(|index| {
+            let w = if stacked {
+                width
+            } else {
+                (width - 2. * gap) / 3.
+            };
+            let stride = if stacked {
+                vec2(0., height + gap)
+            } else {
+                vec2(w + gap, 0.)
+            };
+            Rect::from_min_size(
+                start + vec2(0., label_h) + stride * index as f32,
+                vec2(w, height),
+            )
+        })
+    };
+    let classic = row("CLASSICS", 0.);
+    let films = row("ORIGINAL TRILOGY", label_h + row_height + gap);
+    for (index, rect) in classic.into_iter().enumerate() {
+        let battle = &BATTLES[index];
+        let (clicked, hot) = card(ui, rect, t::scenario_name(battle.scenario));
         let texture = st.artwork.as_ref().and_then(|a| a.cover(index));
         cover(ui, rect, texture, battle, Some(hot));
-        if let Some((round, _)) = battle.save(&st.history) {
-            let p = ui.painter();
-            let th = theme::of(ui);
-            let label = p.layout_no_wrap(
-                format!("Solo · Round {round}"),
-                th.small_strong(),
-                battle.accent,
-            );
-            let badge =
-                Rect::from_min_size(rect.min + vec2(10., 10.), label.size() + vec2(18., 10.));
-            p.rect_filled(badge, 4., th.col.sunken);
-            p.galley(badge.min + vec2(9., 5.), label, battle.accent);
+        if let Some((round, _)) = save(battle.scenario, &st.history) {
+            badge(ui, rect, &format!("Solo · Round {round}"), battle.accent);
         }
-        if response.clicked() {
-            st.battle = Some(index);
+        if clicked {
+            st.battle = Some(Selection::Classic(index));
             st.campaign_mode = Mode::Solo;
         }
     }
+    for (index, rect) in films.into_iter().enumerate() {
+        let (clicked, hot) = card(ui, rect, trilogy::EPISODES[index].1);
+        episode_cover(ui, st, rect, index, Some(hot));
+        if clicked {
+            st.trilogy_episode = Some(index);
+        }
+    }
+}
+
+fn card(ui: &Ui, rect: Rect, title: &str) -> (bool, f32) {
+    let id = ui.id().with(("campaign", title));
+    let response = ui
+        .interact(rect, id, Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, title));
+    let hot = anim::open(
+        ui.ctx(),
+        id.with("hover"),
+        response.hovered() || response.has_focus(),
+    );
+    (response.clicked(), hot)
+}
+
+fn badge(ui: &Ui, rect: Rect, text: &str, ink: Color32) {
+    let p = ui.painter();
+    let th = theme::of(ui);
+    let label = p.layout_no_wrap(text.into(), th.small_strong(), ink);
+    let badge = Rect::from_min_size(rect.min + vec2(10., 10.), label.size() + vec2(18., 10.));
+    p.rect_filled(badge, 4., th.col.sunken);
+    p.rect_stroke(badge, 4., (1., ink.gamma_multiply(0.6)), StrokeKind::Inside);
+    p.galley(badge.min + vec2(9., 5.), label, ink);
+}
+
+pub(super) fn episode_cover(ui: &Ui, st: &StartUi, rect: Rect, episode: usize, hover: Option<f32>) {
+    let (roman, film, accent) = trilogy::EPISODES[episode];
+    let texture = st.artwork.as_ref().and_then(|a| a.episode(episode));
+    let pad = frame(ui, rect, texture, accent, hover);
+    let th = theme::of(ui);
+    let p = ui.painter();
+    let left = rect.left() + pad;
+    let bottom = rect.bottom() - 12.;
+    let compact = rect.height() < 140.;
+    let y = bottom - if compact { 0. } else { 22. };
+    let mut font = th.font_strong(if compact { 19. } else { 23. });
+    let title_width = p
+        .layout_no_wrap(film.into(), font.clone(), Color32::WHITE)
+        .size()
+        .x;
+    font.size *= ((rect.width() - 2. * pad - if compact { 18. } else { 0. }) / title_width).min(1.);
+    p.text(
+        pos2(left, y - font.size * 1.22),
+        Align2::LEFT_BOTTOM,
+        format!("EPISODE {roman}"),
+        th.small_strong(),
+        accent,
+    );
+    p.text(
+        pos2(left, y),
+        Align2::LEFT_BOTTOM,
+        film,
+        font,
+        Color32::WHITE,
+    );
+    if !compact {
+        p.text(
+            pos2(left, bottom),
+            Align2::LEFT_BOTTOM,
+            format!("{} missions", trilogy::MISSIONS),
+            th.body(),
+            th.col.text_muted,
+        );
+    }
+    badge(ui, rect, "AI Made", Color32::from_rgb(255, 195, 91));
 }
 
 fn cover(
@@ -325,56 +469,15 @@ fn cover(
     let p = ui.painter();
     let th = theme::of(ui);
     let accent = battle.accent;
-    let hot = hover.unwrap_or_default();
-    p.rect_filled(rect, 0., th.col.raised);
-    if let Some(texture) = texture {
-        let size = texture.size_vec2();
-        let scale = (rect.size() / size).max_elem() * (1. + 0.045 * hot);
-        let fraction = rect.size() / (size * scale);
-        let crop = (egui::Vec2::splat(1.) - fraction) * vec2(0.5, 0.33);
-        let uv = Rect::from_min_size(crop.to_pos2(), fraction);
-        p.image(texture.id(), rect, uv, Color32::WHITE);
-    }
-    let mut shade = egui::Mesh::default();
-    let top = (rect.bottom() - 180.).max(rect.top());
-    for (y, alpha) in [(top, 0), (rect.bottom() - 68., 200), (rect.bottom(), 255)] {
-        for x in [rect.left(), rect.right()] {
-            shade.colored_vertex(
-                pos2(x, y),
-                Color32::from_rgba_unmultiplied(5, 12, 24, alpha),
-            );
-        }
-    }
-    for k in [0, 2] {
-        shade.add_triangle(k, k + 1, k + 2);
-        shade.add_triangle(k + 1, k + 2, k + 3);
-    }
-    p.add(shade);
+    let pad = frame(ui, rect, texture, accent, hover);
     let title = t::scenario_name(battle.scenario).to_uppercase();
     let (caption, name) = title.rsplit_once(' ').unwrap_or(("", &title));
-    let pad = (rect.width() * 0.06).clamp(10., 20.);
     let left = rect.left() + pad;
     let bottom = rect.bottom() - 12.;
     let size = ((rect.width() - 2. * pad) / 7.)
         .min(35.)
         .min(rect.height() * 0.23);
-    if hover.is_some() {
-        p.rect_stroke(
-            rect,
-            0.,
-            (1. + hot, accent.gamma_multiply(0.35 + hot * 0.65)),
-            StrokeKind::Inside,
-        );
-        let arrow = pos2(rect.right() - pad - 6., bottom - 8.);
-        w::paint_glyph(
-            p,
-            Rect::from_center_size(arrow, vec2(18., 18.)),
-            Glyph::ChevronRight,
-            accent,
-        );
-    }
-    p.hline(rect.x_range(), rect.bottom() - 1., (2. + hot, accent));
-    let details = rect.width() >= 220. && rect.height() >= 120.;
+    let details = rect.width() >= 220. && rect.height() >= 140.;
     let y = if details { bottom - 21. } else { bottom };
     if details {
         p.text(
@@ -399,4 +502,66 @@ fn cover(
         th.font_strong(size),
         Color32::WHITE,
     );
+}
+
+fn frame(
+    ui: &Ui,
+    rect: Rect,
+    texture: Option<&TextureHandle>,
+    accent: Color32,
+    hover: Option<f32>,
+) -> f32 {
+    let p = ui.painter();
+    let th = theme::of(ui);
+    let hot = hover.unwrap_or_default();
+    p.rect_filled(rect, 0., th.col.raised);
+    if let Some(texture) = texture {
+        let size = texture.size_vec2();
+        let scale = (rect.size() / size).max_elem() * (1. + 0.045 * hot);
+        let fraction = rect.size() / (size * scale);
+        // The episode illustrations place the lead ship right of center.
+        // Keep its nose in view on the tall poster beside the mission list.
+        let anchor = if size.x > size.y {
+            vec2(if hover.is_some() { 0.62 } else { 0.8 }, 0.23)
+        } else {
+            vec2(0.5, 0.33)
+        };
+        let crop = (egui::Vec2::splat(1.) - fraction) * anchor;
+        let uv = Rect::from_min_size(crop.to_pos2(), fraction);
+        p.image(texture.id(), rect, uv, Color32::WHITE);
+    }
+    let mut shade = egui::Mesh::default();
+    let top = (rect.bottom() - 180.).max(rect.top());
+    for (y, alpha) in [(top, 0), (rect.bottom() - 68., 200), (rect.bottom(), 255)] {
+        for x in [rect.left(), rect.right()] {
+            shade.colored_vertex(
+                pos2(x, y),
+                Color32::from_rgba_unmultiplied(5, 12, 24, alpha),
+            );
+        }
+    }
+    for k in [0, 2] {
+        shade.add_triangle(k, k + 1, k + 2);
+        shade.add_triangle(k + 1, k + 2, k + 3);
+    }
+    p.add(shade);
+    let pad = (rect.width() * 0.06).clamp(10., 20.);
+    let bottom = rect.bottom() - 12.;
+    if hover.is_some() {
+        p.rect_stroke(
+            rect,
+            0.,
+            (1. + hot, accent.gamma_multiply(0.35 + hot * 0.65)),
+            StrokeKind::Inside,
+        );
+        let arrow = pos2(rect.right() - pad - 6., bottom - 8.);
+        w::paint_glyph(
+            p,
+            Rect::from_center_size(arrow, vec2(18., 18.)),
+            Glyph::ChevronRight,
+            accent,
+        );
+    }
+    p.hline(rect.x_range(), rect.bottom() - 1., (2. + hot, accent));
+    pad
 }

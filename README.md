@@ -75,7 +75,7 @@ Public search uses community relays. [Read what gets shared](docs/web.md#public-
 
 **Practicing solo?** Choose [**Play with a bot**](docs/solo.md). In **Random**, pick a faction or leave **Random faction** selected. Click **Draw again** for a new 50-point opponent. Choose the difficulty and click **Start game**. At the table, open **Import squad** to draw your own **Random squad** or paste a list.
 
-[**Campaign**](docs/campaign.md) lets you choose **Battle of Yavin**, **Siege of Coruscant** or **Battle Over Endor**. Each mission has its own objective, starting formations and saves. The development build adds **Private** and **Matchmaking** alongside **Solo** in each briefing. The host attacks and the guest defends.
+[**Campaign**](docs/campaign.md) offers **Solo**, **Private** and **Matchmaking**. The browser game shows three film covers marked [**AI Made**](docs/campaign.md#ai-made) below Battle of Yavin, Siege of Coruscant and Battle Over Endor. Choose Episode IV, V or VI to see its seven missions. Both players fly identical squads and compete for control of changing zones over eight rounds.
 
 ICE-Wing reads YASB links offline using the card data selected for the match. If an ID is missing or the matching card sources are unavailable, paste the XWS export instead.
 
@@ -141,6 +141,12 @@ The **FIRST** marker identifies the first player. At equal initiative, that play
 - **End** — Both players see the points earned this round, including objectives and the points awarded for each damaged or lost ship. Click the score to review earlier rounds. Resolve any pending end-of-round effects. In the 50-point missions, the game checks for elimination, the score threshold and the 12-round limit.
 
 **Attack targets** lists legal ships and remote objects for your weapon, along with range and obstruction. Select a row or click the target on the table.
+
+### Changes in 0.8.18 (browser)
+
+- Choose a film below **Classics** in [Campaign](docs/campaign.md#ai-made) for seven missions from that episode. All 21 support Solo, Private and Matchmaking.
+- Compete with identical squads for control of moving objectives. The briefing shows the three layouts used during the eight rounds.
+- Refresh the game for both players and spectators before connecting.
 
 ### Changes in 0.8.15 (browser)
 
@@ -361,7 +367,7 @@ Manual control supports solo and two-player games with rules enabled. Some docki
 
 [All releases](https://github.com/EmilianekIce/ICE-Wing/releases) · [Latest release notes](https://icewing.net/#updates)
 
-Both players need the same protocol and card data. The development build uses protocol 39 for online campaigns and card support. Browser releases 0.8.12 through 0.8.15 use protocol 37 for additional combat dice. Browser release 0.8.11 uses protocol 36 for shared manual control. Refresh both tabs before connecting. Versions 0.8.6 through 0.8.10 use protocol 35 for the revised card and linked action rules. Save format 27 is unchanged. When the game checks an older replay, a linked action or another change in the rules can produce a different game state. Keep a backup of your saves and use the original version with its card data to finish those matches.
+Both players need the same protocol and card data. Browser release 0.8.18 uses protocol 40 for AI Made missions. Versions 0.8.16 and 0.8.17 use protocol 39 for online campaigns and card support. Browser releases 0.8.12 through 0.8.15 use protocol 37 for additional combat dice. Browser release 0.8.11 uses protocol 36 for shared manual control. Refresh both tabs before connecting. Versions 0.8.6 through 0.8.10 use protocol 35 for the revised card and linked action rules. Save format 27 is unchanged. When the game checks an older replay, a linked action or another change in the rules can produce a different game state. Keep a backup of your saves and use the original version with its card data to finish those matches.
 
 Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement on Windows, Linux and the web. Players on these versions can play together. Versions 0.8.1, 0.8.0, 0.7.1, 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Update both clients to 0.8.0 or later to use the Salvage fix. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.8.5 writes save format 27 and also reads formats 25 and 26. Use 0.8.2 or later for saves with the new Tallon Roll choice. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
@@ -370,6 +376,8 @@ Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement on Window
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Browser 0.8.18](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.18) | `icewing/40`, public queue v4 | 27, reads 25 and 26 | Yes, v3 |
+| [Browser 0.8.16](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.16) and [0.8.17](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.17) | `icewing/39`, public queue v3 | 27, reads 25 and 26 | Yes, v2 |
 | [Browser 0.8.15](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.15) | `icewing/37`, public queue v2 | 27, reads 25 and 26 | Yes |
 | [Browser 0.8.14](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.14) | `icewing/37`, public queue v2 | 27, reads 25 and 26 | Yes |
 | [Browser 0.8.13](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.13) | `icewing/37`, public queue v2 | 27, reads 25 and 26 | Yes |
@@ -398,7 +406,7 @@ Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement on Window
 | [Portable release 0.2.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.1) | `icewing/27` | 24 | Yes |
 | [Portable release 0.2.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.0) | `icewing/27` | 24 | Yes |
 | [Portable release 0.1.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.1.0) | `icewing/26` | 23 | No |
-| [Build from source](#build-from-source) | `icewing/39`, public queue v3 | 27, reads 25 and 26. Both players need the new build for online campaigns. | Yes |
+| [Build from source](#build-from-source) | `icewing/40`, public queue v4 | 27, reads 25 and 26. Both players need the new build for online campaigns. | Yes |
 
 For earlier saves and replays, open the matching version with `--offline`. Multiplayer still works with that flag. The updater keeps the old executable next to the new one in a folder ending in the previous version number.
 

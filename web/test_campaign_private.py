@@ -9,7 +9,8 @@ from playwright.sync_api import sync_playwright
 
 from serve import Preview, StaticSite
 from smoke import launch_browser
-from test_campaign import BATTLES, action, agree_online, planning, wait_hull
+from test_campaign import BATTLES, ONLINE_BATTLES, action, agree_online, online_pilots, planning, wait_hull
+from test_trilogy import CASES, open_episode, select
 from test_join import INVITE_FIELD, JOIN_BUTTON, click, launch_section
 from test_pair import SAVE, wide
 
@@ -39,7 +40,11 @@ def launch(page, url, renderer, section):
 
 
 def private(page, battle, out):
-    click(page, 315 + list(BATTLES).index(battle) * 325, 380)
+    if battle in CASES:
+        open_episode(page, CASES[battle][0])
+        select(page, CASES[battle][1])
+    else:
+        click(page, 315 + list(BATTLES).index(battle) * 325, 245)
     _, y = action(page, out / 'brief.png')
     click(page, 825, 720 - y - 8)
     page.wait_for_timeout(650)
@@ -62,9 +67,10 @@ def invite(host, out):
     raise AssertionError("No invite")
 
 
-def join(page, code, regular):
+def join(page, code, regular, trilogy=False):
     page.bring_to_front()
-    click(page, *(INVITE_FIELD if regular else (720, 457)))
+    offset = 19 if trilogy else 0
+    click(page, *(INVITE_FIELD if regular else (720, 457 + offset)))
     page.evaluate("code => navigator.clipboard.writeText(code)", code)
     page.keyboard.press('Control+v')
     page.wait_for_timeout(750)
@@ -72,7 +78,7 @@ def join(page, code, regular):
     if regular:
         click(page, *JOIN_BUTTON)
     else:
-        click(page, 780, 506)
+        click(page, 780, 506 + offset)
 
 
 def synchronized(pages, battle, original=None):
@@ -81,12 +87,12 @@ def synchronized(pages, battle, original=None):
         # models after synchronization with the host for the new session.
         wait_hull(pages[1], battle)
     agree_online(pages, battle)
-    suffix, _, pilots = BATTLES[battle]
+    pilots = online_pilots(battle)
     end = time.monotonic() + 40
     while time.monotonic() < end:
         pages[0].wait_for_timeout(550)
         a, b = [base64.b64decode(page.evaluate(SAVE) or '') for page in pages]
-        if a == b and planning(a) and all(f'{p}-{suffix}'.encode() in a for p in pilots):
+        if a == b and planning(a) and all(a.count(p.encode()) >= pilots.count(p) for p in pilots):
             pages[0].wait_for_timeout(2400)
             if all(base64.b64decode(page.evaluate(SAVE)) == a for page in pages):
                 if original is not None:
@@ -108,13 +114,13 @@ def test(pw, url, args):
         launch(host, url, backends[0], 'campaign')
         private(host, args.battle, out)
         print('Private tab', flush=True)
-        click(host, 786, 348)
+        click(host, 786, 366 if args.battle in CASES else 348)
         ticket = invite(host, out)
         print('Host waiting', flush=True)
         launch(guest, url, backends[1], 'private' if args.regular else 'campaign')
         if not args.regular:
             private(guest, args.battle, out)
-        join(guest, ticket, args.regular)
+        join(guest, ticket, args.regular, args.battle in CASES)
         game = synchronized(pages, args.battle)
         for label, page in zip(('host', 'guest'), pages):
             page.screenshot(path=out / f'{label}.png')
@@ -153,7 +159,7 @@ if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--site', type=Path, default=Path('dist/web'))
     cli.add_argument('--output', type=Path, default=Path('scratch/web/campaign-private'))
-    cli.add_argument('--battle', choices=list(BATTLES), default='yavin')
+    cli.add_argument('--battle', choices=list(ONLINE_BATTLES), default='yavin')
     cli.add_argument('--renderer', choices=['webgl2', 'webgpu'], default='webgl2')
     cli.add_argument('--guest', choices=['webgl2', 'webgpu'])
     cli.add_argument('--regular', action='store_true')

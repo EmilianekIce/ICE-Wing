@@ -128,6 +128,7 @@ impl Menu {
                 }
             }
             let description = match (campaign, mode) {
+                (Some(Scenario::Trilogy(_)), _) => hint(mode),
                 (Some(_), Mode::Quick) => {
                     "Find a player for this battle. Sides are assigned automatically."
                 }

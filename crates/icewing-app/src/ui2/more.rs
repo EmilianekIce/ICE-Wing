@@ -140,7 +140,7 @@ fn attack_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
             return;
         }
         if !bonus
-            && st.mission.scenario.is_campaign()
+            && st.mission.scenario.is_strike()
             && ship.owner == icewing_core::PlayerId::Host
             && !st.mission.finished()
         {

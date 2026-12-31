@@ -16,7 +16,7 @@ use tokio::sync::{broadcast, mpsc, watch};
 
 use crate::RelayChoice;
 
-const ALPN: &[u8] = b"icewing-observer/2";
+const ALPN: &[u8] = b"icewing-observer/3";
 const CONNECT: Duration = Duration::from_secs(15);
 const ONLINE: Duration = Duration::from_secs(40);
 const TRANSFER: Duration = Duration::from_secs(40);

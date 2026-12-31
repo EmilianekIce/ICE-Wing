@@ -365,7 +365,7 @@ impl<'a> Board<'a> {
         let st = self.state;
         let own = mission::score(st, me).total();
         let other = mission::score(st, me.opponent()).total();
-        let closing = st.round >= mission::LAST_ROUND || own.max(other) >= mission::TARGET - 4;
+        let closing = crate::campaign::closing(st, own.max(other), 4);
         if closing && self.level >= Level::Expert {
             caution *= if own > other { 1.6 } else { 0.65 };
         }
@@ -455,20 +455,21 @@ impl<'a> Board<'a> {
             return 0.;
         }
         let m = &self.state.mission;
-        if m.scenario == Scenario::Assault {
+        if matches!(m.scenario, Scenario::Assault | Scenario::Trilogy(_)) {
             // Presence counts at every satellite. A second ship is most
             // valuable when it can tip an otherwise contested objective.
             let mut bonus = 0.;
             for (i, &weight) in path.control.iter().enumerate().filter(|&(_, &w)| w > 0) {
                 let margin = pressure[i] - f64::from(control[i]);
                 control[i] += weight;
-                bonus += if margin < -0.65 {
+                let gain = if margin < -0.65 {
                     0.06
                 } else if margin < f64::from(weight) + 0.1 {
                     1.35
                 } else {
                     0.45
                 };
+                bonus += gain * f64::from(objectives::weight(m.scenario, self.state.round, i));
             }
             return bonus;
         }

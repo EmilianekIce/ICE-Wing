@@ -3,11 +3,19 @@ use icewing_core::{
     GameState, PlayerId,
     geometry::{ObjectId, Pose},
     rules::mission::{
-        Scenario,
+        self, Scenario,
         campaign::{self, Target},
     },
     state::{Ship, Token},
 };
+
+/// Compare lines as potential wins on points. Strike missions have separate
+/// victory conditions. Trilogy games cannot finish early just by scoring.
+pub(crate) fn closing(st: &GameState, leading: u16, margin: u16) -> bool {
+    let scenario = st.mission.scenario;
+    (!scenario.is_strike() && st.round >= scenario.last_round())
+        || (!scenario.is_campaign() && leading >= mission::TARGET.saturating_sub(margin))
+}
 
 #[derive(Clone, Copy)]
 pub(crate) enum Defense {

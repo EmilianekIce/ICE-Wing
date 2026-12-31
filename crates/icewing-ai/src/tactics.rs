@@ -73,6 +73,16 @@ fn priority(
                 OnHit::Jam => 0.14,
                 _ => 0.0,
             };
+    if matches!(state.mission.scenario, mission::Scenario::Trilogy(_))
+        && state.phase == Phase::Engagement
+        && odds.kill > 0.
+    {
+        // Master already compares both awards in its volley forecast.
+        let me = s.owner.opponent();
+        let [a, b] = actions::awards(state, me, None);
+        let [c, d] = actions::awards(state, me, Some(target));
+        score += 0.35 * odds.kill * (f64::from(c + b) - f64::from(a + d));
+    }
     if level >= Level::Ace {
         let value = s.card.as_ref().map_or(0.0, |c| f64::from(c.points));
         score += odds.kill * (0.6 + 0.10 * value) + odds.half * 0.04 * value;
@@ -84,8 +94,7 @@ fn priority(
         let deny_attack =
             !s.engaged && rules::initiative(state, ship) > rules::initiative(state, target);
         let carrier = state.mission.towing(target).is_some() || state.mission.knows(target);
-        let late = state.round == mission::LAST_ROUND
-            || state.player(s.owner.opponent()).score >= mission::TARGET.saturating_sub(6);
+        let late = crate::campaign::closing(state, state.player(s.owner.opponent()).score, 6);
         score += odds.kill * (0.8 * f64::from(deny_attack) + 1.3 * f64::from(carrier));
         if late {
             score += odds.kill + odds.half;

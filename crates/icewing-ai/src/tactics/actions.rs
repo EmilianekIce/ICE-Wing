@@ -183,6 +183,10 @@ fn held(state: &GameState, me: PlayerId, exclude: Option<ObjectId>) -> [u16; 2] 
     let mut count = [0; 2];
     match m.scenario {
         Scenario::Manual | Scenario::Yavin | Scenario::Coruscant | Scenario::Endor => return count,
+        Scenario::Trilogy(battle) => {
+            let held = battle.control_except(state, exclude);
+            return [me, me.opponent()].map(|p| u16::from(held[usize::from(p.index())]));
+        }
         Scenario::Scramble => {
             for i in 0..m.satellites().len() {
                 if let Some(owner) = m.control(i) {
@@ -248,7 +252,7 @@ fn awarded([a, b]: [u16; 2]) -> [u16; 2] {
 fn control(state: &GameState, me: PlayerId, level: Level) -> f64 {
     if !matches!(
         state.mission.scenario,
-        Scenario::Assault | Scenario::ChanceEngagement
+        Scenario::Assault | Scenario::ChanceEngagement | Scenario::Trilogy(_)
     ) {
         return 0.;
     }
@@ -434,7 +438,7 @@ fn evaluate_action(
                     .retain(|t, _| !matches!(t, Token::Lock { .. }));
             }
             // Trwały żeton także na późniejszą rundę, zwłaszcza gdy mamy Moc.
-            if level != Level::Master || state.round < mission::LAST_ROUND {
+            if level != Level::Master || state.round < state.mission.scenario.last_round() {
                 gain = if existing { -0.07 } else { 0.21 };
                 gain += 0.12 * f64::from(s.counter(Counter::Force) > 0);
                 gain -= 0.00025 * distance(s.pose, state.ships[&target].pose);
@@ -506,9 +510,9 @@ fn evaluate_action(
     gain + delta
 }
 
-fn cost(difficulty: Difficulty, round: u16) -> f64 {
+fn cost(difficulty: Difficulty, state: &GameState) -> f64 {
     match difficulty {
-        Difficulty::Red if round < mission::LAST_ROUND => 0.32,
+        Difficulty::Red if state.round < state.mission.scenario.last_round() => 0.32,
         Difficulty::Purple => 0.25,
         _ => 0.0,
     }
@@ -551,8 +555,8 @@ fn extension(state: &GameState, ship: ObjectId, entries: impl Iterator<Item = Ba
                 &baseline,
                 Level::Master,
                 &mut [],
-            ) - cost(difficulty, state.round);
-            if state.round < mission::LAST_ROUND
+            ) - cost(difficulty, state);
+            if state.round < state.mission.scenario.last_round()
                 && (difficulty == Difficulty::Red || matches!(action, ShipAction::Reposition(_)))
             {
                 let stress = s.token_count(Token::Stress) > 0;
@@ -603,7 +607,7 @@ fn recharge(state: &GameState, id: ObjectId) -> Option<Action> {
     let s = state.ship(id)?;
     let card = s.card.as_ref()?;
     if s.counter(Counter::Charges) >= card.charges
-        || state.round >= mission::LAST_ROUND
+        || state.round >= state.mission.scenario.last_round()
         || state
             .ships
             .values()
@@ -670,7 +674,7 @@ pub(super) fn before_engage(
     let mut offer = state.clone();
     icewing_core::apply(&mut offer, me, &act).ok()?;
     let (benefit, _) = best_action(&offer, me, ship, level, &mut [])?;
-    (benefit > 0.28 || state.round == mission::LAST_ROUND).then_some(act)
+    (benefit > 0.28 || state.round == state.mission.scenario.last_round()).then_some(act)
 }
 
 pub(crate) fn activate_action(
@@ -769,7 +773,8 @@ fn best_action(
     let available = rules::available_actions(state, ship);
     if !available.is_empty() {
         let baseline = Position::under(state, ship, level, estimates);
-        let next_round = level >= Level::Expert && state.round < mission::LAST_ROUND;
+        let next_round =
+            level >= Level::Expert && state.round < state.mission.scenario.last_round();
         let exits = next_round
             .then(|| crate::flight::exit_penalty(s, s.pose, s.token_count(Token::Stress) > 0));
         let mut board = state.clone();
@@ -802,7 +807,7 @@ fn best_action(
                 }
                 let mut score =
                     evaluate_action(state, &mut board, ship, action, &baseline, level, estimates)
-                        - cost(difficulty, state.round);
+                        - cost(difficulty, state);
                 // Porównuj z pozostaniem w miejscu. Beczka lub dopalacz
                 // mogą zarówno zamknąć ostatnie wyjście, jak i je otworzyć.
                 if let Some(before) = exits

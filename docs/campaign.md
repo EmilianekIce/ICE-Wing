@@ -1,6 +1,35 @@
 # Campaign
 
-Open **Campaign** and select a cover to read its briefing. **Back** returns to the list. You can play the three battles in any order. These are ICE-Wing's own missions using the pilots from the game pack. Their rules differ from the tabletop scenarios.
+Open **Campaign**. The three classic battles at the top open directly to their briefings. Below them, each film has its own cover marked **AI Made**. Select a film to see its seven battles, then choose a battle to read the briefing.
+
+Use **Back** or **Esc** to go back one screen. You can play in any order. Each battle has its own solo save and supports private games and matchmaking.
+
+## AI Made
+
+The 21 missions adapt ground battles, boarding actions and chases from the original trilogy into squadron engagements. Each battle has its own squad and sequence of control zones.
+
+| # | IV · A New Hope | V · The Empire Strikes Back | VI · Return of the Jedi |
+| --- | --- | --- | --- |
+| 01 | Tantive IV blockade | Hoth probe hunt | Palace rescue |
+| 02 | Dune Sea ambush | Battle of Hoth | Great Pit of Carkoon |
+| 03 | Mos Eisley breakout | Echo Base evacuation | Endor scout chase |
+| 04 | Detention block raid | Asteroid chase | Endor shield bunker |
+| 05 | Station pursuit | Fleet pursuit | Endor fleet ambush |
+| 06 | Yavin approach | Cloud City uprising | Flagship assault |
+| 07 | Yavin trench run | Escape from Bespin | Reactor run |
+
+**Both players have the same four pilots, cards and objective.** The second formation and the zones are rotated symmetrically by 180°. Identify your ships by player color. Every ship counts once, regardless of base size. Use normal attacks against ships. No special attack or action is needed to claim a ring.
+
+The desert, ice, forest and asteroid maps are scenery. Fly over the terrain freely. Only the rings affect zone control.
+
+1. Round 1 is for the approach. The three maps in the briefing show the scoring zones for rounds **2–3**, **4–5** and **6–8**. Open the score on the top bar to see them again.
+2. At the start of each End phase from round 2, count surviving ship centers inside each ring, including its boundary. The side with more ships controls the ring. A tie leaves it neutral. Each cyan ring counts once and a double gold ring counts twice.
+3. Compare the total weight of the rings each player controls. The higher total scores **4 points**. Any other positive total scores **2 points**. Zero scores nothing. For example, holding a gold ring against two cyan rings gives both players 2 points.
+4. Add normal destruction and half points. Eliminating the other squad wins at round end. If both are eliminated the game is drawn. Otherwise the higher score after round 8 wins, with a draw on equal scores. Reaching 50 points early does not end the game.
+
+## Classics
+
+These three ICE-Wing missions use the pilots from the game pack and their own rules for attack and defense.
 
 | Battle | Attacker | Objective |
 | --- | --- | --- |
@@ -14,17 +43,15 @@ Each side starts with four ships. The game places both formations and rolls for 
 
 Choose [card support](web.md#card-support) once the squads are visible. Online, each player must confirm the same mode and settings before deployment. Solo asks you to confirm your own settings before the first dial.
 
-- **Solo** lets you choose the bot difficulty and start as the attacker. **Continue** in the briefing resumes the latest unfinished solo game for that battle. **New mission** keeps the previous save in **History**. For manual bot pace, click **Next** or press **N** for each bot decision. See [Solo play](solo.md).
+- **Solo** lets you choose the bot difficulty. You command the first formation. **Continue** in the briefing resumes the latest unfinished solo game for that battle. **New mission** keeps the previous save in **History**. For manual bot pace, click **Next** or press **N** for each bot decision. See [Solo play](solo.md).
 - **Private** lets you invite a friend. Choose **Host a game** and send the code privately. Your friend selects the same battle, opens **Private**, pastes the code and chooses **Join a game**. They can also paste the code directly in **Play Private** on the main menu.
-- **Matchmaking** pairs players who have chosen the same battle. **Quick match** assigns the roles automatically. Choose **Host public game** to attack or **Public games** to join as defender. Both players must accept the match. See [public search and privacy](web.md#public-matchmaking).
+- **Matchmaking** pairs players who have chosen the same battle. **Quick match** assigns the roles automatically. Choose **Host public game** to open a table or **Public games** to join one. Both players must accept the match. See [public search and privacy](web.md#public-matchmaking).
 
-The host attacks with the Rebels or Republic. The guest defends with the Empire or Separatists. To swap sides in a new private game, have the other player host. Both players set dials, confirm phases and control their own actions, optional cards and combat decisions. Keep confirming phases even if the defense loses all its ships.
+In **Classics**, the host attacks with the Rebels or Republic. The guest defends with the Empire or Separatists. To swap sides in a new private game, have the other player host. Both players set dials, confirm phases and control their own actions, optional cards and combat decisions. Keep confirming phases even if the defense loses all its ships.
 
 To resume an online game, the host opens **History** and resumes the battle, or uses **Continue** for the most recent game. Send the invite code to the original guest. Both players should return with their original browser profiles.
 
-## Attacker objectives
-
-## Mission rolls
+## Classics mission rolls
 
 In Engagement, select a ship whose turn it is and open **Attack**. Use the mission button instead of attacking a ship. A disarmed ship cannot make a mission roll. The game checks your position when you click. The center of your base must be in the marked zone, including its boundary. Markings do not block movement.
 

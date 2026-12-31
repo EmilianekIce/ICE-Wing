@@ -2,7 +2,7 @@
 
 The browser runs the same Rust client as Windows and Linux. It uses WebAssembly, WebGPU or WebGL 2, Web Audio and the usual ICE-Wing invite codes.
 
-Online campaigns and shared card support require protocol 39 on both sides. [Browser releases](https://icewing.net/) 0.8.12 through 0.8.15 use protocol 37. Version 0.8.11 uses protocol 36. Versions 0.8.6 through 0.8.10 use protocol 35. Both players should reload the game before connecting. Finish older games in the original version if the replay check fails. Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement. Releases 0.6.0 through 0.8.1 use protocol 33. Both players need matching protocols and card data. Versions 0.5.0 and 0.5.1 use protocol 32. Save format 27 is unchanged. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
+Browser release 0.8.18 uses protocol 40 for AI Made missions. Versions 0.8.16 and 0.8.17 use protocol 39 for online campaigns and shared card support. [Browser releases](https://icewing.net/) 0.8.12 through 0.8.15 use protocol 37. Version 0.8.11 uses protocol 36. Versions 0.8.6 through 0.8.10 use protocol 35. Both players should reload the game before connecting. Finish older games in the original version if the replay check fails. Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement. Releases 0.6.0 through 0.8.1 use protocol 33. Both players need matching protocols and card data. Versions 0.5.0 and 0.5.1 use protocol 32. Save format 27 is unchanged. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
 Reload the game to get the 0.7.1 tutorial. Choose **Tutorial** on the launch page to start a practice round. At a live table, **Tutorial** opens a separate window. Allow pop-ups for the site if the browser blocks it. A long transfer can keep going as long as data arrives within the connection limits. During play, the status bar shows how long you have been waiting if the host takes more than half a second to confirm an action.
 
@@ -17,7 +17,7 @@ You can change graphics and touch controls during loading. The game starts the r
 - **Play Public** opens [matchmaking](#public-matchmaking).
 - **Play Private** lets you **Host a game** or **Join a game** by invitation.
 - [**Play with a bot**](solo.md) lets you choose the opponent's squad and difficulty. Click **Start game** to open the table.
-- [**Campaign**](campaign.md) opens a choice of **Battle of Yavin**, **Siege of Coruscant** or **Battle Over Endor**. Choose a battle and select **Solo**, **Private** or **Matchmaking**. The host attacks and the guest defends. Use **Back** to switch battles. The briefing resumes solo missions. Hosts can resume online battles from **History**.
+- In [**Campaign**](campaign.md), choose a classic battle at the top or select an **AI Made** film cover below to see that film’s seven battles. Open a briefing to choose **Solo**, **Private** or **Matchmaking**, or resume a solo game. Hosts can resume online games from **History**. **Back** or **Esc** takes you back one screen.
 
 Choose **History** in the header to replay a local match as host or guest. **Continue** at the bottom of the main menu resumes your latest unfinished game as host or against a bot. For older games use **History → Continue**. Guests rejoin with the host's current invitation.
 
@@ -79,6 +79,10 @@ python docs/scripts/rust-licenses.py
 python web/build.py --pack pack --out dist/web --rust-notices scratch/Rust-dependencies.txt
 python web/serve.py --site dist/web --open
 ```
+
+The optional AI Made backgrounds are square PNG files in the separate pack. Register `ai-made-asteroids.png`, `ai-made-dunes.png`, `ai-made-forest.png` and `ai-made-glacier.png` like the existing mats in `media/index.json`, with entries under `files` and `image_sizes`. The client requests them when it loads the relevant table. Older packs use the standard mats.
+
+For the three AI Made covers, place `dawn.png`, `frost.png` and `canopy.png` in the pack's `media/menu/` directory, in episode order. Use 3:2 landscape renders without titles. The [cover credits](third-party-assets.md#ai-made-campaign-art) list the ships and backgrounds used for each film. The launcher includes their paths if present. The browser requests the covers only when Campaign opens. The buttons and their labels also work without the artwork.
 
 The build compiles two separate WebAssembly modules. Bevy selects the renderer at compile time. To reuse wasm-bindgen outputs, pass `--generated DIR` with `webgpu/` and `webgl2/` subdirectories, each containing its own `icewing.js` and `icewing_bg.wasm`.
 
@@ -205,8 +209,14 @@ python web/test_observer.py
 python web/test_landing.py --site dist/web
 python web/test_preload_hulls.py --site dist/web --renderer webgl2
 python web/test_preload_hulls.py --site dist/web --renderer webgpu
+python web/test_trilogy_rules.py
+python web/test_trilogy.py --site dist/web --renderer webgl2
+python web/test_trilogy.py --site dist/web --renderer webgpu
+# For packs with the four AI Made backgrounds
+python web/test_trilogy.py --site dist/web --renderer webgl2 --maps
 python web/test_campaign.py --site dist/web --renderer webgl2
 python web/test_campaign.py --site dist/web --renderer webgpu
+python web/test_campaign_private.py --site dist/web --battle trench --guest webgpu --resume
 python web/test_campaign_private.py --site dist/web --battle yavin --resume
 python web/test_campaign_private.py --site dist/web --battle coruscant --regular
 python web/test_campaign_private.py --site dist/web --battle endor --guest webgpu
@@ -215,7 +225,9 @@ python web/smoke.py --site dist/web --renderer webgpu
 python web/smoke.py --site dist/web --renderer webgl2
 ```
 
-The solo Campaign checks cover mission selection on touch and desktop, Back and Escape, a difficulty change, the pilots in each formation and the initial Undo boundary. They check bot progress, launcher resume and the separate saves for all three missions in one profile. The private checks use two isolated browser profiles and a real iroh connection. They verify the two formations and identical saves in Planning. The resume check reconnects both browsers and confirms a new chat entry on both sides.
+The AI Made rule checks compile a small WASM harness and run it in Chromium. They cover all 21 missions, rotating both sides, scoring boundaries, end conditions, Undo and saved replays. The UI checks open each film’s battle list, fly one squad per film and resume the first mission after playing the other two.
+
+The solo Classics checks cover mission selection on touch and desktop, Back and Escape, a difficulty change, the pilots in each formation and the initial Undo boundary. They check bot progress, launcher resume and the separate saves for all three missions in one profile. The private checks use two isolated browser profiles and a real iroh connection. They verify the two formations and identical saves in Planning. The resume check reconnects both browsers and confirms a new chat entry on both sides.
 
 The card support check compares the same tutorial activation in None and May. It verifies that the selected S-foils open automatically only in May and stay closed after Undo. It also fills a two-slot queue and removes a waiting ability. Two private players then propose different modes, limits and May choices. The test checks the highlights, copying in both directions, revocation after an edit and the two separate confirmations. No native game client is needed.
 
@@ -245,6 +257,7 @@ Run the following checks with Playwright, Chromium and Pillow. They pair WebGL 2
 ```text
 python web/test_matchmaking.py --site dist/web
 python web/test_matchmaking.py --site dist/web --battle endor
+python web/test_matchmaking.py --site dist/web --battle trench
 python web/test_matchmaking.py --site dist/web --battle coruscant --host-browse
 python web/test_matchmaking.py --site dist/web --battle endor --opponent-battle coruscant
 ```

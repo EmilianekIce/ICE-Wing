@@ -1,4 +1,4 @@
-//! icewing-net: połączenie P2P przez iroh, ramki protokołu `icewing/39` i sesja gry.
+//! icewing-net: połączenie P2P przez iroh, ramki protokołu `icewing/40` i sesja gry.
 //!
 //! Na komputerze Tokio działa we własnym wątku, w przeglądarce zadania korzystają
 //! z pętli zdarzeń. Reszta programu (Bevy, CLI) widzi tylko API
@@ -30,7 +30,7 @@ pub use session::{
 pub use ticket::{TICKET_PREFIX, Ticket, TicketParseError};
 
 /// ALPN protokołu. Niezgodna zmiana formatu ramek = nowy ALPN.
-pub const ALPN: &[u8] = b"icewing/39";
+pub const ALPN: &[u8] = b"icewing/40";
 
 /// Wersja aplikacji wysyłana w `Hello`.
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");

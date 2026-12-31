@@ -285,7 +285,7 @@ function menuArtwork() {
     return image;
   }
   // Only the front-page cards are visible now. The game requests the other
-  // two covers on opening Campaign, including when entered from the Rust menu.
+  // covers on opening Campaign, including when entered from the Rust menu.
   launch.querySelectorAll(".modes button").forEach((_, i) => load(i));
   globalThis.icewingMenuImage = (index, width, height) => {
     if (!release.menu[index]) return;

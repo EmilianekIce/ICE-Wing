@@ -131,7 +131,10 @@ def stage_launcher(out, boot, sky):
     for mode in ("public", "private", "bot", "campaign", "coruscant", "endor"):
         image = ROOT / f"crates/icewing-app/assets/menu/{mode}.jpg"
         menu[image.name] = write_static(out, image.name, image.read_bytes())
-    script = "const release = " + json.dumps({**boot, "menu": list(menu.values())}) + ";\n"
+    # Optional landscape art in episode order. Keep the slots stable on older packs.
+    covers = [f"{boot['root']}/media/menu/{name}.png" for name in ("dawn", "frost", "canopy")]
+    images = [*menu.values(), *(path if (out / path).is_file() else None for path in covers)]
+    script = "const release = " + json.dumps({**boot, "menu": images}) + ";\n"
     script += (HERE / "keyboard.js").read_text("utf-8") + "\n"
     script += (HERE / "entry.js").read_text("utf-8")
     js = write_static(out, "entry.js", script.encode("utf-8"))

@@ -147,7 +147,7 @@ struct Path {
     base: Shape,
     action: bool,
     blue: bool,
-    /// Weight on each objective, in the order of Board::goals.
+    /// Presence at each satellite or current campaign zone.
     control: [u8; 5],
     score: f64,
     probability: f64,
@@ -467,8 +467,8 @@ impl<'a> Board<'a> {
                 if self.level >= Level::Ace { 85. } else { 0. },
             );
         }
-        self.mission(id, ship, &mut p);
-        if self.level >= Level::Ace && st.round < mission::LAST_ROUND {
+        self.mission(id, ship, &mut p, st.round);
+        if self.level >= Level::Ace && st.round < st.mission.scenario.last_round() {
             p.score += self.next_turn(id, ship, &mut p, stress + u16::from(red), carrier);
         }
         Some(p)
@@ -581,8 +581,23 @@ impl<'a> Board<'a> {
         }
     }
 
-    fn mission(&self, id: ObjectId, ship: &Ship, p: &mut Path) {
+    fn mission(&self, id: ObjectId, ship: &Ship, p: &mut Path, round: u16) {
         let m = &self.state.mission;
+        if let Scenario::Trilogy(battle) = m.scenario {
+            // Compare ship counts first. A zone's weight only matters once
+            // one side has the majority, irrespective of ship size or actions.
+            let mut approach = 0_f64;
+            for (presence, zone) in p.control.iter_mut().zip(battle.zones(round)) {
+                *presence = u8::from(zone.contains(p.pose));
+                let dx = f64::from(zone.x) - f64::from(p.pose.x);
+                let dy = f64::from(zone.y) - f64::from(p.pose.y);
+                let gap = (libm::hypot(dx, dy) - f64::from(zone.radius)).max(0.);
+                let value = 0.8 + 0.2 * f64::from(zone.weight);
+                approach = approach.max(value * (1. - gap / 400_000.));
+            }
+            p.score += approach * if round == 1 { 0.9 } else { 0.45 };
+            return;
+        }
         if m.scenario == Scenario::Yavin {
             // Guard the approach to the port. Keep the rest of the planner
             // responsible for blocking, firing arcs and collisions.

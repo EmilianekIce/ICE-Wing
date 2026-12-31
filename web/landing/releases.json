@@ -1,5 +1,11 @@
 [
   {
+    "tag_name": "v0.8.18",
+    "name": "ICE-Wing v0.8.18",
+    "published_at": "2026-12-31",
+    "body": "## Browser update · Original trilogy campaigns\n\n[Open ICE-Wing](https://icewing.net/play/) and refresh the game in both players’ tabs and any spectator window.\n\n- Open **Campaign** and choose a film below **Classics**. Each of the three **AI Made** sets contains seven independent missions. Play them in any order in **Solo**, **Private** or **Matchmaking**.\n- Both players start with identical four-ship squads and mirrored positions. Control the marked zones from round 2. The layout changes in rounds 4 and 6. The higher score after round 8 wins unless a squad is eliminated earlier.\n- Each mission keeps its own solo save. The three film covers use Blender renders of ships from the game.\n\nGame protocol 40, matchmaking 4 and spectator protocol 3. Save format 27 and card data are unchanged. [See the missions and scoring rules](https://github.com/EmilianekIce/ICE-Wing/blob/v0.8.18/docs/campaign.md#ai-made)."
+  },
+  {
     "tag_name": "v0.8.17",
     "name": "ICE-Wing v0.8.17",
     "published_at": "2026-12-31",
@@ -10,11 +16,5 @@
     "name": "ICE-Wing v0.8.16",
     "published_at": "2026-12-31",
     "body": "## Browser update · Card support and online Campaign\n\n[Open ICE-Wing](https://icewing.net/play/) and refresh any open tabs. Both players and spectators need the new version.\n\nChoose **Card support** once the squads are visible.\n\n- **None** — Activate optional abilities yourself.\n- **May** — Select abilities to trigger automatically when legal. You still choose targets and roll dice.\n- **Queue** — Set a limit of 1–99 waiting abilities per player. Click a card as usual. If it cannot activate yet, it waits for the first legal opportunity. Use **×** to remove it.\n\nOnline, both players must confirm the same settings, including the selected abilities for both squads. The game highlights differences. **Copy opponent** copies the proposal, then you can confirm it.\n\n- **Campaign** — Play Yavin, Coruscant and Endor against another player in Private or Matchmaking, or keep playing Solo.\n- **Migs Mayfeld** — After a front attack with Barrage Rockets, a lock on a different target counts as a red token for his bonus rear or turret attack. An ally’s lock counts too.\n\nGame protocol 39, matchmaking 3 and spectator protocol 2. Save format remains 27. Card data has changed, so older saves may require the previous version."
-  },
-  {
-    "tag_name": "v0.8.15",
-    "name": "ICE-Wing v0.8.15",
-    "published_at": "2026-12-31",
-    "body": "## Browser update · Three battles in Campaign\n\n[Open ICE-Wing](https://icewing.net/play/) and select **Campaign**. Pick a cover to read the briefing, set the bot difficulty or continue that battle. Each mission keeps its own progress.\n\n- **Battle of Yavin** — Fly through the trench and destroy the Death Star. You can continue your existing mission.\n- **Siege of Coruscant** — Rescue the Chancellor and bring the ship carrying him back to the blue zone. If you lose that ship, you can attempt another rescue.\n- **Battle Over Endor** — Disable the two shield generators in either order, then strike the exposed bridge.\n\nThese are original solo missions for ICE-Wing. Open the battle name during play to check your objectives. Replays in **History** show how the battle ended.\n\nRefresh any open game tabs to get the update. Protocol 37, card data and save format 27 are unchanged. Coruscant and Endor saves require version 0.8.15 or later."
   }
 ]

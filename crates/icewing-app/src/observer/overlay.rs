@@ -346,7 +346,7 @@ fn lower(p: &Painter, r: R, f: &Frame, d: &Director) {
             .map_or_else(|| format!("#{id}"), |s| s.name.clone())
     };
     let (tag, head, detail) = if let Some(result) = &f.result
-        && f.state.mission.scenario.is_campaign()
+        && f.state.mission.scenario.is_strike()
     {
         (
             text::scenario_name(f.state.mission.scenario).to_uppercase(),

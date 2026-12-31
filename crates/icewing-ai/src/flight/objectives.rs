@@ -5,9 +5,17 @@ use super::*;
 
 pub(super) struct Scoring {
     scenario: Scenario,
+    round: u16,
     carriers: [u8; 2],
     claimed: [Option<usize>; 5],
     enemy: [u8; 5],
+}
+
+pub(super) fn weight(scenario: Scenario, round: u16, index: usize) -> u8 {
+    match scenario {
+        Scenario::Trilogy(battle) => battle.zones(round)[index].weight,
+        _ => 1,
+    }
 }
 
 fn award(own: u8, other: u8) -> i8 {
@@ -36,6 +44,7 @@ impl Scoring {
         }
         Self {
             scenario: m.scenario,
+            round: st.round,
             carriers,
             claimed,
             enemy: pressure.map(|n| libm::round(n) as u8),
@@ -68,9 +77,9 @@ impl Scoring {
                         n = [u8::from(us > 0), u8::from(them > 0)];
                         break;
                     }
-                    Scenario::Assault => {
+                    Scenario::Assault | Scenario::Trilogy(_) => {
                         if us != them {
-                            n[usize::from(us < them)] += 1;
+                            n[usize::from(us < them)] += weight(self.scenario, self.round, i);
                         }
                     }
                     Scenario::Scramble | Scenario::Salvage | Scenario::AncientKnowledge => {
@@ -98,6 +107,7 @@ fn majority_not_number_of_extra_markers_decides_the_award() {
     let one = [1, 0, 0, 0, 0];
     let mut m = Scoring {
         scenario: Scenario::Scramble,
+        round: 2,
         carriers: [0; 2],
         claimed: [None, Some(0), Some(1), None, None],
         enemy: [0; 5],
@@ -116,10 +126,27 @@ fn majority_not_number_of_extra_markers_decides_the_award() {
 }
 
 #[test]
+fn trilogy_awards_weight_after_counting_ships_and_leaves_ties_unclaimed() {
+    let mut m = Scoring {
+        scenario: Scenario::Trilogy(mission::trilogy::Battle::Bunker),
+        round: 4,
+        carriers: [0; 2],
+        claimed: [None; 5],
+        enemy: [1, 0, 1, 0, 0],
+    };
+    // Both flanks balance the double-weight center.
+    assert_eq!(m.margin([0, 1, 0, 0, 0]), 0.);
+    m.enemy = [1, 1, 0, 0, 0];
+    assert_eq!(m.margin([0, 1, 0, 0, 0]), -4.);
+    assert_eq!(m.margin([0, 2, 0, 0, 0]), 2.);
+}
+
+#[test]
 fn carrier_points_include_previous_holders_and_spend_each_cache_once() {
     for scenario in [Scenario::AncientKnowledge, Scenario::Salvage] {
         let mut m = Scoring {
             scenario,
+            round: 2,
             carriers: [1, 1],
             claimed: [None; 5],
             enemy: [0; 5],

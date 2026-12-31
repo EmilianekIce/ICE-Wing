@@ -40,7 +40,15 @@ impl SaveRow {
         };
         let campaign = scenario.is_campaign().then_some((scenario, state.round));
         let mut line = if let Some((battle, round)) = campaign {
-            let result = if state.mission.finished() {
+            let result = if state.mission.finished() && matches!(battle, Scenario::Trilogy(_)) {
+                let [a, b] = [entry.role, entry.role.opponent()].map(|p| state.player(p).score);
+                let label = match mission::result(state).and_then(|r| r.winner()) {
+                    Some(p) if p == entry.role => "Victory",
+                    Some(_) => "Defeat",
+                    None => "Draw",
+                };
+                format!("{label} {a}–{b} · ")
+            } else if state.mission.finished() {
                 match mission::result(state)
                     .and_then(|r| r.winner())
                     .and_then(|p| state.player(p).squad.as_ref())

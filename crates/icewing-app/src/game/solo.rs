@@ -112,6 +112,7 @@ impl Config {
     pub fn name(&self) -> String {
         let opponent = match self.source {
             Source::Campaign(Scenario::Coruscant) => "Separatists",
+            Source::Campaign(Scenario::Trilogy(_)) => "AI",
             Source::Campaign(_) => "Empire",
             _ => "AI",
         };
@@ -125,7 +126,7 @@ impl Config {
         // can enter the filename. Never persist URLs, list names or indices.
         let squad = match &self.source {
             Source::Patrol(p) => format!("{p:?}"),
-            Source::Campaign(scenario) => format!("{scenario:?}"),
+            Source::Campaign(scenario) => super::campaign_key(*scenario).to_owned(),
             Source::Imported { obstacles, .. } if valid_selection(obstacles) => {
                 format!("custom_{}", obstacles.join("_"))
             }
@@ -150,9 +151,6 @@ impl Config {
         let source = match parts.next()? {
             "empire" => Source::Patrol(Squadron::Empire),
             "rebels" => Source::Patrol(Squadron::Rebels),
-            "yavin" => Source::Campaign(Scenario::Yavin),
-            "coruscant" => Source::Campaign(Scenario::Coruscant),
-            "endor" => Source::Campaign(Scenario::Endor),
             tag if tag == "custom" || tag.starts_with("custom_") => {
                 let obstacles: Vec<String> = tag.split('_').skip(1).map(String::from).collect();
                 if !obstacles.is_empty() && !valid_selection(&obstacles) {
@@ -163,7 +161,7 @@ impl Config {
                     obstacles,
                 }
             }
-            _ => return None,
+            tag => Source::Campaign(super::campaign_from_key(tag)?),
         };
         Some(Self { level, source })
     }

@@ -25,7 +25,7 @@ impl Standings {
             score: current.map(|s| f64::from(s.total())),
             remaining: current.map(|s| s.remaining),
             scenario: st.mission.scenario,
-            last: st.round >= mission::LAST_ROUND,
+            last: st.round >= st.mission.scenario.last_round(),
         }
     }
 
@@ -38,7 +38,10 @@ impl Standings {
         }
         let [a, bp] = scoring.points(b.control, b.lost_carriers);
         let (ours, theirs) = (b.score[0] + a, b.score[1] + bp);
-        if !self.last && ours.max(theirs) < f64::from(mission::TARGET) {
+        if self.scenario.is_strike()
+            || (!self.last
+                && (self.scenario.is_campaign() || ours.max(theirs) < f64::from(mission::TARGET)))
+        {
             return 0.;
         }
         match ours.total_cmp(&theirs) {

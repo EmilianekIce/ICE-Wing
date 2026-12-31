@@ -51,7 +51,7 @@ pub(super) fn show(
     let width = match section {
         Section::History => 680.,
         Section::Bot => 510.,
-        Section::Campaign if st.battle.is_none() => 960.,
+        Section::Campaign if st.battle.is_none() && st.trilogy_episode.is_none() => 960.,
         Section::Campaign => 760.,
         _ => 440.,
     };
@@ -59,6 +59,7 @@ pub(super) fn show(
         "start_mode",
         section as u8,
         st.battle,
+        st.trilogy_episode,
         st.battle.map(|_| st.campaign_mode),
     ));
     let response = game_menu::modal(panel, None).show(ctx, |ui| {
@@ -70,7 +71,7 @@ pub(super) fn show(
             if st.battle.is_some() && ui.available_width() < 600. {
                 reserved += th.size.control_h + ui.spacing().item_spacing.y;
             }
-            super::campaign::heading(ui, st.battle, &mut st.campaign_mode)
+            super::campaign::heading(ui, st)
         } else {
             heading(ui, section.title(), section.color())
         };
@@ -115,11 +116,11 @@ pub(super) fn show(
         close
     });
     if response.inner || response.should_close() {
-        if section != Section::Campaign || st.battle.take().is_none() {
-            st.section = None;
-        } else {
+        if section == Section::Campaign && st.battle.take().is_some() {
             st.campaign_mode = super::campaign::Mode::Solo;
             st.code.clear();
+        } else if section != Section::Campaign || st.trilogy_episode.take().is_none() {
+            st.section = None;
         }
         st.code_error = None;
     }

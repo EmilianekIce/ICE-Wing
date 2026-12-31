@@ -13,6 +13,7 @@ use crate::{Action, Event, GameState, PlayerId};
 
 mod caches;
 pub mod campaign;
+pub mod trilogy;
 pub mod yavin;
 pub use caches::Caches;
 pub(crate) use caches::{
@@ -35,6 +36,7 @@ pub enum Scenario {
     Yavin,
     Coruscant,
     Endor,
+    Trilogy(trilogy::Battle),
 }
 
 /// Kolejność należy do protokołu, więc oba klienty i powtórka wybierają tak samo.
@@ -67,12 +69,25 @@ pub(crate) fn retire_draw(state: &mut GameState) -> Option<RollId> {
 
 impl Scenario {
     pub const fn is_campaign(self) -> bool {
+        self.is_strike() || matches!(self, Self::Trilogy(_))
+    }
+
+    /// Only these asymmetric missions have a host-only mission attack.
+    pub const fn is_strike(self) -> bool {
         matches!(self, Self::Yavin | Self::Coruscant | Self::Endor)
+    }
+
+    pub const fn last_round(self) -> u16 {
+        if self.is_campaign() {
+            campaign::LAST_ROUND
+        } else {
+            LAST_ROUND
+        }
     }
 
     fn count(self) -> usize {
         match self {
-            Self::Manual | Self::Yavin | Self::Coruscant | Self::Endor => 0,
+            Self::Manual | Self::Yavin | Self::Coruscant | Self::Endor | Self::Trilogy(_) => 0,
             Self::ChanceEngagement => 1,
             Self::Assault | Self::Salvage => 5,
             Self::Scramble | Self::AncientKnowledge => 3,
@@ -596,7 +611,8 @@ pub(crate) fn take_point(state: &mut GameState, owner: PlayerId, fx: &mut Effect
 pub fn result(state: &GameState) -> Option<ResultOfGame> {
     use PlayerId::*;
     use ResultOfGame::*;
-    if state.mission.scenario.is_campaign() {
+    let scenario = state.mission.scenario;
+    if scenario.is_strike() {
         return campaign::result(state);
     }
     if state.phase != Phase::End || state.players.iter().any(|p| p.squad.is_none()) {
@@ -610,8 +626,10 @@ pub fn result(state: &GameState) -> Option<ResultOfGame> {
         (0, 0) => Some(Draw),
         (0, _) => Some(Won(Guest)),
         (_, 0) => Some(Won(Host)),
-        _ if state.round < LAST_ROUND
-            && (a.total().max(b.total()) < TARGET || a.total() == b.total()) =>
+        _ if state.round < scenario.last_round()
+            && (scenario.is_campaign()
+                || a.total().max(b.total()) < TARGET
+                || a.total() == b.total()) =>
         {
             None
         }
@@ -865,10 +883,16 @@ pub fn satellite_distance(ship: &Ship, pose: Pose) -> i64 {
 }
 
 pub(crate) fn start_end(state: &mut GameState, fx: &mut Effects) {
-    if !(2..=LAST_ROUND).contains(&state.round) || state.mission.scenario == Scenario::Manual {
+    let scenario = state.mission.scenario;
+    if !(2..=scenario.last_round()).contains(&state.round) || scenario == Scenario::Manual {
         return;
     }
-    if state.mission.scenario.is_campaign() {
+    if let Scenario::Trilogy(battle) = scenario {
+        let count = battle.control(state);
+        award_control(state, fx, count);
+        return;
+    }
+    if scenario.is_strike() {
         if state.mission.scenario == Scenario::Yavin {
             yavin::batteries(state, fx);
         }
@@ -878,7 +902,11 @@ pub(crate) fn start_end(state: &mut GameState, fx: &mut Effects) {
     for (i, p) in state.mission.satellites().iter().enumerate() {
         let pose = Pose::new(p.x, p.y, state.mission.heading(i));
         match state.mission.scenario {
-            Scenario::Manual | Scenario::Yavin | Scenario::Endor | Scenario::Coruscant => {
+            Scenario::Manual
+            | Scenario::Yavin
+            | Scenario::Endor
+            | Scenario::Coruscant
+            | Scenario::Trilogy(_) => {
                 unreachable!()
             }
             Scenario::Salvage | Scenario::AncientKnowledge => break,
@@ -910,6 +938,11 @@ pub(crate) fn start_end(state: &mut GameState, fx: &mut Effects) {
             }
         }
     }
+    award_control(state, fx, count);
+    caches::after_scoring(state, fx);
+}
+
+fn award_control(state: &mut GameState, fx: &mut Effects, count: [u8; 2]) {
     for p in PlayerId::ALL {
         let own = count[usize::from(p.index())];
         if own > 0 {
@@ -923,7 +956,6 @@ pub(crate) fn start_end(state: &mut GameState, fx: &mut Effects) {
             fx.ops.push(op);
         }
     }
-    caches::after_scoring(state, fx);
 }
 
 pub(crate) fn award(state: &mut GameState, player: PlayerId, points: u8) -> (Event, UndoOp) {

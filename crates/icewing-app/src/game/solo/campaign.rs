@@ -12,6 +12,9 @@ use serde_json::json;
 
 use super::yavin;
 
+mod trilogy;
+pub(crate) use trilogy::wing_name;
+
 type Formation = [(&'static str, Pose); 4];
 type Fleet = (&'static str, Formation);
 
@@ -120,6 +123,7 @@ fn fleets(scenario: Scenario) -> Result<[Fleet; 2], String> {
             ("rebelalliance", ENDOR_REBELS),
             ("galacticempire", ENDOR_EMPIRE),
         ],
+        Scenario::Trilogy(battle) => trilogy::fleets(battle),
         _ => return Err("Unknown campaign mission.".into()),
     })
 }
@@ -222,11 +226,13 @@ fn advance(session: &mut Session, data: &PackData, scenario: Scenario) -> Result
         return Ok(());
     }
     let mut next = None;
+    // SpawnSquad allocates IDs in list order, just as in verify(). Two
+    // generic pilots can have the same XWS ID but occupy different slots.
+    let mut slots = fleets.each_ref().map(|(_, formation)| formation.iter());
     for (&object, ship) in &state.ships {
-        let (_, formation) = &fleets[usize::from(ship.owner.index())];
-        let &(_, pose) = formation
-            .iter()
-            .find(|(id, _)| ship.card.as_ref().is_some_and(|c| c.pilot.xws == *id))
+        let &(_, pose) = slots[usize::from(ship.owner.index())]
+            .next()
+            .filter(|(id, _)| ship.card.as_ref().is_some_and(|c| c.pilot.xws == *id))
             .ok_or("Unknown pilot in the campaign formation.")?;
         if deployment::placed(state, object) && ship.pose != pose {
             return Err("A ship is outside its campaign formation.".into());

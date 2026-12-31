@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use icewing_core::rules::mission::{
     Scenario,
     campaign::{self, Target},
+    trilogy::{Battle, Zone},
     yavin,
 };
 
@@ -15,6 +16,33 @@ pub(super) fn mat(game: &Game) -> Option<&'static str> {
         Scenario::Yavin => Some("standard-15-death-star-surface"),
         Scenario::Coruscant => Some("standard-09-coruscant-night-side"),
         Scenario::Endor => Some("standard-01-death-star-over-endor"),
+        Scenario::Trilogy(battle) => {
+            use Battle::*;
+            Some(match battle {
+                Blockade => "standard-13-tatooine-crater-field",
+                Dunes | Spaceport | Palace | Carkoon => "ai-made-dunes",
+                Detention | Trench => "standard-15-death-star-surface",
+                Pursuit | Yavin => "standard-16-death-star-red-moon",
+                Probe | Ridge | Evacuation => "ai-made-glacier",
+                Asteroids => "ai-made-asteroids",
+                FleetHunt => "standard-03-deep-space-starfield",
+                CloudCity | Bespin => "standard-06-bespin-sunrise",
+                Speeder | Bunker => "ai-made-forest",
+                Ambush | Flagship => "standard-01-death-star-over-endor",
+                Reactor => "standard-17-death-star-surface-blueprint",
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Older media packs can play every mission on their original orbital maps.
+pub(super) fn fallback(name: &str) -> Option<&'static str> {
+    match name {
+        "ai-made-dunes" => Some("standard-13-tatooine-crater-field"),
+        "ai-made-glacier" => Some("standard-07-hoth-limb"),
+        "ai-made-asteroids" => Some("standard-03-deep-space-starfield"),
+        "ai-made-forest" => Some("standard-01-death-star-over-endor"),
         _ => None,
     }
 }
@@ -24,6 +52,7 @@ pub(super) fn mat(game: &Game) -> Option<&'static str> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Board {
     Yavin,
+    Trilogy(&'static [Zone]),
     Coruscant(Option<(i32, i32)>),
     Endor {
         port: bool,
@@ -37,6 +66,7 @@ impl Board {
         let st = game.state()?;
         match st.mission.scenario {
             Scenario::Yavin => Some(Self::Yavin),
+            Scenario::Trilogy(battle) => Some(Self::Trilogy(battle.zones(st.round))),
             Scenario::Coruscant => Some(Self::Coruscant(
                 game.campaign_view(st)
                     .carrier
@@ -204,6 +234,30 @@ fn overlay(board: Board) -> Mesh {
     let edge = MAT_SIZE_MM / 2. - 2.;
     match board {
         Board::Yavin => trench(&mut m, edge),
+        Board::Trilogy(zones) => {
+            let dark = [0.004, 0.008, 0.016, 0.9];
+            m.rect(-edge, -edge, edge, edge, [0.006, 0.012, 0.036, 0.43]);
+            for z in zones {
+                let p = Vec2::new(mm(z.x), mm(z.y));
+                let r = mm(z.radius);
+                let ink = if z.weight == 2 {
+                    [1., 0.54, 0.06, 1.]
+                } else {
+                    [0.16, 0.85, 1., 1.]
+                };
+                m.ring(p, r, r, [ink[0], ink[1], ink[2], 0.14], false);
+                m.ring(p, r + 2., 6., dark, false);
+                m.ring(p, r + 1., 3., ink, false);
+                if z.weight == 2 {
+                    m.ring(p, r - 6., 2., ink, true);
+                }
+                m.ring(p, 18., 18., dark, false);
+                for i in 0..z.weight {
+                    let x = 14. * f32::from(i) - 7. * f32::from(z.weight - 1);
+                    m.ring(p + Vec2::X * x, 5., 5., ink, false);
+                }
+            }
+        }
         Board::Coruscant(carrier) => {
             let y = mm(campaign::EXTRACTION_Y);
             let ice = [0.1, 0.71, 1., 1.];

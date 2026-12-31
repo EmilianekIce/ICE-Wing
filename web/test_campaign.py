@@ -33,6 +33,16 @@ BATTLES = {
         "soontirfel", "captainyorr", "lieutenanthebsly", "mausmonare",
     ]),
 }
+# Include a mirrored mission with repeated generic pilots in the P2P probes.
+ONLINE_BATTLES = {**BATTLES, "trench": ("", "btla4ywing",
+                   ["redsquadronveteran"] * 6 + ["graysquadronbomber"] * 2)}
+
+
+def online_pilots(battle):
+    suffix, _, pilots = ONLINE_BATTLES[battle]
+    return [f"{p}-{suffix}" if suffix else p for p in pilots]
+
+
 FILES = """() => performance.getEntriesByType('resource').map(e => e.name)
     .filter(url => url.includes('/media/ships/') && url.endsWith('.glb'))"""
 
@@ -47,17 +57,16 @@ def planning(save):
 def wait_hull(page, battle):
     page.wait_for_function(
         f"""hull => ({FILES})().some(url => url.endsWith('/' + hull + '/model.glb'))""",
-        arg=BATTLES[battle][1], timeout=45000)
+        arg=ONLINE_BATTLES[battle][1], timeout=45000)
 
 
 def agree_online(pages, battle):
     """Wait for both lists to be public before approving the shared mode."""
-    suffix, _, pilots = BATTLES[battle]
-    expected = [f"{pilot}-{suffix}" for pilot in pilots]
+    expected = online_pilots(battle)
     for page in pages:
         page.wait_for_function(f"""pilots => {{
             const bytes = atob(({SAVE})() || '');
-            return pilots.every(id => bytes.includes(id));
+            return pilots.every(id => bytes.split(id).length > pilots.filter(p => p === id).length);
         }}""", arg=expected, timeout=60000)
     first, second = pages
     before = [page.evaluate(SAVE) for page in pages]
@@ -80,7 +89,8 @@ def action(page, output):
             for r, g, b in (canvas.getpixel((x, y)) for x in cols)
         )]
         if rows and 24 <= max(rows) - min(rows) <= 68:
-            output.write_bytes(screenshot)
+            if output:
+                output.write_bytes(screenshot)
             return sum(cols) // 2, (min(rows) + max(rows)) // 2
     raise AssertionError("Campaign launch action is not visible")
 
@@ -144,9 +154,9 @@ def check(browser, url, renderer, out, touch=False):
     def select(battle, filename):
         i = list(BATTLES).index(battle)
         if touch:
-            page.touchscreen.tap(195, 205 + i * 230)
+            page.touchscreen.tap(195, 159 + i * 114)
         else:
-            click(page, 315 + i * 325, 380)
+            click(page, 315 + i * 325, 245)
         return action(page, out / f"{filename}.png")
 
     def wait_table(name, battle="yavin"):

@@ -327,7 +327,7 @@ pub(super) fn select(
     let st = board.state;
     let own = mission::score(st, me).total();
     let other = mission::score(st, me.opponent()).total();
-    let closing = st.round >= mission::LAST_ROUND || own.max(other) >= mission::TARGET - 5;
+    let closing = crate::campaign::closing(st, own.max(other), 5);
     let mut shooters = vec![];
     for (enemy, side) in [(false, us), (true, them)] {
         for (i, c) in side.iter().enumerate() {
