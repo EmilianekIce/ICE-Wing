@@ -412,6 +412,9 @@ fn init_visuals(app: &mut App) {
 impl Plugin for TablePlugin {
     fn build(&self, app: &mut App) {
         init_visuals(app);
+        #[cfg(target_arch = "wasm32")]
+        app.init_resource::<PreloadedHulls>()
+            .add_systems(Update, preload_hulls.after(spawn_pending));
         app.init_resource::<ShipHit>()
             .init_resource::<Selection>()
             .init_resource::<models::ObjectiveGhost>()
@@ -669,6 +672,71 @@ fn supplemental_model(
     (Some(model), texture)
 }
 
+fn hull_mesh(server: &AssetServer, path: String) -> Handle<Mesh> {
+    server.load(
+        GltfAssetLabel::Primitive {
+            mesh: 0,
+            primitive: 0,
+        }
+        .from_asset(path),
+    )
+}
+
+/// Keep strong handles until spawn_pending takes its own copies at reveal.
+/// The two systems request exactly the same asset paths, including GLB labels.
+#[cfg(target_arch = "wasm32")]
+#[derive(Resource, Default)]
+pub(crate) struct PreloadedHulls {
+    owner: Option<(icewing_core::GameId, icewing_core::PlayerId)>,
+    next: usize,
+    pub meshes: Vec<Handle<Mesh>>,
+    pub textures: Vec<Handle<Image>>,
+}
+
+#[cfg(target_arch = "wasm32")]
+fn preload_hulls(
+    game: Res<Game>,
+    pack: Res<Pack>,
+    server: Res<AssetServer>,
+    mut hulls: ResMut<PreloadedHulls>,
+) {
+    // Only a locally submitted list. In Solo the bot submits its chosen
+    // squad on entry while the player is still preparing their own list.
+    let pending = game.bot.iter().chain(&game.session).find_map(|s| {
+        s.pending_squad()
+            .map(|squad| ((s.state().game_id, s.me()), squad))
+    });
+    let owner = pending.map(|(owner, _)| owner);
+    if hulls.owner != owner {
+        *hulls = PreloadedHulls { owner, ..default() };
+    }
+    let Some((_, squad)) = pending else { return };
+    let Some(card) = squad.ships.get(hulls.next) else {
+        return;
+    };
+    // One hull at a time bounds simultaneous decoding on the browser thread.
+    // Once revealed, normal spawning takes over immediately, even after errors.
+    if hulls
+        .meshes
+        .last()
+        .is_some_and(|h| server.load_state(h).is_loading())
+        || hulls
+            .textures
+            .last()
+            .is_some_and(|h| server.load_state(h).is_loading())
+    {
+        return;
+    }
+    hulls.next += 1;
+    let (model, texture) = pack.ship_visual(&card.ship.xws, Some(&card.pilot.xws));
+    if let Some(path) = model {
+        hulls.meshes.push(hull_mesh(&server, path));
+        if let Some(path) = texture {
+            hulls.textures.push(server.load(path));
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn spawn_pending(
     mut commands: Commands,
@@ -757,13 +825,7 @@ fn spawn_pending(
             Some(path) => {
                 // Osie OBJ modu odpowiadają lokalnym osiom Bevy (Y w górę, przód -Z,
                 // +X prawa burta), więc wystarczy skala i wysokość trzpienia.
-                let mesh: Handle<Mesh> = server.load(
-                    GltfAssetLabel::Primitive {
-                        mesh: 0,
-                        primitive: 0,
-                    }
-                    .from_asset(path),
-                );
+                let mesh = hull_mesh(&server, path);
                 let material = match texture {
                     Some(tex) => {
                         let image: Handle<Image> = server.load(tex);

@@ -2,6 +2,7 @@
 use super::{
     Align2, Glyph, Id, Kind, Rect, Sense, StartUi, Stroke, Ui, anim, button, mix, t, theme, w,
 };
+#[cfg(not(target_arch = "wasm32"))]
 use bevy::{
     asset::RenderAssetUsages,
     image::{CompressedImageFormats, Image, ImageSampler, ImageType},
@@ -46,9 +47,10 @@ impl Section {
     }
 }
 
-pub(super) struct Artwork([TextureHandle; 3]);
+pub(super) struct Artwork([Option<TextureHandle>; 3]);
 
 impl Artwork {
+    #[cfg(not(target_arch = "wasm32"))]
     fn load(ctx: &egui::Context) -> Self {
         let images: [&[u8]; 3] = [
             include_bytes!("../../../assets/menu/public.jpg"),
@@ -73,8 +75,35 @@ impl Artwork {
             let size = [img.width() as usize, img.height() as usize];
             let base = &img.data.as_deref().unwrap()[..size[0] * size[1] * 4];
             let pixels = egui::ColorImage::from_rgba_premultiplied(size, base);
-            ctx.load_texture(MODES[i].title(), pixels, egui::TextureOptions::LINEAR)
+            Some(ctx.load_texture(MODES[i].title(), pixels, egui::TextureOptions::LINEAR))
         }))
+    }
+
+    // The browser has already fetched and decoded these images for /play/.
+    // A slow or missing decoration must never block the menu controls.
+    #[cfg(target_arch = "wasm32")]
+    fn refresh(&mut self, ctx: &egui::Context) {
+        let [w, h] = if crate::mobile::touch_ui()
+            || ctx.content_rect().height() * ctx.pixels_per_point() <= 900.
+        {
+            [600, 760]
+        } else {
+            [1200, 1520]
+        };
+        for (i, slot) in self.0.iter_mut().enumerate() {
+            if slot.is_some() {
+                continue;
+            }
+            let Some(rgba) = crate::web::menu_image(i, w, h) else {
+                continue;
+            };
+            let pixels = if rgba.len() == w * h * 4 {
+                egui::ColorImage::from_rgba_premultiplied([w, h], &rgba)
+            } else {
+                egui::ColorImage::filled([1, 1], Color::from_rgb(20, 40, 62))
+            };
+            *slot = Some(ctx.load_texture(MODES[i].title(), pixels, egui::TextureOptions::LINEAR));
+        }
     }
 }
 
@@ -115,7 +144,7 @@ fn cards(area: Rect, hot: [f32; 3]) -> [Card; 3] {
 }
 
 /// Pokrycie bez zmiany proporcji. Na szerszym kaflu zachowaj górną część zdjęcia.
-fn paint_card(p: &Painter, card: Card, index: usize, texture: &TextureHandle, hot: f32) {
+fn paint_card(p: &Painter, card: Card, index: usize, texture: &Option<TextureHandle>, hot: f32) {
     let th = theme::get();
     let mode = MODES[index];
     let color = mode.color();
@@ -126,24 +155,26 @@ fn paint_card(p: &Painter, card: Card, index: usize, texture: &TextureHandle, ho
         card.point(1., 1.),
         card.point(0., 1.),
     ];
-    let size = texture.size_vec2();
-    let scale = ((r.width() + card.slant) / size.x).max(r.height() / size.y);
-    let crop = Rect::from_min_size(
-        r.center_top() - vec2(0.5 * size.x * scale, (size.y * scale - r.height()) * 0.33),
-        size * scale,
-    );
-    let mut image = egui::Mesh::with_texture(texture.id());
-    for pos in points {
-        let uv = ((pos - crop.min) / crop.size()).to_pos2();
-        image.vertices.push(Vertex {
-            pos,
-            uv,
-            color: Color::from_gray((226. + 29. * hot) as u8),
-        });
+    if let Some(texture) = texture {
+        let size = texture.size_vec2();
+        let scale = ((r.width() + card.slant) / size.x).max(r.height() / size.y);
+        let crop = Rect::from_min_size(
+            r.center_top() - vec2(0.5 * size.x * scale, (size.y * scale - r.height()) * 0.33),
+            size * scale,
+        );
+        let mut image = egui::Mesh::with_texture(texture.id());
+        for pos in points {
+            let uv = ((pos - crop.min) / crop.size()).to_pos2();
+            image.vertices.push(Vertex {
+                pos,
+                uv,
+                color: Color::from_gray((226. + 29. * hot) as u8),
+            });
+        }
+        image.add_triangle(0, 1, 2);
+        image.add_triangle(2, 3, 0);
+        p.add(image);
     }
-    image.add_triangle(0, 1, 2);
-    image.add_triangle(2, 3, 0);
-    p.add(image);
     let mut shade = egui::Mesh::default();
     for (y, a) in [(0.36, 0), (0.62, 150), (0.79, 245), (1., 255)] {
         for x in [0., 1.] {
@@ -438,7 +469,16 @@ pub(super) fn show(
         // or upload three desktop backgrounds until the menu is visible.
         return None;
     }
+    #[cfg(not(target_arch = "wasm32"))]
     let art = st.artwork.get_or_insert_with(|| Artwork::load(ctx));
+    #[cfg(target_arch = "wasm32")]
+    let art = {
+        let art = st
+            .artwork
+            .get_or_insert_with(|| Artwork(Default::default()));
+        art.refresh(ctx);
+        art
+    };
     let width = (screen.width() * 0.88).min(screen.height() * 1.64);
     let height = (screen.height() * 0.665).min(width * 0.63);
     let area = Rect::from_center_size(screen.center(), vec2(width, height));

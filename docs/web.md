@@ -10,7 +10,9 @@ Reload the game to get the 0.7.1 tutorial. Choose **Tutorial** on the launch pag
 
 [Play on icewing.net](https://icewing.net/play/) or open the [local preview](http://127.0.0.1:8765/play/) while it is running. Use a current browser with WebGPU or WebGL 2. The launcher checks the graphics adapter before downloading the program. The touch interface and public device filter are available in the browser and [Android APK](android.md) from version 0.8.5.
 
-Choose a mode directly on `/play/` or press **Enter** to open the main menu. Enter a name when prompted.
+Opening `/play/` starts downloading and compiling the selected WebAssembly client and preparing the card data. You can choose a mode immediately or press **Enter** to open the main menu. The game uses any work already done. If the browser reports Data Saver, the download waits for your choice. The project home page does not download the game.
+
+You can change graphics and touch controls during loading. The game starts the renderer and applies your choices when you open a mode. Enter a name when prompted.
 
 - **Play Public** opens [matchmaking](#public-matchmaking).
 - **Play Private** lets you **Host a game** or **Join a game** by invitation.
@@ -175,7 +177,9 @@ The verifier above is for the public test fixture only. Never install it remotel
 
 Upload the contents of a clean output directory to a trusted HTTPS origin. A subdirectory works. The game needs only static file hosting. Keep the original file names. Exclude local build markers such as .icewing-static and .nojekyll from Cloudflare Pages. Include the generated `_headers` file so browsers can reuse game files with a content hash in the URL for up to a year. Serve JavaScript as text/javascript. The .bin files contain compressed bytes decoded by the client. Serve them as ordinary files without adding a gzip Content-Encoding header to the already compressed data. Revalidate both the home and game HTML files and cache the content-addressed assets. Use a fresh output directory for releases so old assets from local iterations are excluded.
 
-The browser downloads rules, card data, small synchronous resources and compiled code at launch. Most textures, cards and ship models load when needed. A shared `play/#watch=…` link launches a separate client. A local replay pop-up can reuse the compiled module and immutable bundle without receiving the player's live memory. If the host enforces a content security policy, permit WebAssembly compilation, same-origin asset fetches and the iroh HTTPS and secure WebSocket endpoints. Host the game on an origin you trust because scripts on that origin share browser storage.
+The loader prepares the rules, card data and a small set of common table assets. It reuses the launcher's images in the game menu. Once you submit a squad, the browser can prepare its ship models and textures while you wait for the other player. In Solo this also works for the bot's chosen squad. Your opponent's private list stays on their device until the normal squad exchange. Most art and models load on demand.
+
+A shared `play/#watch=…` link launches a separate client. A local replay pop-up can reuse the compiled module and immutable bundle without receiving the player's live memory. If the host enforces a content security policy, permit WebAssembly compilation, same-origin asset fetches and the iroh HTTPS and secure WebSocket endpoints. Host the game on an origin you trust because scripts on that origin share browser storage.
 
 Before publishing, include the matching source, notices and applicable asset permissions. See [asset provenance](third-party-assets.md) and [the portable build notes](portable.md). Building the site never publishes it.
 
@@ -189,10 +193,20 @@ cargo clippy --locked -p icewing-app --target wasm32-unknown-unknown --features 
 python -m pip install playwright
 python -m playwright install chromium
 python web/test_graphics.py --site dist/web
+python web/test_menu.py
 python web/test_observer.py
 python web/test_landing.py --site dist/web
+python web/test_preload_hulls.py --site dist/web --renderer webgl2
+python web/test_preload_hulls.py --site dist/web --renderer webgpu
 python web/smoke.py --site dist/web --renderer webgpu
 python web/smoke.py --site dist/web --renderer webgl2
+```
+
+To compare launch times, install Pillow and use the same network limit, renderer and time in the launcher for both builds. Each run opens a fresh browser profile. The test records the request, compilation, instantiation, Enter key and first canvas draw submission after the launcher disappears. It reports medians from DOM readiness and from Enter. Use `--delay 0` for an immediate launch and omit `--mbps` for an unthrottled loopback connection. The optional rate limit also adds 30 ms of simulated latency. Run each measurement separately with other tests stopped.
+
+```sh
+python web/bench_start.py --site dist/web --renderer webgl2 --delay 3000 --mbps 40 --runs 3
+python web/bench_start.py --site dist/web --renderer webgpu --delay 3000 --mbps 40 --runs 3
 ```
 
 For a replay with ship models, add `--save path/to/synthetic.icesave --expect-ships` to each smoke test. The desktop tests use a fresh Chromium profile with software graphics. They exercise input, interface audio, graphics selection, local settings and the optional replay window. They do not measure hardware frame rates. Follow the [physical device checks](android.md#checks-on-real-hardware) separately for touch, text entry and mobile performance.

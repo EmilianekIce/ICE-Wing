@@ -446,55 +446,54 @@ pub struct SpecIndex {
 
 fn load_section(
     section: &str,
-    v: Option<&serde_json::Value>,
+    v: Option<serde_json::Value>,
     warnings: &mut Vec<String>,
 ) -> BTreeMap<String, SpecEntry> {
     let mut out = BTreeMap::new();
     let Some(v) = v else { return out };
-    let Some(map) = v.as_object() else {
+    let serde_json::Value::Object(map) = v else {
         warnings.push(format!(
             "{ABILITY_SPECS_FILE}: `{section}` nie jest obiektem"
         ));
         return out;
     };
+    let mut same = Vec::new();
     for (key, e) in map {
-        let entry = serde_json::from_value::<SpecEntry>(e.clone())
+        let entry = serde_json::from_value::<SpecEntry>(e)
             .map_err(|e| e.to_string())
-            .and_then(|e| match &e {
-                SpecEntry::Program(p) => p.check().map(|_| e.clone()).map_err(|x| x.to_string()),
-                _ => Ok(e),
+            .and_then(|e| {
+                if let SpecEntry::Program(p) = &e {
+                    p.check().map_err(|x| x.to_string())?;
+                }
+                Ok(e)
             });
         match entry {
+            Ok(SpecEntry::Same(target)) => same.push((key, target)),
             Ok(e) => {
-                out.insert(key.clone(), e);
+                out.insert(key, e);
             }
             Err(e) => warnings.push(format!(
                 "{ABILITY_SPECS_FILE}: {section}.{key} odrzucony: {e}"
             )),
         }
     }
-    // `Same`: jeden krok, cel musi być programem tej samej sekcji.
-    let same: Vec<(String, String)> = out
-        .iter()
-        .filter_map(|(k, e)| match e {
-            SpecEntry::Same(t) => Some((k.clone(), t.clone())),
-            _ => None,
-        })
-        .collect();
-    let original = out.clone();
+    // Najpierw rozwiąż wszystkie `Same`, dopiero potem dodaj kopie do indeksu.
+    // Cel musi być oryginalnym programem, także gdy jest wcześniej w kolejności.
+    same.sort_unstable();
+    let mut resolved = Vec::with_capacity(same.len());
     for (key, target) in same {
-        match original.get(&target) {
-            Some(SpecEntry::Program(p)) if target != key => {
-                out.insert(key, SpecEntry::Program(p.clone()));
+        match out.get(&target) {
+            Some(SpecEntry::Program(p)) => {
+                resolved.push((key, SpecEntry::Program(p.clone())));
             }
             _ => {
-                out.remove(&key);
                 warnings.push(format!(
                     "{ABILITY_SPECS_FILE}: {section}.{key} odrzucony: Same({target:?}) nie wskazuje programu"
                 ));
             }
         }
     }
+    out.extend(resolved);
     out
 }
 
@@ -510,17 +509,17 @@ pub fn parse_specs_bytes(bytes: &[u8]) -> SpecIndex {
             return out;
         }
     };
-    let Some(root) = root.as_object() else {
+    let serde_json::Value::Object(mut root) = root else {
         out.warnings
             .push(format!("{ABILITY_SPECS_FILE}: oczekiwany obiekt JSON"));
         return out;
     };
     let mut w = Vec::new();
-    out.pilots = load_section("pilots", root.get("pilots"), &mut w);
-    out.ship_abilities = load_section("ship_abilities", root.get("ship_abilities"), &mut w);
-    out.upgrades = load_section("upgrades", root.get("upgrades"), &mut w);
-    out.conditions = load_section("conditions", root.get("conditions"), &mut w);
-    out.devices = load_section("devices", root.get("devices"), &mut w);
+    out.pilots = load_section("pilots", root.remove("pilots"), &mut w);
+    out.ship_abilities = load_section("ship_abilities", root.remove("ship_abilities"), &mut w);
+    out.upgrades = load_section("upgrades", root.remove("upgrades"), &mut w);
+    out.conditions = load_section("conditions", root.remove("conditions"), &mut w);
+    out.devices = load_section("devices", root.remove("devices"), &mut w);
     out.warnings = w;
     out
 }

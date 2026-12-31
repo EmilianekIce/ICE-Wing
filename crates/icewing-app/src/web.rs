@@ -5,6 +5,33 @@ use wasm_bindgen::prelude::*;
 
 pub use icewing_web_io::read;
 
+pub const PACK_DIR: &str = "pack";
+
+// One immutable snapshot per page. Hand over even a failed validation so
+// CardData can report it through the normal logger after Bevy starts.
+type Bundle = Result<icewing_update::Active, icewing_update::StoreError>;
+thread_local! {
+    static PREPARED: std::cell::Cell<Option<Bundle>> = const { std::cell::Cell::new(None) };
+}
+
+pub fn prepare_bundle() {
+    PREPARED.set(Some(icewing_update::Store::from_bundle(PACK_DIR.as_ref())));
+}
+
+pub fn bundle(root: &std::path::Path) -> Bundle {
+    if root == std::path::Path::new(PACK_DIR)
+        && let Some(data) = PREPARED.take()
+    {
+        return data;
+    }
+    icewing_update::Store::from_bundle(root)
+}
+
+#[wasm_bindgen(js_name = startGame)]
+pub fn start_game() {
+    crate::run();
+}
+
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(js_name = icewingPhone)]
@@ -27,6 +54,8 @@ extern "C" {
     pub fn asset_root() -> String;
     #[wasm_bindgen(js_name = icewingReady)]
     fn reveal();
+    #[wasm_bindgen(js_name = icewingMenuImage)]
+    pub fn menu_image(index: usize, width: usize, height: usize) -> Option<Vec<u8>>;
     #[wasm_bindgen(js_name = icewingResolution)]
     pub fn set_resolution(height: u32);
     #[wasm_bindgen(js_name = icewingMarkResume)]

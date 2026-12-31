@@ -69,7 +69,7 @@ def check_choice(browser, url, release, mode, expected, warning=None):
     errors = []
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     page.on("request", lambda r: requested.append(r.url.removeprefix(url)))
-    # Keep the loader waiting on its own fetches until this page is closed.
+    # Keep the loader waiting on its own fetches during the assertions.
     # Real script imports are observed, but neither game binary is transferred.
     pending = []
     page.route("**/*.bin", lambda route: pending.append(route))
@@ -106,17 +106,27 @@ def check_choice(browser, url, release, mode, expected, warning=None):
         }
     """)
     try:
-        page.goto(url + "play/" + ("?renderer=webgl2" if mode.startswith("manual") else ""))
+        play = url + "play/" + ("?renderer=webgl2" if mode.startswith("manual") else "")
         clients = {"webgpu": release, "webgl2": release["webgl2"]}
         assets = {release["data"]} | {c[k] for c in clients.values() for k in ("glue", "game")}
         if expected is None:
+            page.goto(play)
             page.keyboard.press("Enter")
             page.locator("#status").filter(has_text="WebGL 2").wait_for()
             assert "WebGL 2" in page.locator("#status").inner_text()
             assert not page.locator("#icewing").get_attribute("data-renderer")
             assert not assets.intersection(requested), (mode, requested)
         else:
+            client = clients[expected]
+            wanted = {client["glue"], client["game"], release["data"]}
+            # The launcher starts the chosen download immediately. Neither
+            # graphics settings nor Enter should open another transfer.
+            with (page.expect_request(url + client["glue"]),
+                  page.expect_request(url + client["game"]),
+                  page.expect_request(url + release["data"])):
+                page.goto(play)
             page.locator("#key").wait_for()
+            assert not page.locator("#icewing").get_attribute("data-renderer")
             assert page.evaluate("icewingLaunchQuality()") == ""
             if mode == "adapter":
                 for choice in ("potato", "low", "medium", "auto", "high"):
@@ -124,12 +134,8 @@ def check_choice(browser, url, release, mode, expected, warning=None):
                     page.locator("#quality").select_option(choice)
                     assert page.evaluate("icewingLaunchQuality()") == choice
                 assert page.evaluate("document.activeElement.id") == "play"
-            client = clients[expected]
-            wanted = {client["glue"], client["game"], release["data"]}
-            with (page.expect_request(url + client["glue"]),
-                  page.expect_request(url + client["game"]),
-                  page.expect_request(url + release["data"])):
-                page.keyboard.press("Enter")
+            page.keyboard.press("Enter")
+            page.locator(f'#icewing[data-renderer="{expected}"]').wait_for(state="attached")
             assert page.locator("#icewing").get_attribute("data-renderer") == expected, mode
             if mode == "adapter":
                 assert page.evaluate("window.releasedProbe")
@@ -141,6 +147,8 @@ def check_choice(browser, url, release, mode, expected, warning=None):
         assert not errors, (mode, errors)
         print(f"{mode} -> {expected or 'unsupported'}", flush=True)
     finally:
+        for route in pending:
+            route.abort()
         page.close()
 
 

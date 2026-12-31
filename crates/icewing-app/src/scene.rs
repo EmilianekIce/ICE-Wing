@@ -1348,10 +1348,14 @@ fn smooth_hull_normals(
     hulls: Query<&Mesh3d, With<HullGloss>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut done: Local<bevy::platform::collections::HashSet<AssetId<Mesh>>>,
+    #[cfg(target_arch = "wasm32")] preloaded: Option<Res<crate::table::PreloadedHulls>>,
 ) {
-    for m in &hulls {
-        let id = m.0.id();
-        if m.0.path().is_none() || done.contains(&id) {
+    let handles = hulls.iter().map(|m| &m.0);
+    #[cfg(target_arch = "wasm32")]
+    let handles = handles.chain(preloaded.iter().flat_map(|h| &h.meshes));
+    for handle in handles {
+        let id = handle.id();
+        if handle.path().is_none() || done.contains(&id) {
             continue;
         }
         let Some(mesh) = meshes.get(id) else {
@@ -1612,14 +1616,19 @@ fn above(d: Vec3) -> f32 {
 /// w poświacie).
 fn sky_radiance(d: Vec3, texel: (usize, usize, usize, f32, f32), neb: &Nebula) -> Vec3 {
     let (face, x, y, u, v) = texel;
-    let mut c = sky_base(d) + neb.at(face, u, v) * above(d);
+    let visibility = above(d);
+    let base = sky_base(d);
+    if visibility == 0.0 {
+        return base;
+    }
+    let mut c = base + neb.at(face, u, v) * visibility;
     let h = hash(x as i32, y as i32, face as i32, 1234);
     if h < 0.0016 {
         let b = hash(x as i32, y as i32, face as i32, 99);
         let mag = 0.12 + 0.5 * b * b + 4.0 * b.powi(24);
         let t = hash(x as i32, y as i32, face as i32, 7);
         let tint = Vec3::new(0.8 + 0.2 * t, 0.85, 1.0 - 0.15 * t);
-        c += tint * mag * above(d);
+        c += tint * mag * visibility;
     }
     c
 }
@@ -1695,14 +1704,16 @@ fn rgb9e5(c: Vec3) -> u32 {
         c.z.clamp(0.0, MAX),
     );
     let m = r.max(g).max(b);
-    let mut e = (m.log2().floor().max(-16.0) as i32) + 1 + 15;
-    let mut denom = 2f32.powi(e - 15 - 9);
+    // The biased exponent gives floor(log2(m)) directly. For a zero or
+    // subnormal maximum the RGB9E5 exponent clamps to zero as well.
+    let mut e = (m.to_bits() >> 23).saturating_sub(127 - 16);
+    let mut denom = f32::from_bits((127 + e - 15 - 9) << 23);
     if (m / denom + 0.5).floor() as u32 == 512 {
         denom *= 2.0;
         e += 1;
     }
     let q = |v: f32| ((v / denom + 0.5).floor() as u32).min(511);
-    q(r) | (q(g) << 9) | (q(b) << 18) | ((e.max(0) as u32) << 27)
+    q(r) | (q(g) << 9) | (q(b) << 18) | (e << 27)
 }
 
 /// Sześcian `face` x `face` x 6 z funkcji radiancji. Tło (`render_only`): Rgb9e5Ufloat
@@ -1787,7 +1798,7 @@ fn linear_to_srgb(c: f32) -> f32 {
 /// aliasingu); mipmapy z uśrednienia liniowego, więc gwiazdy nie gasną z odległości ani pod
 /// kątem. Wiersz po wierszu: poza wynikiem w pamięci jest tylko kilka wierszy roboczych.
 fn bake_mat(src: Option<(&[u8], usize, usize)>, n: usize) -> Image {
-    let lut = SrgbLut::new();
+    let lut = SrgbLut::shared();
     let mut out = Vec::with_capacity(n * n * 4 * 4 / 3 + 64);
     // Wiersz w przestrzeni liniowej -> rozjaśnienie, sRGB.
     let mut emit = |_y: usize, row: &[[f32; 3]]| {
@@ -1865,7 +1876,7 @@ fn bake_mat(src: Option<(&[u8], usize, usize)>, n: usize) -> Image {
             }
         }
     }
-    let levels = push_linear_mips(&mut out, n, &lut);
+    let levels = push_linear_mips(&mut out, n, lut);
     let mut img = Image::new_uninit(
         Extent3d {
             width: n as u32,
@@ -1898,6 +1909,11 @@ struct SrgbLut {
 }
 
 impl SrgbLut {
+    fn shared() -> &'static Self {
+        static LUT: std::sync::LazyLock<SrgbLut> = std::sync::LazyLock::new(SrgbLut::new);
+        &LUT
+    }
+
     fn new() -> Self {
         let mut dec = [0.0f32; 256];
         for (i, d) in dec.iter_mut().enumerate() {
@@ -2024,14 +2040,26 @@ fn table_fade(r: f32) -> f32 {
     0.02 + 0.98 * (1.0 - smooth(t))
 }
 
-/// Szum wartości 2D okresowy w X (`period_x` komórek), w Y bez okresu.
-fn pnoise2(x: f32, y: f32, period_x: i32, seed: u32) -> f32 {
-    let (ix, iy) = (x.floor() as i32, y.floor() as i32);
-    let (u, v) = (smooth(x - ix as f32), smooth(y - iy as f32));
-    let h = |dx: i32, dy: i32| hash((ix + dx).rem_euclid(period_x), iy + dy, 0, seed);
-    let a = h(0, 0) + (h(1, 0) - h(0, 0)) * u;
-    let b = h(0, 1) + (h(1, 1) - h(0, 1)) * u;
-    a + (b - a) * v
+/// Periodic noise along one row. Each pair of lattice values serves 16–256
+/// adjacent texels. Repeat the first pair at the end to close the seam.
+fn noise_row<const STEP: usize>(n: usize, y: f32, seed: u32) -> impl Fn(usize) -> f32 {
+    let iy = y.floor() as i32;
+    let v = smooth(y - iy as f32);
+    let cells = n / STEP;
+    let mut lattice = Vec::with_capacity(cells + 1);
+    for x in 0..cells as i32 {
+        lattice.push([hash(x, iy, 0, seed), hash(x, iy + 1, 0, seed)]);
+    }
+    lattice.push(lattice[0]);
+    move |x| {
+        let i = x / STEP;
+        let u = smooth((x % STEP) as f32 / STEP as f32);
+        let [a0, b0] = lattice[i];
+        let [a1, b1] = lattice[i + 1];
+        let a = a0 + (a1 - a0) * u;
+        let b = b0 + (b1 - b0) * u;
+        a + (b - a) * v
+    }
 }
 
 /// Drewno blatu (UI.7e): kafel `n` x `n` px powtarzany bez szwu (`TABLE_TILE_MM`), deski
@@ -2054,7 +2082,7 @@ fn wood_images(n: usize) -> (Image, Image) {
         })
         .collect();
     let mut height = vec![0.0f32; n * n];
-    let lut = SrgbLut::new();
+    let lut = SrgbLut::shared();
     let mut albedo = Vec::with_capacity(n * n * 4 * 4 / 3 + 64);
     for y in 0..n {
         let p = y / plank_px;
@@ -2062,31 +2090,37 @@ fn wood_images(n: usize) -> (Image, Image) {
         let v_mm = local_px * mm;
         let edge_px = local_px.min(plank_px as f32 - local_px);
         let (j0, len) = joints[p];
-        for x in 0..n {
-            let rel = (x as i32 - j0).rem_euclid(ni);
-            let piece = i32::from(rel >= len);
-            let joint_px = rel.min((rel - len).abs()).min(ni - rel) as f32;
+        let pores = noise_row::<16>(n, y as f32, 17);
+        let streak = noise_row::<64>(n, y as f32 / 6.0, 19);
+        let pieces = [0, 1].map(|piece| {
             let key = p as i32 * 2 + piece;
             let r = |k: i32| hash(key, k, 0, 917);
             let tone = 0.8 + 0.38 * r(1);
             let ring_mm = 4.0 + 6.0 * r(2);
             let warp_amp = 10.0 + 30.0 * r(3);
             let hue = r(4) * 2.0 - 1.0;
-            let fx = x as f32;
+            let phase = r(5) * 10.0;
+            let coarse = noise_row::<128>(n, v_mm / 45.0 + key as f32 * 3.1, 11);
+            let fine = noise_row::<32>(n, v_mm / 12.0 + key as f32 * 5.7, 13);
+            let figure = noise_row::<256>(n, v_mm / 60.0 + key as f32 * 1.7, 23);
+            move |x| {
+                let warp = (coarse(x) - 0.5) * 2.0 * warp_amp + (fine(x) - 0.5) * 3.0;
+                let g = (v_mm + warp) / ring_mm + phase;
+                (tone, hue, g, figure(x))
+            }
+        });
+        for x in 0..n {
+            let rel = (x as i32 - j0).rem_euclid(ni);
+            let piece = usize::from(rel >= len);
+            let joint_px = rel.min((rel - len).abs()).min(ni - rel) as f32;
             // Słoje: współrzędna w poprzek deski falująca wzdłuż (okres w X = kafel).
-            let warp = (pnoise2(fx / 128.0, v_mm / 45.0 + key as f32 * 3.1, ni / 128, 11) - 0.5)
-                * 2.0
-                * warp_amp
-                + (pnoise2(fx / 32.0, v_mm / 12.0 + key as f32 * 5.7, ni / 32, 13) - 0.5) * 3.0;
-            let g = (v_mm + warp) / ring_mm + r(5) * 10.0;
+            let (tone, hue, g, figure) = pieces[piece](x);
             let t = g - g.floor();
             // Późne drewno: ciemny pas narastający w pierścieniu, ostra granica na początku
             // następnego.
             let late = smooth(((t - 0.5) / 0.4).clamp(0.0, 1.0));
-            let pores = pnoise2(fx / 16.0, y as f32, ni / 16, 17);
-            let streak = pnoise2(fx / 64.0, y as f32 / 6.0, ni / 64, 19);
-            // Duża plama rysunku drewna (odcień zmienia się wzdłuż deski).
-            let figure = pnoise2(fx / 256.0, v_mm / 60.0 + key as f32 * 1.7, ni / 256, 23);
+            let pores = pores(x);
+            let streak = streak(x);
             let k = (0.62 - 0.22 * late
                 + 0.12 * (pores - 0.5)
                 + 0.16 * (streak - 0.5)
@@ -2106,7 +2140,7 @@ fn wood_images(n: usize) -> (Image, Image) {
             height[y * n + x] = -0.012 * late - 0.008 * (1.0 - pores) - 0.7 * groove * groove;
         }
     }
-    let levels = push_linear_mips(&mut albedo, n, &lut);
+    let levels = push_linear_mips(&mut albedo, n, lut);
     let mut wood = Image::new_uninit(
         Extent3d {
             width: n as u32,
@@ -2141,18 +2175,17 @@ fn repeat_sampler() -> ImageSampler {
 /// bez szwu). Przestrzeń styczna Bevy: T = kierunek rosnącego U (kolumny), B = w * N x T; przy
 /// siatce z U = +X, V = +Z i w = 1 B = -Z, czyli kierunek malejących wierszy.
 fn normal_image(height: &[f32], n: usize, mm_per_px: f32, strength: f32) -> Image {
-    let at = |x: isize, y: isize| {
-        let (x, y) = (
-            x.rem_euclid(n as isize) as usize,
-            y.rem_euclid(n as isize) as usize,
-        );
-        height[y * n + x]
-    };
-    let mut data = Vec::with_capacity(n * n * 4);
-    for y in 0..n as isize {
-        for x in 0..n as isize {
-            let dhdt = (at(x + 1, y) - at(x - 1, y)) / (2.0 * mm_per_px) * strength;
-            let dhdb = (at(x, y - 1) - at(x, y + 1)) / (2.0 * mm_per_px) * strength;
+    let row = |y: usize| &height[y * n..(y + 1) * n];
+    let mut data = Vec::with_capacity(n * n * 4 * 4 / 3 + 64);
+    for y in 0..n {
+        let prev = row(if y == 0 { n - 1 } else { y - 1 });
+        let cur = row(y);
+        let next = row(if y + 1 == n { 0 } else { y + 1 });
+        for x in 0..n {
+            let left = if x == 0 { n - 1 } else { x - 1 };
+            let right = if x + 1 == n { 0 } else { x + 1 };
+            let dhdt = (cur[right] - cur[left]) / (2.0 * mm_per_px) * strength;
+            let dhdb = (prev[x] - next[x]) / (2.0 * mm_per_px) * strength;
             let nrm = Vec3::new(-dhdt, -dhdb, 1.0).normalize();
             for v in [nrm.x, nrm.y, nrm.z] {
                 data.push(((v * 0.5 + 0.5) * 255.0 + 0.5) as u8);

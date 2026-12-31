@@ -183,6 +183,7 @@ function prompt() {
   $("resume").hidden = !!problem || !hasResume();
   $("controls").textContent = problem ? "" : icewingTouch()
     ? "Tap to select · Two fingers to pan and zoom" : "Enter · Open game menu";
+  return !problem;
 }
 
 // Test a throwaway canvas. Bevy creates the context on the game canvas.
@@ -245,44 +246,98 @@ async function selectClient() {
   if (gl) return { client: release.webgl2, software: gl === "software" };
 }
 
-async function start(shared) {
-  if (fatal || starting) return;
-  const problem = checkDevice();
-  if (problem) return remote || practice ? fail(problem) : prompt();
-  starting = true;
-  applyLayout();
-  hideMenu();
-  progress.hidden = false;
-  status.textContent = "Checking graphics support…";
-  const selected = await selectClient();
-  if (!selected) {
-    return fail(compat
-      ? "This browser could not open a WebGL 2 context. Try automatic graphics selection."
-      : "This browser could not start WebGPU or WebGL 2. Try another browser with graphics acceleration.");
+// Let Bevy's normal fetches consume these same-origin preloads. Limit the
+// list to shared table pieces, without guessing either player's squad.
+function preloadTable(files) {
+  const paths = [
+    "tokens/arcindicators/SingleArcIndicator.glb", "tokens/arcindicators/DualArcIndicator.glb",
+    "tokens/arcindicators/indicadorverm.png", "tokens/arcindicators/indicadorverde.png",
+    "tokens/arcindicators/indicadoramar.png", "tokens/objective_new.glb", "tokens/objectiveTokenAMG.jpg",
+    "dice/GreenDice.jpg", "dice/RedDice.jpg"
+  ];
+  // Returning players may have their own mat and dice selected.
+  if (!localStorage.getItem("icewing:v1:profile/settings.ron")) {
+    paths.push("mats/standard-19-blue-starfield-planets.png", "dice/Attack Dice/Base Red/RedDiceInfinite.jpg",
+      "dice/Defence Dice/Base Green/GreenDiceInfinite.jpg");
   }
-  client = selected.client;
-  configureResolution(!!selected.software);
-  $("software").hidden = !selected.software;
-  switchRenderer.hidden = true;
-  canvas.dataset.renderer = client === release ? "webgpu" : "webgl2";
+  for (const path of paths) {
+    if (!files.has("pack/media/" + path)) continue;
+    const link = document.createElement("link");
+    link.rel = "preload";
+    link.as = "fetch";
+    link.crossOrigin = "anonymous";
+    link.fetchPriority = "low";
+    link.href = new URL(release.root + "/media/" + path, import.meta.url);
+    document.head.append(link);
+  }
+}
+
+// Use the very same URLs and image request mode as the CSS backgrounds.
+// The game can draw labels and buttons even when an image is unavailable.
+function menuArtwork() {
+  const images = release.menu.map(name => {
+    const image = new Image();
+    image.decoding = "async";
+    image.src = new URL(name, import.meta.url);
+    return image;
+  });
+  globalThis.icewingMenuImage = (index, width, height) => {
+    const image = images[index];
+    if (!image.complete) return;
+    try {
+      const buffer = document.createElement("canvas");
+      buffer.width = width;
+      buffer.height = height;
+      const ctx = buffer.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(image, 0, 0, width, height);
+      return new Uint8Array(ctx.getImageData(0, 0, width, height).data.buffer);
+    } catch {
+      return new Uint8Array();
+    }
+  };
+}
+
+// A single job owns both downloads. Clicking early joins that job, and
+// clicking late can use the compiled module and already validated card data.
+let preparation;
+function prepare(shared) {
+  const graphics = selectClient();
+  const transfer = new AbortController();
+  const job = { graphics, percent: 0 };
+  job.result = graphics.then(selected =>
+    selected && loadClient(selected.client, shared, job, transfer.signal)
+  ).catch(error => {
+    // A speculative failure shouldn't close the menu or leave another stream
+    // updating the next attempt's progress. A click can retry after reconnect.
+    transfer.abort();
+    preparation = undefined;
+    return { error };
+  });
+  return job;
+}
+
+function showProgress(percent) {
   const backend = client === release ? "WebGPU" : "WebGL 2";
-  if (shared?.game === client.game && shared.data === release.data) code = shared.code;
+  progress.value = percent / 100;
+  status.textContent = percent < 100
+    ? "Loading ICE-Wing · " + backend + " · " + percent + "%"
+    : "Starting the 3D table…";
+}
+
+async function loadClient(target, shared, job, signal) {
+  const reusable = shared?.game === target.game && shared.data === release.data && shared.code;
   let received = 0;
-  let previous = -1;
   async function load(name, type) {
     // Binaries and on-demand media live next to this module, one level above play/.
-    const response = await fetch(new URL(name, import.meta.url));
+    const response = await fetch(new URL(name, import.meta.url), { signal });
     if (!response.ok) throw new Error("Could not load " + name + " (" + response.status + ")");
     const count = new TransformStream({
       transform(chunk, controller) {
         received += chunk.byteLength;
-        const percent = Math.min(100, Math.floor(100 * received / client.bytes));
-        if (percent !== previous) {
-          progress.value = percent / 100;
-          status.textContent = percent < 100
-            ? "Loading ICE-Wing · " + backend + " · " + percent + "%"
-            : "Starting the 3D table…";
-          previous = percent;
+        const percent = Math.min(100, Math.floor(100 * received / target.bytes));
+        if (percent !== job.percent) {
+          job.percent = percent;
+          if (starting && client && !signal.aborted) showProgress(percent);
         }
         controller.enqueue(chunk);
       }
@@ -293,19 +348,18 @@ async function start(shared) {
   // Start compiling while bytes arrive. Load only the metadata and the game rules
   // synchronously required at startup. Bevy fetches the rest on demand.
   const [module, parts] = await Promise.all([
-    import("./" + client.glue),
-    code || Promise.all([
-      WebAssembly.compileStreaming(load(client.game, "application/wasm")),
+    import("./" + target.glue),
+    reusable || Promise.all([
+      WebAssembly.compileStreaming(load(target.game, "application/wasm")),
       load(release.data, "application/octet-stream").then(r => r.arrayBuffer())
     ])
   ]);
   const [wasm, data] = parts;
-  code = parts;
-  progress.value = 1;
-  status.textContent = "Starting the 3D table…";
+  job.percent = 100;
   const length = new DataView(data).getUint32(0, true);
   const { index, media } = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, length)));
-  const files = new Set([...Object.keys(index), ...media]);
+  const entries = Object.keys(index);
+  const files = new Set([...entries, ...media]);
   const offset = 4 + length;
   Object.assign(globalThis, {
     icewingRead(name) {
@@ -313,7 +367,7 @@ async function start(shared) {
       if (row) return new Uint8Array(data, offset + row[0], row[1]);
     },
     icewingExists: name => files.has(name),
-    icewingFiles: dir => Object.keys(index).filter(k => k.startsWith(dir + "/")).map(k => k.slice(dir.length + 1)),
+    icewingFiles: dir => entries.filter(k => k.startsWith(dir + "/")).map(k => k.slice(dir.length + 1)),
     icewingAssetRoot: () => new URL(release.root, import.meta.url).pathname,
     icewingMode: () => mode,
     icewingReady() {
@@ -323,6 +377,40 @@ async function start(shared) {
       canvas.focus({ preventScroll: true });
     }
   });
+  if (!observer && !practice && !navigator.connection?.saveData) preloadTable(files);
+  // Older --generated builds start the game from default() itself.
+  const init = () => module.default({ module_or_path: wasm });
+  if (module.startGame) await init();
+  return { parts, run: module.startGame || init };
+}
+
+async function start(shared) {
+  if (fatal || starting) return;
+  const problem = checkDevice();
+  if (problem) return remote || practice ? fail(problem) : prompt();
+  starting = true;
+  applyLayout();
+  hideMenu();
+  progress.hidden = false;
+  status.textContent = "Checking graphics support…";
+  const job = preparation || prepare(shared);
+  const selected = await job.graphics;
+  if (!selected) {
+    return fail(compat
+      ? "This browser could not open a WebGL 2 context. Try automatic graphics selection."
+      : "This browser could not start WebGPU or WebGL 2. Try another browser with graphics acceleration.");
+  }
+  client = selected.client;
+  configureResolution(!!selected.software);
+  $("software").hidden = !selected.software;
+  switchRenderer.hidden = true;
+  canvas.dataset.renderer = client === release ? "webgpu" : "webgl2";
+  showProgress(job.percent);
+  const result = await job.result;
+  preparation = undefined;
+  if (result.error) throw result.error;
+  code = result.parts;
+  showProgress(100);
   if (!popup && !practice && client === release) {
     // A driver may hang after adapter selection. Offer another path without
     // interrupting a slow startup or starting a second instance on this canvas.
@@ -330,7 +418,7 @@ async function start(shared) {
       if (!ready && !fatal) switchRenderer.hidden = false;
     }, 20000);
   }
-  await module.default({ module_or_path: wasm });
+  await result.run();
 }
 
 function problem(error) {
@@ -581,7 +669,10 @@ if (remote) {
   $("controls").textContent = "Your game stays open in the original window.";
   start().catch(problem);
 } else {
-  prompt();
+  if (prompt()) {
+    menuArtwork();
+    if (!navigator.connection?.saveData) preparation = prepare();
+  }
   for (const button of launch.querySelectorAll("button[data-section]")) {
     button.onclick = () => {
       if (starting || fatal) return;

@@ -117,7 +117,16 @@ fn finish_textures(
     mut loads: ResMut<MediaLoads>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    #[cfg(target_arch = "wasm32")] preloaded: Option<Res<crate::table::PreloadedHulls>>,
 ) {
+    // Prepare the texture before its first GPU upload, even if the ship has
+    // no material yet. The normal spawn path still owns errors and fallbacks.
+    #[cfg(target_arch = "wasm32")]
+    if let Some(hulls) = preloaded {
+        for texture in &hulls.textures {
+            prepare_mips(&mut images, texture);
+        }
+    }
     // Uchwyty gotowych grafik należą do materiałów na stole. Pozostawienie
     // drugiego kompletu w kolejce utrzymywało w pamięci wszystkie poprzednie gry.
     loads.textures.retain(|t| {
@@ -129,35 +138,39 @@ fn finish_textures(
             }
             return false;
         }
-        let Some(img) = images.get(&t.image) else {
-            return true;
-        };
-        // Kilka modeli może korzystać z jednej grafiki. Ponowne get_mut
-        // oznaczyłoby ją do niepotrzebnego wysłania na GPU.
-        if img.texture_descriptor.mip_level_count == 1
-            && img.data.is_some()
-            && let Some(mut img) = images.get_mut(&t.image)
-        {
-            #[cfg(target_arch = "wasm32")]
-            web_texture(&mut img);
-            #[cfg(target_arch = "wasm32")]
-            if t.image
-                .path()
-                .is_some_and(|p| p.path().starts_with("media/ships"))
-            {
-                // Bound mip memory on touch devices and software renderers.
-                if crate::mobile::lightweight() {
-                    mipmaps(&mut img, if crate::mobile::touch_ui() { 256 } else { 512 });
-                } else {
-                    add_mipmaps(&mut img);
-                }
-                img.asset_usage = bevy::asset::RenderAssetUsages::RENDER_WORLD;
-                return false;
-            }
-            add_mipmaps(&mut img);
-        }
-        false
+        !prepare_mips(&mut images, &t.image)
     });
+}
+
+/// Returns false only while the image is missing. Several models may share
+/// an image, so avoid get_mut on a prepared texture and another GPU upload.
+fn prepare_mips(images: &mut Assets<Image>, handle: &Handle<Image>) -> bool {
+    let Some(img) = images.get(handle) else {
+        return false;
+    };
+    if img.texture_descriptor.mip_level_count == 1
+        && img.data.is_some()
+        && let Some(mut img) = images.get_mut(handle)
+    {
+        #[cfg(target_arch = "wasm32")]
+        web_texture(&mut img);
+        #[cfg(target_arch = "wasm32")]
+        if handle
+            .path()
+            .is_some_and(|p| p.path().starts_with("media/ships"))
+        {
+            // Bound mip memory on touch devices and software renderers.
+            if crate::mobile::lightweight() {
+                mipmaps(&mut img, if crate::mobile::touch_ui() { 256 } else { 512 });
+            } else {
+                add_mipmaps(&mut img);
+            }
+            img.asset_usage = bevy::asset::RenderAssetUsages::RENDER_WORLD;
+            return true;
+        }
+        add_mipmaps(&mut img);
+    }
+    true
 }
 
 fn finish_models(

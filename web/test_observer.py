@@ -28,7 +28,16 @@ def fixture(site):
 
     def client(name):
         (site / f"{name}.bin").write_bytes(binary)
-        (site / f"{name}.js").write_text("export default () => icewingReady();", "utf-8")
+        (site / f"{name}.js").write_text("""
+            export default async ({module_or_path}) => {
+                await WebAssembly.instantiate(module_or_path);
+                window.prepared = (window.prepared || 0) + 1;
+            };
+            export function startGame() {
+                window.starts = (window.starts || 0) + 1;
+                icewingReady();
+            }
+        """, "utf-8")
         return dict(game=f"{name}.bin", glue=f"{name}.js", bytes=len(bundle) + len(binary))
 
     boot = dict(root="pack", data="data.bin", webgl2=client("webgl"), **client("webgpu"))
@@ -45,6 +54,8 @@ def check(browser, play):
     url = play + "#" + mode
     compat = play + "?renderer=webgl2#" + mode
     player = browser.new_page()
+    binaries = []
+    player.context.on("request", lambda r: binaries.append(r.url) if r.url.endswith(".bin") else None)
     player.set_default_timeout(10000)
     save = "profile/saves/host.icesave"
     player.goto(play + "?renderer=webgl2&extra=remove#" + save)
@@ -57,6 +68,7 @@ def check(browser, play):
         assert player.evaluate("s => icewingWatch(s, false)", save)
     expect(popup.value.locator("#launch")).to_be_hidden()
     assert popup.value.evaluate("icewingMode()") == save
+    assert sorted(u.split("/")[-1] for u in binaries) == ["data.bin", "webgl.bin"], binaries
     player.evaluate("icewingCloseWatch()")
     player.close()
 

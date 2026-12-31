@@ -10,6 +10,64 @@ from smoke import launch_browser
 from test_observer import fixture
 
 
+def check_preparation(browser, url):
+    play = url + "?renderer=webgl2"
+    page = browser.new_page()
+    errors, downloads = [], []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.on("request", lambda r: downloads.append(r.url.split("/")[-1]) if r.url.endswith(".bin") else None)
+    page.goto(play)
+    page.wait_for_function("window.prepared === 1")
+    expect(page.locator("#play")).to_be_visible()
+    assert page.evaluate("!window.starts && localStorage.length === 0")
+    page.locator("#graphics").click()
+    page.locator("#touch").check()
+    page.locator("#quality").select_option("medium")
+    page.locator('[data-section="bot"]').click()
+    expect(page.locator("#launch")).to_be_hidden()
+    assert page.evaluate("[prepared, starts, icewingTouch(), icewingLaunchQuality(), icewingLaunchSection()]") == [
+        1, 1, True, "medium", "bot"]
+    assert sorted(downloads) == ["data.bin", "webgl.bin"]
+
+    # A click during a slow transfer keeps the existing progress. Repeated
+    # keys must not launch two games.
+    downloads.clear()
+    pending = []
+    page.route("**/data.bin", lambda route: pending.append(route), times=1)
+    with page.expect_request("**/data.bin"):
+        page.goto(play)
+    page.keyboard.press("Enter")
+    page.keyboard.press("Enter")
+    page.wait_for_function("document.querySelector('#progress').value > 0")
+    assert not page.evaluate("window.starts")
+    pending.pop().continue_()
+    expect(page.locator("#launch")).to_be_hidden()
+    assert page.evaluate("[prepared, starts]") == [1, 1]
+    assert sorted(downloads) == ["data.bin", "webgl.bin"]
+
+    # A failed speculative download must leave a usable menu. The explicit
+    # launch retries the failed data, with no global unhandled rejection.
+    downloads.clear()
+    page.route("**/data.bin", lambda route: route.fulfill(status=503), times=1)
+    page.goto(play, wait_until="networkidle")
+    expect(page.locator("#play")).to_be_visible()
+    expect(page.locator("#retry")).to_be_hidden()
+    page.keyboard.press("Enter")
+    expect(page.locator("#launch")).to_be_hidden()
+    assert downloads.count("data.bin") == 2, downloads
+    assert page.evaluate("[prepared, starts]") == [1, 1]
+
+    downloads.clear()
+    page.add_init_script('Object.defineProperty(navigator, "connection", {value: {saveData: true}})')
+    page.goto(play, wait_until="networkidle")
+    assert not downloads
+    page.keyboard.press("Enter")
+    expect(page.locator("#launch")).to_be_hidden()
+    assert sorted(downloads) == ["data.bin", "webgl.bin"]
+    assert not errors, errors[:2]
+    page.close()
+
+
 def check(browser, url):
     page = browser.new_page(viewport={"width": 1280, "height": 720})
     page.set_default_timeout(10000)
@@ -102,6 +160,7 @@ if __name__ == "__main__":
             Thread(target=server.serve_forever, daemon=True).start()
             browser = launch_browser(pw)
             try:
+                check_preparation(browser, server.url + "play/")
                 check(browser, server.url + "play/")
             finally:
                 browser.close()

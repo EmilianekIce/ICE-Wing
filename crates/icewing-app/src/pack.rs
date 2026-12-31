@@ -12,6 +12,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use bevy::prelude::*;
 use icewing_data::{BaseSize, CardCrop, Manifest, MediaIndex, PackData, Pilot};
@@ -30,7 +31,7 @@ pub struct Pack {
     /// Magazyn migawek YASB pobranych po wydaniu paczki.
     pub store_dir: Option<PathBuf>,
     /// Dane kart obowiązujące teraz (dane efektywne). Zmieniają się tylko między sesjami.
-    pub active: Active,
+    pub active: Arc<Active>,
     pub media: Option<MediaIndex>,
     /// Milimetry na jednostkę modelu `.glb`.
     pub model_scale: f32,
@@ -75,20 +76,20 @@ impl MatEntry {
 }
 
 /// Brak danych kart (statki testowe, `data_hash` z zer).
-pub fn no_data() -> Active {
-    Active {
+pub fn no_data() -> Arc<Active> {
+    Arc::new(Active {
         data: None,
         data_hash: [0; 32],
         base_hash: [0; 32],
         yasb_sha: [0; 20],
         info: None,
         warnings: Vec::new(),
-    }
+    })
 }
 
 /// Dane prosto z paczki, bez magazynu (gdy magazynu nie da się otworzyć).
 #[cfg(any(not(target_arch = "wasm32"), test))]
-pub fn active_from(data: PackData) -> Active {
+pub fn active_from(data: PackData) -> Arc<Active> {
     let m = &data.manifest;
     let data_hash = hex_to_bytes(&m.data_hash).unwrap_or([0; 32]);
     let base_hash = m
@@ -96,7 +97,7 @@ pub fn active_from(data: PackData) -> Active {
         .as_deref()
         .and_then(hex_to_bytes)
         .unwrap_or(data_hash);
-    Active {
+    Arc::new(Active {
         data_hash,
         base_hash,
         // Baza bez nakładki: `yasb` w manifeście paczki opisuje migawkę, nie te dane.
@@ -104,7 +105,7 @@ pub fn active_from(data: PackData) -> Active {
         info: None,
         warnings: Vec::new(),
         data: Some(data),
-    }
+    })
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -146,10 +147,10 @@ fn absolute(p: &Path) -> PathBuf {
 
 impl Pack {
     /// Indeks grafiki i parametry modeli z paczki; dane kart przychodzą gotowe z magazynu.
-    pub fn new(dir: Option<PathBuf>, active: Active) -> Self {
+    pub fn new(dir: Option<PathBuf>, active: impl Into<Arc<Active>>) -> Self {
         let mut pack = Pack {
             dir: dir.clone(),
-            active,
+            active: active.into(),
             ..default()
         };
         let Some(dir) = dir else {
@@ -187,12 +188,16 @@ impl Pack {
         self.active.data.as_ref()
     }
 
-    /// Niezmienna kopia katalogu na czas sesji. Tworzymy ją tylko przy wejściu
-    /// do gry i zmianie wersji hosta. Sprawdzenie dotyczy tylko SpawnSquad.
+    /// Sesja zachowuje swoją wersję katalogu, także po zmianie aktywnej paczki.
+    /// Nie kopiujemy list kart i programów zdolności przy zakładaniu stołu.
     pub fn squad_verifier(&self) -> Option<icewing_net::SquadVerifier> {
-        let data = self.data()?.clone();
+        self.data()?;
+        let active = Arc::clone(&self.active);
         Some(icewing_net::SquadVerifier::new(move |squad| {
-            icewing_data::squad::matches_pack(squad, &data)
+            active
+                .data
+                .as_ref()
+                .is_some_and(|data| icewing_data::squad::matches_pack(squad, data))
         }))
     }
 

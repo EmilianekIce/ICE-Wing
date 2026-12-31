@@ -82,7 +82,7 @@ def click(page, x, y):
 
 
 def launch_section(page, section, preset=None):
-    """Choose a mode in the launcher before the WebAssembly download."""
+    """Choose the launch section before the game opens its canvas."""
     if page.locator("button[data-section]").count():
         if preset:
             page.locator("#graphics").click()

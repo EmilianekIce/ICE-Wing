@@ -12,8 +12,8 @@
 //! - Dane w [`Pack::active`] zmieniają się tylko na początku i na końcu sesji.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::{Arc, Mutex};
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
 #[cfg(not(target_arch = "wasm32"))]
@@ -571,7 +571,7 @@ pub struct CardData {
     store_dir: Option<PathBuf>,
     pack_dir: Option<PathBuf>,
     /// Wersja własna (poza sesją). W sesji [`Pack::active`] może trzymać inną.
-    own: Active,
+    own: Arc<Active>,
     /// [`Pack::active`] trzyma wersję tylko na czas sesji (hosta albo z zapisu).
     session_version: bool,
     offline: bool,
@@ -648,7 +648,11 @@ impl CardData {
         let started = Instant::now();
         let bundle = || {
             pack_dir.map_or_else(no_data, |root| {
-                Store::from_bundle(root).unwrap_or_else(|e| {
+                #[cfg(target_arch = "wasm32")]
+                let active = crate::web::bundle(root);
+                #[cfg(not(target_arch = "wasm32"))]
+                let active = Store::from_bundle(root);
+                active.map(Arc::new).unwrap_or_else(|e| {
                     warn!("paczka {}: {e}; dane kart niedostępne", root.display());
                     no_data()
                 })
@@ -659,7 +663,7 @@ impl CardData {
             // `--no-pack`: bez danych kart, ale magazyn zostaje do wersji hosta.
             _ if o.no_pack => no_data(),
             _ if o.bundle_only => bundle(),
-            (Some(s), p) => s.startup(p),
+            (Some(s), p) => Arc::new(s.startup(p)),
             (None, Some(p)) => match PackData::load(p) {
                 Ok(d) => active_from(d),
                 Err(e) => {
@@ -728,7 +732,7 @@ impl CardData {
     }
 
     /// Wersja własna (do zasobu [`Pack`] przy starcie).
-    pub fn own(&self) -> &Active {
+    pub fn own(&self) -> &Arc<Active> {
         &self.own
     }
 
@@ -772,7 +776,7 @@ impl CardData {
     fn switch_own(&mut self, pack: &mut Pack, data_hash: &str) -> Result<(), String> {
         let store = self.store.as_mut().ok_or(t::REASON_NO_STORE)?;
         store.refresh();
-        let a = store.activate(data_hash).map_err(|e| {
+        let a = store.activate(data_hash).map(Arc::new).map_err(|e| {
             warn!("wersja {data_hash}: {e}");
             t::store_error(&e)
         })?;
@@ -793,7 +797,7 @@ impl CardData {
         store.refresh();
         let a = store.activate(data_hash)?;
         info!("card data for this game: {data_hash}");
-        pack.active = a;
+        pack.active = Arc::new(a);
         self.session_version = true;
         Ok(())
     }
@@ -804,7 +808,7 @@ impl CardData {
         let bundle=pack.dir.as_deref().and_then(|dir|Store::from_bundle(dir).ok())
             .filter(|active| active.data_hash==hash && active.base_hash==pack.active.base_hash)
             .ok_or("The browser and host need the same card bundle. Refresh the browser and update the app.")?;
-        pack.active = bundle;
+        pack.active = Arc::new(bundle);
         self.session_version = true;
         Ok(())
     }
@@ -878,7 +882,7 @@ impl CardData {
             Some(h) => self.switch_own(pack, h),
             None => {
                 // Odpięcie: wybór jak przy starcie (najnowsza wersja tej paczki).
-                let a = store.startup(self.pack_dir.as_deref());
+                let a = Arc::new(store.startup(self.pack_dir.as_deref()));
                 for w in &a.warnings {
                     warn!("dane kart: {w}");
                 }
@@ -1100,7 +1104,7 @@ mod tests {
         });
         let hash = card.own.data_hash;
         assert_ne!(hash, [0; 32]);
-        card.own.data_hash = [9; 32];
+        Arc::make_mut(&mut card.own).data_hash = [9; 32];
         let mut pack = Pack::new(Some(path), card.own.clone());
         assert!(card.match_browser(&mut pack, [7; 32]).is_err());
         assert_eq!(pack.active.data_hash, [9; 32]);

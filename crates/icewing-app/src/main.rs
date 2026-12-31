@@ -72,7 +72,19 @@ use crate::game::{Game, GameCmd, GameInbox, NetSettings};
 use crate::profile::Profile;
 use crate::script::{LoadedScript, Script, ScriptPlugin, ScriptRunner};
 
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> ExitCode {
+    run()
+}
+
+// wasm-bindgen invokes main when the module is instantiated. Only prepare the
+// read-only bundle here. JS starts Bevy once the player has chosen a mode.
+#[cfg(target_arch = "wasm32")]
+fn main() {
+    web::prepare_bundle();
+}
+
+fn run() -> ExitCode {
     #[cfg(target_arch = "wasm32")]
     let args = web::args();
     #[cfg(not(target_arch = "wasm32"))]
@@ -111,7 +123,7 @@ fn main() -> ExitCode {
 
     let profile = Profile::new(args.data_dir.as_deref());
     #[cfg(target_arch = "wasm32")]
-    let pack_dir = Some(std::path::PathBuf::from("pack"));
+    let pack_dir = Some(std::path::PathBuf::from(web::PACK_DIR));
     #[cfg(not(target_arch = "wasm32"))]
     let pack_dir = match args.no_pack {
         true => None,
