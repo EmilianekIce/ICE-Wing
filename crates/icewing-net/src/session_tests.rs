@@ -326,7 +326,7 @@ fn support_negotiation_in_memory() {
     g.set_scripted(true);
     assert!(!g.support_required());
     g.set_scripted(false);
-    h.set_support(SupportPlan::Queue(3), true);
+    h.set_support(SupportPlan::from(SupportMode::Queue(3)), true);
     assert_eq!(h.support_plan(Host), None);
     h.propose(Action::SpawnSquad {
         player: Host,
@@ -355,10 +355,10 @@ fn support_negotiation_in_memory() {
     wrong_side.side_b = true;
     for session in [&mut h, &mut g] {
         for invalid in [
-            SupportPlan::Queue(0),
-            SupportPlan::Queue(100),
-            SupportPlan::May(vec![bad]),
-            SupportPlan::May(vec![wrong_side]),
+            SupportPlan::from(SupportMode::Queue(0)),
+            SupportPlan::from(SupportMode::Queue(100)),
+            SupportPlan::from(SupportMode::May(vec![bad])),
+            SupportPlan::from(SupportMode::May(vec![wrong_side])),
         ] {
             session.set_support(invalid, true);
             assert_eq!(session.support_plan(session.me()), None);
@@ -391,17 +391,23 @@ fn support_negotiation_in_memory() {
     relay(&mut from_h, &mut g);
     assert_eq!(h.state().seq, seq + 1);
     let before = h.save_file();
-    h.set_support(SupportPlan::Queue(99), true);
+    h.set_support(SupportPlan::from(SupportMode::Queue(99)), true);
     g.on_frame(one(&mut from_h));
     assert!(g.support_accepted(Host));
-    g.set_support(SupportPlan::Queue(1), true);
-    assert_eq!(g.support_plan(Guest), Some(&SupportPlan::Queue(1)));
+    g.set_support(SupportPlan::from(SupportMode::Queue(1)), true);
+    assert_eq!(
+        g.support_plan(Guest),
+        Some(&SupportPlan::from(SupportMode::Queue(1)))
+    );
     h.on_frame(one(&mut from_g));
     assert!(!h.support_accepted(Guest) && !h.support_accepted(Host));
     assert_eq!(h.agreed_support(), None);
-    g.set_support(SupportPlan::None, false);
-    let plan = SupportPlan::May(choices.clone());
-    g.set_support(SupportPlan::May(choices.into_iter().rev().collect()), false);
+    g.set_support(SupportPlan::from(SupportMode::None), false);
+    let plan = SupportPlan::from(SupportMode::May(choices.clone()));
+    g.set_support(
+        SupportPlan::from(SupportMode::May(choices.into_iter().rev().collect())),
+        false,
+    );
     g.on_frame(one(&mut from_h));
     assert_eq!(g.support_plan(Guest), Some(&plan));
     relay(&mut from_g, &mut h);
@@ -412,7 +418,7 @@ fn support_negotiation_in_memory() {
     g.set_support(plan.clone(), true);
     // Głos gościa wysłany przed zmianą i powrotem do tego samego zestawu.
     let late = one(&mut from_g);
-    h.set_support(SupportPlan::Queue(4), false);
+    h.set_support(SupportPlan::from(SupportMode::Queue(4)), false);
     h.set_support(plan.clone(), true);
     h.on_frame(late);
     relay(&mut from_h, &mut g);
@@ -444,14 +450,17 @@ fn support_negotiation_in_memory() {
     assert_eq!(g.agreed_support(), Some(&plan));
     assert_eq!(before, h.save_file());
     assert_eq!(before, g.save_file());
-    g.set_support(SupportPlan::None, true);
+    g.set_support(SupportPlan::from(SupportMode::None), true);
     assert_eq!(g.agreed_support(), Some(&plan));
     h.propose(select);
     relay(&mut from_h, &mut g);
     assert_eq!(h.state().seq, seq + 2);
     assert_eq!(h.state(), g.state());
     // Restart jednego klienta wymaga obu zgód mimo tego samego identyfikatora gry.
-    for (conn, plan) in [(2, SupportPlan::Queue(99)), (3, SupportPlan::None)] {
+    for (conn, plan) in [
+        (2, SupportPlan::from(SupportMode::Queue(99))),
+        (3, SupportPlan::from(SupportMode::None)),
+    ] {
         let (_, mut fresh) =
             Session::local_pair(SessionConfig::new(Role::Host, "A"), "B", None).unwrap();
         fresh.poll();
@@ -1874,10 +1883,12 @@ fn duelist(initiative: u8, hull: u16, shields: u16) -> Squad {
 impl Duo {
     fn agree_no_support(&mut self) {
         if self.host.support_required() {
-            self.host.set_support(SupportPlan::None, true);
-            self.guest.set_support(SupportPlan::None, true);
+            self.host
+                .set_support(SupportPlan::from(SupportMode::None), true);
+            self.guest
+                .set_support(SupportPlan::from(SupportMode::None), true);
             self.pump_until("zgoda na grę bez wsparcia", |h, g| {
-                h.agreed_support() == Some(&SupportPlan::None)
+                h.agreed_support() == Some(&SupportPlan::from(SupportMode::None))
                     && g.agreed_support() == h.agreed_support()
             });
         }

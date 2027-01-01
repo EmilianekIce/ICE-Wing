@@ -80,13 +80,28 @@ pub fn support_choices(st: &GameState) -> Vec<SupportMay> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SupportPlan {
+pub struct SupportPlan {
+    pub mode: SupportMode,
+    pub skip_empty: bool,
+}
+
+impl From<SupportMode> for SupportPlan {
+    fn from(mode: SupportMode) -> Self {
+        Self {
+            mode,
+            skip_empty: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SupportMode {
     None,
     May(Vec<SupportMay>),
     Queue(u8),
 }
 
-impl SupportPlan {
+impl SupportMode {
     fn valid(&self, st: &GameState) -> bool {
         match self {
             Self::None => true,
@@ -191,11 +206,11 @@ impl Session {
         if !self.is_live() || !self.awaiting_support() || self.support.confirming {
             return;
         }
-        if let SupportPlan::May(list) = &mut plan {
+        if let SupportMode::May(list) = &mut plan.mode {
             list.sort_unstable();
             list.dedup();
         }
-        if !plan.valid(&self.state) {
+        if !plan.mode.valid(&self.state) {
             return;
         }
         let old = &self.support.votes[usize::from(self.me.index())];
@@ -271,7 +286,10 @@ impl Session {
             ) => {
                 if next.revision <= guest.revision
                     || seen_host > host.revision
-                    || next.plan.as_ref().is_none_or(|p| !p.valid(&self.state))
+                    || next
+                        .plan
+                        .as_ref()
+                        .is_none_or(|p| !p.mode.valid(&self.state))
                 {
                     return;
                 }
@@ -310,7 +328,7 @@ impl Session {
                     }
                     return;
                 }
-                if h.plan.as_ref().is_some_and(|p| !p.valid(&self.state)) {
+                if h.plan.as_ref().is_some_and(|p| !p.mode.valid(&self.state)) {
                     return;
                 }
                 self.support.votes = votes;

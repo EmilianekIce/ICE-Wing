@@ -612,6 +612,7 @@ pub struct Search {
 pub struct Game {
     templates: templates::History,
     pub(crate) triggers: triggers::Triggers,
+    pub(crate) setup_turret: Option<(icewing_core::GameId, ObjectId, Pose)>,
     pub(crate) manual_pick: Option<crate::ui2::console::manual::Pick>,
     pub(crate) manual_place: Option<crate::manual::Placement>,
     pub search: Option<Search>,
@@ -1469,7 +1470,19 @@ pub fn handle_inbox(
                         }
                     }
                     GameCmd::Propose(a) => {
-                        if let Some(text) = game.triggers.defer(s, &a) {
+                        use icewing_core::rules;
+                        if let Action::SetPose { object, pose } = a
+                            && s.state().phase == icewing_core::state::Phase::Setup
+                            && !rules::deployment::placed(s.state(), object)
+                            && s.state()
+                                .ship(object)
+                                .is_some_and(|ship| ship.owner == s.me() && rules::has_turret(ship))
+                            && (!s.is_live_game()
+                                || rules::validate_live(s.state(), s.me(), &a).is_ok())
+                            && rules::check(s.state(), s.me(), &a).is_ok()
+                        {
+                            game.setup_turret = Some((s.state().game_id, object, pose));
+                        } else if let Some(text) = game.triggers.defer(s, &a) {
                             game.toasts.push(Toast {
                                 text,
                                 left: TOAST_SECONDS,

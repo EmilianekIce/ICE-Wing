@@ -1,5 +1,11 @@
 [
   {
+    "tag_name": "v0.8.20",
+    "name": "ICE-Wing v0.8.20",
+    "published_at": "2027-01-01",
+    "body": "## Browser update - Faster dice steps and card previews\n\n[Open ICE-Wing](https://icewing.net/play/) and refresh both players' tabs and any spectator window.\n\n- In **Card support**, preview both squads' cards before confirming. **Skip empty opponent dice steps** works with **None**, **May** and **Queue**. Both players must agree. You still choose **Done** for your own attack and defense dice.\n- Choose a turret direction when you place a ship during setup.\n- At range 0, **Bo-Katan Kryze (Crew)** can reroll one attack die. **Griff Halloran** can add a hit on a primary attack or an evade on defense when the enemy is in his front arc.\n- Use **Fine-Tuned Controls** before choosing the target for **C1-10P (Erratic)**. Jam range is measured from the new position.\n\nGame protocol 42. Matchmaking 4, spectator protocol 3, save format 27 and card data are unchanged."
+  },
+  {
     "tag_name": "v0.8.19",
     "name": "ICE-Wing v0.8.19",
     "published_at": "2027-01-01",
@@ -10,11 +16,5 @@
     "name": "ICE-Wing v0.8.18",
     "published_at": "2026-12-31",
     "body": "## Browser update · Original trilogy campaigns\n\n[Open ICE-Wing](https://icewing.net/play/) and refresh the game in both players’ tabs and any spectator window.\n\n- Open **Campaign** and choose a film below **Classics**. Each of the three **AI Made** sets contains seven independent missions. Play them in any order in **Solo**, **Private** or **Matchmaking**.\n- Both players start with identical four-ship squads and mirrored positions. Control the marked zones from round 2. The layout changes in rounds 4 and 6. The higher score after round 8 wins unless a squad is eliminated earlier.\n- Each mission keeps its own solo save. The three film covers use Blender renders of ships from the game.\n\nGame protocol 40, matchmaking 4 and spectator protocol 3. Save format 27 and card data are unchanged. [See the missions and scoring rules](https://github.com/EmilianekIce/ICE-Wing/blob/v0.8.18/docs/campaign.md#ai-made)."
-  },
-  {
-    "tag_name": "v0.8.17",
-    "name": "ICE-Wing v0.8.17",
-    "published_at": "2026-12-31",
-    "body": "## Browser update · Obstacle import after Card support\n\n[Open ICE-Wing](https://icewing.net/play/) and refresh open tabs to update both players.\n\n- In a private or matched game, both players confirm the same **Card support** settings before the game submits their imported obstacles.\n- With three valid obstacles in each squad, setup moves straight to mission selection. If your list is missing obstacles, choose them at the table.\n\nThis update keeps the **May** and **Queue** options, the **Migs Mayfeld** correction and online **Campaign** from 0.8.16. Game protocol 39, card data and save format 27 are unchanged from 0.8.16."
   }
 ]

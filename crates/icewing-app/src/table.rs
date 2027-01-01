@@ -1150,6 +1150,13 @@ fn drive_game_poses(
         let Some(current) = state.ship(id).map(|s| s.pose) else {
             continue;
         };
+        if let Some((_, _, pose)) = game
+            .setup_turret
+            .filter(|(gid, object, _)| *gid == state.game_id && *object == id)
+        {
+            *transform = pose_transform(pose);
+            continue;
+        }
         if let Some((_, pose)) = shared_drag.filter(|(object, _)| *object == id) {
             *transform = pose_transform(pose);
             continue;

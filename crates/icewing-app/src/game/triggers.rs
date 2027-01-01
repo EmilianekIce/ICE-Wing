@@ -10,7 +10,7 @@ use icewing_core::{
     signal::CardSlot,
     state::Phase,
 };
-use icewing_net::{SupportMay, SupportPlan};
+use icewing_net::{SupportMay, SupportMode, SupportPlan};
 
 pub(crate) struct Trigger {
     pub src: AbilityRef,
@@ -64,8 +64,8 @@ pub(crate) struct Triggers {
 
 impl Triggers {
     pub fn limit(&self) -> Option<usize> {
-        match self.plan {
-            Some(SupportPlan::Queue(n)) => Some(usize::from(n)),
+        match self.plan.as_ref().map(|p| &p.mode) {
+            Some(SupportMode::Queue(n)) => Some(usize::from(*n)),
             _ => None,
         }
     }
@@ -83,7 +83,7 @@ impl Triggers {
 
     pub fn configure(&mut self, st: &GameState, me: PlayerId, plan: SupportPlan) {
         let mut items = Vec::new();
-        if let SupportPlan::May(selected) = &plan {
+        if let SupportMode::May(selected) = &plan.mode {
             for &choice @ SupportMay { src, side_b } in selected {
                 let Some(a) = choice.spec(st) else { continue };
                 // AttackerChoice is printed on the defender's card but used
@@ -187,13 +187,18 @@ impl Triggers {
     }
 
     pub(super) fn advanced(&mut self, st: &GameState, applied: &Action) {
-        if !matches!(self.plan, Some(SupportPlan::May(_))) {
+        // Leave the restored window open for the player.
+        if matches!(applied, Action::Undo) {
+            self.checked = Some(table_revision(st));
+            return;
+        }
+        if !matches!(
+            self.plan.as_ref().map(|p| &p.mode),
+            Some(SupportMode::May(_))
+        ) {
             return;
         }
         match applied {
-            // Cancelling a choice or undoing an automatic activation must
-            // let the player act on the restored table.
-            Action::Undo => self.checked = Some(table_revision(st)),
             Action::Chat { .. } | Action::UseCardAbility { .. } | Action::AbilityInput { .. } => {}
             _ => {
                 for entry in &mut self.items {
@@ -226,7 +231,8 @@ impl Triggers {
 
     fn next(&mut self, st: &GameState, me: PlayerId, live: bool) -> Option<Action> {
         let rev = table_revision(st);
-        if self.items.is_empty()
+        let skip = self.plan.as_ref().is_some_and(|p| p.skip_empty);
+        if (self.items.is_empty() && !skip)
             || self.sent.is_some()
             || self.checked == Some(rev)
             || !st.rolls.is_empty()
@@ -283,7 +289,7 @@ impl Triggers {
                 return Some(candidate);
             }
         }
-        None
+        (skip && rules::ability::empty_opponent_step(st, me, live)).then_some(Action::EndDiceStep)
     }
 
     fn submit(&mut self, s: &mut Session) {
@@ -382,7 +388,7 @@ mod tests {
 
     fn with_queue(n: u8) -> Triggers {
         Triggers {
-            plan: Some(SupportPlan::Queue(n)),
+            plan: Some(SupportPlan::from(SupportMode::Queue(n))),
             ..Default::default()
         }
     }
@@ -401,7 +407,11 @@ mod tests {
             round: 1,
         });
         let mut off = Triggers::default();
-        off.configure(host.state(), host.me(), SupportPlan::None);
+        off.configure(
+            host.state(),
+            host.me(),
+            SupportPlan::from(SupportMode::None),
+        );
         assert!(off.defer(&host, &action(source(0))).is_none());
         assert!(off.items().is_empty());
         let mut q = with_queue(1);
@@ -433,14 +443,14 @@ mod tests {
         policy.configure(
             &st,
             me,
-            SupportPlan::May(
+            SupportPlan::from(SupportMode::May(
                 [1, 2]
                     .map(|i| SupportMay {
                         src: source(i),
                         side_b: false,
                     })
                     .to_vec(),
-            ),
+            )),
         );
         for round in [1, 2] {
             // This fixture skips the dial, movement and combat steps.
@@ -474,7 +484,7 @@ mod tests {
         guest.configure(
             &st,
             PlayerId::Guest,
-            SupportPlan::May(icewing_net::support_choices(&st)),
+            SupportPlan::from(SupportMode::May(icewing_net::support_choices(&st))),
         );
         assert!(guest.items().is_empty());
     }

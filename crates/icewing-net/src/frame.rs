@@ -1,4 +1,4 @@
-//! Ramki protokołu `icewing/41`: postcard z prefiksem długości `u32` (big-endian).
+//! Ramki protokołu `icewing/42`: postcard z prefiksem długości `u32` (big-endian).
 
 use std::io;
 use std::time::Duration;
@@ -65,7 +65,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 /// 39: wspólny wybór wsparcia po ujawnieniu obu eskadr.
 /// 40: symetryczne misje trylogii w wyborze kampanii i historii gry.
 /// 41: różne eskadry Rebelii i Imperium w nowych rozgrywkach trylogii.
-pub const PROTO_VERSION: u32 = 41;
+/// 42: wspólna opcja pomijania pustych okien modyfikacji kości.
+pub const PROTO_VERSION: u32 = 42;
 
 /// Największa dozwolona długość ładunku ramki (bez prefiksu). Zapas na `Snapshot`.
 pub const MAX_FRAME_LEN: u32 = 16 * 1024 * 1024;

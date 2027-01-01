@@ -1265,11 +1265,87 @@ fn uses_ev_token(v: &[Step]) -> bool {
 
 // --- Wejścia z reducera ----------------------------------------------------------------------
 
+// Keep the window if any ship can respond, including allies and abilities
+// printed on the opposing card but controlled by this player.
+pub fn empty_opponent_step(st: &GameState, me: PlayerId, live: bool) -> bool {
+    use crate::rules;
+    use crate::state::AttackStep::{AttackerModifiesDefense, DefenderModifiesAttack};
+    let legal = |candidate: &Action| {
+        (!live || rules::validate_live(st, me, candidate).is_ok())
+            && rules::check(st, me, candidate).is_ok()
+    };
+    if !st
+        .attack
+        .as_ref()
+        .is_some_and(|a| matches!(a.step, DefenderModifiesAttack | AttackerModifiesDefense))
+        || rules::step_player(st) != Some(me)
+        || !legal(&Action::EndDiceStep)
+    {
+        return false;
+    }
+    for (&ship, s) in &st.ships {
+        for card in slots(s) {
+            let Some(p) = program(st, s, card) else {
+                continue;
+            };
+            for (index, a) in p.abilities.iter().enumerate() {
+                if a.mode != Mode::May || !matches!(a.when, When::Window(_) | When::Event(..)) {
+                    continue;
+                }
+                let Ok(ability) = u8::try_from(index) else {
+                    continue;
+                };
+                let src = AbilityRef {
+                    ship,
+                    card,
+                    ability,
+                };
+                if click_context(st, src).is_ok()
+                    && legal(&Action::UseCardAbility {
+                        ship,
+                        card,
+                        ability,
+                    })
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+/// Erratic and Fine-Tuned Controls share the same maneuver timing. Keep
+/// the mandatory target choice underneath the optional action on the stack.
+pub fn before_erratic(state: &GameState) -> Option<AbilityRef> {
+    let f = state.abilities.runs.last()?;
+    let CardSlot::Upgrade(i) = f.src.card else {
+        return None;
+    };
+    let ship = state.ship(f.src.ship)?;
+    let card = ship.card.as_ref()?;
+    if !matches!(f.wait, Some((_, Wait::Targets)))
+        || !ship.flipped.contains(&i)
+        || card.upgrades.get(usize::from(i))?.card.xws != "c110p"
+        || card.ship_ability_name.as_deref() != Some("Fine-Tuned Controls")
+    {
+        return None;
+    }
+    let src = AbilityRef {
+        ship: f.src.ship,
+        card: CardSlot::ShipAbility,
+        ability: 0,
+    };
+    let a = spec(state, src)?;
+    let ctx = moments::open_ctx(state, src, a).ok()?;
+    (ctx.moment.is_some() && ctx.moment == f.ctx.moment).then_some(src)
+}
+
 /// Resolve the same timing and usage limit as a card click, without copying
 /// the table. The caller still needs a full rules check for targets and costs.
 pub fn click_context(state: &GameState, src: AbilityRef) -> Result<RunCtx, ActionError> {
     let a = spec(state, src).ok_or(deny(AbilityDeny::NoAbility))?;
-    if run::click_blocked(state, src.ship, &a.when) {
+    if run::click_blocked(state, src.ship, &a.when) && before_erratic(state) != Some(src) {
         return Err(deny(AbilityDeny::Busy));
     }
     let ctx = moments::open_ctx(state, src, a)?;
@@ -1352,8 +1428,12 @@ pub(crate) fn use_card(
     }
     if modifies
         && let Some(side) = side
-        && let Err(reason) =
-            super::combat::may_modify(state, side, super::combat::side_of(state, modifier))
+        && let Err(reason) = super::combat::may_modify_card(
+            state,
+            side,
+            super::combat::side_of(state, modifier),
+            Some(src),
+        )
     {
         return Err(ActionError::Rule(super::RuleError::CannotModify { reason }));
     }
@@ -1368,7 +1448,7 @@ pub(crate) fn use_card(
         if a.targets.is_empty() && env.num(max) <= 0 {
             return Err(deny(AbilityDeny::Condition));
         }
-        super::combat::check_rerollable(state, modifier, faces)
+        super::combat::check_rerollable(state, modifier, faces, Some(src))
             .map_err(|reason| ActionError::Rule(super::RuleError::CannotModify { reason }))?;
     }
     if let [
@@ -1457,6 +1537,13 @@ pub(crate) fn use_card(
         super::combat::card_attack(state, fx, |attack| {
             attack.step = crate::state::AttackStep::DefenderNeutralizing;
         });
+    }
+    // Suspend the picker, not the obligation. drive() will evaluate the
+    // target set again after the reposition (including a failed attempt).
+    if before_erratic(state) == Some(src)
+        && let Some(parent) = state.abilities.runs.last_mut()
+    {
+        parent.wait = None;
     }
     run::push_root(state, src, actor, &a, ctx);
     run::drive(state, fx);

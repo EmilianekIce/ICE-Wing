@@ -7,25 +7,32 @@ use bevy_egui::{
     egui::{self, Id, RichText, Ui},
 };
 use icewing_core::{GameState, PlayerId, signal::CardSlot};
-use icewing_net::{SupportMay, SupportPlan, support_choices};
+use icewing_net::{SupportMay, SupportMode, SupportPlan, support_choices};
 
 fn summary(plan: &SupportPlan) -> String {
-    match plan {
-        SupportPlan::None => "None".into(),
-        SupportPlan::May(selected) => format!("May · {} selected", selected.len()),
-        SupportPlan::Queue(limit) => format!("Queue · {limit}"),
+    let mut label = match &plan.mode {
+        SupportMode::None => String::from("None"),
+        SupportMode::May(selected) => format!("May · {} selected", selected.len()),
+        SupportMode::Queue(limit) => format!("Queue · {limit}"),
+    };
+    if plan.skip_empty {
+        label.push_str(" + skip");
     }
+    label
 }
 
 fn differences(plan: &SupportPlan, other: &SupportPlan) -> Option<String> {
     if plan == other {
         return None;
     }
-    Some(match (plan, other) {
-        (SupportPlan::Queue(_), SupportPlan::Queue(n)) => {
+    if plan.skip_empty != other.skip_empty {
+        return Some("Match the skip setting.".into());
+    }
+    Some(match (&plan.mode, &other.mode) {
+        (SupportMode::Queue(_), SupportMode::Queue(n)) => {
             format!("Match the queue limit. Your opponent chose {n}.")
         }
-        (SupportPlan::May(a), SupportPlan::May(b)) => {
+        (SupportMode::May(a), SupportMode::May(b)) => {
             let count =
                 a.len() + b.len() - 2 * a.iter().filter(|c| b.binary_search(c).is_ok()).count();
             format!("Match the highlighted May choices ({count} different).")
@@ -35,6 +42,47 @@ fn differences(plan: &SupportPlan, other: &SupportPlan) -> Option<String> {
             summary(other)
         ),
     })
+}
+
+fn previews(ui: &mut Ui, cx: &super::super::card_view::CardCx, me: PlayerId) {
+    use super::super::card_view::{CardKey, CropMode, card_image, card_view};
+    for owner in [me, me.opponent()] {
+        ui.strong(if owner == me {
+            "Your squad"
+        } else {
+            "Opponent's squad"
+        });
+        for (&id, ship) in &cx.state.ships {
+            if ship.owner != owner {
+                continue;
+            }
+            let Some(card) = &ship.card else { continue };
+            ui.push_id(id, |ui| {
+                ui.collapsing(t::ship_label(cx.state, id), |ui| {
+                    let width = ui.available_width().min(340.);
+                    card_view(ui, cx, CardKey::pilot(id), width, CropMode::Full);
+                    for (i, u) in card.upgrades.iter().enumerate() {
+                        let key = CardKey::upgrade(id, i as u8);
+                        ui.label(&u.card.name);
+                        card_view(ui, cx, key, width, CropMode::Full);
+                        if u.dual {
+                            let mut other = ship.flipped.clone();
+                            if !other.remove(&(i as u8)) {
+                                other.insert(i as u8);
+                            }
+                            if let Some(path) = card_image(cx.pack, card, &other, key.slot).0 {
+                                if let Some(tex) = cx.images.get(&path) {
+                                    w::card_image(ui, tex, width, w::Crop::Full);
+                                } else if !cx.images.failed(&path) {
+                                    w::muted(ui, t::CARD_LOADING);
+                                }
+                            }
+                        }
+                    }
+                });
+            });
+        }
+    }
 }
 
 fn roster(
@@ -153,12 +201,12 @@ fn options(
     st: &GameState,
     me: PlayerId,
     online: bool,
-    plan: &mut SupportPlan,
-    peer: Option<&SupportPlan>,
+    plan: &mut SupportMode,
+    peer: Option<&SupportMode>,
 ) {
     let th = theme::of(ui);
     match plan {
-        SupportPlan::None => {
+        SupportMode::None => {
             for (name, description) in [
                 (
                     "None",
@@ -178,7 +226,7 @@ fn options(
                 ui.add_space(th.sp.xs);
             }
         }
-        SupportPlan::Queue(n) => {
+        SupportMode::Queue(n) => {
             ui.horizontal_wrapped(|ui| {
                 ui.strong("Queue limit");
                 if ui
@@ -202,7 +250,7 @@ fn options(
                 "Each entry fires once, as soon as it is legal. Remove it with × in Cards to cancel.",
             );
         }
-        SupportPlan::May(selected) => {
+        SupportMode::May(selected) => {
             ui.label(
                 "Always use checked abilities when legal. You still choose targets and roll dice.",
             );
@@ -210,7 +258,7 @@ fn options(
                 w::muted(ui, "Agree on both squads. Unchecked abilities stay manual.");
             }
             let other = match peer {
-                Some(SupportPlan::May(p)) => Some(p.as_slice()),
+                Some(SupportMode::May(p)) => Some(p.as_slice()),
                 _ => None,
             };
             roster(ui, st, me, online, selected, other);
@@ -221,12 +269,72 @@ fn options(
 #[derive(Default)]
 pub(super) struct Draft(Option<SupportPlan>);
 
+fn setup_turret(ctx: &egui::Context, game: &mut Game) {
+    use icewing_core::{Action, rules, state::Phase};
+    let Some((gid, ship, pose)) = game.setup_turret.take() else {
+        return;
+    };
+    let Some(s) = game.session.as_mut() else {
+        return;
+    };
+    let st = s.state();
+    let place = Action::SetPose { object: ship, pose };
+    if st.game_id != gid
+        || st.phase != Phase::Setup
+        || rules::deployment::placed(st, ship)
+        || (s.is_live_game() && rules::validate_live(st, s.me(), &place).is_err())
+        || rules::check(st, s.me(), &place).is_err()
+    {
+        return;
+    }
+    let Some(unit) = st.ship(ship) else { return };
+    let id = Id::new("setup_turret");
+    let mut chosen = None;
+    let mut cancel = false;
+    modal(id, None).show(ctx, |ui| {
+        ui.set_width((ctx.content_rect().width() - 60.).clamp(190., 340.));
+        ui.heading("Choose turret direction");
+        ui.label(t::ship_label(st, ship));
+        ui.horizontal_wrapped(|ui| {
+            for &facing in rules::TurretFacing::for_ship(unit) {
+                let rotate = Action::RotateTurret { ship, facing };
+                if rules::validate(st, s.me(), &rotate).is_ok()
+                    && ui
+                        .add(
+                            button(Kind::Secondary, t::turret_name(facing))
+                                .selected(unit.turret == facing),
+                        )
+                        .clicked()
+                {
+                    chosen = Some(facing)
+                }
+            }
+        });
+        cancel = ui.add(button(Kind::Ghost, "Cancel placement")).clicked();
+    });
+    raise(ctx, id);
+    if let Some(facing) = chosen {
+        // Set the indicator while this ship still owns the deployment turn.
+        if facing != unit.turret {
+            s.propose(Action::RotateTurret { ship, facing });
+        }
+        s.propose(place);
+    } else if !cancel {
+        game.setup_turret = Some((gid, ship, pose));
+    }
+}
+
 pub(super) fn window(
     mut contexts: EguiContexts,
     mut game: ResMut<Game>,
     mut inbox: ResMut<GameInbox>,
     mut draft: Local<Draft>,
+    pack: Res<crate::pack::Pack>,
+    images: Res<super::super::icons::UiImages>,
 ) -> Result {
+    if game.setup_turret.is_some() {
+        setup_turret(contexts.ctx_mut()?, &mut game);
+    }
     if !game.choosing_support() {
         draft.0 = None;
         return Ok(());
@@ -237,6 +345,7 @@ pub(super) fn window(
     }
     let Game {
         session: Some(s),
+        names,
         triggers,
         ..
     } = &mut *game
@@ -250,7 +359,7 @@ pub(super) fn window(
     } else {
         draft.0.as_ref()
     };
-    let mut plan = mine.cloned().unwrap_or(SupportPlan::None);
+    let mut plan = mine.cloned().unwrap_or_else(|| SupportMode::None.into());
     let peer = s.support_plan(me.opponent());
     let accepted = s.support_accepted(me);
     let peer_accepted = s.support_accepted(me.opponent());
@@ -266,16 +375,16 @@ pub(super) fn window(
         ui.horizontal_wrapped(|ui| {
             let tab_width = (width - 2. * ui.spacing().item_spacing.x) / 3. - 1.;
             for (label, mode) in [
-                ("1  None", SupportPlan::None),
-                ("2  May", SupportPlan::May(Vec::new())),
-                ("3  Queue", SupportPlan::Queue(3)),
+                ("1  None", SupportMode::None),
+                ("2  May", SupportMode::May(Vec::new())),
+                ("3  Queue", SupportMode::Queue(3)),
             ] {
-                let active = std::mem::discriminant(&mode) == std::mem::discriminant(&plan);
+                let active = std::mem::discriminant(&mode) == std::mem::discriminant(&plan.mode);
                 let tab = button(Kind::Secondary, label)
                     .min_width(tab_width)
                     .selected(active);
                 if ui.add(if compact { tab.small() } else { tab }).clicked() && !active {
-                    plan = mode;
+                    plan.mode = mode;
                 }
             }
         });
@@ -288,19 +397,39 @@ pub(super) fn window(
         };
         let body = (screen.y - footer).clamp(
             46.,
-            if matches!(plan, SupportPlan::May(_)) {
+            if matches!(plan.mode, SupportMode::May(_)) {
                 378.
             } else {
-                184.
+                330.
             },
         );
         egui::ScrollArea::vertical()
-            .id_salt(("support_options", std::mem::discriminant(&plan)))
+            .id_salt(("support_options", std::mem::discriminant(&plan.mode)))
             .min_scrolled_height(body)
             .max_height(body)
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                options(ui, s.state(), me, online, &mut plan, peer);
+                ui.checkbox(&mut plan.skip_empty, "Skip empty opponent dice steps");
+                w::muted(ui, "Always keep your own attack and defense dice steps.");
+                let cx = super::super::card_view::CardCx {
+                    hover: false,
+                    names,
+                    state: s.state(),
+                    lost: None,
+                    pack: &pack,
+                    images: &images,
+                    view: crate::data_update::CardView::Original,
+                    pulse: &[],
+                };
+                ui.collapsing("Preview cards", |ui| previews(ui, &cx, me));
+                options(
+                    ui,
+                    s.state(),
+                    me,
+                    online,
+                    &mut plan.mode,
+                    peer.map(|p| &p.mode),
+                );
             });
         w::divider_h(ui);
         let diff = peer.and_then(|p| differences(&plan, p));

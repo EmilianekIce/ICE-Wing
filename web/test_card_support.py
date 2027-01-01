@@ -53,20 +53,26 @@ def negotiate(browser, url, out, errors):
         guest.wait_for_timeout(1500)
         saved = host.evaluate(SAVE)
         assert saved == guest.evaluate(SAVE)
-        press(host, 860, 204)  # Queue
-        press(host, 515, 253)  # 4, while the guest still has None
+        press(host, 317, 171)  # Skip in None, without changing mode
+        screen(guest, out / "different-skip.png")
+        assert confirm_button(guest) is None
+        press(guest, 317, 171)
+        screen(host, out / "same-skip.png")
+        assert confirm_button(host) is not None
+        press(host, 860, 123)  # Queue
+        press(host, 515, 280)  # 4, while the guest still has None
         screen(guest, out / "different-modes.png")
         assert confirm_button(guest) is None
-        press(guest, 860, 204)  # Same mode but 3 slots
+        press(guest, 860, 123)  # Same mode but 3 slots
         screen(host, out / "different-limits.png")
         assert confirm_button(host) is None
-        press(host, 638, 204)
-        press(guest, 638, 204)
-        press(host, 321, 271)  # Luke
-        press(guest, 321, 347)  # Biggs
+        press(host, 638, 123)
+        press(guest, 638, 123)
+        press(host, 321, 379)  # Luke
+        press(guest, 321, 455)  # Biggs
         for label, page in zip(("host", "guest"), pages):
             image = screen(page, out / f"different-{label}.png")
-            for y in (271, 347):
+            for y in (379, 455):
                 # Both disputed rows have amber labels, even off selection.
                 assert sum(amber(image, x, j) for j in range(y-9, y+10)
                            for x in range(337, 635)) > 25
@@ -74,7 +80,7 @@ def negotiate(browser, url, out, errors):
         press(guest, 520, 658)  # Copy, not consent
         acknowledge(host)
         assert confirm_button(guest) is not None
-        press(guest, 321, 347)  # Revoke the host's approval by editing
+        press(guest, 321, 455)  # Revoke the host's approval by editing
         screen(host, out / "revoked.png")
         assert confirm_button(host) is None
         press(host, 520, 658)  # Copy the guest's revision
@@ -92,7 +98,7 @@ def negotiate(browser, url, out, errors):
             }}""", timeout=20000)
             screen(page, out / f"agreed-{label}.png")
         assert host.evaluate(SAVE) == guest.evaluate(SAVE) != saved
-        print("Mode, limit, May differences, copying, revoked vote, both confirmations and obstacle import passed.")
+        print("Skip, mode, limit, May differences, copying, revoked vote, both confirmations and obstacle import passed.")
     finally:
         for page in pages:
             page.context.close()
@@ -119,9 +125,14 @@ def s_foils(browser, url, out, errors, automatic):
 
     try:
         lesson(page, url)
+        if not automatic:
+            press(page, 318, 271)  # Preview cards
+            press(page, 355, 336)  # Luke
+            image = screen(page, out / "preview.png")
+            assert sum(image.crop((360, 378, 700, 530)).convert("L").histogram()[145:]) > 2000
         if automatic:
-            press(page, 637, 236)
-            press(page, 320, 328)  # Only Open S-foils, side A
+            press(page, 637, 156)
+            press(page, 320, 436)  # Only Open S-foils, side A
         acknowledge(page)
         press(page, 345, 650)  # Luke
         press(page, 427, 655)  # 1 straight
@@ -144,8 +155,8 @@ def queue(browser, url, out, errors):
     page = start(browser, url, "CardQA", errors)
     try:
         lesson(page, url)
-        press(page, 860, 237)
-        press(page, 412, 288)  # 2 slots
+        press(page, 860, 156)
+        press(page, 412, 312)  # 2 slots
         acknowledge(page)
         press(page, 345, 650)
 

@@ -55,7 +55,7 @@ mod squads;
 mod support;
 use campaign::CampaignGuard;
 pub use manual::{ManualCommand, ManualDraft, ManualMessage};
-pub use support::{SupportMay, SupportMessage, SupportPlan, support_choices};
+pub use support::{SupportMay, SupportMessage, SupportMode, SupportPlan, support_choices};
 
 use crate::frame::{Frame, Hello, PROTO_VERSION};
 use crate::{

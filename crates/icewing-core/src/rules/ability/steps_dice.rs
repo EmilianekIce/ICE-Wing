@@ -292,7 +292,7 @@ pub(crate) fn exec(state: &mut GameState, fx: &mut Effects, f: &Frame, s: &Step)
         }
         Step::DiceReroll { max, faces } => {
             let max = n(env.num(max));
-            if max == 0 || combat::rerollable(state, by, faces) == 0 {
+            if max == 0 || combat::check_rerollable(state, by, faces, Some(f.src)).is_err() {
                 return Flow::Next;
             }
             Flow::Wait(

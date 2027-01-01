@@ -1760,6 +1760,32 @@ fn locked(state: &GameState, a: &Attack, side: usize, by: ObjectId) -> Result<()
 /// kości ataku; obrońca w zasięgu 0: wrogie efekty nie modyfikują jego wyników), Blinded Pilot
 /// (atakujący zmienia kości ataku tylko Mocą).
 pub fn may_modify(state: &GameState, side: usize, by: usize) -> Result<(), ModDenied> {
+    may_modify_card(state, side, by, None)
+}
+
+// Only the printed ability gets the range exception. Conditions (arc,
+// weapon, distance) remain in the card program checked by use_card.
+fn close_attack_ability(state: &GameState, src: super::ability::AbilityRef) -> bool {
+    use crate::signal::CardSlot;
+    let Some(card) = state.ship(src.ship).and_then(|s| s.card.as_ref()) else {
+        return false;
+    };
+    match (src.card, src.ability) {
+        (CardSlot::Pilot, 0) => card.pilot.xws == "griffhalloran-specialoperatives",
+        (CardSlot::Upgrade(i), 0) => card
+            .upgrades
+            .get(usize::from(i))
+            .is_some_and(|u| u.card.xws == "bokatankryze" && u.slot.eq_ignore_ascii_case("crew")),
+        _ => false,
+    }
+}
+
+pub(crate) fn may_modify_card(
+    state: &GameState,
+    side: usize,
+    by: usize,
+    src: Option<super::ability::AbilityRef>,
+) -> Result<(), ModDenied> {
     let a = state.attack.as_ref().ok_or(ModDenied::WrongStep)?;
     locked(
         state,
@@ -1773,7 +1799,12 @@ pub fn may_modify(state: &GameState, side: usize, by: usize) -> Result<(), ModDe
     {
         return Err(ModDenied::Locked);
     }
-    if a.range == 0 && by == 0 && (side == 1 || primary_range_zero(a)) {
+    if a.range == 0
+        && by == 0
+        && (side == 1
+            || (primary_range_zero(a)
+                && !src.is_some_and(|r| r.ship == a.attacker && close_attack_ability(state, r))))
+    {
         return Err(ModDenied::RangeZero);
     }
     if side == 0
@@ -2003,8 +2034,23 @@ pub(crate) fn card_dice(
         return CardDice::Skipped;
     };
     let modifies = !matches!(op, DiceOp::Cancel { .. });
+    let griff = match (source, op) {
+        (
+            ModSource::Card {
+                card: crate::signal::CardSlot::Pilot,
+                ability: 0,
+            },
+            DiceOp::Add(DieFace::Hit),
+        ) if by_ship == a.attacker => Some(super::ability::AbilityRef {
+            ship: by_ship,
+            card: crate::signal::CardSlot::Pilot,
+            ability: 0,
+        }),
+        _ => None,
+    };
     if modifies
-        && (may_modify(state, side, by).is_err() || !weapon_allows(state, side, by_ship, source))
+        && (may_modify_card(state, side, by, griff).is_err()
+            || !weapon_allows(state, side, by_ship, source))
     {
         return CardDice::Skipped;
     }
@@ -2012,8 +2058,8 @@ pub(crate) fn card_dice(
     if !modifies && a.range == 0 && side == 1 && by == 0 {
         return CardDice::Skipped;
     }
-    // Atak bronią główną z zasięgu 0: bez dodawania kości ataku.
-    if matches!(op, DiceOp::Add(_)) && side == 0 && primary_range_zero(a) {
+    // The attacker was checked above, including the pilot exception.
+    if matches!(op, DiceOp::Add(_)) && side == 0 && primary_range_zero(a) && by != 0 {
         return CardDice::Skipped;
     }
     let mut faces = before.clone();
@@ -2210,7 +2256,7 @@ fn card_reroll_check(
         return Err(ModDenied::WrongStep);
     }
     let (_, side, _, faces) = target_faces(state).ok_or(ModDenied::NoDice)?;
-    may_modify(state, side, side_of(state, src.ship))?;
+    may_modify_card(state, side, side_of(state, src.ship), Some(src))?;
     if dice.is_empty() {
         return Err(ModDenied::NoDice);
     }
@@ -2242,7 +2288,7 @@ fn card_reroll_check(
 
 /// Kości, które przerzut z karty może objąć teraz (do decyzji, czy krok `DiceReroll` czeka).
 pub(crate) fn rerollable(state: &GameState, by_ship: ObjectId, filter: &[DieFace]) -> u8 {
-    check_rerollable(state, by_ship, filter).unwrap_or_default()
+    check_rerollable(state, by_ship, filter, None).unwrap_or_default()
 }
 
 /// Jak `rerollable`, ale z powodem odmowy przy próbie użycia karty.
@@ -2250,10 +2296,11 @@ pub(crate) fn check_rerollable(
     state: &GameState,
     by_ship: ObjectId,
     filter: &[DieFace],
+    src: Option<super::ability::AbilityRef>,
 ) -> Result<u8, ModDenied> {
     let (_, side, _, faces) = target_faces(state).ok_or(ModDenied::NoDice)?;
     let by = side_of(state, by_ship);
-    may_modify(state, side, by)?;
+    may_modify_card(state, side, by, src)?;
     if faces.is_empty() {
         return Err(ModDenied::NoDice);
     }

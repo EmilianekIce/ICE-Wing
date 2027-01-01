@@ -33,6 +33,7 @@ crate-type = ["cdylib"]
 [dependencies]
 icewing-core = {path = "../../crates/icewing-core"}
 blake3 = "1.8"
+ron = "0.12"
 
 [profile.web]
 inherits = "release"
@@ -53,14 +54,14 @@ mod fixtures {
 """
 
 
-def build():
+def build(suite="trilogy_rules.rs"):
     # Share the core tests' synthetic card, commitment and replay helpers.
     # The rest of rules_tests.rs contains native #[test] registrations.
     tests = ROOT / "crates/icewing-core/src/rules_tests.rs"
     source = tests.read_text(encoding="utf-8")
     end = source.index("\n}", source.index("impl G {")) + 2
     WORK.mkdir(parents=True, exist_ok=True)
-    (WORK / "suite.rs").write_text(WRAPPER % source[:end], encoding="utf-8")
+    (WORK / "suite.rs").write_text(WRAPPER.replace("trilogy_rules.rs", suite) % source[:end], encoding="utf-8")
     (WORK / "Cargo.toml").write_text(MANIFEST, encoding="utf-8")
     # Resolve the independent harness against the web build's dependency versions.
     copyfile(ROOT / "Cargo.lock", WORK / "Cargo.lock")
