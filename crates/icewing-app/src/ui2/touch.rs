@@ -448,7 +448,7 @@ fn tools(world: &mut World, ctx: &egui::Context, sheet: Rect) {
             return crate::manual::editing(game).then_some((id, ship.pose));
         }
         let ship = s.state().ship(id)?;
-        let mut pose = ship.pose;
+        let mut pose = game.setup_drafts.get(&id).map_or(ship.pose, |&(_, p)| p);
         if let Some(angle) = world
             .resource::<console::ConsoleState>()
             .setup_heading(s.state(), id)

@@ -65,6 +65,33 @@ pub fn current(state: &GameState, id: ObjectId) -> bool {
     turn(state, id, s, &state.deployed)
 }
 
+/// Display the actual deployment order, including late reserve placements.
+pub(super) fn queue(state: &GameState) -> Vec<super::QueueItem> {
+    if !active(state)
+        || !state.obstacles.ready()
+        || !both_squads(state)
+        || !super::devices::buoys_ready(state)
+    {
+        return Vec::new();
+    }
+    let mut ships: Vec<_> = state
+        .ships
+        .iter()
+        .filter(|(_, s)| s.card.is_some())
+        .collect();
+    ships.sort_by_key(|&(&id, ship)| (key(state, id, ship), id));
+    ships
+        .into_iter()
+        .map(|(&id, ship)| super::QueueItem {
+            ship: id,
+            owner: ship.owner,
+            initiative: initiative(state, id),
+            done: placed(state, id),
+            current: current(state, id),
+        })
+        .collect()
+}
+
 fn own_zone(owner: PlayerId, size: BaseSize, shape: &Shape) -> bool {
     let sign = if owner == PlayerId::Host { -1 } else { 1 };
     // Do miarki bierzemy cztery narożniki płytki, do kolizji także prowadnice.

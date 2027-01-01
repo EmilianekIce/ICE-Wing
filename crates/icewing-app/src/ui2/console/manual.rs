@@ -249,7 +249,7 @@ pub(super) fn identity(world: &mut World, ui: &mut Ui, ship: ObjectId) {
                     .truncate(),
             );
         });
-        status_tokens(ui, ship, cx.st, &game.names);
+        status_tokens(ui, ship, cx.st, &game.names, game.session.as_ref());
         ui.add_enabled_ui(editing(game), |ui| {
             for counter in [
                 Counter::Hull,

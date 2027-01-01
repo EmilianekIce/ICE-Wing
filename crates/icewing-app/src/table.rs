@@ -1177,9 +1177,9 @@ fn drive_game_poses(
             *transform = pose_transform(pose);
             continue;
         }
-        if let Some((_, _, pose)) = game
-            .setup_draft
-            .filter(|(gid, object, _)| *gid == state.game_id && *object == id)
+        if let Some(&(gid, pose)) = game.setup_drafts.get(&id)
+            && gid == state.game_id
+            && !icewing_core::rules::deployment::placed(state, id)
         {
             *transform = pose_transform(pose);
             continue;
@@ -1497,6 +1497,7 @@ fn pick_and_drag(
                     let mut pose = dragged_pose(point, 0.);
                     pose.heading = console
                         .setup_heading(s.state(), id)
+                        .or_else(|| game.as_ref()?.setup_drafts.get(&id).map(|(_, p)| p.heading))
                         .unwrap_or(ship.pose.heading);
                     if !c.shift {
                         pose = formation::snap(s.state(), s.me(), id, pose, &keys);
@@ -1696,6 +1697,7 @@ fn share_cursor(
     mut game: ResMut<Game>,
     time: Res<Time>,
     mut cooldown: Local<f32>,
+    mut next_draft: Local<usize>,
     hover: Res<ShipHit>,
     drag: Res<Drag>,
     ships: Query<&Transform, With<Ship>>,
@@ -1707,7 +1709,8 @@ fn share_cursor(
         return;
     }
     *cooldown = 0.065;
-    let draft = game.setup_draft;
+    let game = &mut *game;
+    let drafts = &game.setup_drafts;
     let Some(s) = game.session.as_mut() else {
         return;
     };
@@ -1719,21 +1722,23 @@ fn share_cursor(
         .filter(|_| window.focused && !input.wants_pointer_input());
     let mut deployment = None;
     if s.state().phase == icewing_core::state::Phase::Setup && s.manual().is_none() {
-        deployment = drag
-            .0
-            .as_ref()
-            .filter(|d| d.active)
-            .and_then(|d| {
-                let id = d.game?;
-                let tr = ships.get(d.entity?).ok()?;
-                icewing_core::rules::setup_window(s.state(), s.me(), id)
-                    .then(|| (id, dragged_pose(tr.translation, d.heading_deg)))
-            })
-            .or_else(|| {
-                draft
-                    .filter(|(gid, _, _)| *gid == s.state().game_id)
-                    .map(|(_, id, p)| (id, p))
-            });
+        deployment = drag.0.as_ref().filter(|d| d.active).and_then(|d| {
+            let id = d.game?;
+            let tr = ships.get(d.entity?).ok()?;
+            icewing_core::rules::setup_window(s.state(), s.me(), id)
+                .then(|| (id, dragged_pose(tr.translation, d.heading_deg)))
+        });
+        // Refresh each parked base separately, keeping the cursor on the same signal budget.
+        let count = drafts.len() + usize::from(deployment.is_some());
+        if count > 0 {
+            *next_draft = (*next_draft + 1) % count;
+            if let Some((&id, &(gid, pose))) = drafts.iter().nth(*next_draft)
+                && gid == s.state().game_id
+                && deployment.is_none_or(|(moving, _)| moving != id)
+            {
+                deployment = Some((id, pose));
+            }
+        }
     }
     if point.is_some() || deployment.is_some() {
         s.signal(icewing_core::signal::Signal::Cursor { point, deployment });

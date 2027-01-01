@@ -53,6 +53,7 @@ pub extern "C" fn verify_battle(index: usize) -> usize {
     }
     if index == 4 {
         use rules::{TurretFacing, mission::Scenario, obstacle};
+        guest = squad(&[4, 4]);
         guest.ships[0].attacks[0].arc = "Single Turret Arc".into();
         guest.ships[0].turret_front_rear = true;
         for (player, squad) in [(HOST, host), (GUEST, guest)] {
@@ -93,6 +94,14 @@ pub extern "C" fn verify_battle(index: usize) -> usize {
                 },
             );
         }
+        let queue = rules::live_queue(&g.s);
+        assert_eq!(
+            queue
+                .iter()
+                .map(|q| (q.ship, q.current, q.done))
+                .collect::<Vec<_>>(),
+            [(2, true, false), (3, true, false), (1, false, false)]
+        );
         let turn = |facing| Action::RotateTurret { ship: 2, facing };
         g.err(GUEST, turn(TurretFacing::Left));
         for action in [
@@ -106,6 +115,15 @@ pub extern "C" fn verify_battle(index: usize) -> usize {
             g.ok(GUEST, action);
         }
         assert_eq!(g.s.ships[&2].turret, TurretFacing::Rear);
+        let queue = rules::live_queue(&g.s);
+        assert!(queue[0].done && !queue[0].current && queue[1].current && !queue[2].current);
+        g.ok(
+            GUEST,
+            Action::SetPose {
+                object: 3,
+                pose: Pose::new(90000, 400000, 180000),
+            },
+        );
         assert!(rules::deployment::current(&g.s, 1));
         assert!(
             rules::validate_live(

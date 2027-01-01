@@ -329,7 +329,7 @@ impl ConsoleState {
             )
     }
 
-    fn attacking(&self) -> bool {
+    pub(super) fn attacking(&self) -> bool {
         !self.ability.active && matches!(self.pick, Some(Pick::Attack(_) | Pick::CardAttack { .. }))
     }
 
@@ -943,6 +943,11 @@ fn prepare(cx: &mut Ctx, selected: Option<ObjectId>, pending_select: bool) -> Op
         cx.cs.picked = None;
     }
     let ship = selected.filter(|id| st.ship(*id).is_some());
+    if let Some(id) = ship
+        && cx.cs.view != Some((id, st.phase, st.round))
+    {
+        cx.cs.weapon = None;
+    }
     // Wybór celu i podgląd należą do wybranego statku (prośba o wybór w drodze: czekamy).
     if !pending_select {
         if cx.cs.pick.is_some_and(|p| {
@@ -984,7 +989,7 @@ fn prepare(cx: &mut Ctx, selected: Option<ObjectId>, pending_select: bool) -> Op
             }
             UiCmd::ArmAttack => {
                 if let Some(id) = ship {
-                    super::more::arm_weapon(cx, super::more::attack_pick(st, id));
+                    super::more::arm_weapon(cx, super::more::selected_attack(cx, id));
                 }
             }
             UiCmd::Cancel => {
@@ -1248,17 +1253,43 @@ pub fn stats(ship: &StateShip) -> Stats {
 
 /// Żetony statku do pokazania symbolami: symbol, liczba, nazwa.
 pub fn token_syms(id: ObjectId, st: &GameState, names: &t::PlayerNames) -> Vec<(Sym, u16, String)> {
+    player_tokens(id, st, names, None)
+}
+
+/// Only the owning player's session may supply a hidden dial to local UI.
+pub(crate) fn private_maneuver(s: &Session, st: &GameState, id: ObjectId) -> Option<Maneuver> {
+    let dial = st.dials.get(&id)?;
+    if st.game_id != s.state().game_id
+        || dial.owner != s.me()
+        || st.ship(id)?.owner != s.me()
+        || dial.revealed.is_some()
+        || dial.executed
+    {
+        return None;
+    }
+    Some(s.secrets().dials.get(&dial.commit)?.maneuver)
+}
+
+pub(crate) fn player_tokens(
+    id: ObjectId,
+    st: &GameState,
+    names: &t::PlayerNames,
+    session: Option<&Session>,
+) -> Vec<(Sym, u16, String)> {
     let tokens = crate::tokens_ui::chips(st, id).into_iter().map(|chip| {
         let sym = chip.token.as_ref().map_or(Sym::TokenLocked, Sym::token);
         (sym, chip.count, chip.tip(names, st, id))
     });
-    let movement = st
-        .abilities
-        .moments
-        .iter()
-        .rev()
-        .find(|e| e.subject == id && e.ev == icewing_core::ability::Ev::ManeuverExecuted)
-        .and_then(|e| e.maneuver.map(|run| run.maneuver))
+    let movement = session
+        .and_then(|s| private_maneuver(s, st, id))
+        .or_else(|| {
+            st.abilities
+                .moments
+                .iter()
+                .rev()
+                .find(|e| e.subject == id && e.ev == icewing_core::ability::Ev::ManeuverExecuted)
+                .and_then(|e| e.maneuver.map(|run| run.maneuver))
+        })
         .or_else(|| st.dials.get(&id).and_then(|d| d.revealed.or(d.shown)))
         .map(|m| {
             let sym = Sym::maneuver(&m);
@@ -1415,13 +1446,19 @@ fn identity(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
             }
         });
     }
-    status_tokens(ui, sc.ship, st, cx.names);
+    status_tokens(ui, sc.ship, st, cx.names, Some(session));
 }
 
 /// Żetony do odczytu.
-fn status_tokens(ui: &mut Ui, id: ObjectId, st: &GameState, names: &t::PlayerNames) {
+fn status_tokens(
+    ui: &mut Ui,
+    id: ObjectId,
+    st: &GameState,
+    names: &t::PlayerNames,
+    session: Option<&Session>,
+) {
     let Some(ship) = st.ship(id) else { return };
-    let toks = token_syms(id, st, names);
+    let toks = player_tokens(id, st, names, session);
     if !toks.is_empty() || !ship.damage.is_empty() {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
@@ -1744,7 +1781,7 @@ mod tests {
                     offset = stats_scroll(1, 80.0)
                         .show(ui, |ui| {
                             combat_stats(ui, ship);
-                            status_tokens(ui, 1, &st, &t::PlayerNames::default());
+                            status_tokens(ui, 1, &st, &t::PlayerNames::default(), None);
                         })
                         .state
                         .offset

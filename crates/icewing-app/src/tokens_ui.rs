@@ -231,7 +231,7 @@ fn console_tokens(ui: &mut egui::Ui, cx: &mut Ctx, sc: &SectionCx) {
     let id = sc.ship;
     let s = cx.s;
     let st = s.state();
-    let tokens = console::token_syms(id, st, cx.names);
+    let tokens = console::player_tokens(id, st, cx.names, Some(s));
     ui.spacing_mut().item_spacing.y = th.sp.xs;
     ui.label(w::caption_text(ui, t::TOKENS_ON_SHIP));
     ui.horizontal_wrapped(|ui| {

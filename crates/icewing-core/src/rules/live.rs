@@ -97,6 +97,9 @@ fn activating(st: &GameState) -> Option<ObjectId> {
 }
 
 pub fn live_queue(st: &GameState) -> Vec<super::QueueItem> {
+    if st.phase == Phase::Setup {
+        return super::deployment::queue(st);
+    }
     let mut queue = super::queue(st);
     if let Some(ship) = activating(st) {
         for item in &mut queue {

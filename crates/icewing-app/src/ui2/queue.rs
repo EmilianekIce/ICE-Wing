@@ -198,6 +198,8 @@ pub fn row_state(q: &QueueItem) -> RowState {
 /// Opis stanu pozycji kolejki (po najechaniu).
 pub fn item_hint(phase: Phase, q: &QueueItem) -> &'static str {
     match (phase, q.done) {
+        (Phase::Setup, true) => "Locked",
+        (Phase::Setup, false) if q.current => "Ready to place or adjust",
         (Phase::Planning, true) => t::QUEUE_DONE_PLANNING,
         (Phase::Planning, false) => t::QUEUE_CURRENT_PLANNING,
         (Phase::Activation, true) => t::QUEUE_DONE_ACTIVATION,
@@ -303,7 +305,11 @@ fn queue_panel(
                         ui.add_space(th.sp.xs);
                         ui.label(w::caption_text(
                             ui,
-                            if setup { "Setup" } else { t::QUEUE_TITLE },
+                            if st.phase == Phase::Setup {
+                                "Setup"
+                            } else {
+                                t::QUEUE_TITLE
+                            },
                         ));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let r = w::icon_button(
@@ -385,7 +391,7 @@ fn queue_panel(
                             q.owner.index() + 1,
                             name,
                             row_state(q),
-                            revealed(th, st, q.ship),
+                            row_maneuver(th, st, q.ship, s),
                         )
                     };
                     if sel == Some(q.ship) {
@@ -424,10 +430,19 @@ fn queue_panel(
     Ok(())
 }
 
-/// Odsłonięty manewr statku do wiersza (UI.7): symbol, prędkość, kolor trudności z tarczy
+/// Własny lub odsłonięty manewr statku do wiersza (UI.7): symbol, prędkość, kolor trudności z tarczy
 /// statku (bez danych tarczy: kolor tekstu).
-fn revealed(th: &Theme, st: &GameState, ship: ObjectId) -> Option<w::RowManeuver> {
-    let m = st.dials.get(&ship)?.revealed?;
+fn row_maneuver(
+    th: &Theme,
+    st: &GameState,
+    ship: ObjectId,
+    s: &icewing_net::Session,
+) -> Option<w::RowManeuver> {
+    let m = st
+        .dials
+        .get(&ship)?
+        .revealed
+        .or_else(|| super::console::private_maneuver(s, st, ship))?;
     let color = ship_moves::dial_entries(st, ship)
         .and_then(|e| e.into_iter().find(|(x, _)| *x == m))
         .map_or(th.col.text, |(_, d)| th.difficulty(d));

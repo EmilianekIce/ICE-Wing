@@ -20,7 +20,7 @@ use icewing_core::rules::mission::lost_ships;
 use icewing_core::state::{GameState, Phase, PlayerId};
 
 use super::card_dock::CardsUi;
-use super::console::{ConsoleState, can_collapse, stats, token_syms};
+use super::console::{ConsoleState, can_collapse, player_tokens, stats, token_syms};
 use super::icons::Sym;
 use super::layout::Layout;
 use super::selection::{self, Selected};
@@ -312,7 +312,7 @@ pub fn squad_ui(
                             continue;
                         };
                         let sx = stats(ship);
-                        let tokens = token_syms(id, st, &game.names);
+                        let tokens = player_tokens(id, st, &game.names, Some(s));
                         let crits = ship.damage.iter().filter(|c| c.faceup).count() as u8;
                         let tab = ShipTab {
                             init: icewing_core::rules::initiative(st, id),

@@ -169,6 +169,7 @@ fn player_no(p: PlayerId) -> u8 {
 /// Nagłówek karty statku. Zwraca kliknięcie zamknięcia w doku. W podglądzie
 /// cała szerokość obok inicjatywy jest dostępna na pełną nazwę statku.
 fn ship_header(
+    session: Option<&icewing_net::Session>,
     ui: &mut Ui,
     cx: &CardCx,
     id: ObjectId,
@@ -245,7 +246,7 @@ fn ship_header(
             .map(|(token, n)| (super::icons::Sym::token(token), *n, t::token_name(token)))
             .collect()
     } else {
-        super::console::token_syms(id, cx.state, cx.names)
+        super::console::player_tokens(id, cx.state, cx.names, session)
     };
     if force > 0 || value > 0 || !tokens.is_empty() {
         ui.horizontal_wrapped(|ui| {
@@ -643,7 +644,7 @@ fn dock_body(
             }
         };
     if !touch {
-        if ship_header(ui, cx, id, ship, mine, true) {
+        if ship_header(Some(session), ui, cx, id, ship, mine, true) {
             ui_state.panel_open = false;
         }
         ui.add_space(th.sp.xs);
@@ -652,7 +653,7 @@ fn dock_body(
         trigger_bar(ui, cx.state, triggers, out);
     }
     dock_scroll(ui, ui_state.scroll_to, |ui| {
-        if touch && ship_header(ui, cx, id, ship, mine, true) {
+        if touch && ship_header(Some(session), ui, cx, id, ship, mine, true) {
             ui_state.panel_open = false;
         }
         if touch && !manual {
@@ -1080,7 +1081,7 @@ pub(super) fn ship_peek(
                 .show(ui, |ui| {
                     ui.set_width(body_w);
                     ui.spacing_mut().item_spacing.y = th.sp.xs;
-                    ship_header(ui, cx, id, ship, mine, false);
+                    ship_header(None, ui, cx, id, ship, mine, false);
                     ui.add_space(th.sp.xs);
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = GAP;

@@ -391,10 +391,12 @@ fn ship_labels(
                 let axis = (b - a).try_normalize()?;
                 Some((vec2(axis.x, axis.y), *turret))
             });
-        // Znacznik tarczy dla obu graczy: zakryta = sam znak bez treści; odsłonięta
-        // i niewykonana = manewr w kolorze z tarczy statku; inaczej nic.
+        let own_move = game
+            .session
+            .as_ref()
+            .and_then(|session| crate::ui2::console::private_maneuver(session, st, id));
         let dial = st.dials.get(&id).filter(|_| fields.enabled && fields.dial);
-        let mark = dial.and_then(|d| match d.revealed.or(d.shown) {
+        let mark = dial.and_then(|d| match d.revealed.or(d.shown).or(own_move) {
             None => None,
             Some(m) if !d.executed => {
                 let diff = s.card.as_ref().and_then(|c| {
@@ -415,7 +417,7 @@ fn ship_labels(
             anchor,
             body,
             turret,
-            dial_set: dial.is_some_and(|d| d.revealed.or(d.shown).is_none()),
+            dial_set: own_move.is_none() && dial.is_some_and(|d| d.revealed.or(d.shown).is_none()),
             init: icewing_core::rules::initiative(st, id),
             player: s.owner.index() + 1,
             health: t::ship_label_status(

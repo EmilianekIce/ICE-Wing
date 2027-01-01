@@ -47,6 +47,25 @@ pub(super) fn attack_pick(st: &GameState, ship: ObjectId) -> Pick {
     }
 }
 
+pub(super) fn selected_attack(cx: &Ctx, ship: ObjectId) -> Pick {
+    let st = cx.s.state();
+    let default = attack_pick(st, ship);
+    if matches!(default, Pick::CardAttack { .. }) {
+        return default;
+    }
+    if let Some(pick @ Pick::CardAttack { ship: id, .. }) = cx.cs.pick
+        && id == ship
+    {
+        return pick;
+    }
+    if let Some(w @ Weapon::Card { card }) = cx.cs.weapon
+        && st.ship(ship).is_some_and(|s| rules::weapon(s, w).is_some())
+    {
+        return Pick::CardAttack { ship, card };
+    }
+    default
+}
+
 /// `Attack` (przycisk albo skrót): uzbraja wybór celu na stole; drugi raz rozbraja. Gdy zasady
 /// przebiegu nie pozwalają (faza, kolejka, rozbrojenie), toast.
 pub fn arm_weapon(cx: &mut Ctx, pick: Pick) {
@@ -96,9 +115,9 @@ fn attack_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
     let step = bonus || engagement_step(cx, id);
     ui.spacing_mut().item_spacing.y = th.sp.sm;
     if step {
-        let pick = attack_pick(st, id);
+        let pick = selected_attack(cx, id);
         let armed = cx.cs.pick == Some(pick);
-        let card_label = match pick {
+        let card_label = match attack_pick(st, id) {
             Pick::CardAttack { card, .. } => {
                 let name = t::card_name(st, id, icewing_core::signal::CardSlot::Upgrade(card));
                 Some(format!("{} · {name}", t::ATTACK))
@@ -147,23 +166,32 @@ fn attack_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
             mission_action(ui, cx, id);
         }
     }
-    let mut weapons = rules::weapons(ship);
-    weapons.retain(|(weapon, _)| matches!(weapon, Weapon::Primary { .. }));
+    let weapons = rules::weapons(ship);
+    let selected = match selected_attack(cx, id) {
+        Pick::CardAttack { card, .. } => Some(Weapon::Card { card }),
+        _ => cx
+            .cs
+            .weapon
+            .filter(|w| weapons.iter().any(|(wp, _)| wp == w)),
+    };
     if weapons.is_empty() {
         return;
     }
     ui.label(w::caption_text(ui, t::WEAPONS));
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(th.sp.xs, th.sp.xs);
-        if step && weapons.len() > 1 {
-            if ui
-                .add(
-                    w::button(Kind::Secondary, t::WEAPON_AUTO)
-                        .small()
-                        .selected(cx.cs.weapon.is_none()),
-                )
-                .on_hover_text(t::WEAPON_AUTO_HINT)
-                .clicked()
+        if step && (weapons.len() > 1 || matches!(weapons[0].0, Weapon::Card { .. })) {
+            if weapons
+                .iter()
+                .any(|(w, _)| matches!(w, Weapon::Primary { .. }))
+                && ui
+                    .add(
+                        w::button(Kind::Secondary, t::WEAPON_AUTO)
+                            .small()
+                            .selected(selected.is_none()),
+                    )
+                    .on_hover_text(t::WEAPON_AUTO_HINT)
+                    .clicked()
             {
                 cx.cs.weapon = None;
                 if matches!(cx.cs.pick, Some(Pick::CardAttack { .. })) {
@@ -176,13 +204,16 @@ fn attack_ui(ui: &mut Ui, cx: &mut Ctx, sc: &SectionCx) {
                     .add(
                         w::button(Kind::Secondary, &label)
                             .small()
-                            .selected(cx.cs.weapon == Some(*wp)),
+                            .selected(selected == Some(*wp)),
                     )
                     .clicked()
                 {
                     cx.cs.weapon = Some(*wp);
-                    if matches!(cx.cs.pick, Some(Pick::CardAttack { .. })) {
-                        cx.cs.pick = Some(Pick::Attack(id));
+                    if cx.cs.attacking() {
+                        cx.cs.pick = Some(match *wp {
+                            Weapon::Card { card } => Pick::CardAttack { ship: id, card },
+                            Weapon::Primary { .. } => Pick::Attack(id),
+                        });
                     }
                 }
             }

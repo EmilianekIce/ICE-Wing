@@ -612,7 +612,7 @@ pub struct Search {
 pub struct Game {
     templates: templates::History,
     pub(crate) triggers: triggers::Triggers,
-    pub(crate) setup_draft: Option<(icewing_core::GameId, ObjectId, Pose)>,
+    pub(crate) setup_drafts: std::collections::BTreeMap<ObjectId, (icewing_core::GameId, Pose)>,
     pub(crate) manual_pick: Option<crate::ui2::console::manual::Pick>,
     pub(crate) manual_place: Option<crate::manual::Placement>,
     pub search: Option<Search>,
@@ -1483,7 +1483,7 @@ pub fn handle_inbox(
                                 || rules::validate_live(s.state(), s.me(), &a).is_ok())
                             && rules::check(s.state(), s.me(), &a).is_ok()
                         {
-                            game.setup_draft = Some((s.state().game_id, object, pose));
+                            game.setup_drafts.insert(object, (s.state().game_id, pose));
                         } else if let Some(text) = game.triggers.defer(s, &a) {
                             game.toasts.push(Toast {
                                 text,
@@ -1534,6 +1534,9 @@ pub fn handle_inbox(
                     }
                     GameCmd::Signal(signal) => {
                         s.signal(signal);
+                        if matches!(signal, icewing_core::signal::Signal::Spot { .. }) {
+                            game.sounds.push(crate::sound::table_ping());
+                        }
                         pointers.add(s.state(), s.me(), signal);
                     }
                     GameCmd::Host { .. }
@@ -2211,6 +2214,9 @@ pub fn poll_sessions(
             }
             SessionEvent::Signal { from, signal } => {
                 debug!("signal from {from:?}: {signal:?}");
+                if matches!(signal, icewing_core::signal::Signal::Spot { .. }) {
+                    g.sounds.push(crate::sound::table_ping());
+                }
                 pointers.add(session.state(), from, signal);
             }
             SessionEvent::Stopped => {}

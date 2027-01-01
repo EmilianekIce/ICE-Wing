@@ -58,6 +58,10 @@ impl LivePointer {
     /// Czas życia znacznika (s).
     pub fn lifetime(&self) -> f32 {
         match self.signal {
+            Signal::Cursor {
+                deployment: Some(_),
+                ..
+            } => 1.25,
             Signal::Cursor { .. } => 0.65,
             Signal::Arrow { .. } | Signal::Segment { .. } => 5.0,
             Signal::Spot { .. } | Signal::Ship { .. } | Signal::Card { .. } => 4.0,
@@ -80,8 +84,19 @@ impl Pointers {
     /// [`MAX_PER_PLAYER`] znacznikach tego gracza najstarszy odpada.
     pub fn add(&mut self, state: &GameState, from: PlayerId, signal: Signal) {
         if let Signal::Cursor { deployment, .. } = signal {
-            self.live
-                .retain(|p| p.from != from || !matches!(p.signal, Signal::Cursor { .. }));
+            // Keep one live preview per ship, but only the latest mouse pointer.
+            self.live.retain_mut(|p| {
+                if p.from == from
+                    && let Signal::Cursor {
+                        point,
+                        deployment: old,
+                    } = &mut p.signal
+                {
+                    *point = None;
+                    return old.is_some() && old.map(|v| v.0) != deployment.map(|v| v.0);
+                }
+                true
+            });
             if deployment.is_some_and(|(id, _)| !icewing_core::rules::setup_window(state, from, id))
             {
                 return;

@@ -295,27 +295,35 @@ fn options(
 #[derive(Default)]
 pub(super) struct Draft(Option<SupportPlan>);
 
-fn setup_draft(ctx: &egui::Context, game: &mut Game) {
+fn setup_draft(
+    ctx: &egui::Context,
+    game: &mut Game,
+    selected: Option<icewing_core::geometry::ObjectId>,
+    console: &super::super::console::ConsoleState,
+) {
     use icewing_core::{Action, rules, state::Phase};
-    let Some((gid, ship, pose)) = game.setup_draft.take() else {
-        return;
-    };
     let Some(s) = game.session.as_mut() else {
+        game.setup_drafts.clear();
         return;
     };
     let st = s.state();
+    game.setup_drafts.retain(|&id, (gid, pose)| {
+        if let Some(angle) = console.setup_heading(st, id) {
+            pose.heading = angle;
+        }
+        *gid == st.game_id
+            && st.phase == Phase::Setup
+            && s.manual().is_none()
+            && st.ship(id).is_some_and(|unit| unit.owner == s.me())
+            && !rules::deployment::placed(st, id)
+            && (!s.is_live_game() || rules::setup_window(st, s.me(), id))
+    });
+    let Some(ship) = selected else { return };
+    let Some(&(_, pose)) = game.setup_drafts.get(&ship) else {
+        return;
+    };
     let place = Action::SetPose { object: ship, pose };
-    if st.game_id != gid
-        || st.phase != Phase::Setup
-        || rules::deployment::placed(st, ship)
-        || (s.is_live_game() && !rules::setup_window(st, s.me(), ship))
-    {
-        return;
-    }
     let Some(unit) = st.ship(ship) else { return };
-    if s.manual().is_some() {
-        return;
-    }
     let legal = rules::check(st, s.me(), &place).is_ok();
     let id = Id::new("setup_draft");
     let mut chosen = None;
@@ -371,8 +379,9 @@ fn setup_draft(ctx: &egui::Context, game: &mut Game) {
     }
     if lock {
         s.propose(place);
-    } else if !cancel {
-        game.setup_draft = Some((gid, ship, pose));
+    }
+    if lock || cancel {
+        game.setup_drafts.remove(&ship);
     }
 }
 
@@ -381,19 +390,15 @@ pub(super) fn window(
     mut game: ResMut<Game>,
     mut inbox: ResMut<GameInbox>,
     mut draft: Local<Draft>,
-    console: Res<super::super::console::ConsoleState>,
+    (selected, console): (
+        Res<super::super::selection::Selected>,
+        Res<super::super::console::ConsoleState>,
+    ),
     pack: Res<crate::pack::Pack>,
     images: Res<super::super::icons::UiImages>,
 ) -> Result {
-    if let Some((gid, id, mut pose)) = game.setup_draft
-        && let Some(s) = game.session.as_ref()
-        && let Some(angle) = console.setup_heading(s.state(), id)
-    {
-        pose.heading = angle;
-        game.setup_draft = Some((gid, id, pose));
-    }
-    if game.setup_draft.is_some() {
-        setup_draft(contexts.ctx_mut()?, &mut game);
+    if !game.setup_drafts.is_empty() {
+        setup_draft(contexts.ctx_mut()?, &mut game, selected.ship(), &console);
     }
     if contexts
         .ctx_mut()?
@@ -549,7 +554,8 @@ pub(super) fn window(
             {
                 plan = other.clone();
             }
-            if ui.add(button(Kind::Ghost, "Leave")).clicked() {
+            // In Manual both players are revising a running game.
+            if s.manual().is_none() && ui.add(button(Kind::Ghost, "Leave")).clicked() {
                 inbox.0.push(GameCmd::Leave);
             }
         });

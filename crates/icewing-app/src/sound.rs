@@ -159,6 +159,10 @@ impl Cue {
     }
 }
 
+pub fn table_ping() -> Cue {
+    Cue::new(Clip::Confirm, 0.46, 1.48)
+}
+
 /// Krótki, wznoszący się sygnał. Obie próbki podlegają głośności interfejsu.
 pub fn chat_notification() -> [Cue; 2] {
     [

@@ -1,5 +1,11 @@
 [
   {
+    "tag_name": "v0.8.22",
+    "name": "ICE-Wing v0.8.22",
+    "published_at": "2027-01-02",
+    "body": "## Browser update - Formation setup and weapon selection\n\n[Open ICE-Wing](https://icewing.net/play/) and refresh both players' tabs and the spectator window.\n\n- In **Setup**, the queue highlights every ship you can place now. Arrange ships with the same initiative together and switch between them without losing their positions. **Lock ship** confirms the selected base.\n- In the **Attack** panel, choose a primary weapon or an equipped missile, torpedo, cannon or turret. Auto uses primary weapons.\n- From **Planning**, your own dial choices appear beside your tokens. Your opponent cannot see your private choices.\n- Press **Tab** to mark a point on the mat. Both players hear a short ping at their interface volume.\n- Reopening **Card support** in Manual no longer shows a Leave button. Both players confirm the settings to continue.\n\nGame protocol 43, matchmaking 4, spectator protocol 3, save format 27 and card data are unchanged."
+  },
+  {
     "tag_name": "v0.8.21",
     "name": "ICE-Wing v0.8.21",
     "published_at": "2027-01-02",
@@ -10,11 +16,5 @@
     "name": "ICE-Wing v0.8.20",
     "published_at": "2027-01-01",
     "body": "## Browser update - Faster dice steps and card previews\n\n[Open ICE-Wing](https://icewing.net/play/) and refresh both players' tabs and any spectator window.\n\n- In **Card support**, preview both squads' cards before confirming. **Skip empty opponent dice steps** works with **None**, **May** and **Queue**. Both players must agree. You still choose **Done** for your own attack and defense dice.\n- Choose a turret direction when you place a ship during setup.\n- At range 0, **Bo-Katan Kryze (Crew)** can reroll one attack die. **Griff Halloran** can add a hit on a primary attack or an evade on defense when the enemy is in his front arc.\n- Use **Fine-Tuned Controls** before choosing the target for **C1-10P (Erratic)**. Jam range is measured from the new position.\n\nGame protocol 42. Matchmaking 4, spectator protocol 3, save format 27 and card data are unchanged."
-  },
-  {
-    "tag_name": "v0.8.19",
-    "name": "ICE-Wing v0.8.19",
-    "published_at": "2027-01-01",
-    "body": "## Browser update · Rebels versus Empire\n\n[Open ICE-Wing](https://icewing.net/play/) and refresh both players’ tabs and any spectator window.\n\n- Choose **New mission** in any of the 21 **AI Made** battles to fly four Rebel ships against four Imperial ships of equal squad value. The briefing lists both squads.\n- In **Solo**, you fly for the Rebellion against an Imperial bot. Online, the host flies for the Rebellion and the guest commands the Empire.\n- **Continue** keeps the original squads in games started in 0.8.18. History labels those games **Mirror match**.\n\nGame protocol 41. Matchmaking 4, spectator protocol 3, save format 27 and card data are unchanged. [See the campaign rules](https://github.com/EmilianekIce/ICE-Wing/blob/v0.8.19/docs/campaign.md#ai-made)."
   }
 ]

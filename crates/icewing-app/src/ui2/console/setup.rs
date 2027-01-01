@@ -146,11 +146,18 @@ fn buttons(ui: &mut Ui, current: i32, owner: PlayerId) -> Option<i32> {
 }
 
 pub(super) fn section(world: &mut World, ui: &mut Ui, sc: &SectionCx) {
+    let draft = world.resource::<Game>().setup_drafts.get(&sc.ship).copied();
     with_ctx(world, |cx| {
         let st = cx.s.state();
         let Some(ship) = st.ship(sc.ship) else { return };
         let pending = cx.cs.setup_heading(st, sc.ship);
-        let current = pending.unwrap_or(ship.pose.heading);
+        let current = pending
+            .or_else(|| {
+                draft
+                    .filter(|(gid, _)| *gid == st.game_id)
+                    .map(|(_, p)| p.heading)
+            })
+            .unwrap_or(ship.pose.heading);
         let response = ui.add_enabled_ui(cx.s.pending_proposals() == 0, |ui| {
             let choice = buttons(ui, current, ship.owner);
             if pending.is_some() && deployment::placed(st, sc.ship) {
