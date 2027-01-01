@@ -68,11 +68,11 @@ def negotiate(browser, url, out, errors):
         assert confirm_button(host) is None
         press(host, 638, 123)
         press(guest, 638, 123)
-        press(host, 321, 379)  # Luke
-        press(guest, 321, 455)  # Biggs
+        press(host, 321, 393)  # Luke
+        press(guest, 321, 483)  # Biggs
         for label, page in zip(("host", "guest"), pages):
             image = screen(page, out / f"different-{label}.png")
-            for y in (379, 455):
+            for y in (393, 483):
                 # Both disputed rows have amber labels, even off selection.
                 assert sum(amber(image, x, j) for j in range(y-9, y+10)
                            for x in range(337, 635)) > 25
@@ -80,7 +80,7 @@ def negotiate(browser, url, out, errors):
         press(guest, 520, 658)  # Copy, not consent
         acknowledge(host)
         assert confirm_button(guest) is not None
-        press(guest, 321, 455)  # Revoke the host's approval by editing
+        press(guest, 321, 483)  # Revoke the host's approval by editing
         screen(host, out / "revoked.png")
         assert confirm_button(host) is None
         press(host, 520, 658)  # Copy the guest's revision
@@ -104,13 +104,42 @@ def negotiate(browser, url, out, errors):
             page.context.close()
 
 
-def lesson(page, url):
+def lesson(page, url, saved_layout=True):
+    if saved_layout:
+        page.add_init_script("""if (location.protocol==='http:') {
+            localStorage.setItem("icewing:v1:profile/settings.ron",
+                "1:"+btoa('(player_name:"CardQA",seen_help:true,graphics:(preset:Low),show_journal:false,layout:(),ui_scale_pct:0)'));
+        }""")
     page.goto(url + "play/?renderer=webgl2")
     page.locator('[data-section="tutorial"]').click()
     page.locator("#launch").wait_for(state="hidden", timeout=90000)
     page.wait_for_timeout(2400)
     press(page, 645, 256)
     page.wait_for_timeout(1000)
+
+
+def default_preview(browser, url, out, errors):
+    page = start(browser, url, "CardQA", errors)
+    try:
+        lesson(page, url, saved_layout=False)
+        press(page, 370, 281)
+        press(page, 405, 340)
+        image = screen(page, out / "preview.png")
+        assert sum(image.crop((980, 100, 1260, 320)).convert("L").histogram()[145:]) > 2000
+        press(page, 637, 179)
+        press(page, 357, 517)
+        acknowledge(page)
+        press(page, 695, 667)
+        screen(page, out / "default-layout.png")
+        press(page, 22, 22)
+        press(page, 75, 105)
+        screen(page, out / "may-review.png")
+        press(page, 22, 22)
+        page.mouse.move(473,315)
+        page.keyboard.press("Tab")
+        screen(page, out / "ping.png")
+    finally:
+        page.context.close()
 
 
 def s_foils(browser, url, out, errors, automatic):
@@ -125,14 +154,9 @@ def s_foils(browser, url, out, errors, automatic):
 
     try:
         lesson(page, url)
-        if not automatic:
-            press(page, 318, 271)  # Preview cards
-            press(page, 355, 336)  # Luke
-            image = screen(page, out / "preview.png")
-            assert sum(image.crop((360, 378, 700, 530)).convert("L").histogram()[145:]) > 2000
         if automatic:
             press(page, 637, 156)
-            press(page, 320, 436)  # Only Open S-foils, side A
+            press(page, 320, 450)  # Only Open S-foils, side A
         acknowledge(page)
         press(page, 345, 650)  # Luke
         press(page, 427, 655)  # 1 straight
@@ -195,6 +219,7 @@ if __name__ == "__main__":
         browser = launch_browser(pw, renderer="webgl2")
         errors = []
         try:
+            default_preview(browser, server.url, args.output, errors)
             for automatic in (False, True):
                 s_foils(browser, server.url, args.output, errors, automatic)
             queue(browser, server.url, args.output, errors)

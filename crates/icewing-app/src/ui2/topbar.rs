@@ -2080,7 +2080,7 @@ fn right_group(
                         "Game over"
                     } else if mine {
                         "Waiting 1/2"
-                    } else if mission::result(st).is_some() {
+                    } else if mission::result(st).is_some() || s.timed_finish() {
                         if theirs {
                             "Finish game 1/2"
                         } else {
@@ -2097,7 +2097,7 @@ fn right_group(
             );
             if reason.is_none() {
                 mark(ui, Target::NextPhase, resp.rect);
-                let resp = if mission::result(st).is_some() {
+                let resp = if mission::result(st).is_some() || s.timed_finish() {
                     resp.on_hover_text("Confirm the final score")
                 } else {
                     resp.on_hover_text(t::next_phase_hint(st.phase, st.round))

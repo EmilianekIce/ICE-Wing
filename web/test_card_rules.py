@@ -9,4 +9,4 @@ if __name__ == "__main__":
         results = browser.new_page().evaluate(RUN, data)
         browser.close()
     print(results)
-    assert len(results) == 6 and all(r["games"] and not r["error"] for r in results)
+    assert len(results) == 7 and all(r["games"] and not r["error"] for r in results)

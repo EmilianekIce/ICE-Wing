@@ -30,13 +30,14 @@ SQUADS = Path(__file__).resolve().parents[1] / "docs" / "scripts"
 SAVE = """() => Object.entries(localStorage)
     .find(([key]) => key.endsWith('.icesave'))?.[1].split(':')[1]"""
 
+# Keep the saved compact layout used by the coordinate-based pair tests.
 # Measure local input to confirmed autosave, then the next canvas submission.
 # The setup clock is stopped during mission selection and the opening roll.
 # For chat, wait for the unique text instead of counting unrelated saves.
 TIMING = """
 if (location.protocol === 'http:') {
     localStorage.setItem('icewing:v1:profile/settings.ron',
-        '1:' + btoa('(player_name:"PLAYER",seen_help:true,graphics:(preset:PRESET))'));
+        '1:' + btoa('(player_name:"PLAYER",seen_help:true,show_journal:false,layout:(),ui_scale_pct:0,graphics:(preset:PRESET))'));
     addEventListener('keydown', e => {
         if (e.key === 'Enter' && window.marker) window.start = performance.now();
     }, true);

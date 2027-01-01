@@ -1011,7 +1011,7 @@ fn peek_transform(source: Rect, room: Rect, right_side: bool) -> egui::emath::TS
 /// Stoi w wolnym środku stołu (`Layout::center`, więc nie na doku ani na pasku przeciwnika):
 /// po prawej, gdy kursor jest w lewej połowie, inaczej po lewej; karty maleją, gdy się nie
 /// mieszczą.
-fn ship_peek(
+pub(super) fn ship_peek(
     ctx: &egui::Context,
     cx: &CardCx,
     layout: &Layout,

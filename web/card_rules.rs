@@ -1,7 +1,7 @@
 use super::*;
 use crate::action::AbilityInput;
 use crate::state::ModSource;
-use rules::ability::empty_opponent_step;
+use rules::ability::empty_dice_step;
 #[link(wasm_import_module = "env")]
 unsafe extern "C" {
     fn report(ptr: *const u8, len: usize, panic: bool);
@@ -9,7 +9,7 @@ unsafe extern "C" {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn battle_count() -> usize {
-    6
+    7
 }
 
 #[unsafe(no_mangle)]
@@ -25,11 +25,32 @@ pub extern "C" fn verify_battle(index: usize) -> usize {
         "Opponent card",
         "Setup turret",
         "Griff Halloran",
+        "Timed finish",
     ][index];
     unsafe { report(name.as_ptr(), name.len(), false) };
     let mut g = G::new();
     let mut host = squad(&[5]);
     let mut guest = squad(&[4]);
+    if index == 6 {
+        for (player, squad) in [(HOST, host), (GUEST, guest)] {
+            g.ok(player, Action::SpawnSquad { player, squad });
+        }
+        g.err(HOST, Action::FinishTimedRound);
+        g.ok(
+            HOST,
+            Action::SetPhase {
+                phase: Phase::End,
+                round: 2,
+            },
+        );
+        assert!(rules::mission::result(&g.s).is_none());
+        g.ok(HOST, Action::FinishTimedRound);
+        assert!(g.s.mission.finished() && rules::mission::result(&g.s).is_some());
+        assert_eq!(g.s, replay(GameState::new(GAME), &g.log).unwrap());
+        assert!(g.undo(HOST));
+        assert!(rules::mission::result(&g.s).is_none());
+        return 1;
+    }
     if index == 4 {
         use rules::{TurretFacing, mission::Scenario, obstacle};
         guest.ships[0].attacks[0].arc = "Single Turret Arc".into();
@@ -86,6 +107,17 @@ pub extern "C" fn verify_battle(index: usize) -> usize {
         }
         assert_eq!(g.s.ships[&2].turret, TurretFacing::Rear);
         assert!(rules::deployment::current(&g.s, 1));
+        assert!(
+            rules::validate_live(
+                &g.s,
+                GUEST,
+                &Action::SetPose {
+                    object: 2,
+                    pose: Pose::new(0, 399000, 180000)
+                }
+            )
+            .is_err()
+        );
         assert_eq!(g.s, replay(GameState::new(GAME), &g.log).unwrap());
         return 1;
     }
@@ -112,7 +144,7 @@ pub extern "C" fn verify_battle(index: usize) -> usize {
     } else {
         a.initiative = 2;
         a.force = 1;
-        a.ship_ability_name = Some("Fine-Tuned Controls".into());
+        a.ship_ability_name = Some("Fine-tuned Controls".into());
         a.ship_program = ron::from_str(r#"(abilities:[(label:"Boost",when:Event(ManeuverExecuted,This),cond:Maneuver(full:true),cost:[Force(1)],steps:[GrantAction(who:This,filter:Kinds([Boost,BarrelRoll]),color:Some(White))])])"#).unwrap();
         u.card.xws = "c110p".into();
         u.slot = "Astromech".into();
@@ -144,9 +176,9 @@ pub extern "C" fn verify_battle(index: usize) -> usize {
         );
         assert_eq!(g.s.attack.as_ref().unwrap().range, 0);
         g.attack_step(false);
-        assert_eq!(empty_opponent_step(&g.s, GUEST, true), index != 3);
+        assert_eq!(empty_dice_step(&g.s, GUEST, true), index != 3);
         g.attack_step(false);
-        assert!(!empty_opponent_step(&g.s, HOST, true));
+        assert!(!empty_dice_step(&g.s, HOST, true));
         assert_eq!(
             rules::may_modify(&g.s, 0, 0),
             Err(rules::ModDenied::RangeZero)
@@ -186,11 +218,16 @@ pub extern "C" fn verify_battle(index: usize) -> usize {
         }
         g.attack_step(false);
         g.attack_step(false);
-        assert!(empty_opponent_step(&g.s, HOST, true));
+        assert!(empty_dice_step(&g.s, HOST, true));
         g.attack_step(false);
-        assert!(!empty_opponent_step(&g.s, GUEST, true));
+        assert_eq!(empty_dice_step(&g.s, GUEST, true), index != 5);
         if index == 5 {
             griff(&mut g, GUEST, 2, 1, DieFace::Evade);
+        }
+        g.attack_step(false);
+        for player in [HOST, GUEST, HOST, GUEST] {
+            assert!(empty_dice_step(&g.s, player, true));
+            g.attack_step(false);
         }
     } else {
         g.ok(HOST, Action::FlipCard { ship: 1, card: 0 });

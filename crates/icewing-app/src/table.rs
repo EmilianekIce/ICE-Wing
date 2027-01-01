@@ -436,7 +436,9 @@ impl Plugin for TablePlugin {
                     (landing::sync, effects::bank_hulls).chain(),
                     select_requested,
                     find_ship.in_set(HitTest).after(crate::measure::ToolInput),
-                    pick_and_drag.run_if(crate::ui2::game_menu::table_input),
+                    (pick_and_drag, share_cursor)
+                        .chain()
+                        .run_if(crate::ui2::game_menu::table_input),
                     (turrets::sync, effects::gunnery::track).chain(),
                     (
                         models::objectives.after(crate::measure::draw_satellites),
@@ -1120,6 +1122,7 @@ fn drive_game_poses(
     mut game: ResMut<Game>,
     console: Option<Res<ConsoleState>>,
     drag: Option<Res<Drag>>,
+    pointers: Option<Res<crate::pointer::Pointers>>,
     mut ships: Query<(
         Entity,
         &Ship,
@@ -1150,8 +1153,32 @@ fn drive_game_poses(
         let Some(current) = state.ship(id).map(|s| s.pose) else {
             continue;
         };
+        if dragged == Some(e) {
+            continue;
+        }
+        if manual.is_none()
+            && let Some(pose) = pointers.as_ref().and_then(|markers| {
+                markers.live.iter().find_map(|p| {
+                    if let icewing_core::signal::Signal::Cursor {
+                        deployment: Some((object, pose)),
+                        ..
+                    } = p.signal
+                        && object == id
+                        && icewing_core::rules::setup_window(state, p.from, id)
+                        && !icewing_core::rules::deployment::placed(state, id)
+                    {
+                        Some(pose)
+                    } else {
+                        None
+                    }
+                })
+            })
+        {
+            *transform = pose_transform(pose);
+            continue;
+        }
         if let Some((_, _, pose)) = game
-            .setup_turret
+            .setup_draft
             .filter(|(gid, object, _)| *gid == state.game_id && *object == id)
         {
             *transform = pose_transform(pose);
@@ -1161,9 +1188,7 @@ fn drive_game_poses(
             *transform = pose_transform(pose);
             continue;
         }
-        if dragged == Some(e) {
-            continue;
-        }
+
         if let Some(mut a) = anim {
             if let Still::Move(t) = *still {
                 a.elapsed = t * a.duration();
@@ -1526,7 +1551,10 @@ fn pick_and_drag(
                                     .and_then(|g| g.session.as_ref())
                                     .is_none_or(|s| {
                                         !s.is_live_game()
-                                            || icewing_core::rules::setup_window(
+                                            || !icewing_core::rules::deployment::placed(
+                                                s.state(),
+                                                id,
+                                            ) && icewing_core::rules::setup_window(
                                                 s.state(),
                                                 s.me(),
                                                 id,
@@ -1656,10 +1684,67 @@ fn pick_and_drag(
         return;
     }
     let pose = dragged_pose(translation, d.heading_deg);
+    console.clear_heading();
     inbox
         .0
         .push(GameCmd::Propose(Action::SetPose { object: id, pose }));
     commands.entity(entity).insert(HeldPose { pose, age: 0.0 });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn share_cursor(
+    mut game: ResMut<Game>,
+    time: Res<Time>,
+    mut cooldown: Local<f32>,
+    hover: Res<ShipHit>,
+    drag: Res<Drag>,
+    ships: Query<&Transform, With<Ship>>,
+    input: Res<EguiWantsInput>,
+    window: Single<&Window>,
+) {
+    *cooldown -= time.delta_secs();
+    if *cooldown > 0. {
+        return;
+    }
+    *cooldown = 0.065;
+    let draft = game.setup_draft;
+    let Some(s) = game.session.as_mut() else {
+        return;
+    };
+    if !s.is_live() || !s.support_required() {
+        return;
+    }
+    let point = hover
+        .ping()
+        .filter(|_| window.focused && !input.wants_pointer_input());
+    let mut deployment = None;
+    if s.state().phase == icewing_core::state::Phase::Setup && s.manual().is_none() {
+        deployment = drag
+            .0
+            .as_ref()
+            .filter(|d| d.active)
+            .and_then(|d| {
+                let id = d.game?;
+                let tr = ships.get(d.entity?).ok()?;
+                icewing_core::rules::setup_window(s.state(), s.me(), id)
+                    .then(|| (id, dragged_pose(tr.translation, d.heading_deg)))
+            })
+            .or_else(|| {
+                draft
+                    .filter(|(gid, _, _)| *gid == s.state().game_id)
+                    .map(|(_, id, p)| (id, p))
+            });
+    }
+    if point.is_some() || deployment.is_some() {
+        s.signal(icewing_core::signal::Signal::Cursor { point, deployment });
+    }
+}
+
+impl ShipHit {
+    pub(crate) fn ping(&self) -> Option<(i32, i32)> {
+        let p = dragged_pose(self.point?.1, 0.);
+        (p.x.abs() <= 457200 && p.y.abs() <= 457200).then_some((p.x, p.y))
+    }
 }
 
 fn dragged_pose(translation: Vec3, heading: f32) -> Pose {

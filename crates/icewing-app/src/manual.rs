@@ -261,6 +261,14 @@ pub fn controls(ui: &mut Ui, s: &Session, d: &ManualDraft, game: &Game, out: &mu
     }
     let mine = d.editor == s.me();
     let waiting = s.manual_pending() || d.review || d.drag.is_some();
+    if game.triggers.plan.is_some()
+        && ui
+            .add_enabled(!waiting, button(Kind::Secondary, "Card support"))
+            .clicked()
+    {
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(Id::new("edit_support"), true));
+    }
     let mut list = ui
         .ctx()
         .data(|data| data.get_temp::<bool>(changes()).unwrap_or_default());

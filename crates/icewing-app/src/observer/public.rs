@@ -145,8 +145,8 @@ fn display_ship(st: &GameState, id: ObjectId, s: &Ship) -> Ship {
         engaged: s.engaged,
         actions: Default::default(),
         ion_maneuver: false,
-        damage: vec![],
-        // Jawne żetony i bezpieczniki. Pomijamy m.in. stany i karty uszkodzeń.
+        damage: s.damage.iter().filter(|c| c.faceup).cloned().collect(),
+        // Only public markers and faceup damage.
         card_state: s
             .card_state
             .iter()
@@ -301,6 +301,7 @@ fn action_label(st: &GameState, ship: ObjectId, action: ShipAction) -> String {
 fn damage(events: &[Event], id: ObjectId) -> Option<String> {
     let mut shields = 0;
     let mut cards = 0;
+    let mut critical = Vec::new();
     for event in events {
         match event {
             Event::DamageSuffered {
@@ -311,19 +312,27 @@ fn damage(events: &[Event], id: ObjectId) -> Option<String> {
             } if *ship == id => {
                 shields += usize::from(*shields_lost);
                 cards += dealt.len();
+                critical.extend(dealt.iter().filter(|c| c.faceup).filter_map(|c| c.kind));
             }
-            Event::FacedownDealt { ship } | Event::FaceupDealt { ship, .. } if *ship == id => {
+            Event::FacedownDealt { ship } if *ship == id => cards += 1,
+            Event::FaceupDealt { ship, kind } if *ship == id => {
                 cards += 1;
+                critical.push(*kind);
             }
             _ => {}
         }
     }
-    match (shields, cards) {
+    let mut summary = match (shields, cards) {
         (0, 0) => None,
         (0, n) => Some(format!("Damage ×{n}")),
         (n, 0) => Some(format!("Shields −{n}")),
         (s, n) => Some(format!("Shields −{s} · Damage ×{n}")),
+    }?;
+    for kind in critical {
+        summary.push_str(" / ");
+        summary.push_str(kind.title());
     }
+    Some(summary)
 }
 
 fn faces_label(faces: &[DieFace]) -> String {

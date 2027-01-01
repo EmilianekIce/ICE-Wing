@@ -126,6 +126,7 @@ enum Wire {
     Edit { guest: Vote, seen_host: u64 },
     State { votes: [Vote; 2], agreed: bool },
     Confirm([u64; 2]),
+    Reopen([u64; 2]),
 }
 
 /// Po wznowieniu zapisu identyfikator gry może pozostać bez zmian. Zgody
@@ -267,13 +268,64 @@ impl Session {
         }
     }
 
+    fn reset_support_votes(&mut self) {
+        self.support.agreed = false;
+        self.support.votes[0].revision += 1;
+        self.support.host_changed_at = self.support.votes[0].revision;
+        for vote in &mut self.support.votes {
+            vote.accept = false;
+            if let Some(SupportPlan {
+                mode: SupportMode::May(list),
+                ..
+            }) = &mut vote.plan
+            {
+                list.retain(|c| c.spec(&self.state).is_some());
+            }
+        }
+    }
+
+    pub fn reopen_support(&mut self) {
+        if !self.is_live() || !self.support.agreed || self.manual().is_none() {
+            return;
+        }
+        if self.me == Guest {
+            self.send_support(Wire::Reopen(self.support.revisions()));
+            return;
+        }
+        self.reset_support_votes();
+        self.sync_support();
+    }
+
     pub(super) fn receive_support(&mut self, msg: SupportMessage) {
         if !self.is_live()
-            || !self.awaiting_support()
+            || !self.support_required()
+            || !self.state.squads_ready()
             || msg.game != self.state.game_id
             || Some(msg.instances) != self.support_instances()
         {
             return;
+        }
+        if self.support.agreed {
+            match (self.me, &msg.wire) {
+                (Host, Wire::Reopen(revs)) if *revs == self.support.revisions() => {
+                    self.reopen_support();
+                    return;
+                }
+                (
+                    Guest,
+                    Wire::State {
+                        votes,
+                        agreed: false,
+                    },
+                ) if self.manual().is_some()
+                    && votes[0].revision > self.support.votes[0].revision
+                    && !votes[1].accept
+                    && votes[1].revision == self.support.votes[1].revision =>
+                {
+                    self.reset_support_votes();
+                }
+                _ => return,
+            }
         }
         let [host, guest] = &self.support.votes;
         match (self.me, msg.wire) {

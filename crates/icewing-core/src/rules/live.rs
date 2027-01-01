@@ -337,6 +337,14 @@ fn roll_source(st: &GameState, actor: PlayerId, spec: &RollSpec) -> Result<(), R
 /// Dodatkowe warunki dla intencji w partii. Po nich należy zawsze wykonać
 /// normalną walidację reducerem (łącznie z kosztami i programami kart).
 pub fn validate_live(st: &GameState, actor: PlayerId, action: &Action) -> Result<(), ActionError> {
+    // Older logs allow corrections of the last deployed ship. Apply the
+    // lock only to new intents so those games can still be resumed.
+    if let Action::SetPose { object, .. } = action
+        && st.phase == Phase::Setup
+        && super::deployment::placed(st, *object)
+    {
+        return Err(RuleError::DeployTurn.into());
+    }
     validate_live_entry(st, actor, action, false)
 }
 

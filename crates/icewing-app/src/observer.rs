@@ -137,6 +137,7 @@ struct Director {
     previous: Option<public::Cue>,
     recent: Vec<public::Cue>,
     cue_age: f32,
+    roll_age: [Option<f32>; 2],
     speed: f32,
     focus_frame: bool,
 }
@@ -241,6 +242,9 @@ impl Director {
     fn next(&mut self, dt: f32) {
         if !self.paused {
             self.cue_age += dt;
+            for age in self.roll_age.iter_mut().flatten() {
+                *age += dt;
+            }
         }
         if !self.catching_up || self.paused {
             return;
@@ -286,6 +290,21 @@ impl Director {
                 && (self.live_only
                     || (self.cursor > 0 && Arc::ptr_eq(prev, &self.history[self.cursor - 1])))
         });
+        for (i, age) in self.roll_age.iter_mut().enumerate() {
+            if let Some(prev) = previous {
+                if f.cue.as_ref().is_some_and(|c| c.kind == public::Kind::Roll)
+                    && (prev.frame.dice[i] != f.dice[i]
+                        || f.cue.as_ref().is_some_and(|c| {
+                            c.title
+                                .contains(if i == 0 { "red dice" } else { "green dice" })
+                        }))
+                {
+                    *age = Some(0.);
+                }
+            } else {
+                *age = None;
+            }
+        }
         if let Some(previous) = previous {
             game.anims.extend(packet.anims.iter().cloned());
             game.shots.extend(packet.shots.iter().cloned());

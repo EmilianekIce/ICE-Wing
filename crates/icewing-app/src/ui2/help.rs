@@ -17,6 +17,7 @@ pub fn describe(cmd: UiCmd) -> &'static str {
     match cmd {
         UiCmd::SelectOwn(_) => t::KEY_SELECT_OWN,
         UiCmd::SelectLayout(_) => "Switch saved layout",
+        UiCmd::Ping => "Ping the mat",
         UiCmd::CycleOwn(d) if d < 0 => t::KEY_PREV_SHIP,
         UiCmd::CycleOwn(_) => t::KEY_NEXT_SHIP,
         UiCmd::Primary => t::KEY_PRIMARY,

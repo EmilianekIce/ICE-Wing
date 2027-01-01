@@ -147,7 +147,8 @@ These shortcuts apply to the player window. Click outside chat and other text fi
 | Task | Control |
 | --- | --- |
 | Select a ship | Left click, or `1`–`8` for your own ships in initiative order |
-| Cycle through ships | `Tab` or `Shift+Tab` |
+| Cycle through ships | `V` or `Shift+Tab` |
+| Ping the mat at the pointer | `Tab` |
 | Scroll the pilot tabs in a narrow window | Drag the bottom strip or use the mouse wheel over it |
 | Collapse or expand ship controls | Click the arrow at the right of the bottom pilot strip |
 | Reveal and execute a dial | `Shift+Space` once per step in TTS, `Space` in Orbit |

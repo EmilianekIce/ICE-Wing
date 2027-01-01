@@ -8,6 +8,13 @@ Reload the game to get the 0.7.1 tutorial. Choose **Tutorial** on the launch pag
 
 ## Play
 
+Browser release 0.8.21 uses protocol 43. Both players need the same build. New desktop profiles start at 100% with the full queue and journal on the left and cards on the right. Small screens still fit the interface to the available space.
+
+- Select a pilot in **Preview cards** or **May** to see their cards. Select the same name again to close the panel. During play, the game menu lists **Automatic** and **Manual** abilities under **May / Card support**. To change the agreement, open **Manual** and choose **Card support**. Both players confirm again.
+- **Skip empty dice steps** covers both players and the windows before and after neutralization. Attack and defense rolls stay manual. The final empty window applies damage through the normal roll procedure.
+- Drag a ship during deployment and adjust it until ready. **Lock ship** confirms the position. The opponent sees the draft and the pointer on the mat. Press **Tab** to ping, **V** for the next ship or **Shift+Tab** for the previous ship. Pointer updates and draft positions stay out of saves.
+- When the match clock reaches zero, finish the current round. Both players confirm **Finish game** in the End phase. Campaigns keep their own victory conditions.
+
 [Play on icewing.net](https://icewing.net/play/) or open the [local preview](http://127.0.0.1:8765/play/) while it is running. Use a current browser with WebGPU or WebGL 2. The launcher checks the graphics adapter before downloading the program. The touch interface and public device filter are available in the browser and [Android APK](android.md) from version 0.8.5.
 
 Opening `/play/` starts downloading and compiling the selected WebAssembly client and preparing the card data. You can choose a mode immediately or press **Enter** to open the main menu. The game uses any work already done. If the browser reports Data Saver, the download waits for your choice. The project home page does not download the game.

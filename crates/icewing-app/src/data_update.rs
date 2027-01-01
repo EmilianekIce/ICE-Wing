@@ -116,7 +116,20 @@ impl LayoutSlot {
     pub fn initial(self) -> TableLayout {
         let mut layout = TableLayout::default();
         match self {
-            Self::One => (),
+            Self::One => {
+                layout.queue = QueueMode::Full;
+                // Normalized desktop panel bounds from the Layout 1 preview.
+                layout.positions = [
+                    None,
+                    Some([1610, 670, 6290, 1040]),
+                    None,
+                    Some([0, 900, 1590, 4900]),
+                    Some([0, 6500, 1280, 3500]),
+                    Some([8000, 670, 2000, 5600]),
+                    Some([4800, 9060, 5200, 940]),
+                    Some([4800, 6400, 5200, 2550]),
+                ];
+            }
             Self::Two => layout.cards_left = true,
             Self::Three => {
                 layout.queue = QueueMode::Compact;
@@ -332,12 +345,12 @@ impl Default for AppSettings {
         AppSettings {
             check_updates: !cfg!(target_arch = "wasm32"),
             player_name: String::new(),
-            show_journal: false,
+            show_journal: true,
             advanced: false,
             hover_cards: true,
             zoom_cards_on_hover: true,
             animations: true,
-            ui_scale_pct: 0,
+            ui_scale_pct: 100,
             seen_help: false,
             auto_next_dial: true,
             graphics: GraphicsSettings::default(),
@@ -355,7 +368,7 @@ impl Default for AppSettings {
             camera_controls: CameraControls::default(),
             bot_pace: BotPace::default(),
             ship_labels: ShipLabels::default(),
-            layout: TableLayout::default(),
+            layout: LayoutSlot::One.initial(),
             layout_slot: LayoutSlot::default(),
             other_layouts: Default::default(),
         }
@@ -1300,8 +1313,9 @@ mod tests {
             }
         );
         let d = AppSettings::default();
-        assert!(!d.show_journal && d.hover_cards && d.animations && d.auto_next_dial);
-        assert_eq!(d.ui_scale_pct, 0);
+        assert!(d.show_journal && d.hover_cards && d.animations && d.auto_next_dial);
+        assert_eq!(d.ui_scale_pct, 100);
+        assert_eq!(d.layout.queue, QueueMode::Full);
         // Okno: domyślnie zmaksymalizowane; niepełny wpis okna dostaje rozmiar domyślny.
         assert!(d.window.maximized && d.window.start_size() == (1280, 720));
         let partial: AppSettings = ron::from_str("(window: (maximized: false))").unwrap();

@@ -50,6 +50,7 @@ pub enum UiCmd {
     SelectLayout(LayoutSlot),
     /// Następny (+1) albo poprzedni (-1) własny statek na kolejce.
     CycleOwn(i8),
+    Ping,
     /// Przycisk główny zakładki `Fly` (UI.4).
     Primary,
     NextPhase,
@@ -146,7 +147,8 @@ pub const BINDINGS: &[Binding] = &[
         "Shift+3",
         UiCmd::SelectLayout(LayoutSlot::Three),
     ),
-    key(KeyCode::Tab, "Tab", UiCmd::CycleOwn(1)),
+    key(KeyCode::Tab, "Tab", UiCmd::Ping),
+    key(KeyCode::KeyV, "V", UiCmd::CycleOwn(1)),
     shift(KeyCode::Tab, "Shift+Tab", UiCmd::CycleOwn(-1)),
     key(KeyCode::Space, "Space", UiCmd::Primary),
     key(KeyCode::Enter, "Enter", UiCmd::NextPhase),
@@ -261,6 +263,7 @@ pub fn apply_cmds(
     mut cards: ResMut<CardsUi>,
     mut settings: ResMut<AppSettings>,
     mut focus: ResMut<FocusRequest>,
+    hit: Option<Res<crate::table::ShipHit>>,
 ) {
     if cmds.0.is_empty() {
         return;
@@ -274,6 +277,13 @@ pub fn apply_cmds(
     }
     for cmd in std::mem::take(&mut cmds.0) {
         match cmd {
+            UiCmd::Ping => {
+                if let Some((x, y)) = hit.as_ref().and_then(|h| h.ping()) {
+                    inbox
+                        .0
+                        .push(GameCmd::Signal(icewing_core::signal::Signal::Spot { x, y }));
+                }
+            }
             UiCmd::Undo if manual => {
                 if crate::manual::editing(&game) {
                     inbox
@@ -438,7 +448,7 @@ mod tests {
             }
             assert_eq!(cmd_for_name(a.name), Some(a.cmd));
         }
-        assert_eq!(cmd_for_name("tab"), Some(UiCmd::CycleOwn(1)));
+        assert_eq!(cmd_for_name("tab"), Some(UiCmd::Ping));
         assert_eq!(cmd_for_name("shift+tab"), Some(UiCmd::CycleOwn(-1)));
         assert_eq!(cmd_for_name("ctrl+z"), Some(UiCmd::Undo));
         assert_eq!(cmd_for_name("n"), Some(UiCmd::SoloNext));

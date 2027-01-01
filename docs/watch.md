@@ -28,7 +28,7 @@ Both the sender and the browser page must support observer links. A desktop send
 
 - **Match and squads.** The header shows the round, phase and scenario. The side panels show player names, factions and scores, and mark the first player. Each squad panel shows ship silhouettes, pilots, initiative, points, upgrades and remaining resources. Red symbols mark lost hull and shields or spent resources. The level of detail adjusts to squad size and available space.
 - **Movement and actions.** Maneuvers show direction, speed and, when available, difficulty by color. Captions cover blocks, partial moves and action results. Each player's recent plays include the round number.
-- **Combat.** An arrow connects the highlighted attacker and defender. The lower panel shows the weapon, range, attack step, dice and damage dealt. Captions describe confirmed events. If one event has several effects, the caption highlights the main one. Rapid plays may appear with a slight delay so viewers can follow them.
+- **Combat.** An arrow connects the highlighted attacker and defender. The lower panel shows the weapon, range, attack step, dice and damage dealt. The dice trays animate confirmed rolls. Public critical damage appears by ship and in damage captions. Claimed objectives carry a colored ring and the controlling player’s name. Captions describe confirmed events. If one event has several effects, the caption highlights the main one. Rapid plays may appear with a slight delay so viewers can follow them.
 
 The live observer receives only public match information. Chat, hidden maneuver dials, private choices, position previews, player menus and the identities of facedown damage cards stay out of the feed.
 

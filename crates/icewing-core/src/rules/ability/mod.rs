@@ -1267,21 +1267,55 @@ fn uses_ev_token(v: &[Step]) -> bool {
 
 // Keep the window if any ship can respond, including allies and abilities
 // printed on the opposing card but controlled by this player.
-pub fn empty_opponent_step(st: &GameState, me: PlayerId, live: bool) -> bool {
+pub fn empty_dice_step(st: &GameState, me: PlayerId, live: bool) -> bool {
     use crate::rules;
-    use crate::state::AttackStep::{AttackerModifiesDefense, DefenderModifiesAttack};
+    use crate::state::{ModSource, Token};
     let legal = |candidate: &Action| {
         (!live || rules::validate_live(st, me, candidate).is_ok())
             && rules::check(st, me, candidate).is_ok()
     };
-    if !st
-        .attack
-        .as_ref()
-        .is_some_and(|a| matches!(a.step, DefenderModifiesAttack | AttackerModifiesDefense))
+    let Some(attack) = &st.attack else {
+        return false;
+    };
+    let advance = if attack.step == crate::state::AttackStep::DefenderAfterNeutralize {
+        let Some(r) = rules::outcome(st) else {
+            return false;
+        };
+        Action::RollCommit {
+            spec: crate::state::RollSpec::Damage {
+                ship: attack.defender,
+                hits: r.hits,
+                crits: r.crits,
+            },
+            commit: [0; 32],
+        }
+    } else {
+        Action::EndDiceStep
+    };
+    if st.abilities.damage_review.is_some()
         || rules::step_player(st) != Some(me)
-        || !legal(&Action::EndDiceStep)
+        || !legal(&advance)
     {
         return false;
+    }
+    let sources = [
+        ModSource::Token(Token::Focus),
+        ModSource::Token(Token::Calculate),
+        ModSource::Token(Token::Evade),
+        ModSource::Token(Token::Lock {
+            target: attack.defender,
+        }),
+        ModSource::Force,
+        ModSource::AncientKnowledge,
+        ModSource::Commando,
+    ];
+    for i in 0..super::combat::current_faces(st).len() {
+        if sources
+            .iter()
+            .any(|&source| super::combat::can_modify(st, me, source, &[i as u8]).is_ok())
+        {
+            return false;
+        }
     }
     for (&ship, s) in &st.ships {
         for card in slots(s) {
@@ -1327,7 +1361,10 @@ pub fn before_erratic(state: &GameState) -> Option<AbilityRef> {
     if !matches!(f.wait, Some((_, Wait::Targets)))
         || !ship.flipped.contains(&i)
         || card.upgrades.get(usize::from(i))?.card.xws != "c110p"
-        || card.ship_ability_name.as_deref() != Some("Fine-Tuned Controls")
+        || !card
+            .ship_ability_name
+            .as_deref()
+            .is_some_and(|name| name.eq_ignore_ascii_case("Fine-Tuned Controls"))
     {
         return None;
     }

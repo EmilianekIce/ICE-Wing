@@ -207,7 +207,15 @@ fn header(p: &Painter, r: R, f: &Frame, view: &Director) {
     }
 }
 
-fn dice(p: &Painter, r: R, faces: &[DieFace], attack: bool, u: f32, active: bool) {
+fn dice(
+    p: &Painter,
+    r: R,
+    faces: &[DieFace],
+    attack: bool,
+    u: f32,
+    active: bool,
+    age: Option<f32>,
+) {
     let color = if attack { RED } else { MINT };
     let name = match (attack, active) {
         (true, true) => "ATTACK",
@@ -228,7 +236,26 @@ fn dice(p: &Painter, r: R, faces: &[DieFace], attack: bool, u: f32, active: bool
     let stride = (r.width() / faces.len() as f32).min(42. * u);
     let origin = r.center() - vec2(stride * (faces.len() as f32 - 1.) * 0.5, -11. * u);
     for (i, &face) in faces.iter().enumerate() {
-        let center = origin + vec2(stride * i as f32, 0.);
+        let t = (age.unwrap_or(2.) / (0.54 + 0.045 * (i % 5) as f32)).clamp(0., 1.);
+        let bounce = (t * 10.).sin().abs() * (1. - t);
+        let center = origin + vec2(stride * i as f32, -stride * 0.42 * bounce);
+        if t < 1. {
+            let angle = (1. - t) * (8. + i as f32);
+            let rotate = egui::emath::Rot2::from_angle(angle);
+            let points = [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)]
+                .map(|(x, y)| center + rotate * vec2(x, y) * stride * 0.36);
+            p.add(egui::Shape::convex_polygon(
+                points.to_vec(),
+                color.gamma_multiply(0.55),
+                Stroke::new(1.5, color),
+            ));
+            p.circle_filled(
+                center + rotate * vec2(0., -stride * 0.15),
+                stride * 0.075,
+                INK,
+            );
+            continue;
+        }
         let die = R::from_center_size(center, vec2(stride * 0.91, stride * 0.91));
         p.rect(
             die,
@@ -313,6 +340,7 @@ fn lower(p: &Painter, r: R, f: &Frame, d: &Director) {
             true,
             u,
             combat.is_some(),
+            d.roll_age[0],
         );
         dice(
             p,
@@ -321,6 +349,7 @@ fn lower(p: &Painter, r: R, f: &Frame, d: &Director) {
             false,
             u,
             combat.is_some(),
+            d.roll_age[1],
         );
         band(r, 0.245, 0.755)
     };
@@ -526,6 +555,29 @@ fn board(
                     Stroke::new(2.6 * u, GOLD.gamma_multiply(alpha)),
                 ));
             }
+        }
+    }
+    for i in 0..f.state.mission.satellites().len() {
+        let Some(owner) = f.state.mission.control(i) else {
+            continue;
+        };
+        let Some(pos) = f.state.mission.objective_pose(i) else {
+            continue;
+        };
+        if let Some(center) = project(Vec3::new(pos.x as f32 / 1000., 0., -pos.y as f32 / 1000.)) {
+            let team = usize::from(owner.index());
+            let color = [RED, BLUE][team];
+            let radius = 19. * u * lens.zoom;
+            p.circle_stroke(center, radius, Stroke::new(3. * u, color));
+            let badge = center + vec2(0., -radius - 10. * u);
+            p.rect_filled(R::from_center_size(badge, vec2(90., 19.) * u), 3., INK);
+            fit(
+                p,
+                R::from_center_size(badge, vec2(86., 18.) * u),
+                &f.names[team],
+                14. * u,
+                color,
+            );
         }
     }
     let on_board = f

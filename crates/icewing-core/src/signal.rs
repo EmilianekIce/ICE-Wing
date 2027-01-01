@@ -60,6 +60,10 @@ pub enum Signal {
         seq: u64,
         preview: Option<ArcPreview>,
     },
+    Cursor {
+        point: Option<(i32, i32)>,
+        deployment: Option<(ObjectId, crate::geometry::Pose)>,
+    },
 }
 
 impl Signal {
@@ -74,6 +78,11 @@ impl Signal {
                 ay: c(ay),
                 bx: c(bx),
                 by: c(by),
+            },
+            Signal::Cursor { point, deployment } => Signal::Cursor {
+                point: point.map(|(x, y)| (c(x), c(y))),
+                deployment: deployment
+                    .map(|(id, p)| (id, crate::geometry::Pose::new(c(p.x), c(p.y), p.heading))),
             },
             other => other,
         }

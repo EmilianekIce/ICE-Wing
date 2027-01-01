@@ -44,45 +44,56 @@ fn differences(plan: &SupportPlan, other: &SupportPlan) -> Option<String> {
     })
 }
 
-fn previews(ui: &mut Ui, cx: &super::super::card_view::CardCx, me: PlayerId) {
-    use super::super::card_view::{CardKey, CropMode, card_image, card_view};
+fn pilot_button(ui: &mut Ui, st: &GameState, id: u32) {
+    let key = Id::new(("support_pilot", st.game_id));
+    let active = ui.data(|d| d.get_temp::<u32>(key)) == Some(id);
+    if ui.selectable_label(active, t::ship_label(st, id)).clicked() {
+        ui.data_mut(|d| {
+            if active {
+                d.remove::<u32>(key);
+            } else {
+                d.insert_temp(key, id);
+            }
+        });
+    }
+}
+fn previews(ui: &mut Ui, st: &GameState, me: PlayerId) {
     for owner in [me, me.opponent()] {
         ui.strong(if owner == me {
             "Your squad"
         } else {
             "Opponent's squad"
         });
-        for (&id, ship) in &cx.state.ships {
-            if ship.owner != owner {
-                continue;
+        ui.horizontal_wrapped(|ui| {
+            for (&id, ship) in &st.ships {
+                if ship.owner == owner && ship.card.is_some() {
+                    ui.push_id(id, |ui| pilot_button(ui, st, id));
+                }
             }
-            let Some(card) = &ship.card else { continue };
-            ui.push_id(id, |ui| {
-                ui.collapsing(t::ship_label(cx.state, id), |ui| {
-                    let width = ui.available_width().min(340.);
-                    card_view(ui, cx, CardKey::pilot(id), width, CropMode::Full);
-                    for (i, u) in card.upgrades.iter().enumerate() {
-                        let key = CardKey::upgrade(id, i as u8);
-                        ui.label(&u.card.name);
-                        card_view(ui, cx, key, width, CropMode::Full);
-                        if u.dual {
-                            let mut other = ship.flipped.clone();
-                            if !other.remove(&(i as u8)) {
-                                other.insert(i as u8);
-                            }
-                            if let Some(path) = card_image(cx.pack, card, &other, key.slot).0 {
-                                if let Some(tex) = cx.images.get(&path) {
-                                    w::card_image(ui, tex, width, w::Crop::Full);
-                                } else if !cx.images.failed(&path) {
-                                    w::muted(ui, t::CARD_LOADING);
-                                }
-                            }
-                        }
-                    }
-                });
-            });
-        }
+        });
     }
+}
+pub(super) fn review(ui: &mut Ui, game: &Game) {
+    let Some(s) = &game.session else { return };
+    let Some(plan) = &game.triggers.plan else {
+        return;
+    };
+    let SupportMode::May(selected) = &plan.mode else {
+        return;
+    };
+    ui.collapsing("May / Card support", |ui| {
+        w::muted(ui, "Edit in Manual > Card support.");
+        let mut list = selected.clone();
+        roster(
+            ui,
+            s.state(),
+            s.me(),
+            s.support_required(),
+            &mut list,
+            None,
+            true,
+        );
+    });
 }
 
 fn roster(
@@ -92,6 +103,7 @@ fn roster(
     online: bool,
     selected: &mut Vec<SupportMay>,
     peer: Option<&[SupportMay]>,
+    review: bool,
 ) {
     let th = theme::of(ui);
     let mut choices = support_choices(st);
@@ -122,6 +134,9 @@ fn roster(
                 w::muted(ui, "No May triggers");
                 return;
             }
+            if review {
+                return;
+            }
             if ui.add(button(Kind::Secondary, "All").small()).clicked() {
                 selected.extend(squad.clone());
                 selected.sort_unstable();
@@ -138,7 +153,11 @@ fn roster(
                 continue;
             };
             if last != Some(src.ship) {
-                w::caption(ui, &t::ship_label(st, src.ship));
+                if review {
+                    ui.strong(t::ship_label(st, src.ship));
+                } else {
+                    pilot_button(ui, st, src.ship);
+                }
                 last = Some(src.ship);
             }
             let double = matches!(src.card, CardSlot::Upgrade(i) if st.ship(src.ship)
@@ -183,7 +202,14 @@ fn roster(
                 })
                 .show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
-                    if ui.checkbox(&mut on, label).changed() {
+                    if review {
+                        if on {
+                            ui.colored_label(th.col.success, "Automatic");
+                        } else {
+                            w::muted(ui, "Manual");
+                        }
+                        ui.label(label);
+                    } else if ui.checkbox(&mut on, label).changed() {
                         match index {
                             Ok(i) => {
                                 selected.remove(i);
@@ -261,7 +287,7 @@ fn options(
                 Some(SupportMode::May(p)) => Some(p.as_slice()),
                 _ => None,
             };
-            roster(ui, st, me, online, selected, other);
+            roster(ui, st, me, online, selected, other, false);
         }
     }
 }
@@ -269,9 +295,9 @@ fn options(
 #[derive(Default)]
 pub(super) struct Draft(Option<SupportPlan>);
 
-fn setup_turret(ctx: &egui::Context, game: &mut Game) {
+fn setup_draft(ctx: &egui::Context, game: &mut Game) {
     use icewing_core::{Action, rules, state::Phase};
-    let Some((gid, ship, pose)) = game.setup_turret.take() else {
+    let Some((gid, ship, pose)) = game.setup_draft.take() else {
         return;
     };
     let Some(s) = game.session.as_mut() else {
@@ -282,45 +308,71 @@ fn setup_turret(ctx: &egui::Context, game: &mut Game) {
     if st.game_id != gid
         || st.phase != Phase::Setup
         || rules::deployment::placed(st, ship)
-        || (s.is_live_game() && rules::validate_live(st, s.me(), &place).is_err())
-        || rules::check(st, s.me(), &place).is_err()
+        || (s.is_live_game() && !rules::setup_window(st, s.me(), ship))
     {
         return;
     }
     let Some(unit) = st.ship(ship) else { return };
-    let id = Id::new("setup_turret");
+    if s.manual().is_some() {
+        return;
+    }
+    let legal = rules::check(st, s.me(), &place).is_ok();
+    let id = Id::new("setup_draft");
     let mut chosen = None;
     let mut cancel = false;
-    modal(id, None).show(ctx, |ui| {
-        ui.set_width((ctx.content_rect().width() - 60.).clamp(190., 340.));
-        ui.heading("Choose turret direction");
-        ui.label(t::ship_label(st, ship));
-        ui.horizontal_wrapped(|ui| {
-            for &facing in rules::TurretFacing::for_ship(unit) {
-                let rotate = Action::RotateTurret { ship, facing };
-                if rules::validate(st, s.me(), &rotate).is_ok()
-                    && ui
-                        .add(
-                            button(Kind::Secondary, t::turret_name(facing))
-                                .selected(unit.turret == facing),
-                        )
-                        .clicked()
-                {
-                    chosen = Some(facing)
-                }
+    let mut lock = false;
+    egui::Window::new("Deployment")
+        .id(id)
+        .collapsible(false)
+        .resizable(false)
+        .default_pos(ctx.content_rect().center_top() + egui::vec2(-140., 95.))
+        .show(ctx, |ui| {
+            ui.set_width((ctx.content_rect().width() - 60.).clamp(190., 340.));
+            if rules::has_turret(unit) {
+                ui.heading("Choose turret direction");
             }
+            ui.label(t::ship_label(st, ship));
+            if !legal {
+                w::muted(ui, "Move or rotate the base into a legal position.");
+            }
+            ui.horizontal_wrapped(|ui| {
+                if !rules::has_turret(unit) {
+                    return;
+                }
+                for &facing in rules::TurretFacing::for_ship(unit) {
+                    let rotate = Action::RotateTurret { ship, facing };
+                    if rules::validate(st, s.me(), &rotate).is_ok()
+                        && ui
+                            .add(
+                                button(Kind::Secondary, t::turret_name(facing))
+                                    .selected(unit.turret == facing),
+                            )
+                            .clicked()
+                    {
+                        chosen = Some(facing)
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                lock = ui
+                    .add_enabled(
+                        legal && s.pending_proposals() == 0,
+                        button(Kind::Primary, "Lock ship"),
+                    )
+                    .clicked();
+                cancel = ui.add(button(Kind::Ghost, "Cancel placement")).clicked();
+            });
         });
-        cancel = ui.add(button(Kind::Ghost, "Cancel placement")).clicked();
-    });
-    raise(ctx, id);
     if let Some(facing) = chosen {
         // Set the indicator while this ship still owns the deployment turn.
         if facing != unit.turret {
             s.propose(Action::RotateTurret { ship, facing });
         }
+    }
+    if lock {
         s.propose(place);
     } else if !cancel {
-        game.setup_turret = Some((gid, ship, pose));
+        game.setup_draft = Some((gid, ship, pose));
     }
 }
 
@@ -329,11 +381,32 @@ pub(super) fn window(
     mut game: ResMut<Game>,
     mut inbox: ResMut<GameInbox>,
     mut draft: Local<Draft>,
+    console: Res<super::super::console::ConsoleState>,
     pack: Res<crate::pack::Pack>,
     images: Res<super::super::icons::UiImages>,
 ) -> Result {
-    if game.setup_turret.is_some() {
-        setup_turret(contexts.ctx_mut()?, &mut game);
+    if let Some((gid, id, mut pose)) = game.setup_draft
+        && let Some(s) = game.session.as_ref()
+        && let Some(angle) = console.setup_heading(s.state(), id)
+    {
+        pose.heading = angle;
+        game.setup_draft = Some((gid, id, pose));
+    }
+    if game.setup_draft.is_some() {
+        setup_draft(contexts.ctx_mut()?, &mut game);
+    }
+    if contexts
+        .ctx_mut()?
+        .data_mut(|d| d.remove_temp::<bool>(Id::new("edit_support")))
+        == Some(true)
+        && let Some(s) = game.session.as_mut()
+        && s.manual().is_some()
+    {
+        if s.support_required() {
+            s.reopen_support();
+        } else {
+            draft.0 = game.triggers.plan.take();
+        }
     }
     if !game.choosing_support() {
         draft.0 = None;
@@ -369,7 +442,7 @@ pub(super) fn window(
     let width = (screen.x - 56.).clamp(212., 588.);
     let compact = width < 440.;
     let id = Id::new("card_support");
-    modal(id, None).show(ctx, |ui| {
+    let shown = modal(id, None).show(ctx, |ui| {
         ui.set_width(width);
         ui.label(RichText::new("Card support").font(th.heading()));
         ui.horizontal_wrapped(|ui| {
@@ -409,19 +482,9 @@ pub(super) fn window(
             .max_height(body)
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.checkbox(&mut plan.skip_empty, "Skip empty opponent dice steps");
-                w::muted(ui, "Always keep your own attack and defense dice steps.");
-                let cx = super::super::card_view::CardCx {
-                    hover: false,
-                    names,
-                    state: s.state(),
-                    lost: None,
-                    pack: &pack,
-                    images: &images,
-                    view: crate::data_update::CardView::Original,
-                    pulse: &[],
-                };
-                ui.collapsing("Preview cards", |ui| previews(ui, &cx, me));
+                ui.checkbox(&mut plan.skip_empty, "Skip empty dice steps");
+                w::muted(ui, "Keep rolls and all steps with a legal response.");
+                ui.collapsing("Preview cards", |ui| previews(ui, s.state(), me));
                 options(
                     ui,
                     s.state(),
@@ -457,7 +520,7 @@ pub(super) fn window(
             } else if accepted {
                 ui.colored_label(th.col.success, "Waiting for your opponent to confirm.");
             } else if !short || peer_accepted {
-                w::muted(ui, "Both players must confirm the same settings to start.");
+                w::muted(ui, "Both players must confirm the same settings.");
             }
         }
         ui.horizontal_wrapped(|ui| {
@@ -492,6 +555,36 @@ pub(super) fn window(
         });
     });
     raise(ctx, id);
+    let key = Id::new(("support_pilot", s.state().game_id));
+    if let Some(ship) = ctx.data(|d| d.get_temp::<u32>(key))
+        && let Some(unit) = s.state().ship(ship)
+    {
+        let cx = super::super::card_view::CardCx {
+            hover: false,
+            names,
+            state: s.state(),
+            lost: None,
+            pack: &pack,
+            images: &images,
+            view: crate::data_update::CardView::Original,
+            pulse: &[],
+        };
+        let mut room = ctx.content_rect().shrink(6.);
+        let dialog = shown.response.rect;
+        if room.right() - dialog.right() >= 245. {
+            room.min.x = dialog.right() + 6.;
+        } else if dialog.left() - room.left() >= 245. {
+            room.max.x = dialog.left() - 6.;
+        } else if ctx.input(|i| i.pointer.any_pressed()) {
+            ctx.data_mut(|d| d.remove::<u32>(key));
+            ctx.request_repaint();
+        }
+        let layout = super::super::layout::Layout {
+            center: room,
+            ..Default::default()
+        };
+        super::super::card_dock::ship_peek(ctx, &cx, &layout, ship, unit, None, unit.owner == me);
+    }
     if online {
         // Publish the initial None draft too, so both clients can see and
         // copy the difference as soon as either of them changes mode.

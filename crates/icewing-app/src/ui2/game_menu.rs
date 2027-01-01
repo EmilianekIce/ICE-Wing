@@ -478,6 +478,7 @@ pub fn game_menu(
                                 .on_hover_text(name);
                             });
                             ui.add_space(th.sp.xs);
+                            support::review(ui,&game);
                             if item(ui, t::RESUME, Some("Esc"), false).clicked() {
                                 overlays.menu = false;
                             }

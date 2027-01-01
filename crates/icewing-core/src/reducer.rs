@@ -109,6 +109,15 @@ fn reduce_action(
     action: &Action,
     source: Source,
 ) -> Result<Vec<Event>, ActionError> {
+    let timed = matches!(action, Action::FinishTimedRound);
+    let action = if timed {
+        if mission::timed_result(state).is_none() {
+            return Err(rules::RuleError::UseNextPhase.into());
+        }
+        &Action::NextPhase
+    } else {
+        action
+    };
     let legacy = matches!(source, Source::Log { legacy: true });
     // Ręczne korekty nie są kliknięciami kart. Nie zamykają okien, nie
     // wywołują automatów i w całości odpowiadają za swoje stosy oraz seq.
@@ -384,7 +393,9 @@ fn reduce_action(
             let (ev, op) = mission::award(state, actor, *points);
             (vec![ev], Stack::one(op))
         }
-        Action::ManualBatch { .. } | Action::ManualRevert { .. } => unreachable!(),
+        Action::ManualBatch { .. } | Action::ManualRevert { .. } | Action::FinishTimedRound => {
+            unreachable!()
+        }
         Action::Chat { text } => {
             check_text(text, MAX_CHAT_LEN, false)?;
             state.chat.push(ChatLine {
@@ -1000,7 +1011,11 @@ fn reduce_action(
                 || (state.phase == Phase::Activation && !rules::removable(state).is_empty())
             {
                 (pre.events, push_ops(pre.ops))
-            } else if let Some(result) = mission::result(state) {
+            } else if let Some(result) = if timed {
+                mission::timed_result(state)
+            } else {
+                mission::result(state)
+            } {
                 let fx = mission::end(state, result, pre);
                 (fx.events, Stack::Push(fx.ops))
             } else {

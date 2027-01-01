@@ -56,7 +56,7 @@ fn legal(st: &GameState, me: PlayerId, live: bool, candidate: &Action) -> bool {
 
 #[derive(Default)]
 pub(crate) struct Triggers {
-    plan: Option<SupportPlan>,
+    pub(crate) plan: Option<SupportPlan>,
     items: Vec<Trigger>,
     sent: Option<AbilityRef>,
     checked: Option<u64>,
@@ -289,7 +289,7 @@ impl Triggers {
                 return Some(candidate);
             }
         }
-        (skip && rules::ability::empty_opponent_step(st, me, live)).then_some(Action::EndDiceStep)
+        None
     }
 
     fn submit(&mut self, s: &mut Session) {
@@ -301,8 +301,22 @@ impl Triggers {
         {
             return;
         }
+        let previous = self.checked;
         if let Some(action) = self.next(s.state(), s.me(), s.is_live_game()) {
             s.propose(action);
+        } else if previous != self.checked
+            && self.plan.as_ref().is_some_and(|p| p.skip_empty)
+            && rules::ability::empty_dice_step(s.state(), s.me(), s.is_live_game())
+        {
+            match crate::ui2::combat::advance(s.state()) {
+                Some(super::GameCmd::Propose(action)) => s.propose(action),
+                Some(super::GameCmd::Roll(specs)) => {
+                    for spec in specs {
+                        s.roll(spec);
+                    }
+                }
+                _ => {}
+            }
         }
     }
 }

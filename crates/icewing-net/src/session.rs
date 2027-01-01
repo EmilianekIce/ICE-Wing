@@ -71,10 +71,10 @@ pub fn random_bytes<const N: usize>() -> [u8; N] {
 }
 
 /// Najwięcej wskazań wysłanych w ciągu sekundy; nadmiar [`Session::signal`] porzuca po cichu.
-pub const SIGNAL_SEND_PER_SEC: usize = 10;
+pub const SIGNAL_SEND_PER_SEC: usize = 24;
 /// Najwięcej wskazań przyjętych od peera w ciągu sekundy; nadmiar jest porzucany (peer z
 /// innym programem albo zalew ramek nie zapcha interfejsu).
-pub const SIGNAL_RECV_PER_SEC: usize = 20;
+pub const SIGNAL_RECV_PER_SEC: usize = 40;
 /// Okno limitów wskazań.
 const SIGNAL_WINDOW: Duration = Duration::from_secs(1);
 
@@ -994,7 +994,12 @@ impl Session {
             guard.action(actor, action)?;
         }
         if self.is_live_game() {
-            validate_live(state, actor, action)?;
+            let intent = if *action == Action::FinishTimedRound {
+                &Action::NextPhase
+            } else {
+                action
+            };
+            validate_live(state, actor, intent)?;
             if let Some(check) = &self.squad_verifier {
                 check.check(action)?;
             }
@@ -1023,6 +1028,9 @@ impl Session {
     /// Proponuje akcję. Host stosuje ją od razu, gość wysyła do hosta (albo kolejkuje do
     /// połączenia). Wynik przychodzi jako `Applied` albo `Rejected` z [`Session::poll`].
     pub fn propose(&mut self, action: Action) {
+        if action == Action::FinishTimedRound {
+            return;
+        }
         if self.blocked_by_support(&action) {
             self.emit(SessionEvent::Rejected {
                 action,
@@ -1045,6 +1053,11 @@ impl Session {
             self.confirm_phase();
             return;
         }
+        let action = if action == Action::NextPhase && self.timed_finish() {
+            Action::FinishTimedRound
+        } else {
+            action
+        };
         self.submit(action);
         self.automate();
     }
@@ -1130,9 +1143,20 @@ impl Session {
         self.finish_phase(player);
     }
 
+    pub fn timed_finish(&self) -> bool {
+        self.clock_started()
+            && self.match_time_left().is_zero()
+            && icewing_core::rules::mission::timed_result(&self.state).is_some()
+    }
+
     fn finish_phase(&mut self, player: PlayerId) {
         self.phase_ready = [false; 2];
-        match self.sequence(player, Action::NextPhase) {
+        let action = if self.timed_finish() {
+            Action::FinishTimedRound
+        } else {
+            Action::NextPhase
+        };
+        match self.sequence(player, action) {
             Ok((entry, events)) => self.host_commit(entry, events, None),
             Err(error) => {
                 if let Link::Live { conn } = self.link {
@@ -1655,7 +1679,9 @@ impl Session {
             Err(RuleError::ManualEdit.into())
         } else if self.private_setup() && matches!(action, Action::SpawnSquad { .. }) {
             Err(icewing_core::rules::RuleError::SquadsRequired.into())
-        } else if self.is_live_game() && action == Action::NextPhase {
+        } else if self.is_live_game()
+            && matches!(action, Action::NextPhase | Action::FinishTimedRound)
+        {
             Err(icewing_core::rules::RuleError::UseNextPhase.into())
         } else {
             self.sequence(PlayerId::Guest, action)
@@ -1740,7 +1766,9 @@ impl Session {
             self.reject_history("ujawnienie pojedynczej eskadry".into());
             return;
         }
-        if self.is_live_game() && entry.action == Action::NextPhase && self.phase_ready != [true; 2]
+        if self.is_live_game()
+            && matches!(entry.action, Action::NextPhase | Action::FinishTimedRound)
+            && self.phase_ready != [true; 2]
         {
             self.reject_history("zmiana fazy bez potwierdzenia obu graczy".into());
             return;

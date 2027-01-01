@@ -920,7 +920,7 @@ fn layout_settings(ui: &mut Ui, preview: &mut Ui, s: &mut AppSettings, screen: e
     ui.add_space(th.sp.md);
     if ui.add(button(Kind::Secondary, "Reset layout")).clicked() {
         *prefs = s.layout_slot.initial();
-        s.show_journal = false;
+        s.show_journal = s.layout_slot == crate::data_update::LayoutSlot::One;
     }
 
     section_caption(preview, "Preview");

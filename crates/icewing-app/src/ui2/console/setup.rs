@@ -44,6 +44,10 @@ impl ConsoleState {
         })
     }
 
+    pub(crate) fn clear_heading(&mut self) {
+        self.setup_heading = None;
+    }
+
     pub(crate) fn setup_heading(&self, st: &GameState, id: ObjectId) -> Option<i32> {
         self.setup_pose(st, id).map(|p| p.heading)
     }
@@ -57,7 +61,7 @@ impl ConsoleState {
         let ship = st.ship(id)?;
         let from = ship.pose;
         self.setup_heading = None;
-        if from.heading == angle {
+        if from.heading == angle && (!deployment::active(st) || deployment::placed(st, id)) {
             return None;
         }
         let pose = Pose {
@@ -88,6 +92,7 @@ pub(super) fn visible(world: &World, sc: &SectionCx) -> bool {
     sc.own
         && world.resource::<Game>().session.as_ref().is_some_and(|s| {
             s.state().phase == Phase::Setup
+                && !deployment::placed(s.state(), sc.ship)
                 && (!s.is_live_game() || rules::setup_window(s.state(), s.me(), sc.ship))
         })
 }

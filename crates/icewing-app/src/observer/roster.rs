@@ -479,6 +479,17 @@ fn token_tooltip(ui: &mut egui::Ui, row: &Row<'_>, sym: Sym) {
     for player in PlayerId::ALL {
         names.set(player, &row.frame.names[usize::from(player.index())]);
     }
+    if sym == Sym::TokenCrit {
+        for kind in row
+            .ship
+            .damage
+            .iter()
+            .filter(|c| c.faceup)
+            .filter_map(|c| c.kind)
+        {
+            ui.label(kind.title());
+        }
+    }
     if sym == Sym::TokenCrit || !row.frame.state.ships.contains_key(&row.id) {
         ui.label(format!(
             "{} · #{} {}",
@@ -928,7 +939,25 @@ impl Wing {
         self.identity(row, h);
         let y = (h * 0.36).clamp(41., 84.) + if h < 160. { 10. } else { 12. };
         let stats_height = self.counters(row, key, y, h);
-        let end = y + stats_height;
+        let mut end = y + stats_height;
+        let crits = row
+            .ship
+            .damage
+            .iter()
+            .filter(|c| c.faceup)
+            .filter_map(|c| c.kind.map(|k| k.title()))
+            .collect::<Vec<_>>();
+        if !crits.is_empty() {
+            let line = (h - end).clamp(0., 19.);
+            self.text(
+                self.area(23., end, w - 46., line),
+                &crits.join(" · "),
+                13.,
+                true,
+                CORAL,
+            );
+            end += line;
+        }
         if row
             .ship
             .card

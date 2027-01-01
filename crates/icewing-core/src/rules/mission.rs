@@ -609,6 +609,17 @@ pub(crate) fn take_point(state: &mut GameState, owner: PlayerId, fx: &mut Effect
 }
 
 pub fn result(state: &GameState) -> Option<ResultOfGame> {
+    result_at_end(state, state.mission.finished())
+}
+
+pub fn timed_result(state: &GameState) -> Option<ResultOfGame> {
+    if state.mission.scenario.is_campaign() {
+        return None;
+    }
+    result_at_end(state, true)
+}
+
+fn result_at_end(state: &GameState, timed: bool) -> Option<ResultOfGame> {
     use PlayerId::*;
     use ResultOfGame::*;
     let scenario = state.mission.scenario;
@@ -626,7 +637,8 @@ pub fn result(state: &GameState) -> Option<ResultOfGame> {
         (0, 0) => Some(Draw),
         (0, _) => Some(Won(Guest)),
         (_, 0) => Some(Won(Host)),
-        _ if state.round < scenario.last_round()
+        _ if !timed
+            && state.round < scenario.last_round()
             && (scenario.is_campaign()
                 || a.total().max(b.total()) < TARGET
                 || a.total() == b.total()) =>

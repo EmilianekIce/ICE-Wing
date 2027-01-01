@@ -1,5 +1,11 @@
 [
   {
+    "tag_name": "v0.8.21",
+    "name": "ICE-Wing v0.8.21",
+    "published_at": "2027-01-02",
+    "body": "## Browser update - Live deployment and card support\n\n[Open ICE-Wing](https://icewing.net/play/) and refresh both players' tabs and the spectator window.\n\n- Adjust a ship during setup until you choose **Lock ship**. Your opponent sees the movement and your pointer on the mat. Press **Tab** to ping and **V** to select the next ship.\n- Select a pilot in **Preview cards** or **May** to see their cards. Review automatic and manual abilities in the game menu. Reopen **Card support** in **Manual** to change the agreement together.\n- **Skip empty dice steps** now covers both players, including the windows before and after neutralization. Attack and defense rolls remain manual.\n- **Fine-Tuned Controls** can resolve before choosing the Jam target for **C1-10P (Erratic)**.\n- Spectators see faceup critical damage, animated dice trays and who controls each Scramble objective.\n- When the match clock expires, finish the current round and confirm **Finish game** in the End phase.\n- New desktop profiles start at 100% scale with the full queue and journal on the left and cards and controls on the right.\n\nGame protocol 43. Matchmaking 4, spectator protocol 3, save format 27 and card data are unchanged."
+  },
+  {
     "tag_name": "v0.8.20",
     "name": "ICE-Wing v0.8.20",
     "published_at": "2027-01-01",
@@ -10,11 +16,5 @@
     "name": "ICE-Wing v0.8.19",
     "published_at": "2027-01-01",
     "body": "## Browser update · Rebels versus Empire\n\n[Open ICE-Wing](https://icewing.net/play/) and refresh both players’ tabs and any spectator window.\n\n- Choose **New mission** in any of the 21 **AI Made** battles to fly four Rebel ships against four Imperial ships of equal squad value. The briefing lists both squads.\n- In **Solo**, you fly for the Rebellion against an Imperial bot. Online, the host flies for the Rebellion and the guest commands the Empire.\n- **Continue** keeps the original squads in games started in 0.8.18. History labels those games **Mirror match**.\n\nGame protocol 41. Matchmaking 4, spectator protocol 3, save format 27 and card data are unchanged. [See the campaign rules](https://github.com/EmilianekIce/ICE-Wing/blob/v0.8.19/docs/campaign.md#ai-made)."
-  },
-  {
-    "tag_name": "v0.8.18",
-    "name": "ICE-Wing v0.8.18",
-    "published_at": "2026-12-31",
-    "body": "## Browser update · Original trilogy campaigns\n\n[Open ICE-Wing](https://icewing.net/play/) and refresh the game in both players’ tabs and any spectator window.\n\n- Open **Campaign** and choose a film below **Classics**. Each of the three **AI Made** sets contains seven independent missions. Play them in any order in **Solo**, **Private** or **Matchmaking**.\n- Both players start with identical four-ship squads and mirrored positions. Control the marked zones from round 2. The layout changes in rounds 4 and 6. The higher score after round 8 wins unless a squad is eliminated earlier.\n- Each mission keeps its own solo save. The three film covers use Blender renders of ships from the game.\n\nGame protocol 40, matchmaking 4 and spectator protocol 3. Save format 27 and card data are unchanged. [See the missions and scoring rules](https://github.com/EmilianekIce/ICE-Wing/blob/v0.8.18/docs/campaign.md#ai-made)."
   }
 ]

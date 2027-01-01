@@ -58,6 +58,7 @@ impl LivePointer {
     /// Czas życia znacznika (s).
     pub fn lifetime(&self) -> f32 {
         match self.signal {
+            Signal::Cursor { .. } => 0.65,
             Signal::Arrow { .. } | Signal::Segment { .. } => 5.0,
             Signal::Spot { .. } | Signal::Ship { .. } | Signal::Card { .. } => 4.0,
             // Odświeżane co sekundę. Zgaśnie też po utracie zamknięcia przez limit wskazań.
@@ -78,6 +79,14 @@ impl Pointers {
     /// Dodaje znacznik, jeśli wskazuje coś, co istnieje w stanie gry; przy więcej niż
     /// [`MAX_PER_PLAYER`] znacznikach tego gracza najstarszy odpada.
     pub fn add(&mut self, state: &GameState, from: PlayerId, signal: Signal) {
+        if let Signal::Cursor { deployment, .. } = signal {
+            self.live
+                .retain(|p| p.from != from || !matches!(p.signal, Signal::Cursor { .. }));
+            if deployment.is_some_and(|(id, _)| !icewing_core::rules::setup_window(state, from, id))
+            {
+                return;
+            }
+        }
         if let Signal::AttackArc { seq, preview } = signal {
             if seq != state.seq {
                 return;
@@ -109,7 +118,7 @@ impl Pointers {
 /// Sygnał wskazuje istniejący statek i kartę (współrzędne przycina już sieć).
 pub fn signal_valid(state: &GameState, signal: &Signal) -> bool {
     match *signal {
-        Signal::Spot { .. } => true,
+        Signal::Spot { .. } | Signal::Cursor { .. } => true,
         Signal::Segment { .. } => crate::measure::free_measure(state),
         Signal::AttackArc { seq, preview } => {
             seq == state.seq && state.attack.is_none() && preview.is_some()
@@ -377,6 +386,15 @@ fn draw_pointers(
         let k = pulse(pointers.frozen || crate::mobile::touch_ui(), p.age);
         let color = mark_color(p.from, k);
         match p.signal {
+            Signal::Cursor { point, .. } => {
+                if let Some((x, y)) = point {
+                    let tip = table_point(x, y);
+                    let left = tip + Vec3::new(4., 0., 18.);
+                    let right = tip + Vec3::new(16., 0., 10.);
+                    gizmos.linestrip([tip, left, right, tip], color);
+                    ring(&mut gizmos, tip, 2., color);
+                }
+            }
             Signal::Spot { x, y } => {
                 let c = table_point(x, y);
                 ring(&mut gizmos, c, SPOT_MIN_MM, color);

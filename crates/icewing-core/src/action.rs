@@ -437,6 +437,8 @@ pub enum Action {
     ManualRevert {
         of_seq: u64,
     },
+    /// Host sequenced both phase votes after the match clock expired.
+    FinishTimedRound,
 }
 
 impl Action {
