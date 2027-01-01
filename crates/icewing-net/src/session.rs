@@ -128,9 +128,11 @@ pub struct DataVersion {
 pub struct SquadVerifier {
     cards: std::sync::Arc<dyn Fn(&Squad) -> bool + Send + Sync>,
     campaign: Option<std::sync::Arc<CampaignCheck>>,
+    legacy_campaign_pair: Option<std::sync::Arc<LegacyCampaignCheck>>,
 }
 
 type CampaignCheck = dyn Fn(Scenario, PlayerId, &Squad) -> bool + Send + Sync;
+type LegacyCampaignCheck = dyn Fn(Scenario, &Squad, &Squad) -> bool + Send + Sync;
 
 impl fmt::Debug for SquadVerifier {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -143,6 +145,7 @@ impl SquadVerifier {
         Self {
             cards: std::sync::Arc::new(check),
             campaign: None,
+            legacy_campaign_pair: None,
         }
     }
 
@@ -152,6 +155,16 @@ impl SquadVerifier {
         check: impl Fn(Scenario, PlayerId, &Squad) -> bool + Send + Sync + 'static,
     ) -> Self {
         self.campaign = Some(std::sync::Arc::new(check));
+        self
+    }
+
+    /// Wyłącznie dla pełnej pary w historii. Nowe oferty zawsze podlegają
+    /// bieżącej kontroli dla danego gracza.
+    pub fn with_legacy_campaign_pair(
+        mut self,
+        check: impl Fn(Scenario, &Squad, &Squad) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        self.legacy_campaign_pair = Some(std::sync::Arc::new(check));
         self
     }
 

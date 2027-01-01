@@ -1,6 +1,7 @@
 """Play one AI Made mission per film and verify independent browser saves."""
 import argparse
 import base64
+from collections import Counter
 from pathlib import Path
 from threading import Thread
 
@@ -9,22 +10,29 @@ from playwright.sync_api import sync_playwright
 from serve import Preview, StaticSite
 from smoke import launch_browser
 from support import acknowledge
-from test_campaign import action, key, undo
+from test_campaign import action, key, online_pilots, undo
 from test_join import click, launch_section
 
-# Episode card, row in its mission list, pilot counts per player.
+# Episode card, row in its mission list, pilot counts across the two squads.
 CASES = {
-    "trench": (0, 6, {"redsquadronveteran": 3, "graysquadronbomber": 1}),
-    "ridge": (1, 1, {"graysquadronbomber": 2, "greensquadronpilot": 2}),
-    "reactor": (2, 6, {"outerrimsmuggler": 1, "greensquadronpilot": 1, "redsquadronveteran": 2}),
+    "trench": (0, 6, Counter(online_pilots("trench"))),
+    "ridge": (1, 1, {"graysquadronbomber": 2, "greensquadronpilot": 2,
+                     "scimitarsquadronpilot": 2, "baronoftheempire": 2}),
+    "reactor": (2, 6, {"outerrimsmuggler": 1, "greensquadronpilot": 1, "redsquadronveteran": 2,
+                       "patrolleader": 1, "stormsquadronace": 1, "sabersquadronace": 2}),
 }
 
 
 MAPS = {
-    "dunes": ("dunes", (0, 1, {"binayrepirate": 2, "tansariipointveteran": 2})),
+    "dunes": ("dunes", (0, 1, {"graysquadronbomber": 2, "banditsquadronpilot": 2,
+                              "scimitarsquadronpilot": 2, "obsidiansquadronpilot": 2})),
     "ridge": ("glacier", CASES["ridge"]),
-    "asteroids": ("asteroids", (1, 3, {"scimitarsquadronpilot": 2, "obsidiansquadronpilot": 2})),
-    "bunker": ("forest", (2, 3, {"bluesquadronpilot": 2, "graysquadronbomber": 2})),
+    "asteroids": ("asteroids", (1, 3, {"outerrimsmuggler": 1, "redsquadronveteran": 2,
+                                      "banditsquadronpilot": 1, "patrolleader": 1,
+                                      "stormsquadronace": 1, "scimitarsquadronpilot": 2})),
+    "bunker": ("forest", (2, 3, {"bluesquadronpilot": 2, "graysquadronbomber": 2,
+                                "tempestsquadronpilot": 2, "scimitarsquadronpilot": 1,
+                                "gammasquadronace": 1})),
 }
 
 
@@ -112,8 +120,11 @@ def test(browser, url, renderer, out, touch, maps=False):
             page.wait_for_timeout(1700)
             page.screenshot(path=out / f"{i}-planning.png")
             data = saved(page, name)
-            assert data and all(base64.b64decode(data).count(id.encode()) >= 2*n
-                                for id, n in pilots.items()), name
+            assert data, name
+            save = base64.b64decode(data)
+            assert b"rebelalliance" in save and b"galacticempire" in save, name
+            assert sum(pilots.values()) == 8
+            assert all(save.count(p.encode()) >= n for p, n in pilots.items()), name
             if maps:
                 click(page, 325, 25)
                 page.wait_for_timeout(550)

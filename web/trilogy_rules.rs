@@ -4,9 +4,14 @@ use rules::mission::campaign::LAST_ROUND;
 use rules::mission::trilogy::{ALL, Battle, Zone};
 use rules::mission::{self, ResultOfGame, Scenario};
 
+type Fleet = (&'static str, [(&'static str, Pose); 4]);
+#[path = "../crates/icewing-app/src/game/solo/campaign/trilogy.rs"]
+mod rosters;
+
 #[link(wasm_import_module = "env")]
 unsafe extern "C" {
     fn report(ptr: *const u8, len: usize, panic: bool);
+    fn roster(ptr: *const u8, len: usize);
 }
 
 #[unsafe(no_mangle)]
@@ -28,6 +33,7 @@ pub extern "C" fn verify_battle(index: usize) -> usize {
     assert!(scenario.is_campaign() && !scenario.is_strike());
     assert!(!mission::XWA_MISSIONS.contains(&scenario));
     assert_eq!(scenario.last_round(), 8);
+    formations(battle);
     layouts(battle);
     scoring(battle);
     ship_points(battle);
@@ -56,6 +62,18 @@ pub extern "C" fn verify_battle(index: usize) -> usize {
         play(battle, routes, rounds, result);
     }
     games.len()
+}
+
+fn formations(battle: Battle) {
+    let [(rebels, host), (empire, guest)] = rosters::fleets(battle);
+    assert_eq!((rebels, empire), ("rebelalliance", "galacticempire"));
+    for ((_, a), (_, b)) in host.iter().zip(guest) {
+        assert_eq!(b, Pose::new(-a.x, -a.y, 180_000));
+    }
+    for wing in [host, guest] {
+        let pilots = wing.map(|(id, _)| id).join(" ");
+        unsafe { roster(pilots.as_ptr(), pilots.len()) };
+    }
 }
 
 fn layouts(battle: Battle) {

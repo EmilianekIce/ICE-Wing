@@ -26,7 +26,7 @@ impl Selection {
                 let (objective, lead) = t::trilogy_briefing(mission);
                 Battle {
                     scenario: Scenario::Trilogy(mission),
-                    sides: crate::game::solo::campaign::wing_name(mission),
+                    sides: "Rebels vs Empire",
                     roles: lead,
                     objective,
                     lead,
@@ -192,8 +192,8 @@ pub(super) fn show(
                     .color(battle.accent),
             );
         }
-        if trilogy {
-            w::caption(ui, &format!("Both sides   ·   {}", battle.sides));
+        if let Selection::Trilogy(mission) = selection {
+            trilogy::lineups(ui, mission, solo);
         }
         let rules = |ui: &mut Ui| {
             for line in t::campaign_rules(battle.scenario).lines() {
@@ -227,6 +227,12 @@ pub(super) fn show(
         ui.add_space(th.sp.sm);
         let width = ui.available_width();
         if let Some((round, row)) = save {
+            if row.mirror_match {
+                w::muted(
+                    ui,
+                    "Continue keeps the identical squads from your save. Choose New mission for Rebels vs Empire.",
+                );
+            }
             let resume = format!("Continue · Round {round}");
             if big_button(ui, Kind::Secondary, &resume, width, blocked)
                 .on_hover_text(&row.line)

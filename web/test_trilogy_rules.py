@@ -3,6 +3,7 @@
 Run python web/test_trilogy_rules.py with the same Rust and Playwright
 installation used for the web build. No static server or game data is needed.
 """
+import argparse
 import base64
 import json
 from pathlib import Path
@@ -77,7 +78,13 @@ RUN = """async data => {
     const results = [];
     for (let i = 0;; i++) {
         let name, error, games;
+        const wings = [];
         const {exports} = await WebAssembly.instantiate(module, {env: {
+            roster(ptr, len) {
+                const text = new TextDecoder().decode(
+                    new Uint8Array(exports.memory.buffer, ptr, len));
+                wings.push(text.split(" "));
+            },
             report(ptr, len, panic) {
                 const text = new TextDecoder().decode(
                     new Uint8Array(exports.memory.buffer, ptr, len));
@@ -91,19 +98,41 @@ RUN = """async data => {
         } catch (e) {
             error = error || String(e);
         }
-        results.push({name, games: error ? 0 : games, error});
+        results.push({name, wings, games: error ? 0 : games, error});
     }
     return results;
 }"""
 
 
+def check_points(pack, results):
+    data = pack / "data"
+    factions = {p["xws"]: p["faction"]
+                for p in json.loads((data / "pilots.json").read_text("utf-8"))}
+    points = json.loads((data / "points/XWA.json").read_text("utf-8"))["pilots"]
+    for row in results:
+        if row["error"]:
+            continue
+        rebels, empire = row["wings"]
+        totals = []
+        for side, ids in [("rebelalliance", rebels), ("galacticempire", empire)]:
+            assert len(ids) == 4 and all(factions[p] == side for p in ids), row
+            totals.append(sum(points[p]["cost"] for p in ids))
+        assert 0 < totals[0] == totals[1] <= 50, (row, totals)
+        row["points_per_side"] = totals[0]
+
+
 def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--pack", type=Path, help="Also verify pilot factions and base XWA points")
+    args = cli.parse_args()
     data = build()
     with sync_playwright() as pw:
         browser = launch_browser(pw)
         results = browser.new_page().evaluate(RUN, data)
         version = browser.version
         browser.close()
+    if args.pack:
+        check_points(args.pack, results)
     report = json.dumps(dict(browser=version, battles=results), indent=2)
     (WORK / "results.json").write_text(report, encoding="utf-8")
     print(report)

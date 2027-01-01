@@ -128,9 +128,12 @@ impl Menu {
                 }
             }
             let description = match (campaign, mode) {
-                (Some(Scenario::Trilogy(_)), _) => hint(mode),
                 (Some(_), Mode::Quick) => {
                     "Find a player for this battle. Sides are assigned automatically."
+                }
+                (Some(Scenario::Trilogy(_)), Mode::Browse) => "Join this battle as the Empire.",
+                (Some(Scenario::Trilogy(_)), Mode::Host) => {
+                    "Lead the Rebels. Choose which request to accept."
                 }
                 (Some(_), Mode::Browse) => "Join as defender at a table for this battle.",
                 (Some(_), Mode::Host) => "Play as attacker. Choose which request to accept.",

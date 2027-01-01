@@ -27,6 +27,7 @@ pub(super) struct SaveRow {
     pub(super) resumable: bool,
     pub(super) solo_battle: Option<(Scenario, u16)>,
     pub(super) online_battle: bool,
+    pub(super) mirror_match: bool,
 }
 
 impl SaveRow {
@@ -39,6 +40,13 @@ impl SaveRow {
             state.mission.scenario
         };
         let campaign = scenario.is_campaign().then_some((scenario, state.round));
+        let factions =
+            PlayerId::ALL.map(|p| state.player(p).squad.as_ref().map(|q| q.faction.as_str()));
+        // Earlier trilogy saves keep the two original squads on Continue.
+        let mirror_match = matches!(
+            (scenario, factions),
+            (Scenario::Trilogy(_), [Some(a), Some(b)]) if a == b
+        );
         let mut line = if let Some((battle, round)) = campaign {
             let result = if state.mission.finished() && matches!(battle, Scenario::Trilogy(_)) {
                 let [a, b] = [entry.role, entry.role.opponent()].map(|p| state.player(p).score);
@@ -61,8 +69,6 @@ impl SaveRow {
             };
             format!("{} · {result}Round {round}", t::scenario_name(battle))
         } else {
-            let factions =
-                PlayerId::ALL.map(|p| state.player(p).squad.as_ref().map(|q| q.faction.as_str()));
             let line = t::save_line(state.round, state.phase, factions);
             if state.mission.finished() {
                 let [a, b] = PlayerId::ALL.map(|p| state.player(p).score);
@@ -71,6 +77,9 @@ impl SaveRow {
                 line
             }
         };
+        if mirror_match {
+            line.push_str(" · Mirror match");
+        }
         let solo = Config::from_path(&entry.path);
         let online_battle = campaign.is_some() && solo.is_none();
         if online_battle {
@@ -98,6 +107,7 @@ impl SaveRow {
             resumable: entry.role == PlayerId::Host && !state.mission.finished(),
             solo_battle: campaign.filter(|_| solo.is_some()),
             online_battle,
+            mirror_match,
         }
     }
 }

@@ -2,7 +2,7 @@
 
 The browser runs the same Rust client as Windows and Linux. It uses WebAssembly, WebGPU or WebGL 2, Web Audio and the usual ICE-Wing invite codes.
 
-Browser release 0.8.18 uses protocol 40 for AI Made missions. Versions 0.8.16 and 0.8.17 use protocol 39 for online campaigns and shared card support. [Browser releases](https://icewing.net/) 0.8.12 through 0.8.15 use protocol 37. Version 0.8.11 uses protocol 36. Versions 0.8.6 through 0.8.10 use protocol 35. Both players should reload the game before connecting. Finish older games in the original version if the replay check fails. Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement. Releases 0.6.0 through 0.8.1 use protocol 33. Both players need matching protocols and card data. Versions 0.5.0 and 0.5.1 use protocol 32. Save format 27 is unchanged. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
+Browser release 0.8.19 uses protocol 41 for Rebel and Imperial campaign squads. Browser release 0.8.18 uses protocol 40 for AI Made missions. Versions 0.8.16 and 0.8.17 use protocol 39 for online campaigns and shared card support. [Browser releases](https://icewing.net/) 0.8.12 through 0.8.15 use protocol 37. Version 0.8.11 uses protocol 36. Versions 0.8.6 through 0.8.10 use protocol 35. Both players should reload the game before connecting. Finish older games in the original version if the replay check fails. Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement. Releases 0.6.0 through 0.8.1 use protocol 33. Both players need matching protocols and card data. Versions 0.5.0 and 0.5.1 use protocol 32. Save format 27 is unchanged. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
 Reload the game to get the 0.7.1 tutorial. Choose **Tutorial** on the launch page to start a practice round. At a live table, **Tutorial** opens a separate window. Allow pop-ups for the site if the browser blocks it. A long transfer can keep going as long as data arrives within the connection limits. During play, the status bar shows how long you have been waiting if the host takes more than half a second to confirm an action.
 
@@ -210,6 +210,7 @@ python web/test_landing.py --site dist/web
 python web/test_preload_hulls.py --site dist/web --renderer webgl2
 python web/test_preload_hulls.py --site dist/web --renderer webgpu
 python web/test_trilogy_rules.py
+python web/test_trilogy_rules.py --pack pack
 python web/test_trilogy.py --site dist/web --renderer webgl2
 python web/test_trilogy.py --site dist/web --renderer webgpu
 # For packs with the four AI Made backgrounds
@@ -225,7 +226,7 @@ python web/smoke.py --site dist/web --renderer webgpu
 python web/smoke.py --site dist/web --renderer webgl2
 ```
 
-The AI Made rule checks compile a small WASM harness and run it in Chromium. They cover all 21 missions, rotating both sides, scoring boundaries, end conditions, Undo and saved replays. The UI checks open each film’s battle list, fly one squad per film and resume the first mission after playing the other two.
+The AI Made rule checks compile a small WASM harness and run it in Chromium. They cover all 21 missions, Rebel and Imperial formations, scoring boundaries, end conditions, Undo and saved replays. Use the optional `--pack` argument to verify every pilot's faction and compare the two squads' base XWA points. The UI checks open each film’s battle list, verify pilots from both sides in the saves and resume the first mission after playing the other two.
 
 The solo Classics checks cover mission selection on touch and desktop, Back and Escape, a difficulty change, the pilots in each formation and the initial Undo boundary. They check bot progress, launcher resume and the separate saves for all three missions in one profile. The private checks use two isolated browser profiles and a real iroh connection. They verify the two formations and identical saves in Planning. The resume check reconnects both browsers and confirms a new chat entry on both sides.
 

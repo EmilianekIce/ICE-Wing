@@ -192,6 +192,7 @@ impl Pack {
     /// Nie kopiujemy list kart i programów zdolności przy zakładaniu stołu.
     pub fn squad_verifier(&self) -> Option<icewing_net::SquadVerifier> {
         self.data()?;
+        let legacy = Arc::clone(&self.active);
         let campaign = Arc::clone(&self.active);
         let active = Arc::clone(&self.active);
         Some(
@@ -204,6 +205,11 @@ impl Pack {
             .with_campaign(move |battle, player, squad| {
                 campaign.data.as_ref().is_some_and(|data| {
                     crate::game::solo::campaign::matches_squad(data, battle, player, squad)
+                })
+            })
+            .with_legacy_campaign_pair(move |battle, host, guest| {
+                legacy.data.as_ref().is_some_and(|data| {
+                    crate::game::solo::campaign::matches_legacy_pair(data, battle, host, guest)
                 })
             }),
         )

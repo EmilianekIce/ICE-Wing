@@ -6,7 +6,7 @@ Use **Back** or **Esc** to go back one screen. You can play in any order. Each b
 
 ## AI Made
 
-The 21 missions adapt ground battles, boarding actions and chases from the original trilogy into squadron engagements. Each battle has its own squad and sequence of control zones.
+The 21 missions adapt ground battles, boarding actions and chases from the original trilogy into squadron engagements. Each briefing shows the two opposing squadrons and the sequence of control zones.
 
 | # | IV · A New Hope | V · The Empire Strikes Back | VI · Return of the Jedi |
 | --- | --- | --- | --- |
@@ -18,7 +18,11 @@ The 21 missions adapt ground battles, boarding actions and chases from the origi
 | 06 | Yavin approach | Cloud City uprising | Flagship assault |
 | 07 | Yavin trench run | Escape from Bespin | Reactor run |
 
-**Both players have the same four pilots, cards and objective.** The second formation and the zones are rotated symmetrically by 180°. Identify your ships by player color. Every ship counts once, regardless of base size. Use normal attacks against ships. No special attack or action is needed to claim a ring.
+**The Rebel Alliance faces the Galactic Empire in every mission.** In Solo you fly the Rebels against the Imperial bot. Online the host flies the Rebels and the guest flies the Empire. Swap hosts in a second private game to try the other squad.
+
+Each squad has four ships. The two sides have different pilots and ships with equal squad points in the supplied card data. Both sides compete for the same rings. The starting positions and zones are symmetric under a 180° rotation. Each ship counts once, regardless of base size. Use normal attacks against ships. No special attack or action is needed to claim a ring.
+
+**Continue** keeps the original ships in games started in 0.8.18. These games appear as **Mirror match** in History. Choose **New mission** to play with the two factions.
 
 The desert, ice, forest and asteroid maps are scenery. Fly over the terrain freely. Only the rings affect zone control.
 

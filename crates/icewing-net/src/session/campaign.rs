@@ -58,7 +58,10 @@ impl CampaignGuard<'_> {
         Ok(())
     }
 
-    pub(super) fn entries(&self, entries: &[LogEntry]) -> Result<(), String> {
+    pub(super) fn entries<'a>(
+        &self,
+        entries: impl IntoIterator<Item = &'a LogEntry>,
+    ) -> Result<(), String> {
         for entry in entries {
             self.action(entry.actor, &entry.action)
                 .map_err(|e| format!("wpis {}: {e}", entry.seq))?;
@@ -80,7 +83,7 @@ impl CampaignGuard<'_> {
         legacy_setup_until: u64,
         entries: &[LogEntry],
     ) -> Result<(), String> {
-        if self.battle.is_some() {
+        if let Some(battle) = self.battle {
             // Kampanie online zawsze mają pełną historię od pustej planszy.
             if legacy_setup_until != 0 || base.seq != 0 || base.mission.scenario != Scenario::Manual
             {
@@ -88,17 +91,30 @@ impl CampaignGuard<'_> {
             }
             // Obie listy ujawniamy atomowo. Wznowienie połowy pary
             // ominęłoby zobowiązanie i zatrzymałoby rozstawianie.
-            let mut lists = entries
-                .iter()
-                .filter(|e| matches!(e.action, Action::SpawnSquad { .. }));
-            if let Some(first) = lists.next()
-                && (first.actor != Host
-                    || lists.next().is_none_or(|e| {
-                        e.actor != Guest || first.seq.checked_add(1) != Some(e.seq)
-                    })
-                    || lists.next().is_some())
-            {
-                return Err("niezgodna para eskadr kampanii".into());
+            let mut lists = entries.iter().filter_map(|e| match &e.action {
+                Action::SpawnSquad { player, squad } => Some((e.actor, *player, e.seq, squad)),
+                _ => None,
+            });
+            match (lists.next(), lists.next(), lists.next()) {
+                (None, None, None) => {}
+                (Some((Host, Host, a, host)), Some((Guest, Guest, b, guest)), None)
+                    if a.checked_add(1) == Some(b) =>
+                {
+                    // Starszy zestaw jest ważny tylko w całości. Reszta logu
+                    // nadal musi odpowiadać bitwie ustalonej podczas Hello.
+                    if self
+                        .verifier
+                        .and_then(|v| v.legacy_campaign_pair.as_ref())
+                        .is_some_and(|check| check(battle, host, guest))
+                    {
+                        return self.entries(
+                            entries
+                                .iter()
+                                .filter(|e| !matches!(e.action, Action::SpawnSquad { .. })),
+                        );
+                    }
+                }
+                _ => return Err("niezgodna para eskadr kampanii".into()),
             }
         } else if base.mission.scenario.is_campaign() {
             return Err("zapis kampanii wymaga odpowiedniej bitwy".into());

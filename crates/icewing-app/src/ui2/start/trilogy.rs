@@ -34,6 +34,30 @@ pub(super) fn accent(battle: Battle) -> Color32 {
     EPISODES[index(battle) / MISSIONS].2
 }
 
+pub(super) fn lineups(ui: &mut Ui, battle: Battle, solo: bool) {
+    let th = theme::of(ui);
+    let [rebels, empire] = crate::game::solo::campaign::wing_names(battle);
+    let (host, guest) = if solo {
+        ("Rebels (you)", "\nEmpire (bot)")
+    } else {
+        ("Rebels (host)", "\nEmpire (guest)")
+    };
+    let mut job = egui::text::LayoutJob::default();
+    for (seat, label, ships) in [(1, host, rebels), (2, guest, empire)] {
+        job.append(
+            label,
+            0.,
+            egui::TextFormat::simple(th.small_strong(), th.player(seat)),
+        );
+        job.append(
+            ships,
+            th.sp.sm,
+            egui::TextFormat::simple(th.small(), th.col.text_muted),
+        );
+    }
+    ui.label(job);
+}
+
 // An abstract horizon, drawn within the title panel at any scale.
 fn horizon(ui: &Ui, rect: Rect, episode: usize) {
     let (roman, film, ink) = EPISODES[episode];

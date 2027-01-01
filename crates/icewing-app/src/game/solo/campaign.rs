@@ -13,7 +13,7 @@ use serde_json::json;
 use super::yavin;
 
 mod trilogy;
-pub(crate) use trilogy::wing_name;
+pub(crate) use trilogy::wing_names;
 
 type Formation = [(&'static str, Pose); 4];
 type Fleet = (&'static str, Formation);
@@ -147,6 +147,21 @@ pub(crate) fn matches_squad(
         .is_ok_and(|expected| expected == *squad)
 }
 
+// Version 0.8.18 used one identical list for both players. Only accept that
+// exact pair in a saved game, never as independent choices for new squads.
+pub(crate) fn matches_legacy_pair(
+    data: &PackData,
+    scenario: Scenario,
+    host: &Squad,
+    guest: &Squad,
+) -> bool {
+    let Scenario::Trilogy(battle) = scenario else {
+        return false;
+    };
+    host == guest
+        && preset(data, trilogy::legacy_fleets(battle)[0]).is_ok_and(|expected| expected == *host)
+}
+
 // Verify the actual cards, including their upgrades, before agreeing to play.
 // This also works when a reconnect supplies a snapshot instead of SpawnSquad.
 fn verify(state: &GameState, data: &PackData, fleets: &[Fleet; 2]) -> Result<(), String> {
@@ -199,7 +214,17 @@ fn advance(session: &mut Session, data: &PackData, scenario: Scenario) -> Result
         }
         return Ok(());
     }
-    let fleets = fleets(scenario)?;
+    // A resumed 0.8.18 deployment keeps its original formation. The matching
+    // headers select the preset. verify() still checks every card on the table.
+    let fleets = match scenario {
+        Scenario::Trilogy(battle)
+            if state.squads_ready()
+                && state.player(PlayerId::Host).squad == state.player(PlayerId::Guest).squad =>
+        {
+            trilogy::legacy_fleets(battle)
+        }
+        _ => fleets(scenario)?,
+    };
     if state.mission.scenario != Scenario::Manual && state.mission.scenario != scenario {
         return Err("The campaign does not match the saved mission.".into());
     }

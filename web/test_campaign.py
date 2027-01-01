@@ -33,9 +33,11 @@ BATTLES = {
         "soontirfel", "captainyorr", "lieutenanthebsly", "mausmonare",
     ]),
 }
-# Include a mirrored mission with repeated generic pilots in the P2P probes.
-ONLINE_BATTLES = {**BATTLES, "trench": ("", "btla4ywing",
-                   ["redsquadronveteran"] * 6 + ["graysquadronbomber"] * 2)}
+# Check the two distinct four-ship squads, including repeated generic pilots.
+ONLINE_BATTLES = {**BATTLES, "trench": ("", "btla4ywing", [
+    "redsquadronveteran", "graysquadronbomber", "redsquadronveteran", "redsquadronveteran",
+    "tempestsquadronpilot", "tempestsquadronpilot", "stormsquadronace", "stormsquadronace",
+])}
 
 
 def online_pilots(battle):
