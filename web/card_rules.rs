@@ -9,7 +9,7 @@ unsafe extern "C" {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn battle_count() -> usize {
-    9
+    10
 }
 
 #[unsafe(no_mangle)]
@@ -28,11 +28,107 @@ pub extern "C" fn verify_battle(index: usize) -> usize {
         "Timed finish",
         "Surrender and replay",
         "All commando teams at range one",
+        "Blitzwing",
     ][index];
     unsafe { report(name.as_ptr(), name.len(), false) };
     let mut g = G::new();
     let mut host = squad(&[5]);
     let mut guest = squad(&[4]);
+    if index == 9 {
+        use rules::mission::{self, Scenario};
+        let choose = Action::SetScenario {
+            scenario: Scenario::Blitzwing,
+        };
+        g.squad(HOST, &[5, 5]);
+        g.squad(GUEST, &[4, 4]);
+        assert_eq!(g.rule(HOST, choose.clone()), RuleError::BlitzwingSquads);
+        for (round, near, expected) in [
+            (1, 4, [0, 0]),
+            (1, 0, [0, 0]),
+            (2, 0, [0, 0]),
+            (2, 2, [4, 0]),
+            (2, 4, [1, 1]),
+        ] {
+            let mut g = G::new();
+            for player in [HOST, GUEST] {
+                let mut squad = squad(&[4, 5]);
+                squad.points = 25;
+                squad.ships[0].points = 21;
+                squad.ships[1].points = 4;
+                g.ok(player, Action::SpawnSquad { player, squad });
+            }
+            g.ok(HOST, choose.clone());
+            assert_eq!(g.s.mission.satellites().len(), 1);
+            for object in 1..=4 {
+                let y = if object <= near { 130_000 } else { 300_000 };
+                let pose = Pose::new(
+                    if object % 2 == 0 { 70_000 } else { -70_000 },
+                    if object <= 2 { -y } else { y },
+                    0,
+                );
+                g.ok(g.owner(object), Action::SetPose { object, pose });
+            }
+            {
+                g.ok(
+                    HOST,
+                    Action::SetPhase {
+                        phase: Phase::Engagement,
+                        round,
+                    },
+                );
+                g.ok(
+                    GUEST,
+                    Action::SetCounter {
+                        ship: 3,
+                        counter: Counter::Hull,
+                        value: 0,
+                    },
+                );
+                let eliminated = round == 1 && near == 0;
+                if eliminated {
+                    g.ok(
+                        GUEST,
+                        Action::SetCounter {
+                            ship: 4,
+                            counter: Counter::Hull,
+                            value: 0,
+                        },
+                    );
+                    assert_eq!(mission::score(&g.s, HOST).deficit, 0);
+                }
+                while let Some(&ship) = g.current().first() {
+                    g.ok(g.owner(ship), Action::Pass { ship });
+                }
+                g.next();
+                assert_eq!(g.s.phase, Phase::End);
+                for (p, value) in PlayerId::ALL.into_iter().zip(expected) {
+                    assert_eq!(g.s.mission.objectives(round, p), value);
+                }
+                assert_eq!(
+                    mission::result(&g.s).map(|r| r.winner()),
+                    (near == 2 || eliminated).then_some(Some(HOST))
+                );
+            }
+            let mut save = SaveFile::new(GameState::new(GAME), g.log.clone());
+            assert_eq!(
+                SaveFile::from_bytes(&save.to_bytes())
+                    .unwrap()
+                    .restore()
+                    .unwrap(),
+                g.s
+            );
+            let mut legacy = save.to_bytes();
+            legacy[0] = 27;
+            legacy.pop();
+            assert_eq!(SaveFile::from_bytes(&legacy).unwrap(), save);
+            save.planning_start = Some((round, 12345));
+            save.elapsed_ms = 60234;
+            assert_eq!(SaveFile::from_bytes(&save.to_bytes()).unwrap(), save);
+            assert!(g.undo(HOST));
+            assert_eq!(g.s, replay(GameState::new(GAME), &g.log).unwrap());
+        }
+        return 5;
+    }
     if index == 7 {
         for actor in [HOST, GUEST] {
             let mut g = G::new();

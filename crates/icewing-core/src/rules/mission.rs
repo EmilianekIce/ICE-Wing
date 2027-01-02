@@ -37,6 +37,7 @@ pub enum Scenario {
     Coruscant,
     Endor,
     Trilogy(trilogy::Battle),
+    Blitzwing,
 }
 
 /// Kolejność należy do protokołu, więc oba klienty i powtórka wybierają tak samo.
@@ -68,6 +69,26 @@ pub(crate) fn retire_draw(state: &mut GameState) -> Option<RollId> {
 }
 
 impl Scenario {
+    pub const fn target(self) -> u16 {
+        if matches!(self, Self::Blitzwing) {
+            25
+        } else {
+            TARGET
+        }
+    }
+
+    pub const fn contested(self) -> u8 {
+        if matches!(self, Self::Blitzwing) {
+            1
+        } else {
+            2
+        }
+    }
+
+    pub const fn objective_values(self) -> [u8; 3] {
+        [0, self.contested(), 4]
+    }
+
     pub const fn is_campaign(self) -> bool {
         self.is_strike() || matches!(self, Self::Trilogy(_))
     }
@@ -88,11 +109,25 @@ impl Scenario {
     fn count(self) -> usize {
         match self {
             Self::Manual | Self::Yavin | Self::Coruscant | Self::Endor | Self::Trilogy(_) => 0,
-            Self::ChanceEngagement => 1,
+            Self::ChanceEngagement | Self::Blitzwing => 1,
             Self::Assault | Self::Salvage => 5,
             Self::Scramble | Self::AncientKnowledge => 3,
         }
     }
+}
+
+pub fn blitzwing_squads(state: &GameState) -> bool {
+    PlayerId::ALL.into_iter().all(|owner| {
+        let ships = state.mission.roster.values().filter(|p| p.owner == owner);
+        state.player(owner).squad.as_ref().is_some_and(|s| {
+            s.points == 25
+                && s.points_set
+                    .split_whitespace()
+                    .next()
+                    .is_some_and(|id| id.eq_ignore_ascii_case("XWA"))
+        }) && ships.clone().count() == 2
+            && ships.map(|p| u32::from(p.value)).sum::<u32>() == 25
+    })
 }
 
 const CENTER: Point = Point { x: 0, y: 0 };
@@ -201,7 +236,9 @@ pub struct Award {
 
 impl Award {
     pub(crate) fn valid(self, seq: u64) -> bool {
-        self.seq <= seq && (self.seq != 0 || self.points == 0) && matches!(self.points, 0 | 2 | 4)
+        self.seq <= seq
+            && (self.seq != 0 || self.points == 0)
+            && matches!(self.points, 0 | 1 | 2 | 4)
     }
 }
 
@@ -487,8 +524,9 @@ impl Mission {
                 if !active {
                     return *row == [Award::default(); 2];
                 }
-                row.iter().all(|a| a.valid(state.seq))
-                    && !(row[0].points == 4 && row[1].points == 4)
+                row.iter().all(|a| {
+                    a.valid(state.seq) && self.scenario.objective_values().contains(&a.points)
+                }) && !(row[0].points == 4 && row[1].points == 4)
             })
             && PlayerId::ALL
                 .into_iter()
@@ -553,7 +591,7 @@ pub fn score(state: &GameState, player: PlayerId) -> Score {
             .iter()
             .all(|(&id, p)| p.owner == player || state.squad_ship(id).is_none_or(destroyed))
     {
-        s.deficit = TARGET.saturating_sub(total);
+        s.deficit = state.mission.scenario.target().saturating_sub(total);
     }
     s.objectives = state
         .mission
@@ -665,7 +703,7 @@ fn result_at_end(state: &GameState, timed: bool) -> Option<ResultOfGame> {
         _ if !timed
             && state.round < scenario.last_round()
             && (scenario.is_campaign()
-                || a.total().max(b.total()) < TARGET
+                || a.total().max(b.total()) < scenario.target()
                 || a.total() == b.total()) =>
         {
             None
@@ -743,6 +781,9 @@ pub(super) fn validate(
         }
         Action::SetScenario { .. } if state.phase != Phase::Setup => Err(RuleError::WrongPhase),
         Action::SetScenario { .. } if actor != PlayerId::Host => Err(RuleError::HostOnly),
+        Action::SetScenario {
+            scenario: Scenario::Blitzwing,
+        } if !blitzwing_squads(state) => Err(RuleError::BlitzwingSquads),
         Action::SetPhase { phase, .. } if *phase != Phase::Setup && !state.mission.ready() => {
             Err(RuleError::PlaceObjectives)
         }
@@ -947,7 +988,7 @@ pub(crate) fn start_end(state: &mut GameState, fx: &mut Effects) {
                 unreachable!()
             }
             Scenario::Salvage | Scenario::AncientKnowledge => break,
-            Scenario::ChanceEngagement => {
+            Scenario::ChanceEngagement | Scenario::Blitzwing => {
                 let target = objective_shape(pose);
                 for s in state.ships.values().filter(|s| !destroyed(s)) {
                     if target.ship_distance_um(s.pose, s.size) <= 2 * super::RANGE_BAND_UM {
@@ -986,7 +1027,7 @@ fn award_control(state: &mut GameState, fx: &mut Effects, count: [u8; 2]) {
             let points = if own > count[usize::from(p.opponent().index())] {
                 4
             } else {
-                2
+                state.mission.scenario.contested()
             };
             let (ev, op) = award(state, p, points);
             fx.events.push(ev);

@@ -167,7 +167,7 @@ impl Menu {
                 );
             }
             Mode::Random => {
-                w::muted(ui, "Generate a 50-point squad with equipped pilots.");
+                w::muted(ui, "Draw a standard squad or a 25-point Blitzwing pair.");
             }
         }
         let result = self.select(ui, pack);
@@ -223,7 +223,7 @@ fn preview(ui: &mut Ui, r: &Resolved, xwa: bool, named: bool, obstacles: &[Strin
         RichText::new(format!(
             "{} · {}",
             t::faction(&squad.faction),
-            t::import_total(squad.points, &squad.points_set, xwa)
+            t::import_total(squad, xwa)
         ))
         .color(th.col.shield),
     );

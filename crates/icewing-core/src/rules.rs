@@ -339,6 +339,7 @@ pub enum RuleError {
     ActionSource {
         ship: ObjectId,
     },
+    BlitzwingSquads,
     SquadsRequired,
     ChooseMission,
     SquadsRevealed,
@@ -370,6 +371,7 @@ impl fmt::Display for RuleError {
                 f,
                 "statek {ship} nie ma tej akcji w tym kolorze lub brakuje pierwszej akcji łączonej"
             ),
+            RuleError::BlitzwingSquads => write!(f, "Blitzwing wymaga po dwa statki za 25 punktów"),
             RuleError::SquadsRequired => write!(f, "obaj gracze muszą najpierw wczytać eskadry"),
             RuleError::SupportRequired => write!(
                 f,

@@ -40,7 +40,8 @@ impl Standings {
         let (ours, theirs) = (b.score[0] + a, b.score[1] + bp);
         if self.scenario.is_strike()
             || (!self.last
-                && (self.scenario.is_campaign() || ours.max(theirs) < f64::from(mission::TARGET)))
+                && (self.scenario.is_campaign()
+                    || ours.max(theirs) < f64::from(self.scenario.target())))
         {
             return 0.;
         }

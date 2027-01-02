@@ -12,6 +12,7 @@ const MAX_SQUADS: usize = 128;
 
 #[derive(Default)]
 pub(super) struct Generated {
+    blitz: bool,
     faction: Option<&'static str>,
     data_hash: Option<[u8; 32]>,
     copied_until: f64,
@@ -24,13 +25,15 @@ impl Generated {
         let data = pack.data().ok_or(t::NO_DATA_FOR_IMPORT)?;
         ui.horizontal_wrapped(|ui| {
             let changed = crate::ui2::import::faction_picker(ui, &mut self.faction);
+            let format_changed = ui.checkbox(&mut self.blitz, "Blitzwing").changed();
             let redraw = ui
                 .add(button(Kind::Secondary, "Draw again").small())
                 .clicked();
-            if changed || redraw || self.data_hash != Some(pack.active.data_hash) {
+            if format_changed || changed || redraw || self.data_hash != Some(pack.active.data_hash)
+            {
                 self.data_hash = Some(pack.active.data_hash);
                 self.copied_until = 0.;
-                self.error = match random::draw(data, self.faction, &self.xws) {
+                self.error = match random::draw_for(data, self.faction, &self.xws, self.blitz) {
                     Ok(text) => {
                         self.xws = text;
                         None

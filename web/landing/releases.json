@@ -1,5 +1,11 @@
 [
   {
+    "tag_name": "v0.8.24",
+    "name": "ICE-Wing v0.8.24",
+    "published_at": "2027-01-02",
+    "body": "## Browser update - Blitzwing\n\n[Open ICE-Wing](https://icewing.net/play/) and refresh both players' tabs and the spectator window.\n\n- In Solo, choose **Random** and check **Blitzwing** for the opponent. In **Import squad**, draw a Blitzwing pair or paste two XWA ships worth exactly 25 points.\n- In multiplayer, each player brings two ships worth 25 points and three obstacles. The host chooses **Blitzwing** before the first-player roll.\n- From round 2, score 4 points for holding the central satellite at range 0–2, 1 each if contested, or 0 outside. Reach 25 points or eliminate the opposing squad.\n- The 15-minute clock starts in the first Planning phase. **PLAN UP** warns after 60 seconds each round. Confirm your dials manually. Finish the current round when match time runs out.\n\nBoth players need game protocol 45. Save format 28 reads formats 25–27. Matchmaking 4, spectator protocol 3 and card data are unchanged."
+  },
+  {
     "tag_name": "v0.8.23",
     "name": "ICE-Wing v0.8.23",
     "published_at": "2027-01-02",
@@ -10,11 +16,5 @@
     "name": "ICE-Wing v0.8.22",
     "published_at": "2027-01-02",
     "body": "## Browser update - Formation setup and weapon selection\n\n[Open ICE-Wing](https://icewing.net/play/) and refresh both players' tabs and the spectator window.\n\n- In **Setup**, the queue highlights every ship you can place now. Arrange ships with the same initiative together and switch between them without losing their positions. **Lock ship** confirms the selected base.\n- In the **Attack** panel, choose a primary weapon or an equipped missile, torpedo, cannon or turret. Auto uses primary weapons.\n- From **Planning**, your own dial choices appear beside your tokens. Your opponent cannot see your private choices.\n- Press **Tab** to mark a point on the mat. Both players hear a short ping at their interface volume.\n- Reopening **Card support** in Manual no longer shows a Leave button. Both players confirm the settings to continue.\n\nGame protocol 43, matchmaking 4, spectator protocol 3, save format 27 and card data are unchanged."
-  },
-  {
-    "tag_name": "v0.8.21",
-    "name": "ICE-Wing v0.8.21",
-    "published_at": "2027-01-02",
-    "body": "## Browser update - Live deployment and card support\n\n[Open ICE-Wing](https://icewing.net/play/) and refresh both players' tabs and the spectator window.\n\n- Adjust a ship during setup until you choose **Lock ship**. Your opponent sees the movement and your pointer on the mat. Press **Tab** to ping and **V** to select the next ship.\n- Select a pilot in **Preview cards** or **May** to see their cards. Review automatic and manual abilities in the game menu. Reopen **Card support** in **Manual** to change the agreement together.\n- **Skip empty dice steps** now covers both players, including the windows before and after neutralization. Attack and defense rolls remain manual.\n- **Fine-Tuned Controls** can resolve before choosing the Jam target for **C1-10P (Erratic)**.\n- Spectators see faceup critical damage, animated dice trays and who controls each Scramble objective.\n- When the match clock expires, finish the current round and confirm **Finish game** in the End phase.\n- New desktop profiles start at 100% scale with the full queue and journal on the left and cards and controls on the right.\n\nGame protocol 43. Matchmaking 4, spectator protocol 3, save format 27 and card data are unchanged."
   }
 ]

@@ -613,7 +613,10 @@ impl<'a> Board<'a> {
         }
         let mut nearest = f64::INFINITY;
         for (i, (index, shape)) in self.goals.iter().enumerate() {
-            let passive = matches!(m.scenario, Scenario::ChanceEngagement | Scenario::Assault);
+            let passive = matches!(
+                m.scenario,
+                Scenario::ChanceEngagement | Scenario::Blitzwing | Scenario::Assault
+            );
             if m.control(*index) == Some(ship.owner)
                 || (self.level >= Level::Expert
                     && m.scenario == Scenario::AncientKnowledge
@@ -621,7 +624,7 @@ impl<'a> Board<'a> {
             {
                 continue;
             }
-            let radius = if m.scenario == Scenario::ChanceEngagement {
+            let radius = if matches!(m.scenario, Scenario::ChanceEngagement | Scenario::Blitzwing) {
                 200.
             } else {
                 100.

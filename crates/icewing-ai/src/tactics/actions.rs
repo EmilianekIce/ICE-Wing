@@ -203,7 +203,7 @@ fn held(state: &GameState, me: PlayerId, exclude: Option<ObjectId>) -> [u16; 2] 
             }
             return count;
         }
-        Scenario::Assault | Scenario::ChanceEngagement => {}
+        Scenario::Assault | Scenario::ChanceEngagement | Scenario::Blitzwing => {}
     }
     let assault = m.scenario == Scenario::Assault;
     let range = if assault { 1 } else { 2 } * rules::RANGE_BAND_UM;
@@ -252,7 +252,7 @@ fn awarded([a, b]: [u16; 2]) -> [u16; 2] {
 fn control(state: &GameState, me: PlayerId, level: Level) -> f64 {
     if !matches!(
         state.mission.scenario,
-        Scenario::Assault | Scenario::ChanceEngagement | Scenario::Trilogy(_)
+        Scenario::Assault | Scenario::ChanceEngagement | Scenario::Blitzwing | Scenario::Trilogy(_)
     ) {
         return 0.;
     }
@@ -262,7 +262,10 @@ fn control(state: &GameState, me: PlayerId, level: Level) -> f64 {
         // Po osiągnięciu przewagi zostaw mniejszą premię za zapas.
         let [ours, theirs] = awarded([a, b]);
         0.16 * margin + 0.44 * (f64::from(ours) - f64::from(theirs))
-    } else if state.mission.scenario == Scenario::ChanceEngagement {
+    } else if matches!(
+        state.mission.scenario,
+        Scenario::ChanceEngagement | Scenario::Blitzwing
+    ) {
         f64::from(a)
     } else {
         margin

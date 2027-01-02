@@ -366,7 +366,12 @@ pub fn import_from(builder: &str) -> String {
     format!("from {builder}")
 }
 
-pub fn import_total(points: u16, set: &str, xwa: bool) -> String {
+pub fn import_total(squad: &icewing_core::squad::Squad, xwa: bool) -> String {
+    let set = &squad.points_set;
+    let points = squad.points;
+    if xwa && points == 25 && squad.ships.len() == 2 {
+        return format!("Blitzwing · 25/25 points · {set}");
+    }
     let limit = if xwa { "/50" } else { "" };
     format!("{points}{limit} points · {set}")
 }
@@ -2627,6 +2632,7 @@ pub fn scenario_name(scenario: icewing_core::rules::mission::Scenario) -> &'stat
     use icewing_core::rules::mission::Scenario;
     match scenario {
         Scenario::Manual => "Manual objectives",
+        Scenario::Blitzwing => "Blitzwing",
         Scenario::ChanceEngagement => "Chance Engagement",
         Scenario::Assault => "Assault at the Satellite Array",
         Scenario::Scramble => "Scramble the Transmissions",
@@ -2976,6 +2982,7 @@ pub fn rule_reason(state: &GameState, e: &RuleError) -> String {
             "{} needs a matching action, color and linked sequence",
             n(ship)
         ),
+        RuleError::BlitzwingSquads => "Blitzwing requires exactly two XWA ships worth 25 points per side.".into(),
         RuleError::SquadsRequired => SQUADS_REQUIRED.into(),
         RuleError::SupportRequired => "Both players must confirm the same card support settings.".into(),
         RuleError::SquadsRevealed => "A revealed squad cannot be withdrawn".into(),
@@ -3747,6 +3754,7 @@ mod tests {
             RuleError::RollResolved,
             RuleError::DialRequired,
             RuleError::ActionSource { ship: 1 },
+            RuleError::BlitzwingSquads,
             RuleError::SquadsRequired,
             RuleError::SupportRequired,
             RuleError::SquadsRevealed,
@@ -3844,6 +3852,7 @@ mod tests {
                 | RuleError::RollResolved
                 | RuleError::DialRequired
                 | RuleError::ActionSource { .. }
+                | RuleError::BlitzwingSquads
                 | RuleError::SquadsRequired
                 | RuleError::SupportRequired
                 | RuleError::SquadsRevealed

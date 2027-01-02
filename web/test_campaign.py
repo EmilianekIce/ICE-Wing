@@ -50,10 +50,10 @@ FILES = """() => performance.getEntriesByType('resource').map(e => e.name)
 
 
 def planning(save):
-    # Format 27 before the first System phase ends in NextPhase (variant 18),
-    # hash_after, three zero clock/legacy fields and the revealed squad nonce.
-    return (len(save) >= 70 and save[0] == 27 and save[-69] == 18
-            and save[-36:-32] == bytes([0, 0, 0, 1]))
+    # Format 28 before the first System phase ends in NextPhase (variant 18),
+    # hash_after, three zero clock/legacy fields and the revealed squad nonce, then no planning timer.
+    return (len(save) >= 71 and save[0] == 28 and save[-1] == 0 and save[-70] == 18
+            and save[-37:-33] == bytes([0, 0, 0, 1]))
 
 
 def wait_hull(page, battle):

@@ -19,13 +19,14 @@ pub(super) fn check(
     squad: &Squad,
     warnings: &mut Vec<String>,
 ) {
-    if !(46..=50).contains(&squad.points) {
+    let blitz = squad.points == 25 && squad.ships.len() == 2;
+    if !blitz && !(46..=50).contains(&squad.points) {
         warnings.push(format!(
             "XWA Standard requires 46–50 squad points ({} submitted).",
             squad.points
         ));
     }
-    if !(3..=8).contains(&squad.ships.len()) {
+    if !blitz && !(3..=8).contains(&squad.ships.len()) {
         warnings.push(format!(
             "XWA Standard requires 3–8 ships ({} submitted).",
             squad.ships.len()

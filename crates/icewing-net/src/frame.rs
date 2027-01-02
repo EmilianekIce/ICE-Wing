@@ -1,4 +1,4 @@
-//! Ramki protokołu `icewing/44`: postcard z prefiksem długości `u32` (big-endian).
+//! Ramki protokołu `icewing/45`: postcard z prefiksem długości `u32` (big-endian).
 
 use std::io;
 use std::time::Duration;
@@ -66,7 +66,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 /// 40: symetryczne misje trylogii w wyborze kampanii i historii gry.
 /// 41: różne eskadry Rebelii i Imperium w nowych rozgrywkach trylogii.
 /// 42: wspólna opcja pomijania pustych okien modyfikacji kości.
-pub const PROTO_VERSION: u32 = 44;
+/// 45: Blitzwing and its shared Planning clock.
+pub const PROTO_VERSION: u32 = 45;
 
 /// Największa dozwolona długość ładunku ramki (bez prefiksu). Zapas na `Snapshot`.
 pub const MAX_FRAME_LEN: u32 = 16 * 1024 * 1024;
@@ -177,6 +178,7 @@ pub enum Frame {
     /// Zegar gospodarza, poza historią akcji.
     MatchClock {
         elapsed_ms: u32,
+        planning_start: Option<(u16, u32)>,
         paused: bool,
     },
     /// Host podaje wyłącznie zobowiązanie do zweryfikowanej listy.
@@ -514,6 +516,7 @@ mod tests {
             (
                 Frame::MatchClock {
                     elapsed_ms: 1,
+                    planning_start: None,
                     paused: true,
                 },
                 13,

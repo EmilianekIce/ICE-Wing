@@ -63,11 +63,11 @@ impl MatchClock {
         } else if self.paused {
             "Clock paused. Both players must be connected to resume."
         } else {
-            "The 75-minute clock starts in the first System phase and pauses on disconnect."
+            "The clock pauses on disconnect. Blitzwing starts in Planning, other matches in the first System phase."
         }
     }
 
-    fn show(self, ui: &mut Ui, can_pause: bool) -> bool {
+    fn show(self, ui: &mut Ui, can_pause: bool, planning: Option<Duration>) -> bool {
         let clock = self;
         let th = theme::of(ui);
         let ink = clock.color(th.col.text, th.col.warning, th.col.danger);
@@ -110,12 +110,20 @@ impl MatchClock {
         if clock.seconds == 0 {
             p.rect_stroke(r, th.control_radius(), (1., ink), egui::StrokeKind::Inside);
         }
+        let plan = planning
+            .filter(|_| clock.seconds > 0 && !clock.paused)
+            .map(|left| Self::new(left, false).seconds);
+        let caption = match plan {
+            Some(0) => "PLAN UP".to_owned(),
+            Some(seconds) => format!("PLAN {seconds}s"),
+            None => clock.caption().to_owned(),
+        };
         p.text(
             center - vec2(0., 8.),
             Align2::CENTER_CENTER,
-            clock.caption(),
+            caption,
             th.font_strong(10.),
-            ink,
+            if plan == Some(0) { th.col.danger } else { ink },
         );
         p.text(
             center + vec2(0., 6.),
@@ -148,7 +156,7 @@ pub(super) fn show(ui: &mut Ui, s: &Session) -> bool {
         use crate::ui2::widgets::{Kind, button};
         return ui.add(button(Kind::Secondary, label).small()).clicked();
     }
-    MatchClock::from_session(s).show(ui, s.can_pause_clock())
+    MatchClock::from_session(s).show(ui, s.can_pause_clock(), s.planning_time_left())
 }
 
 #[cfg(test)]
@@ -171,7 +179,7 @@ mod tests {
                     },
                     |ui| {
                         pos = ui.cursor().min + vec2(20., 12.);
-                        clicked = clock.show(ui, enabled);
+                        clicked = clock.show(ui, enabled, None);
                     },
                 );
                 output.textures_delta.clear();

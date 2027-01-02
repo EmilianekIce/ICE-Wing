@@ -58,12 +58,23 @@ impl PlayerDraw {
             if faction_picker(ui, &mut self.faction) {
                 self.error = None;
             }
-            if ui
+            let standard = ui
                 .add(button(Kind::Secondary, "Random squad").small())
                 .on_hover_text("Replace the text below with a 50-point squad.")
-                .clicked()
-            {
-                match random::draw(data, self.faction, &st.text) {
+                .clicked();
+            let blitz = ui
+                .add(button(Kind::Secondary, "Blitzwing").small())
+                .on_hover_text(
+                    "Draw two ships worth 25 points. Both players need a pair for Blitzwing.",
+                )
+                .clicked();
+            if standard || blitz {
+                let draw = if blitz {
+                    random::draw_for(data, self.faction, &st.text, true)
+                } else {
+                    random::draw(data, self.faction, &st.text)
+                };
+                match draw {
                     Ok(text) => {
                         st.text = text;
                         st.set = None;
@@ -208,7 +219,7 @@ pub fn import_window(
             if let Some(Ok((_, r))) = st.result() {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
-                        RichText::new(t::import_total(r.squad.points, &r.squad.points_set, xwa))
+                        RichText::new(t::import_total(&r.squad, xwa))
                             .font(th.body_strong())
                             .color(th.col.text),
                     );

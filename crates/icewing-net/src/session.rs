@@ -494,7 +494,10 @@ fn valid_mat_id(id: &str) -> bool {
 
 fn clock_phase(st: &GameState) -> bool {
     use icewing_core::state::Phase;
-    st.phase != Phase::Setup && (st.round > 1 || st.phase != Phase::Planning)
+    st.phase != Phase::Setup
+        && (st.mission.scenario == Scenario::Blitzwing
+            || st.round > 1
+            || st.phase != Phase::Planning)
 }
 
 // A manual reversal can restore Setup or the first Planning phase. The game
@@ -509,6 +512,7 @@ fn preserve_clock(st: &GameState, history: &[LogEntry]) -> bool {
 /// Czas monotoniczny nie wchodzi do reduktora. Po wznowieniu decyduje zegar hosta.
 #[derive(Default)]
 struct MatchClock {
+    planning_start: Option<(u16, u32)>,
     played: Duration,
     started: Option<Instant>,
     sent: Option<Instant>,
@@ -580,6 +584,7 @@ impl Session {
         let mut clock = MatchClock::default();
         if let Some(save) = &config.load {
             clock.set(save.elapsed_ms);
+            clock.planning_start = save.planning_start;
             clock.paused = save.clock_paused;
         }
         // Zachowujemy lokalną historię i sekrety gościa także wtedy, gdy musi
@@ -764,6 +769,7 @@ impl Session {
             SaveFile::new(self.base.clone(), self.log.clone()).with_data_hash(self.data.data_hash);
         save.elapsed_ms = self.clock.elapsed().as_millis() as u32;
         save.clock_paused = self.clock.paused;
+        save.planning_start = self.clock.planning_start;
         save.legacy_setup_until = self.legacy_setup_until;
         save.squad_nonce = self.squad_nonce;
         save
@@ -785,6 +791,7 @@ impl Session {
                 self.clock.paused,
                 self.legacy_setup_until,
                 self.squad_nonce,
+                self.clock.planning_start,
             ),
             bytes,
         )
@@ -792,7 +799,32 @@ impl Session {
     }
 
     pub fn match_time_left(&self) -> Duration {
-        MATCH_TIME.saturating_sub(self.clock.elapsed())
+        let limit = if self.state.mission.scenario == Scenario::Blitzwing {
+            Duration::from_secs(900)
+        } else {
+            MATCH_TIME
+        };
+        limit.saturating_sub(self.clock.elapsed())
+    }
+
+    fn blitz_planning(&self) -> bool {
+        self.state.mission.scenario == Scenario::Blitzwing
+            && self.state.phase == icewing_core::state::Phase::Planning
+    }
+
+    pub fn planning_time_left(&self) -> Option<Duration> {
+        if !self.blitz_planning() {
+            return None;
+        }
+        let elapsed = self.clock.elapsed();
+        let start = self
+            .clock
+            .planning_start
+            .filter(|(round, _)| *round == self.state.round)
+            .map_or(elapsed, |(_, ms)| {
+                Duration::from_millis(u64::from(ms)).min(elapsed)
+            });
+        Some(Duration::from_secs(60).saturating_sub(elapsed - start))
     }
 
     pub fn clock_started(&self) -> bool {
@@ -833,11 +865,22 @@ impl Session {
     }
 
     fn tick_clock(&mut self) {
+        if self.blitz_planning()
+            && self
+                .clock
+                .planning_start
+                .is_none_or(|(round, _)| round != self.state.round)
+        {
+            self.clock.planning_start =
+                Some((self.state.round, self.clock.elapsed().as_millis() as u32));
+            self.clock.sent = None;
+        }
         let running = self.is_live()
             && !self.awaiting_support()
             && self.clock_started()
             && !self.clock.paused
-            && !self.state.mission.finished();
+            && !self.state.mission.finished()
+            && !self.match_time_left().is_zero();
         let stopped = self.clock.tick(running);
         if self.me != PlayerId::Host {
             return;
@@ -853,6 +896,7 @@ impl Session {
         {
             let frame = Frame::MatchClock {
                 elapsed_ms: self.clock.elapsed().as_millis() as u32,
+                planning_start: self.clock.planning_start,
                 paused: self.clock.paused,
             };
             self.net.send(NetCommand::SendOn { conn, frame });
@@ -1528,10 +1572,18 @@ impl Session {
             }
             (PlayerId::Guest, Frame::SquadRejected(error)) => self.squad_rejected(error),
             (PlayerId::Host, Frame::PauseClock { paused }) => self.pause_clock(paused),
-            (PlayerId::Guest, Frame::MatchClock { elapsed_ms, paused }) => {
+            (
+                PlayerId::Guest,
+                Frame::MatchClock {
+                    elapsed_ms,
+                    paused,
+                    planning_start,
+                },
+            ) => {
                 if self.is_live() {
                     let changed = paused != self.clock.paused;
                     self.clock.set(elapsed_ms);
+                    self.clock.planning_start = planning_start;
                     self.clock.paused = paused;
                     if changed {
                         self.autosave();
@@ -1974,6 +2026,7 @@ impl Session {
             }
         }
         self.clock.set(save.elapsed_ms);
+        self.clock.planning_start = save.planning_start;
         self.clock.paused = save.clock_paused;
         if !preserve_clock(&state, &save.log_since_snapshot) {
             self.clock = MatchClock::default();

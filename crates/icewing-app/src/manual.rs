@@ -147,7 +147,7 @@ pub fn score(ui: &mut Ui, game: &Game, d: &ManualDraft, out: &mut Vec<GameCmd>) 
                 for player in PlayerId::ALL {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(game.names.get(player));
-                        for points in [0, 2, 4] {
+                        for points in st.mission.scenario.objective_values() {
                             if ui
                                 .selectable_label(
                                     st.mission.objectives(st.round, player) == points,

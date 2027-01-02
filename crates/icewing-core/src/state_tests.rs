@@ -1297,8 +1297,10 @@ fn state_save_26_preserves_history_clock_and_squad_nonce() {
     assert_eq!(save.legacy_setup_until, 1);
     assert_eq!(save.squad_nonce, nonce);
     assert_eq!(save.checked_restore().unwrap(), g.s);
-    // W tym zapisie jedyną zmianą jest numer formatu w pierwszym bajcie.
     bytes[0] = 27;
+    assert_eq!(SaveFile::from_bytes(&bytes).unwrap(), save);
+    bytes[0] = SAVE_FORMAT as u8;
+    bytes.push(0); // No Planning timer in older games.
     assert_eq!(save.to_bytes(), bytes);
 }
 
@@ -2820,7 +2822,7 @@ fn undo_save_keeps_stacks_and_rejects_format_4() {
     assert_eq!(state_hash(&restored), state_hash(&g.s));
     assert_eq!((g.stack(HOST), g.stack(GUEST)), (2, 0));
 
-    assert_eq!(SAVE_FORMAT, 27);
+    assert_eq!(SAVE_FORMAT, 28);
     let old = SaveFile {
         format: 12,
         ..save.clone()

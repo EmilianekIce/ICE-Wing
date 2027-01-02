@@ -742,8 +742,10 @@ fn top_bar(
                 Scenario::Endor => "Campaign · Battle Over Endor",
                 _ => "Campaign · Battle of Yavin",
             }
+        } else if st.mission.scenario == Scenario::Blitzwing {
+            "Mission · Blitzwing"
         } else if choosing && s.me() == PlayerId::Host {
-            "Choose a mission · XWA 50P"
+            "Choose a mission"
         } else {
             "Mission · XWA 50P"
         })
@@ -1577,14 +1579,20 @@ fn mission_panel(
             if choosing {
                 ui.separator();
             }
+            let blitz = mission::blitzwing_squads(st);
             for mode in (!live)
                 .then_some(Scenario::Manual)
                 .into_iter()
+                .chain(blitz.then_some(Scenario::Blitzwing))
                 .chain(XWA_MISSIONS)
+                .chain((!blitz).then_some(Scenario::Blitzwing))
             {
                 if ui
                     .add(
                         button(Kind::Secondary, t::scenario_name(mode))
+                            .disabled((mode == Scenario::Blitzwing && !blitz).then_some(
+                                "Both players need two XWA ships worth 25 points in total.",
+                            ))
                             .min_width(width)
                             .selected(mode == scenario),
                     )
@@ -1616,6 +1624,9 @@ fn mission_panel(
     let scoring = match scenario {
         Scenario::Manual => {
             "From round 2, each player enters their own objective points in the End Phase."
+        }
+        Scenario::Blitzwing => {
+            "Two ships worth 25 points per side. 15 minutes, 60 seconds per Planning phase. From round 2, score 4 at range 0–2 of the satellite, 1 each if contested, 0 outside. Reach 25 points or eliminate the opposing squad."
         }
         Scenario::ChanceEngagement => {
             "At the start of each End Phase from round 2, measure from the nearest base edge to the satellite. Range 0–2 (up to 200 mm) scores 2 points each if contested, 4 if uncontested."

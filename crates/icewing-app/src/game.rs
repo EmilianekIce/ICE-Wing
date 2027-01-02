@@ -2567,11 +2567,12 @@ mod tests {
             current.elapsed_ms,
         ))
         .unwrap();
-        let v26 = SaveFile {
+        let mut v26 = SaveFile {
             format: 26,
             ..current.clone()
         }
         .to_bytes();
+        v26.pop(); // No planning_start in format 26.
         for (format, bytes) in [(25, v25), (26, v26)] {
             std::fs::write(&path, &bytes).unwrap();
             std::fs::write(secrets_path(&path), [format]).unwrap();

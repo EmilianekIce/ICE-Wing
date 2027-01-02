@@ -3,7 +3,7 @@ use icewing_core::{
     GameState, PlayerId,
     geometry::{ObjectId, Pose},
     rules::mission::{
-        self, Scenario,
+        Scenario,
         campaign::{self, Target},
     },
     state::{Ship, Token},
@@ -14,7 +14,7 @@ use icewing_core::{
 pub(crate) fn closing(st: &GameState, leading: u16, margin: u16) -> bool {
     let scenario = st.mission.scenario;
     (!scenario.is_strike() && st.round >= scenario.last_round())
-        || (!scenario.is_campaign() && leading >= mission::TARGET.saturating_sub(margin))
+        || (!scenario.is_campaign() && leading >= scenario.target().saturating_sub(margin))
 }
 
 #[derive(Clone, Copy)]

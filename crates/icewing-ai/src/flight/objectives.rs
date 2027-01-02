@@ -18,13 +18,13 @@ pub(super) fn weight(scenario: Scenario, round: u16, index: usize) -> u8 {
     }
 }
 
-fn award(own: u8, other: u8) -> i8 {
+fn award(scenario: Scenario, own: u8, other: u8) -> i8 {
     if own == 0 {
         0
     } else if own > other {
         4
     } else {
-        2
+        scenario.contested() as i8
     }
 }
 
@@ -73,7 +73,7 @@ impl Scoring {
                     Scenario::Manual | Scenario::Yavin | Scenario::Coruscant | Scenario::Endor => {
                         return [0; 2];
                     }
-                    Scenario::ChanceEngagement => {
+                    Scenario::ChanceEngagement | Scenario::Blitzwing => {
                         n = [u8::from(us > 0), u8::from(them > 0)];
                         break;
                     }
@@ -95,7 +95,10 @@ impl Scoring {
                     }
                 }
             }
-            [award(n[0], n[1]), award(n[1], n[0])]
+            [
+                award(self.scenario, n[0], n[1]),
+                award(self.scenario, n[1], n[0]),
+            ]
         };
         let (a, b) = (score(0), score(1));
         std::array::from_fn(|i| 0.5 * f64::from(a[i] + b[i]))

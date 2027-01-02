@@ -60,7 +60,8 @@ use crate::state::GameState;
 /// Po odkryciu zapisujemy też publiczny nonce do weryfikacji wznowionej wymiany.
 /// 27: stronę przeszkody pamiętają stan, log, cofanie i historia relokacji.
 /// Awers zachowuje kodowanie z formatów 25 i 26. Odczytujemy oba formaty.
-pub const SAVE_FORMAT: u16 = 27;
+/// 28: numer rundy i początek planowania w Blitzwing.
+pub const SAVE_FORMAT: u16 = 28;
 
 /// Zawartość pliku zapisu. `format` jest pierwszym polem, a `data_hash` drugim, więc oba da
 /// się odczytać przed dekodowaniem reszty ([`SaveFile::peek_data_hash`]).
@@ -83,6 +84,7 @@ pub struct SaveFile {
     /// Dopiero po wspólnym odsłonięciu obu eskadr. Pozwala sprawdzić
     /// zobowiązanie po zerwaniu połączenia przed dostarczeniem pary.
     pub squad_nonce: Option<crate::state::Secret32>,
+    pub planning_start: Option<(u16, u32)>,
 }
 
 /// Błąd odczytu zapisu.
@@ -121,6 +123,7 @@ impl SaveFile {
             clock_paused: false,
             legacy_setup_until: 0,
             squad_nonce: None,
+            planning_start: None,
         }
     }
 
@@ -132,7 +135,7 @@ impl SaveFile {
 
     fn read_format(bytes: &[u8]) -> Result<(u16, &[u8]), SaveError> {
         let (format, rest) = postcard::take_from_bytes::<u16>(bytes).map_err(SaveError::Decode)?;
-        if !matches!(format, 25 | 26 | SAVE_FORMAT) {
+        if !matches!(format, 25 | 26 | 27 | SAVE_FORMAT) {
             return Err(SaveError::UnsupportedFormat(format));
         }
         Ok((format, rest))
@@ -164,8 +167,32 @@ impl SaveFile {
             save.legacy_setup_until = save.log_since_snapshot.last().map_or(0, |e| e.seq);
             return Ok(save);
         }
-        // Format 26 ma ten sam układ pól. Zachowujemy także ewentualną
-        // granicę starych reguł ustawioną wcześniej przy wczytaniu formatu 25.
+        if format < 28 {
+            // Formats 26 and 27 end at squad_nonce.
+            type Legacy = (
+                [u8; 32],
+                GameState,
+                Vec<LogEntry>,
+                u32,
+                bool,
+                u64,
+                Option<crate::state::Secret32>,
+            );
+            let (
+                (hash, snapshot, log, elapsed_ms, clock_paused, legacy_setup_until, squad_nonce),
+                tail,
+            ) = postcard::take_from_bytes::<Legacy>(rest).map_err(SaveError::Decode)?;
+            if !tail.is_empty() {
+                return Err(SaveError::TrailingBytes);
+            }
+            return Ok(Self {
+                elapsed_ms,
+                clock_paused,
+                legacy_setup_until,
+                squad_nonce,
+                ..Self::new(snapshot, log).with_data_hash(hash)
+            });
+        }
         let (mut save, rest) =
             postcard::take_from_bytes::<SaveFile>(bytes).map_err(SaveError::Decode)?;
         if !rest.is_empty() {

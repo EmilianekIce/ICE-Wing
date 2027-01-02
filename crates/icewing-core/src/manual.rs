@@ -535,7 +535,7 @@ fn change(st: &mut GameState, op: ManualOp, hidden: bool) -> Result<(), Problem>
             st.abilities.damage_removed(ship, card);
         }
         SetObjectives { player, points } => {
-            if !matches!(points, 0 | 2 | 4)
+            if !st.mission.scenario.objective_values().contains(&points)
                 || st.phase != Phase::End
                 || !(2..=mission::LAST_ROUND).contains(&st.round)
             {

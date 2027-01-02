@@ -117,15 +117,25 @@ impl Pool {
     }
 
     fn candidate(&self, faction: &str, rank: usize, pick: impl Fn(usize) -> usize) -> String {
-        let pilots: Vec<_> = self
-            .lineup(rank)
+        self.compose(faction, rank, self.lineup(rank), pick)
+    }
+
+    fn compose(
+        &self,
+        faction: &str,
+        rank: usize,
+        lineup: Vec<&Pilot>,
+        pick: impl Fn(usize) -> usize,
+    ) -> String {
+        let points: usize = lineup.iter().map(|p| p.cost).sum();
+        let pilots: Vec<_> = lineup
             .into_iter()
             .map(|p| &p.loadouts[pick(p.loadouts.len())])
             .collect();
         json!({
             "name": format!("Flight {}", rank + 1),
             "ruleset": "xwa",
-            "points": BUDGET,
+            "points": points,
             "faction": faction,
             "pilots": pilots,
             "obstacles": self.obstacles[pick(self.obstacles.len())],
@@ -145,6 +155,15 @@ pub(crate) fn draw(
     faction: Option<&str>,
     previous: &str,
 ) -> Result<String, String> {
+    draw_for(data, faction, previous, false)
+}
+
+pub(crate) fn draw_for(
+    data: &PackData,
+    faction: Option<&str>,
+    previous: &str,
+    blitz: bool,
+) -> Result<String, String> {
     let mut choices: Vec<_> = factions()
         .into_iter()
         .filter(|&f| faction.is_none_or(|selected| selected == f))
@@ -160,16 +179,39 @@ pub(crate) fn draw(
         let Some(pool) = Pool::new(data, f) else {
             continue;
         };
+        let mut pairs = Vec::new();
+        if blitz {
+            for (i, a) in pool.pilots.iter().enumerate() {
+                for b in &pool.pilots[..i] {
+                    if a.cost + b.cost == 25 {
+                        pairs.push([a, b]);
+                    }
+                }
+            }
+            if pairs.is_empty() {
+                continue;
+            }
+        }
         for _ in 0..32 {
-            let text = pool.candidate(f, index(pool.count()), index);
+            let text = if blitz {
+                let rank = index(pairs.len());
+                pool.compose(f, rank, pairs[rank].to_vec(), index)
+            } else {
+                pool.candidate(f, index(pool.count()), index)
+            };
             if let Ok((list, resolved)) = import(&text, data, None)
-                && resolved.squad.points as usize == BUDGET
+                && resolved.squad.points as usize == if blitz { 25 } else { BUDGET }
                 && resolved.warnings.is_empty()
                 && lineup_ids(list) != previous
             {
                 return Ok(text);
             }
         }
+    }
+    if blitz {
+        return Err(
+            "No new Blitzwing pair found. Try another faction or paste a 25-point list.".into(),
+        );
     }
     Err(
         "Could not build a new 50-point squad with these cards. Try another faction or draw again."

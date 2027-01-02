@@ -482,7 +482,7 @@ impl<'a> Board<'a> {
             }
             let bonus = if control[i] > 0 {
                 0.05
-            } else if m.scenario == Scenario::ChanceEngagement
+            } else if matches!(m.scenario, Scenario::ChanceEngagement | Scenario::Blitzwing)
                 || m.control(*o) == Some(me.opponent())
             {
                 2.35

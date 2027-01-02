@@ -172,7 +172,10 @@ impl Mission {
                     && c.forget.is_none()
                     && c.spent == [false; 3]
             }
-            Scenario::ChanceEngagement | Scenario::Assault | Scenario::Scramble => {
+            Scenario::ChanceEngagement
+            | Scenario::Blitzwing
+            | Scenario::Assault
+            | Scenario::Scramble => {
                 !c.positions.is_empty()
                     && c.drops.is_empty()
                     && c.carriers == [None; 5]

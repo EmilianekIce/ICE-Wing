@@ -1,8 +1,10 @@
-# Protokół sieci ICE-Wing (`icewing/44`)
+# Protokół sieci ICE-Wing (`icewing/45`)
+
+Wersja 45 dodaje Blitzwing jako ręczny wybór po wymianie dwóch eskadr XWA po 25 punktów i wybraniu przeszkód. Wariant nie należy do losowania misji. Zegar 15 minut rusza w pierwszym Planning. Host wysyła też numer rundy i czas rozpoczęcia Planning w milisekundach zegara partii. Pauza zatrzymuje oba liczniki. Upływ 60 sekund sygnalizujemy graczom, bez zmiany tarcz lub potwierdzeń.
 
 Wersja 44 dodaje akcję `Concede`. Po potwierdzeniu poddania sekwencer kończy grę zwycięstwem przeciwnika. Po tym wpisie dozwolony jest tylko czat.
 
-Obie strony używają protokołu 44 i formatu zapisu 27. Program otwiera też zapis 26 z protokołów 29 i 30 oraz zapis 25 z protokołu 28. Wersja 27 wymaga zapisu 24. Wersja 26 wymaga zapisu 23. Wersja 25 wymaga zapisu 22. Wersja 24 wymaga zapisu 21. Wersja 23 wymaga zapisu 20. Wersja 22 wymaga zapisu 19. Wersja 21 wymaga zapisu 18. Wersja 20 z przeszkodami używała zapisu 17, a wersja 19 z misjami zapisu 16. Do odtworzenia starszej partii zachowaj odpowiadający jej program.
+Obie strony używają protokołu 45 i formatu zapisu 28. Program otwiera też zapis 27, zapis 26 z protokołów 29 i 30 oraz zapis 25 z protokołu 28. Wersja 27 wymaga zapisu 24. Wersja 26 wymaga zapisu 23. Wersja 25 wymaga zapisu 22. Wersja 24 wymaga zapisu 21. Wersja 23 wymaga zapisu 20. Wersja 22 wymaga zapisu 19. Wersja 21 wymaga zapisu 18. Wersja 20 z przeszkodami używała zapisu 17, a wersja 19 z misjami zapisu 16. Do odtworzenia starszej partii zachowaj odpowiadający jej program.
 
 ## AI Made od protokołu 40
 
@@ -98,9 +100,9 @@ W partii z regułami obaj gracze wysyłają `PhaseReady` ze wspólnym numerem os
 
 Przerwana próba nawiązania połączenia przychodzącego przed `Hello` zostaje w logu diagnostycznym hosta. Podczas oczekiwania host otrzyma komunikat o niezgodnym protokole lub odmowie innemu gościowi. Błędy innych prób podczas trwającej sesji nie generują toastów. Utrata aktywnego połączenia nadal wywołuje `Disconnected` i zatrzymuje zegar.
 
-Zegar startuje po wejściu w System w pierwszej rundzie i działa również podczas planowania w następnych rundach. Obaj gracze mogą nacisnąć zegar, żeby wstrzymać lub wznowić odliczanie. Gość wysyła `PauseClock` z żądanym stanem pauzy. Host synchronizuje czas i stan pauzy przez `MatchClock` po zmianie, po ponownym połączeniu oraz co 15 sekund podczas odliczania. Rozłączenie zatrzymuje odliczanie niezależnie od ręcznej pauzy. Powrót do gry nie kasuje ręcznej pauzy.
+Poza Blitzwing zegar startuje po wejściu w System w pierwszej rundzie i działa również podczas planowania w następnych rundach. Obaj gracze mogą nacisnąć zegar, żeby wstrzymać lub wznowić odliczanie. Gość wysyła `PauseClock` z żądanym stanem pauzy. Host synchronizuje czas i stan pauzy przez `MatchClock` po zmianie, po ponownym połączeniu oraz co 15 sekund podczas odliczania. Rozłączenie zatrzymuje odliczanie niezależnie od ręcznej pauzy. Powrót do gry nie kasuje ręcznej pauzy.
 
-Limit 75 minut jest informacyjny. Zegar nie zmienia fazy, numeru wpisu, hasha ani potwierdzeń graczy. Czas i ręczna pauza należą do metadanych zapisu.
+Po upływie czasu gracze kończą bieżącą rundę. Przy potwierdzeniu fazy End sekwencer rozlicza wynik przez FinishTimedRound. Zegar nie zmienia fazy, numeru wpisu, hasha ani potwierdzeń graczy. Czas i ręczna pauza należą do metadanych zapisu.
 
 ## Tarcze i wyposażenie
 
@@ -156,7 +158,7 @@ Host porządkuje zmiany. Zgody dotyczą tej samej wersji projektu, partii i obu 
 ## Transport
 
 - Biblioteka: `iroh 1.5.0` (QUIC w implementacji `noq 1.5`, TLS przez `rustls` + `ring`).
-- ALPN: `icewing/44`. Niezgodna zmiana formatu ramek = nowy ALPN (etap 1 miał `icewing/1`,
+- ALPN: `icewing/45`. Niezgodna zmiana formatu ramek = nowy ALPN (etap 1 miał `icewing/1`,
   etap 6 `icewing/2`, krok 8b.4 `icewing/3`, 10b.2 `icewing/4`, 10c.1 `icewing/5`, 10c.1b `icewing/6`: zobowiązania w stanie, 10c.2 `icewing/7`: automaty manewrów, `UseAbility`, odnawianie, 10c.4 `icewing/8`: ładunki strony B kart dwustronnych, etap 11 `icewing/9`: broń w `Engage`, `RotateTurret`, wieżyczka w stanie, broń specjalna w kartach, razem z krokiem 12a: akcje statku `PerformAction`, zagłuszenie `ResolveJam`, 12b `icewing/10`: atak w stanie, nowe akcje i rzuty, patrz "Atak i rzuty 12b", P.13.1 `icewing/11`: silnik zdolności kart, patrz "Zdolności kart P.13.1"). Program z innym ALPN nie przejdzie TLS (iroh
   odrzuca połączenie przed `Hello`); kod zamknięcia 2 dostaje peer z tym samym ALPN i innym
   `Hello.proto`.
@@ -186,7 +188,7 @@ enum Frame {                                   // indeks wariantu = varint postc
     Signal(Signal),                                          // 10 w obie strony, poza logiem (protokół 4)
     PhaseReady { seq: u64, cycle: [u8; 16] },                // 11 obie strony
     PhaseRejected(ActionError),                              // 12 host -> gość
-    MatchClock { elapsed_ms: u32, paused: bool },           // 13 host -> gość
+    MatchClock { elapsed_ms: u32, planning_start: Option<(u16, u32)>, paused: bool },           // 13 host -> gość
     SquadReady { commitment: Digest },                      // 14 host -> gość
     SubmitSquad { commitment: Digest, squad: Box<Squad> },  // 15 gość -> host
     Squads { nonce: Secret32, entries: Box<[LogEntry; 2]> }, // 16 host -> gość
@@ -197,7 +199,7 @@ enum Frame {                                   // indeks wariantu = varint postc
     Support(Box<SupportMessage>),                          // 21 obie strony
 }
 struct Hello {
-    proto: u32,            // PROTO_VERSION = 44 (44: poddanie partii, 43: kursor, rozstawienie, ponowne uzgodnienie kart i koniec po czasie, 42: pomijanie pustych okien modyfikacji, 41: Rebelia kontra Imperium, 40: misje trylogii, 39: uzgodnienie wsparcia kart, 38: wybór kampanii, 37: dorzut kości z karty, 36: wspólny szkic Manual, 35: reguły kart i akcje łączone, 34: ustawienie po Tallon Roll, 33: podgląd łuku i koordynacja bez celu, 32: ruch za traktor, 31: strona przeszkody, 30: mata hosta, 29: prywatny import i pauza, 28: zgody, zegar, wybór kości, 27: obrót celów, 26: akcje kart i tarcze, 25: rezerwa, dokowanie i okna kart, 24: komandosi i decyzje z kart, 23: zdalne, naprawy i liczba skutków zdarzenia, 22: kolejność urządzeń i pola kart, 21: urządzenia, 20: przeszkody i rozstawienie, 19: misje XWA 50P, aktywacja i karty przed neutralizacją, 18: neutralizacja, 17: akcje warunkowe, 16: inicjatywa i tarcza, 15: reguły walki, 14: pasek akcji i OnBarOf, 13: reguły P.13.4, 12: integracja P.13, SAVE_FORMAT 13; 11: silnik zdolności kart P.13.1, SAVE_FORMAT 12; 10: atak, rzuty ataku i obrażeń, krok 12b, SAVE_FORMAT 11; 3: krok 8b.4; 4: ramka Signal, Action::Undo bez pól; 5: zasady 10c.1, SAVE_FORMAT 6; 6: zobowiązania 10c.1b; 7: automaty 10c.2, SAVE_FORMAT 8; 8: strona B kart 10c.4, SAVE_FORMAT 9; 9: łuki i broń, etap 11, oraz akcje statku 12a, SAVE_FORMAT 10)
+    proto: u32,            // PROTO_VERSION = 45 (45: Blitzwing, 44: poddanie partii, 43: kursor, rozstawienie, ponowne uzgodnienie kart i koniec po czasie, 42: pomijanie pustych okien modyfikacji, 41: Rebelia kontra Imperium, 40: misje trylogii, 39: uzgodnienie wsparcia kart, 38: wybór kampanii, 37: dorzut kości z karty, 36: wspólny szkic Manual, 35: reguły kart i akcje łączone, 34: ustawienie po Tallon Roll, 33: podgląd łuku i koordynacja bez celu, 32: ruch za traktor, 31: strona przeszkody, 30: mata hosta, 29: prywatny import i pauza, 28: zgody, zegar, wybór kości, 27: obrót celów, 26: akcje kart i tarcze, 25: rezerwa, dokowanie i okna kart, 24: komandosi i decyzje z kart, 23: zdalne, naprawy i liczba skutków zdarzenia, 22: kolejność urządzeń i pola kart, 21: urządzenia, 20: przeszkody i rozstawienie, 19: misje XWA 50P, aktywacja i karty przed neutralizacją, 18: neutralizacja, 17: akcje warunkowe, 16: inicjatywa i tarcza, 15: reguły walki, 14: pasek akcji i OnBarOf, 13: reguły P.13.4, 12: integracja P.13, SAVE_FORMAT 13; 11: silnik zdolności kart P.13.1, SAVE_FORMAT 12; 10: atak, rzuty ataku i obrażeń, krok 12b, SAVE_FORMAT 11; 3: krok 8b.4; 4: ramka Signal, Action::Undo bez pól; 5: zasady 10c.1, SAVE_FORMAT 6; 6: zobowiązania 10c.1b; 7: automaty 10c.2, SAVE_FORMAT 8; 8: strona B kart 10c.4, SAVE_FORMAT 9; 9: łuki i broń, etap 11, oraz akcje statku 12a, SAVE_FORMAT 10)
     app_version: String,
     data_hash: [u8; 32],   // skrót danych efektywnych kart; zera = bez paczki (statki testowe)
     base_hash: [u8; 32],   // skrót warstwy bazowej paczki (bez YASB); zera = brak
@@ -482,7 +484,7 @@ struct SaveFile {            // postcard, SAVE_FORMAT = 27
 SaveFile::peek_data_hash(&bytes) -> Result<[u8; 32], SaveError>   // bez dekodowania stanu
 ```
 
-Wczytując format 25, program zachowuje stare reguły wyboru misji, cofania list i kolejności aktywacji do ostatniego przeniesionego wpisu (`legacy_setup_until`). Ta sama granica obowiązuje przy odtworzeniu dawnego zamykania okna koordynacji po akcji odbiorcy. Dziennik, obserwator i CLI stosują ją tak samo jak wznowiona gra. Po rozpoczęciu nowej partii pole ma wartość 0. Zegar zapisany przed pierwszą fazą System wraca do pełnych 75 minut.
+Wczytując format 25, program zachowuje stare reguły wyboru misji, cofania list i kolejności aktywacji do ostatniego przeniesionego wpisu (`legacy_setup_until`). Ta sama granica obowiązuje przy odtworzeniu dawnego zamykania okna koordynacji po akcji odbiorcy. Dziennik, obserwator i CLI stosują ją tak samo jak wznowiona gra. Po rozpoczęciu nowej partii pole ma wartość 0. Poza Blitzwing zegar zapisany przed pierwszą fazą System wraca do pełnych 75 minut, z wyjątkiem ręcznego cofnięcia.
 
 Układ pól formatu 26 pozostaje taki sam w formacie 27. Odczyt zachowuje `legacy_setup_until`, zegar i `squad_nonce`. Aplikacja przed konwersją zapisu hosta kopiuje go z plikami towarzyszącymi do katalogu `backup-v25` lub `backup-v26`. Gdy gość nie ma jeszcze zapisu `guest-v27-...`, aplikacja kopiuje pod nową nazwę zapis, sekrety i nazwy graczy z `guest-v26-...`, a w razie jego braku z `guest-v25-...`.
 
