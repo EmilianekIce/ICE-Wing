@@ -94,7 +94,7 @@ def check(browser, url):
     width = idle.bounding_box()["width"]
     idle.hover()
     page.wait_for_function("w => document.querySelector('#play').offsetWidth > w * 1.15", arg=width)
-    for section in ("public", "private", "bot", "campaign", "tutorial", "history", "settings"):
+    for section in ("public", "private", "bot", "campaign", "blitzwing", "tutorial", "history", "settings"):
         if section == "settings":
             page.locator("#graphics").click()
         button = page.locator(f'button[data-section="{section}"]')
@@ -159,6 +159,9 @@ def check(browser, url):
     page.reload()
     campaign = page.get_by_role("button", name="Campaign Solo or online 1v1")
     expect(campaign).to_be_in_viewport(ratio=1)
+    expect(page.locator(".modes button")).to_have_count(5)
+    expect(page.locator('[data-section="blitzwing"]')).to_be_in_viewport(ratio=1)
+    page.wait_for_function("() => icewingMenuImage(9, 2, 2)?.length === 16")
     page.wait_for_function("() => icewingMenuImage(3, 1, 1)?.length === 4")
     covers = """() => performance.getEntriesByType('resource')
         .map(e => e.name.split('/').pop().split('-')[0])

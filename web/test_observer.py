@@ -44,7 +44,7 @@ def fixture(site):
     stage_launcher(site, boot, sky.name)
     assets = site / "about/assets"
     assets.mkdir(parents=True)
-    for name in ("wing.svg", "Inter-Regular.woff2", "Inter-SemiBold.woff2"):
+    for name in ("intercept.webp", "ice-rise-tall.webp", "wing.svg", "Inter-Regular.woff2", "Inter-SemiBold.woff2"):
         copyfile(HERE / "landing/assets" / name, assets / name)
 
 

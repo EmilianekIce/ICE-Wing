@@ -134,6 +134,8 @@ def stage_launcher(out, boot, sky):
     # Optional landscape art in episode order. Keep the slots stable on older packs.
     covers = [f"{boot['root']}/media/menu/{name}.png" for name in ("dawn", "frost", "canopy")]
     images = [*menu.values(), *(path if (out / path).is_file() else None for path in covers)]
+    # Keep indices 3–8 stable for campaign covers and episodes.
+    images.append("about/assets/ice-rise-tall.webp")
     script = "const release = " + json.dumps({**boot, "menu": images}) + ";\n"
     script += (HERE / "keyboard.js").read_text("utf-8") + "\n"
     script += (HERE / "entry.js").read_text("utf-8")

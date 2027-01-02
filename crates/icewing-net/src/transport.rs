@@ -445,7 +445,7 @@ fn incompatibility(mine: &Hello, peer: &Hello, hosting: bool) -> Option<(u32, St
         ));
     }
     let (host, guest) = if hosting { (mine, peer) } else { (peer, mine) };
-    if host.campaign.is_some_and(|s| !s.is_campaign())
+    if host.campaign.is_some_and(|s| !s.is_preset())
         || (guest.campaign != host.campaign
             && !(guest.campaign.is_none() && guest.accept_host_campaign))
     {
@@ -682,6 +682,7 @@ mod tests {
             Some(Scenario::Yavin),
             Some(Scenario::Coruscant),
             Some(Scenario::Endor),
+            Some(Scenario::Blitzwing),
         ];
         for selected in battles {
             let mut host = Hello::bare("host");

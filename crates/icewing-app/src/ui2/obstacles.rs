@@ -41,7 +41,12 @@ impl Setup {
         {
             return Self::Inactive;
         }
-        Self::step(s.state(), s.me(), s.pending_squad().is_some())
+        let step = Self::step(s.state(), s.me(), s.pending_squad().is_some());
+        if step == Self::Mission && s.blitzwing() {
+            Self::Waiting
+        } else {
+            step
+        }
     }
 
     fn step(st: &GameState, me: PlayerId, pending: bool) -> Self {

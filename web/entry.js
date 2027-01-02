@@ -276,6 +276,9 @@ function preloadTable(files) {
 // The game can draw labels and buttons even when an image is unavailable.
 function menuArtwork() {
   const images = [];
+  const blitz = 9;
+  const interceptor = new Image();
+  interceptor.src = new URL("about/assets/intercept.webp", import.meta.url);
   function load(index) {
     if (images[index]) return images[index];
     const image = new Image();
@@ -286,17 +289,22 @@ function menuArtwork() {
   }
   // Only the front-page cards are visible now. The game requests the other
   // covers on opening Campaign, including when entered from the Rust menu.
-  launch.querySelectorAll(".modes button").forEach((_, i) => load(i));
+  launch.querySelectorAll(".modes button").forEach((button, i) => load(button.dataset.section === "blitzwing" ? blitz : i));
   globalThis.icewingMenuImage = (index, width, height) => {
     if (!release.menu[index]) return;
     const image = load(index);
-    if (!image.complete) return;
+    if (!image.complete || (index === blitz && !interceptor.complete)) return;
     try {
       const buffer = document.createElement("canvas");
       buffer.width = width;
       buffer.height = height;
       const ctx = buffer.getContext("2d", { willReadFrequently: true });
       ctx.drawImage(image, 0, 0, width, height);
+      if (index === blitz && interceptor.naturalWidth) {
+        const h = height * 0.48;
+        const w = h * interceptor.naturalWidth / interceptor.naturalHeight;
+        ctx.drawImage(interceptor, (width - w) / 2, (height - h) * 0.4, w, h);
+      }
       return new Uint8Array(ctx.getImageData(0, 0, width, height).data.buffer);
     } catch {
       return new Uint8Array();

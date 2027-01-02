@@ -50,7 +50,7 @@ pub(super) fn show(
     let mut cmd = None;
     let width = match section {
         Section::History => 680.,
-        Section::Bot => 510.,
+        Section::Bot | Section::Blitzwing => 510.,
         Section::Campaign if st.battle.is_none() && st.trilogy_episode.is_none() => 960.,
         Section::Campaign => 760.,
         _ => 440.,
@@ -100,6 +100,22 @@ pub(super) fn show(
                         result
                     }
                     Section::Bot if !no_pack => st.solo.show(ui, pack, clipboard, pace, blocked),
+                    Section::Blitzwing if !no_pack => {
+                        ui.label("2 ships · 25 points · 15 minutes");
+                        w::muted(ui, "Plan in 60 seconds. From round 2 the central satellite scores 4 points, or 1 each if contested.");
+                        ui.add_space(th.sp.sm);
+                        ui.horizontal(|ui| {
+                            ui.selectable_value(&mut st.blitz_private, false, "Solo");
+                            ui.selectable_value(&mut st.blitz_private, true, "Private 1v1");
+                        });
+                        ui.separator();
+                        if st.blitz_private {
+                            private(ui, st, clipboard, blocked, Some(Scenario::Blitzwing))
+                        } else {
+                            st.blitz_solo.blitz = true;
+                            st.blitz_solo.show(ui, pack, clipboard, pace, blocked)
+                        }
+                    }
                     Section::Campaign if !no_pack => {
                         super::campaign::show(ui, st, blocked, max_h, |ui, st, battle| {
                             if st.campaign_mode == super::campaign::Mode::Private {

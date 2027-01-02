@@ -39,6 +39,7 @@ struct Pool {
 
 #[derive(Default)]
 pub(super) struct Menu {
+    pub(super) blitz: bool,
     level: Level,
     mode: Mode,
     generated: Generated,
@@ -89,7 +90,7 @@ impl Menu {
     fn select(&mut self, ui: &mut Ui, pack: &Pack) -> Result<(), String> {
         let input = self.input.trim().trim_start_matches('\u{feff}').trim();
         let text = match self.mode {
-            Mode::Random => self.generated.show(ui, pack)?,
+            Mode::Random => self.generated.show(ui, pack, self.blitz)?,
             Mode::Import if !input.starts_with('[') => input,
             mode => {
                 let input = if mode == Mode::Import { input } else { "" };
@@ -130,7 +131,7 @@ impl Menu {
         w::caption(ui, "Opponent’s squad");
         ui.horizontal_wrapped(|ui| {
             let tab_width = if crate::mobile::touch_ui() {
-                let cols = if width < 440. { 2. } else { 4. };
+                let cols = if self.blitz || width < 440. { 2. } else { 4. };
                 (width - (cols - 1.) * ui.spacing().item_spacing.x) / cols - 0.5
             } else {
                 0.
@@ -141,6 +142,9 @@ impl Menu {
                 (Mode::Tournament, "Tournament"),
                 (Mode::Import, "YASB / XWS"),
             ] {
+                if self.blitz && matches!(mode, Mode::Practice | Mode::Tournament) {
+                    continue;
+                }
                 if ui
                     .add(
                         button(Kind::Secondary, label)
@@ -167,7 +171,14 @@ impl Menu {
                 );
             }
             Mode::Random => {
-                w::muted(ui, "Draw a standard squad or a 25-point Blitzwing pair.");
+                w::muted(
+                    ui,
+                    if self.blitz {
+                        "Draw two ships worth 25 points."
+                    } else {
+                        "Generate a 50-point squad with equipped pilots."
+                    },
+                );
             }
         }
         let result = self.select(ui, pack);
@@ -183,7 +194,14 @@ impl Menu {
                 .data()
                 .and_then(|d| d.points_set(None))
                 .is_some_and(|p| p.id == icewing_data::overlay::XWA_SET);
-            preview(ui, r, xwa, self.mode == Mode::Import, &list.obstacles);
+            preview(
+                ui,
+                r,
+                xwa,
+                self.blitz,
+                self.mode == Mode::Import,
+                &list.obstacles,
+            );
         } else if let Some(Err(error)) = selected {
             ui.colored_label(th.col.danger, error);
         }
@@ -201,18 +219,27 @@ impl Menu {
         crate::ui2::settings::bot_pace(ui, pace);
         ui.add_space(th.sp.md);
         let chosen = selected.and_then(|r| r.as_ref().ok());
-        let reason = blocked.or(chosen.is_none().then_some("Choose a valid opponent squad."));
+        let reason = blocked
+            .or(chosen.is_none().then_some("Choose a valid opponent squad."))
+            .or(
+                (self.blitz && chosen.is_some_and(|(_, r)| !r.squad.is_blitzwing_pair()))
+                    .then_some("Choose two XWA ships worth exactly 25 points."),
+            );
         let start = big_button(ui, Kind::Primary, "Start game", width, reason).clicked();
         w::muted(ui, "Choose your own squad at the table.");
         if !start || reason.is_some() {
             return None;
         }
         let (list, resolved) = chosen?;
-        Some(GameCmd::Solo(Config::imported(self.level, list, resolved)))
+        Some(GameCmd::Solo(if self.blitz {
+            Config::blitzwing(self.level, list, resolved)
+        } else {
+            Config::imported(self.level, list, resolved)
+        }))
     }
 }
 
-fn preview(ui: &mut Ui, r: &Resolved, xwa: bool, named: bool, obstacles: &[String]) {
+fn preview(ui: &mut Ui, r: &Resolved, xwa: bool, blitz: bool, named: bool, obstacles: &[String]) {
     let th = theme::of(ui);
     let squad = &r.squad;
     ui.add_space(th.sp.xs);
@@ -223,7 +250,7 @@ fn preview(ui: &mut Ui, r: &Resolved, xwa: bool, named: bool, obstacles: &[Strin
         RichText::new(format!(
             "{} · {}",
             t::faction(&squad.faction),
-            t::import_total(squad, xwa)
+            t::import_total(squad, xwa, blitz)
         ))
         .color(th.col.shield),
     );
@@ -397,7 +424,7 @@ mod tests {
         let mut player = crate::ui2::import::PlayerDraw::default();
         let mut own = ImportState::default();
         click_in("Random squad", |ui| {
-            player.show(ui, &pack, &mut own);
+            player.show(ui, &pack, &mut own, false);
             None
         });
         own.refresh(&pack);

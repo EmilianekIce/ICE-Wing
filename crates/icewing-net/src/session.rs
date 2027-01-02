@@ -190,7 +190,7 @@ impl SquadVerifier {
 #[derive(Debug, Clone)]
 pub struct SessionConfig {
     pub role: Role,
-    /// Wybrana przez hosta lub wymagana przez gościa bitwa kampanii.
+    /// Wybrana przez hosta lub wymagana przez gościa bitwa kampanii albo Blitzwing.
     pub campaign: Option<Scenario>,
     /// Tylko przy campaign == None. Dołączanie kodem przyjmuje wybór hosta,
     /// kolejka zwykłej gry ustawia false.
@@ -560,7 +560,7 @@ impl Session {
         me: PlayerId,
         local: Option<local::Transport>,
     ) -> Result<Session, SessionError> {
-        if config.campaign.is_some_and(|battle| !battle.is_campaign()) {
+        if config.campaign.is_some_and(|battle| !battle.is_preset()) {
             return Err(SessionError("Unknown campaign battle.".into()));
         }
         // Plik gościa należy do zaproszenia i może jeszcze dotyczyć poprzedniej
@@ -745,6 +745,15 @@ impl Session {
 
     /// Bitwa online, u hosta od startu, u gościa od zgodnego Hello hosta.
     pub fn campaign(&self) -> Option<Scenario> {
+        self.preset().filter(|s| s.is_campaign())
+    }
+
+    pub fn blitzwing(&self) -> bool {
+        self.preset() == Some(Scenario::Blitzwing)
+            || self.state.mission.scenario == Scenario::Blitzwing
+    }
+
+    fn preset(&self) -> Option<Scenario> {
         match self.me {
             PlayerId::Host => self.requested_campaign,
             PlayerId::Guest => self.peer.as_ref()?.hello.campaign,
@@ -752,8 +761,10 @@ impl Session {
     }
 
     fn campaign_guard(&self) -> Option<CampaignGuard<'_>> {
-        matches!(self.net, local::Transport::Online(_)).then(|| CampaignGuard {
-            battle: self.campaign(),
+        (matches!(self.net, local::Transport::Online(_))
+            || self.preset() == Some(Scenario::Blitzwing))
+        .then(|| CampaignGuard {
+            battle: self.preset(),
             verifier: self.squad_verifier.as_ref(),
         })
     }
@@ -799,7 +810,7 @@ impl Session {
     }
 
     pub fn match_time_left(&self) -> Duration {
-        let limit = if self.state.mission.scenario == Scenario::Blitzwing {
+        let limit = if self.blitzwing() {
             Duration::from_secs(900)
         } else {
             MATCH_TIME
@@ -1443,6 +1454,22 @@ impl Session {
     pub fn poll(&mut self) -> Vec<SessionEvent> {
         while let Some(ev) = self.net.try_recv() {
             self.on_net(ev);
+        }
+        // Use the ordinary sequenced action once both sets of obstacles arrived.
+        if self.me == PlayerId::Host
+            && self.requested_campaign == Some(Scenario::Blitzwing)
+            && self.is_live()
+            && self.state.phase == icewing_core::state::Phase::Setup
+            && self.state.mission.scenario == Scenario::Manual
+            && self.state.obstacles.tokens.len() == 6
+            && self.state.squads_ready()
+            && !self.awaiting_support()
+            && self.manual().is_none()
+            && !self.manual_pending()
+        {
+            self.propose(Action::SetScenario {
+                scenario: Scenario::Blitzwing,
+            });
         }
         self.tick_clock();
         std::mem::take(&mut self.events)

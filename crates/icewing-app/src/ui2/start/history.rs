@@ -81,7 +81,12 @@ impl SaveRow {
             line.push_str(" · Mirror match");
         }
         let solo = Config::from_path(&entry.path);
-        let online_battle = campaign.is_some() && solo.is_none();
+        let blitz =
+            scenario == Scenario::Blitzwing || solo.as_ref().is_some_and(Config::is_blitzwing);
+        if blitz {
+            line = format!("Blitzwing · {line}");
+        }
+        let online_battle = (campaign.is_some() || blitz) && solo.is_none();
         if online_battle {
             let role = if entry.role == PlayerId::Host {
                 "Host"

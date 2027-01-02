@@ -1552,6 +1552,8 @@ fn mission_panel(
     let before_roll = st.first_player.is_none() && !first_player_rolling(st);
     if st.phase == Phase::Setup
         && !scenario.is_campaign()
+        && scenario != Scenario::Blitzwing
+        && !game.session.as_ref().is_some_and(|s| s.blitzwing())
         && me == PlayerId::Host
         && (!live || before_roll)
     {
@@ -1579,20 +1581,14 @@ fn mission_panel(
             if choosing {
                 ui.separator();
             }
-            let blitz = mission::blitzwing_squads(st);
             for mode in (!live)
                 .then_some(Scenario::Manual)
                 .into_iter()
-                .chain(blitz.then_some(Scenario::Blitzwing))
                 .chain(XWA_MISSIONS)
-                .chain((!blitz).then_some(Scenario::Blitzwing))
             {
                 if ui
                     .add(
                         button(Kind::Secondary, t::scenario_name(mode))
-                            .disabled((mode == Scenario::Blitzwing && !blitz).then_some(
-                                "Both players need two XWA ships worth 25 points in total.",
-                            ))
                             .min_width(width)
                             .selected(mode == scenario),
                     )

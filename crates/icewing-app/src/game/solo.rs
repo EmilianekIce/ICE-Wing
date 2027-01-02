@@ -81,6 +81,7 @@ enum Source {
     // The chosen squad, never an instruction to draw again. Once exchanged,
     // both complete squads are part of the shared save.
     Imported {
+        blitz: bool,
         selection: Option<Box<Squad>>,
         obstacles: Vec<String>,
     },
@@ -99,6 +100,7 @@ impl Config {
         Self {
             level,
             source: Source::Imported {
+                blitz: false,
                 selection: Some(Box::new(resolved.squad.clone())),
                 obstacles: if valid_selection(&list.obstacles) {
                     list.obstacles.clone()
@@ -107,6 +109,18 @@ impl Config {
                 },
             },
         }
+    }
+
+    pub fn blitzwing(level: Level, list: &SquadList, resolved: &Resolved) -> Self {
+        let mut config = Self::imported(level, list, resolved);
+        if let Source::Imported { blitz, .. } = &mut config.source {
+            *blitz = true;
+        }
+        config
+    }
+
+    pub fn is_blitzwing(&self) -> bool {
+        matches!(self.source, Source::Imported { blitz: true, .. })
     }
 
     pub fn name(&self) -> String {
@@ -127,10 +141,16 @@ impl Config {
         let squad = match &self.source {
             Source::Patrol(p) => format!("{p:?}"),
             Source::Campaign(scenario) => super::campaign_key(*scenario).to_owned(),
-            Source::Imported { obstacles, .. } if valid_selection(obstacles) => {
-                format!("custom_{}", obstacles.join("_"))
+            Source::Imported {
+                obstacles, blitz, ..
+            } => {
+                let mode = if *blitz { "blitz" } else { "custom" };
+                if valid_selection(obstacles) {
+                    format!("{mode}_{}", obstacles.join("_"))
+                } else {
+                    mode.into()
+                }
             }
-            Source::Imported { .. } => "custom".into(),
         };
         let tag = format!("host-ai-{:?}-{squad}", self.level).to_lowercase();
         profile
@@ -151,12 +171,13 @@ impl Config {
         let source = match parts.next()? {
             "empire" => Source::Patrol(Squadron::Empire),
             "rebels" => Source::Patrol(Squadron::Rebels),
-            tag if tag == "custom" || tag.starts_with("custom_") => {
+            tag if matches!(tag.split('_').next(), Some("custom" | "blitz")) => {
                 let obstacles: Vec<String> = tag.split('_').skip(1).map(String::from).collect();
                 if !obstacles.is_empty() && !valid_selection(&obstacles) {
                     return None;
                 }
                 Source::Imported {
+                    blitz: tag.starts_with("blitz"),
                     selection: None,
                     obstacles,
                 }
@@ -197,7 +218,8 @@ pub(super) fn start(
     config: Config,
 ) -> Result<(Session, PathBuf), String> {
     let data = pack.data().ok_or("AI play requires the card pack.")?;
-    let (cfg, path) = host_config(settings, load, pack, Some(&config), None)?;
+    let (mut cfg, path) = host_config(settings, load, pack, Some(&config), None)?;
+    cfg.campaign = config.is_blitzwing().then_some(Scenario::Blitzwing);
     let (mut host, mut guest) = Session::local_pair(
         cfg,
         &config.name(),
@@ -233,6 +255,7 @@ pub(super) fn start(
         Source::Imported {
             selection,
             obstacles,
+            ..
         } => (selection, obstacles),
     };
     if !host.state().squads_ready() {

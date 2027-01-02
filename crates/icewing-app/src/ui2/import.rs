@@ -52,23 +52,25 @@ pub(crate) struct PlayerDraw {
 }
 
 impl PlayerDraw {
-    pub(super) fn show(&mut self, ui: &mut Ui, pack: &Pack, st: &mut ImportState) {
+    pub(super) fn show(&mut self, ui: &mut Ui, pack: &Pack, st: &mut ImportState, blitz: bool) {
         let Some(data) = pack.data() else { return };
         ui.horizontal_wrapped(|ui| {
             if faction_picker(ui, &mut self.faction) {
                 self.error = None;
             }
-            let standard = ui
-                .add(button(Kind::Secondary, "Random squad").small())
-                .on_hover_text("Replace the text below with a 50-point squad.")
-                .clicked();
-            let blitz = ui
-                .add(button(Kind::Secondary, "Blitzwing").small())
-                .on_hover_text(
-                    "Draw two ships worth 25 points. Both players need a pair for Blitzwing.",
+            let (label, hint) = if blitz {
+                ("Draw pair", "Draw two XWA ships worth exactly 25 points.")
+            } else {
+                (
+                    "Random squad",
+                    "Replace the text below with a 50-point squad.",
                 )
-                .clicked();
-            if standard || blitz {
+            };
+            if ui
+                .add(button(Kind::Secondary, label).small())
+                .on_hover_text(hint)
+                .clicked()
+            {
                 let draw = if blitz {
                     random::draw_for(data, self.faction, &st.text, true)
                 } else {
@@ -119,6 +121,10 @@ pub fn import_window(
         return Ok(());
     }
     let placed = s.state().player(me).squad.is_some();
+    let blitz = s.blitzwing();
+    if blitz {
+        st.set = None;
+    }
     let mut close = false;
     let mut place = None;
     let sets: Vec<(String, String)> = pack.data().map_or(Vec::new(), |d| {
@@ -139,9 +145,13 @@ pub fn import_window(
         });
         ui.horizontal(|ui| {
             ui.label(
-                RichText::new(t::IMPORT_TITLE)
-                    .font(th.heading())
-                    .color(th.col.text),
+                RichText::new(if blitz {
+                    "Blitzwing · 2 ships · 25 points"
+                } else {
+                    t::IMPORT_TITLE
+                })
+                .font(th.heading())
+                .color(th.col.text),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 close = w::icon_button(ui, Glyph::Close, t::CLOSE).clicked();
@@ -157,8 +167,8 @@ pub fn import_window(
                     .color(th.col.text_muted),
             );
             ui.add_space(th.sp.sm);
-            if game.solo.is_some() && !placed {
-                draw.show(ui, &pack, &mut st);
+            if (blitz || game.solo.is_some()) && !placed {
+                draw.show(ui, &pack, &mut st, blitz);
                 ui.add_space(th.sp.sm);
             }
             egui::ScrollArea::vertical()
@@ -187,6 +197,10 @@ pub fn import_window(
                     st.text = text;
                 }
                 ui.add_space(th.sp.sm);
+                if blitz {
+                    w::caption(ui, "XWA");
+                    return;
+                }
                 w::caption(ui, t::POINTS_SET);
                 let current = st
                     .set
@@ -219,7 +233,7 @@ pub fn import_window(
             if let Some(Ok((_, r))) = st.result() {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
-                        RichText::new(t::import_total(&r.squad, xwa))
+                        RichText::new(t::import_total(&r.squad, xwa, blitz))
                             .font(th.body_strong())
                             .color(th.col.text),
                     );
@@ -277,6 +291,9 @@ pub fn import_window(
                 match st.result() {
                     None => Some(t::IMPORT_EMPTY),
                     Some(Err(error)) => Some(error.as_str()),
+                    Some(Ok((_, r))) if blitz && !r.squad.is_blitzwing_pair() => {
+                        Some("Choose two XWA ships worth exactly 25 points.")
+                    }
                     Some(Ok(_)) => None,
                 }
             };

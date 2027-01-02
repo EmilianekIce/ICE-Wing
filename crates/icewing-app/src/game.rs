@@ -915,6 +915,7 @@ fn base_config(settings: &NetSettings, role: Role, data: DataVersion) -> Session
 
 pub(super) fn campaign_key(battle: Scenario) -> &'static str {
     match battle {
+        Scenario::Blitzwing => "blitzwing",
         Scenario::Yavin => "yavin",
         Scenario::Coruscant => "coruscant",
         Scenario::Endor => "endor",
@@ -939,7 +940,11 @@ pub(crate) fn online_battle(path: &Path) -> Option<Scenario> {
         .to_str()?
         .strip_prefix("host-online-")?
         .split_once('-')?;
-    campaign_from_key(name)
+    if name == "blitzwing" {
+        Some(Scenario::Blitzwing)
+    } else {
+        campaign_from_key(name)
+    }
 }
 
 pub(crate) fn deploying_campaign(s: &Session) -> bool {
@@ -977,7 +982,7 @@ pub fn start_host(
 ) -> Result<(Session, PathBuf), String> {
     let campaign = campaign.or_else(|| load.and_then(online_battle));
     if let Some(battle) = campaign
-        && (pack.data().is_none() || !battle.is_campaign())
+        && (pack.data().is_none() || !battle.is_preset())
     {
         return Err("Select a campaign battle with the card pack installed.".into());
     }

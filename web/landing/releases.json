@@ -1,5 +1,11 @@
 [
   {
+    "tag_name": "v0.8.25",
+    "name": "ICE-Wing v0.8.25",
+    "published_at": "2027-01-02",
+    "body": "## Browser update - Blitzwing gets its own menu option\n\n[Open ICE-Wing](https://icewing.net/play/) and choose **Blitzwing**, the fifth option on the main menu.\n\n- Choose **Solo** to play against the AI or **Private 1v1** to invite a friend by code.\n- Draw a pair or import two XWA ships worth exactly 25 points. Each player brings three obstacles.\n- The game selects Blitzwing automatically after setup of both squads and obstacles. The clock shows 15:00 from import and starts in the first Planning phase.\n- Regular games keep their usual mission choices.\n\nRefresh both players' tabs before starting. Game protocol 45, save format 28, matchmaking 4, spectator protocol 3 and card data are unchanged."
+  },
+  {
     "tag_name": "v0.8.24",
     "name": "ICE-Wing v0.8.24",
     "published_at": "2027-01-02",
@@ -10,11 +16,5 @@
     "name": "ICE-Wing v0.8.23",
     "published_at": "2027-01-02",
     "body": "## Browser update - Combat fixes and surrender\n\n[Open ICE-Wing](https://icewing.net/play/) and refresh both players' tabs and the spectator window.\n\n- All commando teams roll two attack dice at range 1 without a close-range bonus.\n- With **Skip empty dice steps** enabled, the defender still clicks **Apply damage**, even on a miss.\n- When C1-10P is flipped, choose whether to use **Fine-Tuned Controls** before the range 0–1 overlay appears for the Jam target.\n- Choose **Surrender** in the game menu and confirm to award the win to your opponent. This cannot be undone. **Leave game** remains a separate option.\n- Choose **Home** on the launch page to return to the main site.\n\nBoth players need game protocol 44. Matchmaking 4, spectator protocol 3, save format 27 and card data are unchanged. Older replays with range 1 commando attacks may require the original version."
-  },
-  {
-    "tag_name": "v0.8.22",
-    "name": "ICE-Wing v0.8.22",
-    "published_at": "2027-01-02",
-    "body": "## Browser update - Formation setup and weapon selection\n\n[Open ICE-Wing](https://icewing.net/play/) and refresh both players' tabs and the spectator window.\n\n- In **Setup**, the queue highlights every ship you can place now. Arrange ships with the same initiative together and switch between them without losing their positions. **Lock ship** confirms the selected base.\n- In the **Attack** panel, choose a primary weapon or an equipped missile, torpedo, cannon or turret. Auto uses primary weapons.\n- From **Planning**, your own dial choices appear beside your tokens. Your opponent cannot see your private choices.\n- Press **Tab** to mark a point on the mat. Both players hear a short ping at their interface volume.\n- Reopening **Card support** in Manual no longer shows a Leave button. Both players confirm the settings to continue.\n\nGame protocol 43, matchmaking 4, spectator protocol 3, save format 27 and card data are unchanged."
   }
 ]

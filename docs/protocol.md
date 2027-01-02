@@ -1,6 +1,6 @@
 # Protokół sieci ICE-Wing (`icewing/45`)
 
-Wersja 45 dodaje Blitzwing jako ręczny wybór po wymianie dwóch eskadr XWA po 25 punktów i wybraniu przeszkód. Wariant nie należy do losowania misji. Zegar 15 minut rusza w pierwszym Planning. Host wysyła też numer rundy i czas rozpoczęcia Planning w milisekundach zegara partii. Pauza zatrzymuje oba liczniki. Upływ 60 sekund sygnalizujemy graczom, bez zmiany tarcz lub potwierdzeń.
+Wersja 45 dodała Blitzwing. Osobny tryb korzysta z istniejącego pola `Hello.campaign` z wartością `Some(Blitzwing)`. Obaj gracze muszą mieć wersję z osobnym trybem. Po wymianie dwóch eskadr XWA po 25 punktów i wybraniu przeszkód host wysyła `SetScenario` automatycznie. Wczytywanie starszych partii z ręcznym wyborem pozostaje możliwe. Wariant nie należy do losowania misji. Zegar 15 minut rusza w pierwszym Planning. Host wysyła też numer rundy i czas rozpoczęcia Planning w milisekundach zegara partii. Pauza zatrzymuje oba liczniki. Upływ 60 sekund sygnalizujemy graczom, bez zmiany tarcz lub potwierdzeń.
 
 Wersja 44 dodaje akcję `Concede`. Po potwierdzeniu poddania sekwencer kończy grę zwycięstwem przeciwnika. Po tym wpisie dozwolony jest tylko czat.
 

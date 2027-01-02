@@ -4011,7 +4011,7 @@ dependencies = [
 
 [[package]]
 name = "icewing-ai"
-version = "0.8.24"
+version = "0.8.25"
 dependencies = [
  "icewing-core",
  "icewing-data",
@@ -4020,7 +4020,7 @@ dependencies = [
 
 [[package]]
 name = "icewing-app"
-version = "0.8.24"
+version = "0.8.25"
 dependencies = [
  "ab_glyph",
  "bevy",
@@ -4051,7 +4051,7 @@ dependencies = [
 
 [[package]]
 name = "icewing-cli"
-version = "0.8.24"
+version = "0.8.25"
 dependencies = [
  "icewing-core",
  "icewing-data",
@@ -4065,7 +4065,7 @@ dependencies = [
 
 [[package]]
 name = "icewing-core"
-version = "0.8.24"
+version = "0.8.25"
 dependencies = [
  "blake3",
  "chacha20",
@@ -4078,7 +4078,7 @@ dependencies = [
 
 [[package]]
 name = "icewing-data"
-version = "0.8.24"
+version = "0.8.25"
 dependencies = [
  "blake3",
  "form_urlencoded",
@@ -4091,7 +4091,7 @@ dependencies = [
 
 [[package]]
 name = "icewing-net"
-version = "0.8.24"
+version = "0.8.25"
 dependencies = [
  "data-encoding",
  "futures-util",
@@ -4113,7 +4113,7 @@ dependencies = [
 
 [[package]]
 name = "icewing-pack"
-version = "0.8.24"
+version = "0.8.25"
 dependencies = [
  "icewing-core",
  "icewing-data",
@@ -4129,7 +4129,7 @@ dependencies = [
 
 [[package]]
 name = "icewing-update"
-version = "0.8.24"
+version = "0.8.25"
 dependencies = [
  "ed25519-dalek",
  "icewing-data",
@@ -4145,7 +4145,7 @@ dependencies = [
 
 [[package]]
 name = "icewing-web-io"
-version = "0.8.24"
+version = "0.8.25"
 dependencies = [
  "data-encoding",
  "js-sys",

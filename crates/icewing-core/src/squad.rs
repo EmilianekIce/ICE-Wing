@@ -492,6 +492,22 @@ impl ShipCard {
 }
 
 impl Squad {
+    pub fn is_blitzwing_pair(&self) -> bool {
+        self.points == 25
+            && self.ships.len() == 2
+            && self
+                .points_set
+                .split_whitespace()
+                .next()
+                .is_some_and(|id| id.eq_ignore_ascii_case("XWA"))
+            && self
+                .ships
+                .iter()
+                .map(|ship| u32::from(ship.points))
+                .sum::<u32>()
+                == 25
+    }
+
     pub fn check(&self) -> Result<(), InvalidSquad> {
         if !valid_label(&self.name, true) || !valid_label(&self.points_set, true) {
             return Err(InvalidSquad(

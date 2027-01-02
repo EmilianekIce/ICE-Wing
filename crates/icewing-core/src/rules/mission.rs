@@ -89,6 +89,11 @@ impl Scenario {
         [0, self.contested(), 4]
     }
 
+    /// Formats agreed before squad exchange in Hello.
+    pub const fn is_preset(self) -> bool {
+        self.is_campaign() || matches!(self, Self::Blitzwing)
+    }
+
     pub const fn is_campaign(self) -> bool {
         self.is_strike() || matches!(self, Self::Trilogy(_))
     }

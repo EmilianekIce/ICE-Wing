@@ -62,7 +62,7 @@ def check(browser, server, site):
     check_donate(page, "#launch footer")
     expect(page.locator("#launch")).to_be_visible()
     expect(page.locator("#quality")).to_be_hidden()
-    for mode in ("public", "private", "bot", "campaign", "history", "tutorial"):
+    for mode in ("public", "private", "bot", "campaign", "blitzwing", "history", "tutorial"):
         expect(page.locator(f'button[data-section="{mode}"]')).to_be_in_viewport()
     expect(page.locator("#resume")).to_be_hidden()
     page.locator("#graphics").click()

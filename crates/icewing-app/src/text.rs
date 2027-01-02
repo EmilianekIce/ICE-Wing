@@ -366,11 +366,11 @@ pub fn import_from(builder: &str) -> String {
     format!("from {builder}")
 }
 
-pub fn import_total(squad: &icewing_core::squad::Squad, xwa: bool) -> String {
+pub fn import_total(squad: &icewing_core::squad::Squad, xwa: bool, blitz: bool) -> String {
     let set = &squad.points_set;
     let points = squad.points;
-    if xwa && points == 25 && squad.ships.len() == 2 {
-        return format!("Blitzwing · 25/25 points · {set}");
+    if blitz {
+        return format!("{points}/25 points · {set}");
     }
     let limit = if xwa { "/50" } else { "" };
     format!("{points}{limit} points · {set}")

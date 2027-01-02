@@ -17,18 +17,20 @@ pub(super) enum Section {
     Private,
     Bot,
     Campaign,
+    Blitzwing,
     History,
     Settings,
     Tutorial,
     Resume,
 }
 
-// Order matches the menu images supplied by web/build.py.
-const MODES: [Section; 4] = [
+// Keep the existing cover order in web/build.py via artwork_index.
+const MODES: [Section; 5] = [
     Section::Public,
     Section::Private,
     Section::Bot,
     Section::Campaign,
+    Section::Blitzwing,
 ];
 
 impl Section {
@@ -38,6 +40,7 @@ impl Section {
             Self::Private => t::PLAY_PRIVATE,
             Self::Bot => t::PLAY_BOT,
             Self::Campaign => "Campaign",
+            Self::Blitzwing => "Blitzwing",
             Self::History => t::HISTORY,
             Self::Settings => t::SETTINGS,
             Self::Tutorial => t::TUTORIAL,
@@ -51,15 +54,24 @@ impl Section {
             Self::Private => c.accent_hover,
             Self::Bot => c.force,
             Self::Campaign => c.danger_hover,
+            Self::Blitzwing => Color::from_rgb(86, 239, 197),
             _ => c.shield,
         }
     }
 }
 
 // The Campaign card also serves as the first cover in the battle list.
-const FIRST_COVER: usize = MODES.len() - 1;
+const FIRST_COVER: usize = 3;
 const FIRST_EPISODE: usize = FIRST_COVER + super::campaign::BATTLES.len();
-const IMAGE_COUNT: usize = FIRST_EPISODE + super::trilogy::EPISODES.len();
+const BLITZ_ART: usize = FIRST_EPISODE + super::trilogy::EPISODES.len();
+const IMAGE_COUNT: usize = BLITZ_ART + 1;
+fn artwork_index(i: usize) -> usize {
+    if MODES[i] == Section::Blitzwing {
+        BLITZ_ART
+    } else {
+        i
+    }
+}
 pub(super) struct Artwork([Option<TextureHandle>; IMAGE_COUNT]);
 
 impl Artwork {
@@ -72,7 +84,9 @@ impl Artwork {
     }
 
     fn title(index: usize) -> &'static str {
-        if index < FIRST_COVER {
+        if index == BLITZ_ART {
+            Section::Blitzwing.title()
+        } else if index < FIRST_COVER {
             MODES[index].title()
         } else if index >= FIRST_EPISODE {
             super::trilogy::EPISODES[index - FIRST_EPISODE].1
@@ -113,7 +127,7 @@ impl Artwork {
         }))
     }
 
-    // The browser has already fetched the four front-page images for /play/.
+    // The browser has already fetched the front-page images for /play/.
     // A slow or missing decoration must never block the menu controls.
     #[cfg(target_arch = "wasm32")]
     fn refresh(&mut self, ctx: &egui::Context, campaign_only: bool) {
@@ -121,12 +135,12 @@ impl Artwork {
             || ctx.content_rect().height() * ctx.pixels_per_point() <= 900.;
         for (i, slot) in self.0.iter_mut().enumerate() {
             if slot.is_some()
-                || (campaign_only && i < FIRST_COVER)
-                || (!campaign_only && i >= MODES.len())
+                || (campaign_only && (i < FIRST_COVER || i == BLITZ_ART))
+                || (!campaign_only && i > FIRST_COVER && i != BLITZ_ART)
             {
                 continue;
             }
-            let [w, h] = match (i >= FIRST_EPISODE, small) {
+            let [w, h] = match ((FIRST_EPISODE..BLITZ_ART).contains(&i), small) {
                 (true, true) => [600, 400],
                 (true, false) => [1080, 720],
                 (false, true) => [600, 760],
@@ -234,6 +248,7 @@ fn paint_card(p: &Painter, card: Card, index: usize, texture: &Option<TextureHan
         "Invite a friend",
         "Choose a difficulty",
         "Solo or online 1v1",
+        "15 min · Solo or 1v1",
     ][index];
     let label = mode.title().to_uppercase();
     if card.slant == 0. {
@@ -393,7 +408,7 @@ fn modes(ui: &mut Ui, area: Rect, art: &Artwork, active: bool) -> Option<Section
             .translate(vec2(0., (1. - appear) * area.height() * 0.06));
         let mut p = ui.painter().clone();
         p.multiply_opacity(appear);
-        paint_card(&p, card, i, &art.0[i], hot[i]);
+        paint_card(&p, card, i, &art.0[artwork_index(i)], hot[i]);
     }
     selected
 }
@@ -405,7 +420,7 @@ fn touch_rects(area: Rect, resume: bool) -> [Rect; MODES.len()] {
         area.min + vec2(0., 48.),
         area.max - vec2(0., if resume { 96. } else { 48. }),
     );
-    let columns = if cards.width() >= 640. && area.height() < 500.
+    let columns = if cards.width() >= 5. * 148. + 32. && area.height() < 500.
         || cards.width() >= 900. && area.height() < area.width()
     {
         MODES.len()
@@ -419,7 +434,11 @@ fn touch_rects(area: Rect, resume: bool) -> [Rect; MODES.len()] {
     let stride = (cards.size() + gap) / cells;
     std::array::from_fn(|i| {
         let cell = vec2((i % columns) as f32, (i / columns) as f32);
-        Rect::from_min_size(cards.min + cell * stride, stride - gap)
+        let mut size = stride - gap;
+        if columns == 2 && i == MODES.len() - 1 {
+            size.x = cards.width();
+        }
+        Rect::from_min_size(cards.min + cell * stride, size)
     })
 }
 
@@ -473,7 +492,7 @@ fn touch_home(
             ui.painter(),
             Card { rect, slant: 0. },
             i,
-            &art.0[i],
+            &art.0[artwork_index(i)],
             pressed,
         );
     }
@@ -664,10 +683,10 @@ mod tests {
     fn slanted_edges_match_painted_cards_even_mid_transition() {
         let area = Rect::from_min_size(Pos2::ZERO, vec2(1120., 476.));
         for hot in [
-            [0.; 4],
-            [1., 0., 0., 0.],
-            [0.2, 0.8, 0., 0.],
-            [0., 0., 0., 1.],
+            [0.; 5],
+            [1., 0., 0., 0., 0.],
+            [0.2, 0.8, 0., 0., 0.],
+            [0., 0., 0., 0., 1.],
         ] {
             let cards = cards(area, hot);
             for (i, card) in cards.iter().enumerate() {

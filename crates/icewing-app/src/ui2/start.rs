@@ -75,6 +75,8 @@ pub struct StartUi {
     cli_relay: Option<RelayChoice>,
     matchmaking: matchmaking::Menu,
     solo: solo::Menu,
+    blitz_solo: solo::Menu,
+    blitz_private: bool,
     battle: Option<campaign::Selection>,
     trilogy_episode: Option<usize>,
     campaign_mode: campaign::Mode,
@@ -497,6 +499,7 @@ pub fn start_screen(
             "public" => st.section = Some(Section::Public),
             "private" => st.section = Some(Section::Private),
             "bot" => st.section = Some(Section::Bot),
+            "blitzwing" => st.section = Some(Section::Blitzwing),
             "campaign" => st.section = Some(Section::Campaign),
             "resume" => st.section = Some(Section::Resume),
             "history" => st.section = Some(Section::History),
@@ -506,7 +509,10 @@ pub fn start_screen(
         }
         // Go directly to the battle list or the saved game. Returning to the
         // menu must not pop a tutorial over it or mark the tutorial as seen.
-        st.defer_welcome = matches!(st.section, Some(Section::Campaign | Section::Resume));
+        st.defer_welcome = matches!(
+            st.section,
+            Some(Section::Campaign | Section::Blitzwing | Section::Resume)
+        );
     }
     // W WWW zachowaj wybór z /play/ aż do powrotu z samouczka. Nie otwieraj
     // w tle pola nazwy, ustawień ani zapisu wybranego przez Continue.
@@ -585,10 +591,12 @@ pub fn start_screen(
             cmd = st.matchmaking.confirm(&ctx, search_blocked);
         } else if section != Section::History
             && (section != Section::Campaign || st.campaign_mode != campaign::Mode::Solo)
+            && (section != Section::Blitzwing || st.blitz_private)
             && needs_name(&settings, &net)
         {
             match name_window(&ctx, th, &mut st.name) {
                 Some(true) => remember_name(&mut net, &mut settings, &st.name),
+                Some(false) if section == Section::Blitzwing => st.blitz_private = false,
                 Some(false) if section == Section::Campaign => {
                     st.campaign_mode = campaign::Mode::Solo
                 }
@@ -1147,12 +1155,22 @@ pub fn empty_state_cards(
         }
         let has_data = pack.data().is_some();
         if !compact || !has_data {
-            card_title(ui, th, t::IMPORT_CARD_TITLE);
+            card_title(
+                ui,
+                th,
+                if s.blitzwing() {
+                    "Blitzwing · Import your squad"
+                } else {
+                    t::IMPORT_CARD_TITLE
+                },
+            );
             ui.add_space(th.sp.xs);
             card_body(
                 ui,
                 th,
-                if has_data {
+                if has_data && s.blitzwing() {
+                    "Draw or import two XWA ships worth 25 points."
+                } else if has_data {
                     t::IMPORT_CARD_BODY
                 } else {
                     t::NO_DATA_FOR_IMPORT

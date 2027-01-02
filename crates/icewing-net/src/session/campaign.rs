@@ -25,7 +25,11 @@ impl CampaignGuard<'_> {
         }
         let allowed = match action {
             Action::SpawnSquad { player, squad } => {
-                if let Some(battle) = self.battle
+                if self.battle == Some(Scenario::Blitzwing) {
+                    if actor != *player || !squad.is_blitzwing_pair() {
+                        return Err(RuleError::BlitzwingSquads.into());
+                    }
+                } else if let Some(battle) = self.battle
                     && (actor != *player
                         || !self
                             .verifier
@@ -40,10 +44,12 @@ impl CampaignGuard<'_> {
                 Some(battle) => *scenario == battle,
                 None => !scenario.is_campaign(),
             },
-            Action::SelectObstacles { .. } => self.battle.is_none(),
+            Action::SelectObstacles { .. } => !self.battle.is_some_and(Scenario::is_campaign),
             Action::RollCommit { spec, .. } => match spec {
                 RollSpec::Mission => self.battle.is_none(),
-                RollSpec::FirstPlayer => self.battle.is_none() || actor == Host,
+                RollSpec::FirstPlayer => {
+                    !self.battle.is_some_and(Scenario::is_campaign) || actor == Host
+                }
                 RollSpec::ProtonShot { .. } => self.battle == Some(Scenario::Yavin),
                 RollSpec::MissionStrike { .. } => {
                     matches!(self.battle, Some(Scenario::Coruscant | Scenario::Endor))
@@ -83,7 +89,7 @@ impl CampaignGuard<'_> {
         legacy_setup_until: u64,
         entries: &[LogEntry],
     ) -> Result<(), String> {
-        if let Some(battle) = self.battle {
+        if let Some(battle) = self.battle.filter(|s| s.is_campaign()) {
             // Kampanie online zawsze mają pełną historię od pustej planszy.
             if legacy_setup_until != 0 || base.seq != 0 || base.mission.scenario != Scenario::Manual
             {

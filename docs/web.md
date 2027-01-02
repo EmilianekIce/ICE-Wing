@@ -8,7 +8,12 @@ Reload the game to get the 0.7.1 tutorial. Choose **Tutorial** on the launch pag
 
 ## Blitzwing
 
-For Solo, select Random and check Blitzwing for the opponent. At the table, use the Blitzwing button in Import squad or paste a two-ship XWA list worth exactly 25 points. In multiplayer both players do this independently. Choose three obstacles per side. The host selects Blitzwing before the first-player roll. Random mission still draws from the five standard scenarios.
+Choose **Blitzwing** on the launch page or in the game menu.
+
+- **Solo** draws a pair for the bot. Choose a faction, draw again or paste your own opponent list under **YASB / XWS**.
+- **Private 1v1** lets one player host and the other join with the invite code.
+
+At the table, open **Import squad** and choose **Draw pair** or paste two XWA ships worth exactly 25 points. Each player selects three obstacles. Once both sets are ready, the game sets up the central satellite automatically. The regular mission picker contains only standard scenarios.
 
 The match clock starts at 15 minutes in the first Planning phase. The clock caption counts down 60 seconds each Planning phase. PLAN UP is a warning. Players still confirm their dials. Finish the current round when the match clock expires. From round two, a ship at range 0–2 of the central satellite earns its side 4 points if uncontested or 1 if contested. Each side scores once per round. Use Chance Engagement rules for ship losses, elimination, tied scores and the round limit, with a victory threshold of 25.
 
@@ -220,6 +225,8 @@ python -m pip install playwright Pillow
 python -m playwright install chromium
 python web/test_graphics.py --site dist/web
 python web/test_menu.py
+python web/test_blitzwing.py --site dist/web
+python web/test_blitzwing.py --site dist/web --guest webgl2
 python web/test_observer.py
 python web/test_landing.py --site dist/web
 python web/test_preload_hulls.py --site dist/web --renderer webgl2
