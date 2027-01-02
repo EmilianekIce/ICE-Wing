@@ -142,6 +142,14 @@ The **FIRST** marker identifies the first player. At equal initiative, that play
 
 **Attack targets** lists legal ships and remote objects for your weapon, along with range and obstruction. Select a row or click the target on the table.
 
+### Changes in 0.8.23 (browser)
+
+- All commando teams roll two attack dice at range 1 without a close-range bonus.
+- With **Skip empty dice steps** enabled, the defender still clicks **Apply damage**, even on a miss.
+- When C1-10P is flipped, choose whether to use **Fine-Tuned Controls** before the range 0–1 overlay appears for the Jam target.
+- Choose **Surrender** in the game menu and confirm to award the win to your opponent. This cannot be undone. **Leave game** remains a separate option.
+- Choose **Home** on the launch page to return to the main site.
+
 ### Changes in 0.8.22 (browser)
 
 - In **Setup**, the queue highlights every ship you can place now. Arrange ships with the same initiative together and switch between them without losing their positions. **Lock ship** confirms the selected base.
@@ -396,7 +404,7 @@ Manual control supports solo and two-player games with rules enabled. Some docki
 
 [All releases](https://github.com/EmilianekIce/ICE-Wing/releases) · [Latest release notes](https://icewing.net/#updates)
 
-Both players need the same protocol and card data. Browser releases 0.8.21 and 0.8.22 use protocol 43. Browser release 0.8.20 uses protocol 42 for the shared dice skip setting. Browser release 0.8.19 uses protocol 41 for Rebel and Imperial campaign squads. Browser release 0.8.18 uses protocol 40 for AI Made missions. Versions 0.8.16 and 0.8.17 use protocol 39 for online campaigns and card support. Browser releases 0.8.12 through 0.8.15 use protocol 37 for additional combat dice. Browser release 0.8.11 uses protocol 36 for shared manual control. Refresh both tabs before connecting. Versions 0.8.6 through 0.8.10 use protocol 35 for the revised card and linked action rules. Save format 27 is unchanged. When the game checks an older replay, a linked action or another change in the rules can produce a different game state. Keep a backup of your saves and use the original version with its card data to finish those matches.
+Both players need the same protocol and card data. Browser release 0.8.23 uses protocol 44. Browser releases 0.8.21 and 0.8.22 use protocol 43. Browser release 0.8.20 uses protocol 42 for the shared dice skip setting. Browser release 0.8.19 uses protocol 41 for Rebel and Imperial campaign squads. Browser release 0.8.18 uses protocol 40 for AI Made missions. Versions 0.8.16 and 0.8.17 use protocol 39 for online campaigns and card support. Browser releases 0.8.12 through 0.8.15 use protocol 37 for additional combat dice. Browser release 0.8.11 uses protocol 36 for shared manual control. Refresh both tabs before connecting. Versions 0.8.6 through 0.8.10 use protocol 35 for the revised card and linked action rules. Save format 27 is unchanged. When the game checks an older replay, a linked action or another change in the rules can produce a different game state. Keep a backup of your saves and use the original version with its card data to finish those matches.
 
 Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement on Windows, Linux and the web. Players on these versions can play together. Versions 0.8.1, 0.8.0, 0.7.1, 0.7.0, 0.6.1 and 0.6.0 share protocol 33 on Windows, Linux and the web. Update both clients to 0.8.0 or later to use the Salvage fix. Versions 0.5.0 and 0.5.1 use protocol 32. Version 0.8.5 writes save format 27 and also reads formats 25 and 26. Use 0.8.2 or later for saves with the new Tallon Roll choice. Use 0.6.0 or later to reopen games that include a failed Coordinate attempt without a target.
 
@@ -405,6 +413,7 @@ Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement on Window
 
 | Build | Network protocol | Save format | Observer window |
 | --- | --- | --- | --- |
+| [Browser 0.8.23](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.23) | `icewing/44`, public queue v4 | 27, reads 25 and 26 | Yes, v3 |
 | [Browser 0.8.22](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.22) | `icewing/43`, public queue v4 | 27, reads 25 and 26 | Yes, v3 |
 | [Browser 0.8.20](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.20) | `icewing/42`, public queue v4 | 27, reads 25 and 26 | Yes, v3 |
 | [Browser 0.8.19](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.8.19) | `icewing/41`, public queue v4 | 27, reads 25 and 26 | Yes, v3 |
@@ -438,7 +447,7 @@ Versions 0.8.2 through 0.8.5 use protocol 34 for Tallon Roll placement on Window
 | [Portable release 0.2.1](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.1) | `icewing/27` | 24 | Yes |
 | [Portable release 0.2.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.2.0) | `icewing/27` | 24 | Yes |
 | [Portable release 0.1.0](https://github.com/EmilianekIce/ICE-Wing/releases/tag/v0.1.0) | `icewing/26` | 23 | No |
-| [Build from source](#build-from-source) | `icewing/43`, public queue v4 | 27, reads 25 and 26. Both players need the new build for online campaigns. | Yes |
+| [Build from source](#build-from-source) | `icewing/44`, public queue v4 | 27, reads 25 and 26. Both players need the new build for online campaigns. | Yes |
 
 For earlier saves and replays, open the matching version with `--offline`. Multiplayer still works with that flag. The updater keeps the old executable next to the new one in a folder ending in the previous version number.
 

@@ -488,7 +488,7 @@ pub(super) fn window(
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.checkbox(&mut plan.skip_empty, "Skip empty dice steps");
-                w::muted(ui, "Keep rolls and all steps with a legal response.");
+                w::muted(ui, "Keep rolls, legal responses and Apply damage.");
                 ui.collapsing("Preview cards", |ui| previews(ui, s.state(), me));
                 options(
                     ui,

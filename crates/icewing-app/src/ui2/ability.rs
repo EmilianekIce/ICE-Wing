@@ -50,6 +50,7 @@ pub(crate) struct Picking {
     pub active: bool,
     pub objects: bool,
     armed: bool,
+    skipped_controls: bool,
     revision: u64,
     ships: Vec<ObjectId>,
     number: u8,
@@ -560,16 +561,23 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, dice: &[u8], center: egui::Rect) 
                 };
                 match wait {
                     Wait::Targets | Wait::Ships(_) => {
-                        if let Some(src) = icewing_core::rules::ability::before_erratic(st) {
+                        if !pick.skipped_controls
+                            && let Some(src) = icewing_core::rules::ability::before_erratic(st)
+                        {
                             let action = Action::UseCardAbility {
                                 ship: src.ship,
                                 card: src.card,
                                 ability: src.ability,
                             };
-                            if icewing_core::rules::check(st, cx.s.me(), &action).is_ok()
-                                && choice_button(ui, "Use Fine-Tuned Controls first").clicked()
-                            {
-                                cx.out.push(GameCmd::Propose(action));
+                            if icewing_core::rules::check(st, cx.s.me(), &action).is_ok() {
+                                // Target picking also drives the range overlay. Keep it
+                                // inactive until the maneuver decision is complete.
+                                if choice_button(ui, "Use Fine-Tuned Controls").clicked() {
+                                    cx.out.push(GameCmd::Propose(action));
+                                }
+                                if choice_button(ui, "Skip Fine-Tuned Controls").clicked() {
+                                    pick.skipped_controls = true;
+                                }
                                 return;
                             }
                         }

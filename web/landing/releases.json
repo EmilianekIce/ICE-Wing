@@ -1,5 +1,11 @@
 [
   {
+    "tag_name": "v0.8.23",
+    "name": "ICE-Wing v0.8.23",
+    "published_at": "2027-01-02",
+    "body": "## Browser update - Combat fixes and surrender\n\n[Open ICE-Wing](https://icewing.net/play/) and refresh both players' tabs and the spectator window.\n\n- All commando teams roll two attack dice at range 1 without a close-range bonus.\n- With **Skip empty dice steps** enabled, the defender still clicks **Apply damage**, even on a miss.\n- When C1-10P is flipped, choose whether to use **Fine-Tuned Controls** before the range 0–1 overlay appears for the Jam target.\n- Choose **Surrender** in the game menu and confirm to award the win to your opponent. This cannot be undone. **Leave game** remains a separate option.\n- Choose **Home** on the launch page to return to the main site.\n\nBoth players need game protocol 44. Matchmaking 4, spectator protocol 3, save format 27 and card data are unchanged. Older replays with range 1 commando attacks may require the original version."
+  },
+  {
     "tag_name": "v0.8.22",
     "name": "ICE-Wing v0.8.22",
     "published_at": "2027-01-02",
@@ -10,11 +16,5 @@
     "name": "ICE-Wing v0.8.21",
     "published_at": "2027-01-02",
     "body": "## Browser update - Live deployment and card support\n\n[Open ICE-Wing](https://icewing.net/play/) and refresh both players' tabs and the spectator window.\n\n- Adjust a ship during setup until you choose **Lock ship**. Your opponent sees the movement and your pointer on the mat. Press **Tab** to ping and **V** to select the next ship.\n- Select a pilot in **Preview cards** or **May** to see their cards. Review automatic and manual abilities in the game menu. Reopen **Card support** in **Manual** to change the agreement together.\n- **Skip empty dice steps** now covers both players, including the windows before and after neutralization. Attack and defense rolls remain manual.\n- **Fine-Tuned Controls** can resolve before choosing the Jam target for **C1-10P (Erratic)**.\n- Spectators see faceup critical damage, animated dice trays and who controls each Scramble objective.\n- When the match clock expires, finish the current round and confirm **Finish game** in the End phase.\n- New desktop profiles start at 100% scale with the full queue and journal on the left and cards and controls on the right.\n\nGame protocol 43. Matchmaking 4, spectator protocol 3, save format 27 and card data are unchanged."
-  },
-  {
-    "tag_name": "v0.8.20",
-    "name": "ICE-Wing v0.8.20",
-    "published_at": "2027-01-01",
-    "body": "## Browser update - Faster dice steps and card previews\n\n[Open ICE-Wing](https://icewing.net/play/) and refresh both players' tabs and any spectator window.\n\n- In **Card support**, preview both squads' cards before confirming. **Skip empty opponent dice steps** works with **None**, **May** and **Queue**. Both players must agree. You still choose **Done** for your own attack and defense dice.\n- Choose a turret direction when you place a ship during setup.\n- At range 0, **Bo-Katan Kryze (Crew)** can reroll one attack die. **Griff Halloran** can add a hit on a primary attack or an evade on defense when the enemy is in his front arc.\n- Use **Fine-Tuned Controls** before choosing the target for **C1-10P (Erratic)**. Jam range is measured from the new position.\n\nGame protocol 42. Matchmaking 4, spectator protocol 3, save format 27 and card data are unchanged."
   }
 ]

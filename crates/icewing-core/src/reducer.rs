@@ -109,6 +109,21 @@ fn reduce_action(
     action: &Action,
     source: Source,
 ) -> Result<Vec<Event>, ActionError> {
+    if mission::conceded(state).is_some() && !matches!(action, Action::Chat { .. }) {
+        return Err(rules::RuleError::GameOver.into());
+    }
+    if matches!(action, Action::Concede) {
+        rules::validate(state, actor, action)?;
+        if let Some(&roll) = state.rolls.keys().next() {
+            return Err(ActionError::RollPending(roll));
+        }
+        // Freeze the table exactly as it stands. Do not resolve a pending
+        // attack or fire any new card triggers on the way out.
+        state.seq += 1;
+        let event = mission::concede(state, actor);
+        push_undo(state, actor, vec![UndoOp::Conceded])?;
+        return Ok(vec![event]);
+    }
     let timed = matches!(action, Action::FinishTimedRound);
     let action = if timed {
         if mission::timed_result(state).is_none() {
@@ -393,7 +408,10 @@ fn reduce_action(
             let (ev, op) = mission::award(state, actor, *points);
             (vec![ev], Stack::one(op))
         }
-        Action::ManualBatch { .. } | Action::ManualRevert { .. } | Action::FinishTimedRound => {
+        Action::ManualBatch { .. }
+        | Action::ManualRevert { .. }
+        | Action::FinishTimedRound
+        | Action::Concede => {
             unreachable!()
         }
         Action::Chat { text } => {
@@ -1280,18 +1298,25 @@ fn reduce_action(
     if state.pending.len() > MAX_PENDING {
         return Err(ActionError::TooManyChanges);
     }
-    let seq = state.seq;
-    let undo = &mut state.players[usize::from(actor.index())].undo;
     if let Stack::Push(ops) = stack {
-        if ops.len() > MAX_UNDO_OPS {
-            return Err(ActionError::TooManyChanges);
-        }
-        if undo.len() >= MAX_UNDO {
-            undo.remove(0);
-        }
-        undo.push(UndoEntry { seq, ops });
+        push_undo(state, actor, ops)?;
     }
     Ok(events)
+}
+
+fn push_undo(state: &mut GameState, actor: PlayerId, ops: Vec<UndoOp>) -> Result<(), ActionError> {
+    if ops.len() > MAX_UNDO_OPS {
+        return Err(ActionError::TooManyChanges);
+    }
+    let undo = &mut state.players[usize::from(actor.index())].undo;
+    if undo.len() >= MAX_UNDO {
+        undo.remove(0);
+    }
+    undo.push(UndoEntry {
+        seq: state.seq,
+        ops,
+    });
+    Ok(())
 }
 
 /// Zdejmuje ze stołu statki zniszczone (`rules::removable`) razem z tarczami, namierzeniami
@@ -2067,7 +2092,9 @@ fn revert(
             state.abilities = (**before).clone();
             Some(None)
         }
-        UndoOp::Sealed | UndoOp::ManualBatch { .. } | UndoOp::ManualBoundary => None,
+        UndoOp::Conceded | UndoOp::Sealed | UndoOp::ManualBatch { .. } | UndoOp::ManualBoundary => {
+            None
+        }
         UndoOp::AttackHistory {
             ship,
             before,

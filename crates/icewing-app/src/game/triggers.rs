@@ -308,15 +308,7 @@ impl Triggers {
             && self.plan.as_ref().is_some_and(|p| p.skip_empty)
             && rules::ability::empty_dice_step(s.state(), s.me(), s.is_live_game())
         {
-            match crate::ui2::combat::advance(s.state()) {
-                Some(super::GameCmd::Propose(action)) => s.propose(action),
-                Some(super::GameCmd::Roll(specs)) => {
-                    for spec in specs {
-                        s.roll(spec);
-                    }
-                }
-                _ => {}
-            }
+            s.propose(Action::EndDiceStep);
         }
     }
 }

@@ -359,6 +359,12 @@ pub(crate) fn validate_live_entry(
     action: &Action,
     legacy_setup: bool,
 ) -> Result<(), ActionError> {
+    if matches!(action, Action::Concede) {
+        if let Some(&roll) = st.rolls.keys().next() {
+            return Err(ActionError::RollPending(roll));
+        }
+        return super::validate(st, actor, action).map_err(Into::into);
+    }
     if matches!(
         action,
         Action::ManualBatch { .. } | Action::ManualRevert { .. }

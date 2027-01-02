@@ -1025,6 +1025,7 @@ impl WeaponStats {
             min_range: 1,
             max_range: 2,
             charge_cost: 1,
+            range_bonus: false,
             ..Self::primary(ArcKind::Front, 2)
         }
     }

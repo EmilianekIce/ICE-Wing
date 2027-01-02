@@ -608,7 +608,32 @@ pub(crate) fn take_point(state: &mut GameState, owner: PlayerId, fx: &mut Effect
     true
 }
 
+/// The end sequence identifies the terminal entry, even after post-game chat.
+pub fn conceded(state: &GameState) -> Option<PlayerId> {
+    let seq = state.mission.ended?;
+    PlayerId::ALL.into_iter().find(|&player| {
+        state.player(player).undo.last().is_some_and(|entry| {
+            entry.seq == seq && matches!(entry.ops.as_slice(), [UndoOp::Conceded])
+        })
+    })
+}
+
+pub(crate) fn concede(state: &mut GameState, actor: PlayerId) -> Event {
+    state.mission.ended = Some(state.seq);
+    let scores = PlayerId::ALL.map(|p| score(state, p).total());
+    for (player, score) in state.players.iter_mut().zip(scores) {
+        player.score = score;
+    }
+    Event::GameEnded {
+        winner: Some(actor.opponent()),
+        scores,
+    }
+}
+
 pub fn result(state: &GameState) -> Option<ResultOfGame> {
+    if let Some(player) = conceded(state) {
+        return Some(ResultOfGame::Won(player.opponent()));
+    }
     result_at_end(state, state.mission.finished())
 }
 

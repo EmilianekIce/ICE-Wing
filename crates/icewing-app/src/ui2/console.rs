@@ -669,6 +669,13 @@ pub fn console_ui(world: &mut World) {
     });
     let editing_table = crate::manual::active(world.resource::<Game>());
     let Some(sc) = with_ctx(world, |cx| {
+        if rules::mission::conceded(cx.s.state()).is_some() {
+            cx.cs.pick = None;
+            cx.cs.ability = Default::default();
+            cx.cs.keys.clear();
+            cx.cs.target_clicks.clear();
+            return None;
+        }
         if cx.cs.setup_heading.is_some()
             && (editing_table
                 || selected

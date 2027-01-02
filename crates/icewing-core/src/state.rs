@@ -661,6 +661,8 @@ pub enum UndoOp {
     },
     /// Drugi gracz również nie może przeskoczyć wspólnego wpisu zwykłym Undo.
     ManualBoundary,
+    /// Terminal marker on the conceding player’s stack.
+    Conceded,
 }
 
 /// Krok bieżącego ataku (krok 12b.2; PLAN.md 12b R2 z decyzją użytkownika 12b-1: okna
@@ -1516,6 +1518,11 @@ impl GameState {
                             && before.bounded(self)
                     }
                     UndoOp::ManualBoundary => entry.ops.len() == 1,
+                    UndoOp::Conceded => {
+                        entry.ops.len() == 1
+                            && self.mission.finished()
+                            && crate::rules::mission::conceded(self).is_some()
+                    }
                     _ => true,
                 };
                 if !entry.ops.iter().all(op_ok) {

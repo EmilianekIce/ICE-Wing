@@ -420,6 +420,14 @@ pub fn cue(
     let mut rank = 0;
     for event in events {
         let (priority, note) = match *event {
+            Event::GameEnded { .. } if matches!(entry.action, Action::Concede) => (
+                100,
+                Cue::new(
+                    Kind::Score,
+                    "Surrender",
+                    format!("Player {} conceded", entry.actor.index() + 1),
+                ),
+            ),
             Event::GameEnded { winner, .. } if campaign => (
                 100,
                 Cue::new(

@@ -1277,24 +1277,11 @@ pub fn empty_dice_step(st: &GameState, me: PlayerId, live: bool) -> bool {
     let Some(attack) = &st.attack else {
         return false;
     };
-    let advance = if attack.step == crate::state::AttackStep::DefenderAfterNeutralize {
-        let Some(r) = rules::outcome(st) else {
-            return false;
-        };
-        Action::RollCommit {
-            spec: crate::state::RollSpec::Damage {
-                ship: attack.defender,
-                hits: r.hits,
-                crits: r.crits,
-            },
-            commit: [0; 32],
-        }
-    } else {
-        Action::EndDiceStep
-    };
-    if st.abilities.damage_review.is_some()
+    // Apply damage is always an explicit decision, including a miss.
+    if attack.step == crate::state::AttackStep::DefenderAfterNeutralize
+        || st.abilities.damage_review.is_some()
         || rules::step_player(st) != Some(me)
-        || !legal(&advance)
+        || !legal(&Action::EndDiceStep)
     {
         return false;
     }

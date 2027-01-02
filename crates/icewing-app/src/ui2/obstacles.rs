@@ -34,7 +34,11 @@ pub(super) enum Setup {
 
 impl Setup {
     pub fn current(s: &icewing_net::Session) -> Self {
-        if !s.is_live_game() || s.state().phase != Phase::Setup || s.campaign().is_some() {
+        if !s.is_live_game()
+            || s.state().mission.finished()
+            || s.state().phase != Phase::Setup
+            || s.campaign().is_some()
+        {
             return Self::Inactive;
         }
         Self::step(s.state(), s.me(), s.pending_squad().is_some())

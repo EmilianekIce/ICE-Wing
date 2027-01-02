@@ -10,6 +10,20 @@ from smoke import launch_browser
 from test_observer import fixture
 
 
+def check_home(browser, root):
+    page = browser.new_page()
+    for width, height in [(320, 640), (521, 375), (768, 1024), (1280, 720)]:
+        page.set_viewport_size(dict(width=width, height=height))
+        page.goto(root + "play/?renderer=webgl2")
+        expect(page.locator("#play")).to_be_visible()
+        home = page.get_by_role("link", name="Back to home")
+        expect(home).to_be_in_viewport(ratio=1)
+        expect(page.locator("#graphics")).to_be_in_viewport(ratio=1)
+        home.click()
+        expect(page).to_have_url(root)
+    page.close()
+
+
 def check_preparation(browser, url):
     play = url + "?renderer=webgl2"
     page = browser.new_page()
@@ -176,6 +190,7 @@ if __name__ == "__main__":
             Thread(target=server.serve_forever, daemon=True).start()
             browser = launch_browser(pw)
             try:
+                check_home(browser, server.url)
                 check_preparation(browser, server.url + "play/")
                 check(browser, server.url + "play/")
             finally:

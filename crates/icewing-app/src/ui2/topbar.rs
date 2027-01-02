@@ -300,6 +300,9 @@ fn top_bar(
     } else {
         st.mission.finished()
     };
+    if finished && !*was_over && mission::conceded(st).is_some() {
+        overlays.obstacles = false;
+    }
     if manual.is_none() && ((finished && !*was_over) || (forgetting && !*was_forgetting)) {
         overlays.mission = true;
     }
@@ -1496,6 +1499,24 @@ fn mission_panel(
     let names = &game.names;
     let scenario = st.mission.scenario;
     ui.set_width((ui.ctx().content_rect().width() - 36.).clamp(1., 338.));
+    if let Some(player) = mission::conceded(st) {
+        ui.heading(names.result(Some(player.opponent())));
+        ui.label(format!("{} conceded the game.", names.get(player)));
+        ui.add_space(th.sp.sm);
+        luck::panel(
+            ui,
+            game.dice_stats.totals(),
+            PlayerId::ALL.map(|p| names.get(p)),
+        );
+        if ui
+            .add(button(Kind::Primary, "Back to menu").min_width(ui.available_width()))
+            .clicked()
+        {
+            out.push(GameCmd::Leave);
+            ui.close_kind(egui::UiKind::Window);
+        }
+        return;
+    }
     if scenario.is_strike() {
         campaign_panel(ui, st, me, out);
         return;

@@ -1621,7 +1621,7 @@ fn xwa_commando_attack_uses_its_own_charge_and_one_optional_change() {
     assert!(g.undo(HOST));
     assert_eq!(g.s.devices.remote(3).unwrap().charges, 2);
     g.ok(HOST, attack);
-    assert_eq!(rules::attack_dice(&g.s), 3);
+    assert_eq!(rules::attack_dice(&g.s), 2);
     assert_eq!(rules::defense_dice(&g.s), 2);
     g.attack_step(false);
     let change = Action::ModifyDice {
@@ -1630,7 +1630,7 @@ fn xwa_commando_attack_uses_its_own_charge_and_one_optional_change() {
     };
     g.err(GUEST, change.clone());
     let roll = g.s.attack.as_ref().unwrap().attack_roll.unwrap();
-    for die in 0..3 {
+    for die in 0..2 {
         g.ok(
             HOST,
             Action::SetDieFace {
@@ -1652,7 +1652,7 @@ fn xwa_commando_attack_uses_its_own_charge_and_one_optional_change() {
     g.ok(HOST, again);
     assert!(
         matches!(&g.s.roll_results[&roll].outcome, RollOutcome::Dice{faces,..}
-        if faces == &[DieFace::Focus,DieFace::Hit,DieFace::Focus])
+        if faces == &[DieFace::Focus,DieFace::Hit])
     );
     g.resolve_attack(false);
     g.ok(HOST, Action::Pass { ship: 1 });
@@ -1767,7 +1767,7 @@ fn xwa_probe_allows_card_lock_without_extending_an_ordinary_target_filter() {
 }
 
 #[test]
-fn xwa_inquisitor_can_prevent_a_commando_range_bonus_and_undo_the_cost() {
+fn user_commando_attack_has_no_range_bonus_for_the_inquisitor_to_cancel() {
     use crate::ability::{Hook, Until, Window};
     let mut g = game(&[TEAM], &[], 0);
     let mut defender = card(5);
@@ -1802,20 +1802,16 @@ fn xwa_inquisitor_can_prevent_a_commando_range_bonus_and_undo_the_cost() {
             weapon: Weapon::default(),
         },
     );
-    assert_eq!(rules::attack_dice(&g.s), 3);
-    let spend = Action::UseCardAbility {
-        ship: 2,
-        card: CardSlot::Pilot,
-        ability: 0,
-    };
-    g.ok(GUEST, spend.clone());
-    assert_eq!(g.s.ship(2).unwrap().counter(Counter::Force), 1);
     assert_eq!(rules::attack_dice(&g.s), 2);
-    verify(&g);
-    assert!(g.undo(GUEST));
+    g.err(
+        GUEST,
+        Action::UseCardAbility {
+            ship: 2,
+            card: CardSlot::Pilot,
+            ability: 0,
+        },
+    );
     assert_eq!(g.s.ship(2).unwrap().counter(Counter::Force), 2);
-    assert_eq!(rules::attack_dice(&g.s), 3);
-    g.ok(GUEST, spend);
     g.resolve_attack(false);
     assert!(g.s.abilities.timed.is_empty());
     verify(&g);

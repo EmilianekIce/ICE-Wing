@@ -31,7 +31,7 @@ pub const PANEL: Takeover = Takeover {
         world
             .resource::<Game>()
             .state()
-            .is_some_and(|s| s.attack.is_some())
+            .is_some_and(|s| !s.mission.finished() && s.attack.is_some())
     },
     ui: panel,
 };

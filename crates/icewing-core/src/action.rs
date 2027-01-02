@@ -439,6 +439,8 @@ pub enum Action {
     },
     /// Host sequenced both phase votes after the match clock expired.
     FinishTimedRound,
+    /// The actor concedes the match to their opponent.
+    Concede,
 }
 
 impl Action {

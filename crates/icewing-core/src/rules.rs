@@ -608,6 +608,22 @@ fn count(n: usize) -> u16 {
 /// Nieistniejący statek i statek cudzy przy `Engage`/`Pass` przechodzą: błąd formalny
 /// (`UnknownObject`, `NotOwner`) zgłasza reducer.
 pub fn validate(state: &GameState, actor: PlayerId, action: &Action) -> Result<(), RuleError> {
+    if mission::conceded(state).is_some() {
+        return if matches!(action, Action::Chat { .. }) {
+            Ok(())
+        } else {
+            Err(RuleError::GameOver)
+        };
+    }
+    if matches!(action, Action::Concede) {
+        return if state.mission.finished() {
+            Err(RuleError::GameOver)
+        } else if !state.squads_ready() {
+            Err(RuleError::SquadsRequired)
+        } else {
+            Ok(())
+        };
+    }
     if let Action::RemoveToken { ship, token } = action
         && !ability::hooks::can_remove(state, *ship, *token)
     {

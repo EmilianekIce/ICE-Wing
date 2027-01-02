@@ -1313,6 +1313,14 @@ pub fn describe(
                 "Round {round} · {} scores {points} objective points",
                 names.get(*p)
             )),
+            Event::GameEnded {
+                winner: Some(winner),
+                ..
+            } if icewing_core::rules::mission::conceded(state).is_some() => Some(format!(
+                "{} conceded · {}",
+                names.get(winner.opponent()),
+                names.result(Some(*winner))
+            )),
             Event::GameEnded { winner, .. } if state.mission.scenario.is_strike() => Some(format!(
                 "{} · {}",
                 scenario_name(state.mission.scenario),
@@ -2055,6 +2063,7 @@ fn undo_op(names: &PlayerNames, state: &GameState, seq: u64, op: &UndoOp) -> Str
         UndoOp::HalfPoints { .. } => "half points".into(),
         UndoOp::MissionPoint { .. } => "mission point on condition".into(),
         UndoOp::Objectives { round, .. } => format!("objective points in round {round}"),
+        UndoOp::Conceded => "concession".into(),
         UndoOp::GameEnded { .. } => "end of game".into(),
         UndoOp::Activation { .. } => "activation step".into(),
         UndoOp::SatellitePlaced { index, .. } => format!("placement of objective #{index}"),

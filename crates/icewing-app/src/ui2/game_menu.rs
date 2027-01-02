@@ -126,6 +126,7 @@ pub struct Overlays {
     pub(super) tutorial: Tutorial,
     /// Pytanie o wyjście z gry rozwinięte w menu.
     leave_confirm: bool,
+    concede_confirm: bool,
     /// Czas egui, do którego widać "Copied" po skopiowaniu kodu zaproszenia.
     pub copied_until: f64,
 }
@@ -239,6 +240,7 @@ impl Overlays {
         } else if self.menu {
             self.menu = false;
             self.leave_confirm = false;
+            self.concede_confirm = false;
         } else {
             return false;
         }
@@ -415,10 +417,12 @@ pub fn game_menu(
     let Some(s) = game.session.as_ref() else {
         overlays.menu = false;
         overlays.leave_confirm = false;
+        overlays.concede_confirm = false;
         return Ok(());
     };
     if !overlays.menu {
         overlays.leave_confirm = false;
+        overlays.concede_confirm = false;
         return Ok(());
     }
     let ctx = contexts.ctx_mut()?.clone();
@@ -556,6 +560,34 @@ pub fn game_menu(
                             let label = if online { t::GO_OFFLINE } else { t::GO_ONLINE };
                             if game.solo.is_none() && item(ui, label, None, false).clicked() {
                                 out.push(GameCmd::SetOnline(!online));
+                            }
+                            if st.squads_ready() && !st.mission.finished() && s.manual().is_none()
+                                && !overlays.leave_confirm {
+                                if overlays.concede_confirm {
+                                    ui.label(format!("Concede to {}? This ends the game and cannot be undone.", game.names.get(me.opponent())));
+                                    let ready = s.is_live() && st.rolls.is_empty() && s.pending_proposals() == 0 && !s.manual_pending();
+                                    if !ready {
+                                        w::muted(ui, "Waiting for connection or pending actions.");
+                                    }
+                                    let row = ui.horizontal_wrapped(|ui| {
+                                        if ui.add_enabled(ready, button(Kind::Danger, "Confirm surrender").small()).clicked() {
+                                            out.push(GameCmd::Propose(icewing_core::Action::Concede));
+                                            overlays.menu = false;
+                                            overlays.concede_confirm = false;
+                                        }
+                                        if ui.add(button(Kind::Ghost, t::CANCEL).small()).clicked() {
+                                            overlays.concede_confirm = false;
+                                        }
+                                    });
+                                    if ui.data_mut(|d| d.remove_temp::<bool>(Id::new("reveal_concede"))) == Some(true) {
+                                        row.response.scroll_to_me(Some(egui::Align::BOTTOM));
+                                    }
+                                    return;
+                                }
+                                if item(ui, "Surrender", None, true).clicked() {
+                                    overlays.concede_confirm = true;
+                                    ui.data_mut(|d| d.insert_temp(Id::new("reveal_concede"), true));
+                                }
                             }
                             if overlays.leave_confirm {
                                 ui.add_space(th.sp.xs);

@@ -9,7 +9,7 @@ unsafe extern "C" {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn battle_count() -> usize {
-    7
+    9
 }
 
 #[unsafe(no_mangle)]
@@ -26,11 +26,82 @@ pub extern "C" fn verify_battle(index: usize) -> usize {
         "Setup turret",
         "Griff Halloran",
         "Timed finish",
+        "Surrender and replay",
+        "All commando teams at range one",
     ][index];
     unsafe { report(name.as_ptr(), name.len(), false) };
     let mut g = G::new();
     let mut host = squad(&[5]);
     let mut guest = squad(&[4]);
+    if index == 7 {
+        for actor in [HOST, GUEST] {
+            let mut g = G::new();
+            g.err(actor, Action::Concede);
+            g.squad(HOST, &[5]);
+            g.squad(GUEST, &[3]);
+            g.face_off(60);
+            g.ok(
+                HOST,
+                Action::SetPhase {
+                    phase: Phase::Engagement,
+                    round: 1,
+                },
+            );
+            g.ok(
+                HOST,
+                Action::Engage {
+                    ship: 1,
+                    target: 2,
+                    weapon: Weapon::default(),
+                },
+            );
+            rules::validate_live(&g.s, actor, &Action::Concede).unwrap();
+            let events = g.ok(actor, Action::Concede);
+            assert!(
+                matches!(events.as_slice(), [Event::GameEnded {winner: Some(w),..}] if *w == actor.opponent())
+            );
+            g.err(actor, Action::Undo);
+            g.err(actor.opponent(), Action::Concede);
+            g.ok(actor.opponent(), Action::Chat { text: "GG".into() });
+            assert_eq!(rules::mission::conceded(&g.s), Some(actor));
+            assert_eq!(
+                rules::mission::result(&g.s).unwrap().winner(),
+                Some(actor.opponent())
+            );
+            assert_eq!(g.s, replay(GameState::new(GAME), &g.log).unwrap());
+        }
+        return 2;
+    }
+    if index == 8 {
+        use crate::geometry::device::{DeviceKind, Team::*};
+        g.squad(HOST, &[5]);
+        g.squad(GUEST, &[3]);
+        g.face_off(60);
+        let primary = rules::declare(&g.s, 1, 2, Weapon::default())
+            .unwrap()
+            .unwrap();
+        assert_eq!((primary.range, primary.attack), (1, 4));
+        for team in [DeathWatch, Imperial, Mandalorian, ClanWren, NiteOwl] {
+            let mut st = g.s.clone();
+            st.devices.tokens.push(rules::devices::Device {
+                id: 3,
+                ship: 1,
+                owner: HOST,
+                kind: DeviceKind::Commando(team),
+                pose: Pose::new(0, -15000, 0),
+                fuses: 0,
+                damage: 0,
+                charges: 2,
+                engaged: false,
+            });
+            let shot = rules::declare(&st, 3, 2, Weapon::default())
+                .unwrap()
+                .unwrap();
+            assert_eq!((shot.range, shot.attack), (1, 2));
+            assert!(!shot.notes.contains(&rules::DiceNote::CloseRange));
+        }
+        return 5;
+    }
     if index == 6 {
         for (player, squad) in [(HOST, host), (GUEST, guest)] {
             g.ok(player, Action::SpawnSquad { player, squad });
@@ -243,10 +314,16 @@ pub extern "C" fn verify_battle(index: usize) -> usize {
             griff(&mut g, GUEST, 2, 1, DieFace::Evade);
         }
         g.attack_step(false);
-        for player in [HOST, GUEST, HOST, GUEST] {
+        for player in [HOST, GUEST, HOST] {
             assert!(empty_dice_step(&g.s, player, true));
             g.attack_step(false);
         }
+        assert_eq!(
+            g.s.attack.as_ref().unwrap().step,
+            crate::state::AttackStep::DefenderAfterNeutralize
+        );
+        assert!(!empty_dice_step(&g.s, GUEST, true));
+        g.attack_step(false);
     } else {
         g.ok(HOST, Action::FlipCard { ship: 1, card: 0 });
         g.ok(
